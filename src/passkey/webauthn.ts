@@ -36,21 +36,6 @@ const CHALLENGE_BYTES = 32;
 
 const newChallenge = () => crypto.getRandomValues(new Uint8Array(CHALLENGE_BYTES));
 
-const CHALLENGE_KEYS = {
-  registration: "passkey:registration-challenge",
-  authentication: "passkey:sign-in-challenge",
-} as const satisfies Record<string, OwnKeyPrefix>;
-
-type Ceremony = keyof typeof CHALLENGE_KEYS;
-
-const challengeKey = (ceremony: Ceremony, challenge: string) =>
-  ownKey(CHALLENGE_KEYS[ceremony], challenge);
-
-const entrust = (ceremony: Ceremony, challenge: string, value: string) =>
-  TtlStore.use((store) =>
-    store.set(challengeKey(ceremony, challenge), value, CHALLENGE_TTL_SECONDS),
-  );
-
 const ClientData = Schema.fromJsonString(
   Schema.Struct({ challenge: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/)) }),
 );
@@ -62,13 +47,42 @@ const challengeIn = (clientDataJSON: string) =>
     Effect.option,
   );
 
-const takeEntrusted = Effect.fnUntraced(function* (ceremony: Ceremony, clientDataJSON: string) {
-  const challenge = yield* challengeIn(clientDataJSON);
-  if (Option.isNone(challenge)) return undefined;
-  const entrusted = yield* TtlStore.use((store) =>
-    store.getAndDelete(challengeKey(ceremony, challenge.value)),
-  );
-  return entrusted === null ? undefined : { challenge: challenge.value, entrusted };
+const defineCeremony = <Entrusted>(ceremony: {
+  readonly name: string;
+  readonly keyPrefix: OwnKeyPrefix;
+  readonly encode: (entrusted: Entrusted) => string;
+  readonly decode: (stored: string) => Entrusted;
+}) => {
+  const keyOf = (challenge: string) => ownKey(ceremony.keyPrefix, challenge);
+  return {
+    name: ceremony.name,
+    entrust: (challenge: string, entrusted: Entrusted) =>
+      TtlStore.use((store) =>
+        store.set(keyOf(challenge), ceremony.encode(entrusted), CHALLENGE_TTL_SECONDS),
+      ),
+    take: Effect.fnUntraced(function* (clientDataJSON: string) {
+      const challenge = yield* challengeIn(clientDataJSON);
+      if (Option.isNone(challenge)) return undefined;
+      const stored = yield* TtlStore.use((store) => store.getAndDelete(keyOf(challenge.value)));
+      return stored === null
+        ? undefined
+        : { challenge: challenge.value, entrusted: ceremony.decode(stored) };
+    }),
+  };
+};
+
+export const registration = defineCeremony({
+  name: "registration",
+  keyPrefix: "passkey:registration-challenge",
+  encode: ({ userId }: { readonly userId: string }) => userId,
+  decode: (userId) => ({ userId }),
+});
+
+export const authentication = defineCeremony({
+  name: "authentication",
+  keyPrefix: "passkey:sign-in-challenge",
+  encode: ({ redirectUrl }: { readonly redirectUrl: string | undefined }) => redirectUrl ?? "",
+  decode: (stored) => ({ redirectUrl: stored === "" ? undefined : stored }),
 });
 
 const isStorableCredentialId = Schema.is(
@@ -78,13 +92,13 @@ const isStorableCredentialId = Schema.is(
   ),
 );
 
-const rejected = (ceremony: Ceremony, reason: string) =>
-  Effect.logWarning(`passkey: ${ceremony} response rejected`, JSON.stringify(reason)).pipe(
+const rejected = (ceremony: { readonly name: string }, reason: string) =>
+  Effect.logWarning(`passkey: ${ceremony.name} response rejected`, JSON.stringify(reason)).pipe(
     Effect.andThen(Effect.fail(new PasskeyRejected())),
   );
 
 const requireSignInOpen = Effect.fnUntraced(function* () {
-  if (!(yield* passkeyReleased())) return yield* rejected("authentication", "sign-in closed");
+  if (!(yield* passkeyReleased())) return yield* rejected(authentication, "sign-in closed");
 });
 
 const authHost = () => new URL(getAppUrl());
@@ -119,7 +133,7 @@ export const registrationOptions = Effect.fnUntraced(function* (user: {
       })),
     }),
   );
-  yield* entrust("registration", options.challenge, user.userId);
+  yield* registration.entrust(options.challenge, { userId: user.userId });
   return options;
 });
 
@@ -145,7 +159,7 @@ type FixedByEntry = {
 type FixedKeysAbsent = { readonly [Fixed in keyof FixedByEntry]?: never };
 
 const verifiedByLibrary = <Specific, Verified>(
-  ceremony: Ceremony,
+  ceremony: { readonly name: string },
   challenge: string,
   verify: (options: NoInfer<Specific> & FixedByEntry) => Promise<Verified>,
   specific: Specific & FixedKeysAbsent,
@@ -170,20 +184,20 @@ export const verifyRegistration = Effect.fnUntraced(function* (input: {
   readonly response: RegistrationResponse;
 }) {
   yield* requireRegistrationOpen();
-  const taken = yield* takeEntrusted("registration", input.response.response.clientDataJSON);
-  if (taken === undefined || taken.entrusted !== input.userId) {
-    return yield* rejected("registration", "challenge not issued to the user");
+  const taken = yield* registration.take(input.response.response.clientDataJSON);
+  if (taken === undefined || taken.entrusted.userId !== input.userId) {
+    return yield* rejected(registration, "challenge not issued to the user");
   }
   const verified = yield* verifiedByLibrary(
-    "registration",
+    registration,
     taken.challenge,
     verifyRegistrationResponse,
     { response: toLibraryResponse(input.response), supportedAlgorithmIDs: SIGNATURE_ALGORITHMS },
   );
-  if (!verified.verified) return yield* rejected("registration", "not verified");
+  if (!verified.verified) return yield* rejected(registration, "not verified");
   const { credential, aaguid } = verified.registrationInfo;
   if (credential.id.length > PASSKEY_CREDENTIAL_ID_MAX_BASE64URL_LENGTH) {
-    return yield* rejected("registration", "credential id too long");
+    return yield* rejected(registration, "credential id too long");
   }
   return {
     credentialId: credential.id,
@@ -206,7 +220,7 @@ export const authenticationOptions = Effect.fnUntraced(function* (signIn: {
       userVerification: "required",
     }),
   );
-  yield* entrust("authentication", options.challenge, signIn.redirectUrl ?? "");
+  yield* authentication.entrust(options.challenge, { redirectUrl: signIn.redirectUrl });
   return options;
 });
 
@@ -229,15 +243,15 @@ export const verifyAuthentication = Effect.fnUntraced(function* (input: {
   readonly response: AuthenticationResponse;
 }) {
   yield* requireSignInOpen();
-  const taken = yield* takeEntrusted("authentication", input.response.response.clientDataJSON);
-  if (taken === undefined) return yield* rejected("authentication", "challenge not issued");
+  const taken = yield* authentication.take(input.response.response.clientDataJSON);
+  if (taken === undefined) return yield* rejected(authentication, "challenge not issued");
   if (!isStorableCredentialId(input.response.id)) {
-    return yield* rejected("authentication", "unregistered credential");
+    return yield* rejected(authentication, "unregistered credential");
   }
   const saved = yield* PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(input.response.id));
-  if (saved === undefined) return yield* rejected("authentication", "unregistered credential");
+  if (saved === undefined) return yield* rejected(authentication, "unregistered credential");
   const verified = yield* verifiedByLibrary(
-    "authentication",
+    authentication,
     taken.challenge,
     verifyAuthenticationResponse,
     {
@@ -250,10 +264,10 @@ export const verifyAuthentication = Effect.fnUntraced(function* (input: {
       },
     },
   );
-  if (!verified.verified) return yield* rejected("authentication", "not verified");
+  if (!verified.verified) return yield* rejected(authentication, "not verified");
   const recorded = yield* PasskeyRepo.use((repo) =>
     repo.recordPasskeyUse(saved.id, verified.authenticationInfo.newCounter),
   );
-  if (recorded === undefined) return yield* rejected("authentication", "passkey removed");
-  return { userId: saved.userId, redirectUrl: taken.entrusted };
+  if (recorded === undefined) return yield* rejected(authentication, "passkey removed");
+  return { userId: saved.userId, redirectUrl: taken.entrusted.redirectUrl };
 });
