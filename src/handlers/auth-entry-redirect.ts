@@ -7,11 +7,11 @@ import { acceptInvitationPath } from "../invitation/accept-path";
 import { MembershipRepo } from "../membership/ports";
 import { captureCauseAs } from "../sentry";
 import { checkSession } from "../session-check";
-import { SignInParams } from "../sign-in-params";
+import { SignInSearch } from "../sign-in-params";
 import { CONTINUE, respondWith, runMiddleware } from "./run-route";
 
 const AUTH_ENTRY_PATHS = new Set(["/auth/", "/auth/signup"]);
-const decodeSignInParams = Schema.decodeUnknownOption(SignInParams);
+const decodeSignInSearch = Schema.decodeUnknownOption(SignInSearch);
 
 export const authEntryRedirect = (c: Context, next: Next) => {
   const headers = c.req.raw.headers;
@@ -23,15 +23,22 @@ export const authEntryRedirectProgram = Effect.fnUntraced(
   function* (c: Context) {
     const headers = c.req.raw.headers;
     const requestUrl = new URL(c.req.url);
-    const decoded = decodeSignInParams(Object.fromEntries(requestUrl.searchParams));
+    const decoded = decodeSignInSearch(Object.fromEntries(requestUrl.searchParams));
     if (Option.isNone(decoded)) return CONTINUE;
-    const params = decoded.value;
+    const { purpose } = decoded.value;
 
     const status = yield* checkSession(headers);
     if (status._tag !== "Active") return CONTINUE;
 
-    if (params.invitation_token) {
-      return respondWith(c.redirect(acceptInvitationPath(params.invitation_token)));
+    if (purpose.type === "AcceptingInvitation") {
+      return respondWith(
+        c.redirect(
+          acceptInvitationPath({
+            invitation_token: purpose.invitation_token,
+            target: purpose.target,
+          }),
+        ),
+      );
     }
 
     const activeMembershipCount = yield* MembershipRepo.use((repo) =>
@@ -41,14 +48,14 @@ export const authEntryRedirectProgram = Effect.fnUntraced(
       const { pathname, search } = new URL(
         buildCompanySignupUrl({
           authBaseUrl: requestUrl.origin,
-          service: params.service_name,
-          returnTo: params.redirect_url,
+          service: purpose.target.service_name,
+          returnTo: purpose.target.redirect_url,
         }),
       );
       return respondWith(c.redirect(pathname + search));
     }
 
-    return respondWith(c.redirect(params.redirect_url));
+    return respondWith(c.redirect(purpose.target.redirect_url));
   },
   Effect.catchTag(
     ["AuthApiError", "DbError"],

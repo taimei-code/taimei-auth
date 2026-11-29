@@ -17,6 +17,7 @@ import {
 } from "../../__tests__/test-ttl-store";
 import { signedIn } from "../../membership/__tests__/test-layers";
 import { enableMfaFor, wrongTotpCode } from "../../mfa/__tests__/helpers";
+import { UserRepo } from "../../account/ports";
 import { EmailSenderLive } from "../../email/wiring";
 import { passkeysOf, passkeyToSave, savePasskey } from "../../passkey/__tests__/helpers";
 import { PasskeyRepo } from "../../passkey/ports";
@@ -295,6 +296,26 @@ describe("パスキーの登録の API を、保存した行と challenge の寿
     expect(await savedCredentialIdsOf(owner)).toEqual([signed.made.id]);
     const listedAfter = await listedPasskeyIds(session);
     expect(listedAfter).toHaveLength(listedBefore.length + 1);
+  });
+
+  test("options を取ると、TTL store にその user の id そのものが 1 つ預けられる", async () => {
+    const owner = await createUser("owner");
+    const heldBefore = ttlValuesHolding(owner.id);
+
+    await requestRegistrationOptions(signedInSession(owner));
+
+    expect(ttlValuesHolding(owner.id)).toBe(heldBefore + 1);
+  });
+
+  test("options を取った後に user が消えてから応答を送ると、上限の失敗ではなく 400 の PasskeyRejected になる", async () => {
+    const owner = await createUser("owner");
+    const session = signedInSession(owner);
+    const signed = signedRegistrationFor(challengeOf(await requestRegistrationOptions(session)));
+    await run(UserRepo.use((repo) => repo.deleteUser(owner.id)));
+
+    const outcome = await sendRegistration(session, signed.response);
+
+    expect(statusAndBody(outcome)).toEqual({ status: 400, body: { _tag: "PasskeyRejected" } });
   });
 
   test("options の応答は cookie を設定せず、登録は署名した応答だけで成功する", async () => {

@@ -2,7 +2,11 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { auditRowsFor, dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
-import { ttlStoreWithoutCounting } from "../../__tests__/test-ttl-store";
+import {
+  testKvStore,
+  ttlStoreWithoutCounting,
+  ttlValuesHolding,
+} from "../../__tests__/test-ttl-store";
 import {
   cleanupIssuedChallenges,
   enableMfaFor,
@@ -198,6 +202,56 @@ describe("パスキーのログイン", () => {
     expect(outcome.body).toEqual({ redirect_url: TRUSTED_REDIRECT });
     expect(sessionCookiesOf(outcome)).toHaveLength(1);
     expect(await sessionUserOf(outcome)).toBe(user.id);
+  });
+
+  test("遷移先を付けて options を取ると、TTL store にその遷移先そのものが 1 つ預けられる", async () => {
+    const heldBefore = ttlValuesHolding(TRUSTED_REDIRECT);
+
+    await requestSignInOptions(liveApp(), TRUSTED_REDIRECT);
+
+    expect(ttlValuesHolding(TRUSTED_REDIRECT)).toBe(heldBefore + 1);
+  });
+
+  test("遷移先を付けずに options を取ると、TTL store に空文字が 1 つ預けられる", async () => {
+    const heldBefore = ttlValuesHolding("");
+
+    await requestSignInOptions(liveApp());
+
+    expect(ttlValuesHolding("")).toBe(heldBefore + 1);
+  });
+
+  const replaceHeldValue = (before: string, after: string) => {
+    const [key, ...others] = testKvStore
+      .keys("")
+      .filter((held) => testKvStore.get(held) === before);
+    if (key === undefined || others.length > 0) throw new Error("預けた値が 1 つに定まらない");
+    testKvStore.set(key, after, 60);
+  };
+
+  test("旧 version が遷移先なしのログインに預けた空文字の challenge で署名した応答は、遷移先 /account でログインできる", async () => {
+    const user = await createUser("legacy-empty");
+    const credential = await savedCredentialOf(user);
+    const app = liveApp();
+    const challenge = challengeOf(await requestSignInOptions(app, TRUSTED_REDIRECT));
+    replaceHeldValue(TRUSTED_REDIRECT, "");
+
+    const outcome = await sendSignIn(app, assertionBy(credential, challenge));
+
+    expect(outcome.status).toBe(200);
+    expect(outcome.body).toEqual({ redirect_url: DEFAULT_REDIRECT });
+  });
+
+  test("旧 version が遷移先ありのログインに預けた遷移先の challenge で署名した応答は、その遷移先でログインできる", async () => {
+    const user = await createUser("legacy-redirect");
+    const credential = await savedCredentialOf(user);
+    const app = liveApp();
+    const challenge = challengeOf(await requestSignInOptions(app, UNTRUSTED_REDIRECT));
+    replaceHeldValue(UNTRUSTED_REDIRECT, TRUSTED_REDIRECT);
+
+    const outcome = await sendSignIn(app, assertionBy(credential, challenge));
+
+    expect(outcome.status).toBe(200);
+    expect(outcome.body).toEqual({ redirect_url: TRUSTED_REDIRECT });
   });
 
   test("パスキーのログインの session cookie は、MFA チャレンジの通過の session cookie と値の形式と属性が同じ", async () => {
