@@ -63,7 +63,13 @@ describe("ログインの画面の route は、consumer が渡す query を検�
       authRouteOf(
         `/auth/?service_name=accounts&redirect_url=${encodeURIComponent(ALLOWED_REDIRECT)}&error=signin_failed`,
       ),
-    ).toEqual({ _tag: "SignIn", service_name: "accounts", redirect_url: ALLOWED_REDIRECT });
+    ).toEqual({
+      _tag: "SignIn",
+      purpose: {
+        type: "Ordinary",
+        target: { service_name: "accounts", redirect_url: ALLOWED_REDIRECT },
+      },
+    });
   });
 
   test("redirect_url は 2048 文字までログインの画面になる", () => {
@@ -71,7 +77,13 @@ describe("ログインの画面の route は、consumer が渡す query を検�
       authRouteOf(
         `/auth/?service_name=accounts&redirect_url=${encodeURIComponent(redirectOfLength(2048))}`,
       ),
-    ).toEqual({ _tag: "SignIn", service_name: "accounts", redirect_url: redirectOfLength(2048) });
+    ).toEqual({
+      _tag: "SignIn",
+      purpose: {
+        type: "Ordinary",
+        target: { service_name: "accounts", redirect_url: redirectOfLength(2048) },
+      },
+    });
   });
 
   test.each([

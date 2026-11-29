@@ -10,6 +10,8 @@ import {
   story,
 } from "foldkit/story";
 
+import type { SignInPurpose } from "@core/sign-in-params";
+
 import { PASSKEY_SIGN_IN_FAILED_MESSAGE, PasskeySignIn } from "../../passkey/passkey-sign-in";
 import {
   FocusMagicLinkField,
@@ -18,7 +20,6 @@ import {
   Message,
   OutMessage,
   type Model,
-  type Params,
   SendMagicLink,
   SignInWithPasskey,
   type SignKind,
@@ -27,14 +28,15 @@ import {
 } from "../pages/SignInOrSignUp";
 
 const ORIGIN = "https://auth.taimei-code.com";
-const PARAMS: Params = { service_name: "taimei", redirect_url: "https://app.taimei-code.com/" };
+const TARGET = { service_name: "taimei", redirect_url: "https://app.taimei-code.com/" } as const;
+const ORDINARY: SignInPurpose = { type: "Ordinary", target: TARGET };
 const VISIT = 3;
 
-const pageOf = (kind: SignKind, params: Params = PARAMS): Model =>
-  init({ kind, params, origin: ORIGIN, otherPageHref: "/other", visit: VISIT }).model;
+const pageOf = (kind: SignKind, purpose: SignInPurpose = ORDINARY): Model =>
+  init({ kind, purpose, origin: ORIGIN, otherPageHref: "/other", visit: VISIT }).model;
 
-const filled = (kind: SignKind, params: Params = PARAMS): Model => ({
-  ...pageOf(kind, params),
+const filled = (kind: SignKind, purpose: SignInPurpose = ORDINARY): Model => ({
+  ...pageOf(kind, purpose),
   email: "user@example.com",
   name: "山田 太郎",
 });
@@ -55,8 +57,7 @@ describe("Magic Link の送信", () => {
       ),
       Command.resolve(SendMagicLink, Message.SucceededSendMagicLink({ visit: VISIT })),
       model((next) => {
-        expect(next.form).toEqual({ _tag: "SentMagicLink" });
-        expect(next.magicLink._tag).toBe("Idle");
+        expect(next.attempt).toEqual({ _tag: "MagicLinkSent" });
       }),
     );
   });
@@ -65,7 +66,10 @@ describe("Magic Link の送信", () => {
     story(
       update,
       given(
-        filled("Reauthenticate", { ...PARAMS, sign_up_url: "https://app.taimei-code.com/welcome" }),
+        filled("Reauthenticate", {
+          ...ORDINARY,
+          sign_up_url: "https://app.taimei-code.com/welcome",
+        }),
       ),
       message(Message.SubmittedMagicLinkForm()),
       Command.expectExact(
@@ -83,7 +87,7 @@ describe("Magic Link の送信", () => {
   test("新規登録画面は名前を付け、sign_up_url を callback にする", () => {
     story(
       update,
-      given(filled("SignUp", { ...PARAMS, sign_up_url: "https://app.taimei-code.com/welcome" })),
+      given(filled("SignUp", { ...ORDINARY, sign_up_url: "https://app.taimei-code.com/welcome" })),
       message(Message.SubmittedMagicLinkForm()),
       Command.expectExact(
         SendMagicLink({
@@ -100,14 +104,20 @@ describe("Magic Link の送信", () => {
   test("招待の token があれば、callback は招待の受諾の URL になる", () => {
     story(
       update,
-      given(filled("SignIn", { ...PARAMS, invitation_token: "token-1" })),
+      given(
+        filled("SignIn", {
+          type: "AcceptingInvitation",
+          target: TARGET,
+          invitation_token: "token-1",
+        }),
+      ),
       message(Message.SubmittedMagicLinkForm()),
       Command.expectExact(
         SendMagicLink({
           visit: VISIT,
           email: "user@example.com",
           maybeName: Option.none(),
-          callbackUrl: `${ORIGIN}/auth/signup/accept-invitation?invitation_token=token-1`,
+          callbackUrl: `${ORIGIN}/auth/signup/accept-invitation?invitation_token=token-1&service_name=taimei&redirect_url=${encodeURIComponent(TARGET.redirect_url)}`,
         }),
       ),
       Command.resolve(SendMagicLink, Message.SucceededSendMagicLink({ visit: VISIT })),
@@ -140,7 +150,7 @@ describe("Magic Link の送信", () => {
   test("送信中の二重の送信は、Magic Link も GitHub ももう一度は送らない", () => {
     story(
       update,
-      given({ ...filled("SignIn"), magicLink: { _tag: "Submitting" } }),
+      given({ ...filled("SignIn"), attempt: { _tag: "Submitting", route: "MagicLink" } }),
       message(Message.SubmittedMagicLinkForm()),
       Command.expectNone(),
       message(Message.ClickedGitHubSignIn()),
@@ -155,8 +165,7 @@ describe("Magic Link の送信", () => {
       message(Message.SubmittedMagicLinkForm()),
       Command.resolve(SendMagicLink, Message.SucceededSendMagicLink({ visit: VISIT - 1 })),
       model((next) => {
-        expect(next.form._tag).toBe("Editing");
-        expect(next.magicLink._tag).toBe("Submitting");
+        expect(next.attempt).toEqual({ _tag: "Submitting", route: "MagicLink" });
       }),
     );
   });
@@ -171,7 +180,7 @@ describe("Magic Link の送信", () => {
         Message.FailedSendMagicLink({ visit: VISIT, message: "送れませんでした" }),
       ),
       model((next) => {
-        expect(next.magicLink).toEqual({ _tag: "Rejected", message: "送れませんでした" });
+        expect(next.attempt).toEqual({ _tag: "Rejected", message: "送れませんでした" });
       }),
       message(Message.SubmittedMagicLinkForm()),
       Command.expectExact(SendMagicLink),
@@ -184,7 +193,7 @@ describe("GitHub での認証", () => {
   test("GitHub を始めると Magic Link の失敗の文言を消し、失敗すると GitHub の文言を出す", () => {
     story(
       update,
-      given({ ...filled("SignIn"), magicLink: { _tag: "Rejected", message: "前の失敗" } }),
+      given({ ...filled("SignIn"), attempt: { _tag: "Rejected", message: "前の失敗" } }),
       message(Message.ClickedGitHubSignIn()),
       Command.expectExact(
         StartGitHubSignIn({
@@ -194,15 +203,17 @@ describe("GitHub での認証", () => {
         }),
       ),
       model((next) => {
-        expect(next.magicLink._tag).toBe("Idle");
-        expect(next.gitHub._tag).toBe("Submitting");
+        expect(next.attempt).toEqual({ _tag: "Submitting", route: "GitHub" });
       }),
       Command.resolve(
         StartGitHubSignIn,
         Message.FailedStartGitHubSignIn({ visit: VISIT, message: "GitHub ログインに失敗しました" }),
       ),
       model((next) => {
-        expect(next.gitHub).toEqual({ _tag: "Rejected", message: "GitHub ログインに失敗しました" });
+        expect(next.attempt).toEqual({
+          _tag: "Rejected",
+          message: "GitHub ログインに失敗しました",
+        });
       }),
     );
   });
@@ -237,15 +248,15 @@ describe("GitHub での認証", () => {
       ),
       Command.resolve(StartGitHubSignIn, Message.SucceededStartGitHubSignIn()),
       model((next) => {
-        expect(next.gitHub._tag).toBe("Submitting");
+        expect(next.attempt).toEqual({ _tag: "Submitting", route: "GitHub" });
       }),
     );
   });
 });
 
-const commandNamesOf = (kind: SignKind, params: Params = PARAMS) =>
+const commandNamesOf = (kind: SignKind, purpose: SignInPurpose = ORDINARY) =>
   (
-    init({ kind, params, origin: ORIGIN, otherPageHref: "/other", visit: VISIT }).commands ?? []
+    init({ kind, purpose, origin: ORIGIN, otherPageHref: "/other", visit: VISIT }).commands ?? []
   ).map((command) => command.name);
 
 const withPasskeyEntry = (kind: SignKind = "SignIn"): Model =>
@@ -262,9 +273,13 @@ describe("パスキーのログインの入口", () => {
 
   test("新規登録画面と招待の token を受けたログイン画面は、パスキーの入口を問い合わせない", () => {
     expect(commandNamesOf("SignUp")).not.toContain(LoadPasskeyEntry.name);
-    expect(commandNamesOf("SignIn", { ...PARAMS, invitation_token: "token-1" })).not.toContain(
-      LoadPasskeyEntry.name,
-    );
+    expect(
+      commandNamesOf("SignIn", {
+        type: "AcceptingInvitation",
+        target: TARGET,
+        invitation_token: "token-1",
+      }),
+    ).not.toContain(LoadPasskeyEntry.name);
   });
 
   test("問い合わせの答えが偽なら、入口を出さない", () => {
@@ -307,7 +322,7 @@ describe("パスキーでのログイン", () => {
         }),
       ),
       model((next) => {
-        expect(next.passkey).toEqual({ _tag: "Shown", submission: { _tag: "Submitting" } });
+        expect(next.attempt).toEqual({ _tag: "Submitting", route: "Passkey" });
       }),
       expectOutMessage(
         OutMessage.SignedInWithPasskey({ redirectUrl: "https://app.taimei-code.com/next" }),
@@ -341,7 +356,7 @@ describe("パスキーでのログイン", () => {
         Message.CompletedSignInWithPasskey({ visit: VISIT, result: PasskeySignIn.Cancelled() }),
       ),
       model((next) => {
-        expect(next.passkey).toEqual({ _tag: "Shown", submission: { _tag: "Idle" } });
+        expect(next.attempt).toEqual({ _tag: "Idle" });
       }),
       expectNoOutMessage(),
       message(Message.ClickedPasskeySignIn()),
@@ -350,16 +365,12 @@ describe("パスキーでのログイン", () => {
         Message.CompletedSignInWithPasskey({ visit: VISIT, result: PasskeySignIn.Failed() }),
       ),
       model((next) => {
-        expect(next.passkey).toEqual({
-          _tag: "Shown",
-          submission: { _tag: "Rejected", message: PASSKEY_SIGN_IN_FAILED_MESSAGE },
-        });
+        expect(next.attempt).toEqual({ _tag: "Rejected", message: PASSKEY_SIGN_IN_FAILED_MESSAGE });
       }),
       message(Message.SubmittedMagicLinkForm()),
       Command.resolve(SendMagicLink, Message.SucceededSendMagicLink({ visit: VISIT })),
       model((next) => {
-        expect(next.passkey).toEqual({ _tag: "Shown", submission: { _tag: "Idle" } });
-        expect(next.form._tag).toBe("SentMagicLink");
+        expect(next.attempt).toEqual({ _tag: "MagicLinkSent" });
       }),
     );
   });
@@ -375,7 +386,7 @@ describe("パスキーでのログイン", () => {
           Message.CompletedSignInWithPasskey({ visit: VISIT - 1, result }),
         ),
         model((next) => {
-          expect(next.passkey).toEqual({ _tag: "Shown", submission: { _tag: "Submitting" } });
+          expect(next.attempt).toEqual({ _tag: "Submitting", route: "Passkey" });
         }),
         expectNoOutMessage(),
       );
@@ -405,5 +416,204 @@ describe("パスキーでのログイン", () => {
       message(Message.ClickedPasskeySignIn()),
       Command.expectNone(),
     );
+  });
+});
+
+const SIGNED_IN = PasskeySignIn.SignedIn({ redirectUrl: "https://app.taimei-code.com/next" });
+
+const readyPage = (): Model => ({ ...withPasskeyEntry(), email: "user@example.com" });
+
+const STARTS = {
+  magicLink: Message.SubmittedMagicLinkForm(),
+  gitHub: Message.ClickedGitHubSignIn(),
+  passkey: Message.ClickedPasskeySignIn(),
+};
+
+const submittingOn = (start: Message): Model => update(readyPage(), start).model;
+
+describe("送信の排他", () => {
+  test("Magic Link の送信中は、Magic Link も GitHub もパスキーも、始めない", () => {
+    const sending = submittingOn(STARTS.magicLink);
+    for (const start of Object.values(STARTS)) {
+      story(
+        update,
+        given(sending),
+        message(start),
+        Command.expectNone(),
+        model((next) => {
+          expect(next).toEqual(sending);
+        }),
+      );
+    }
+  });
+
+  test("GitHub の送信中は、Magic Link も GitHub もパスキーも、始めない", () => {
+    const sending = submittingOn(STARTS.gitHub);
+    for (const start of Object.values(STARTS)) {
+      story(
+        update,
+        given(sending),
+        message(start),
+        Command.expectNone(),
+        model((next) => {
+          expect(next).toEqual(sending);
+        }),
+      );
+    }
+  });
+
+  test("パスキーの送信中は、Magic Link も GitHub もパスキーも、始めない", () => {
+    const sending = submittingOn(STARTS.passkey);
+    for (const start of Object.values(STARTS)) {
+      story(
+        update,
+        given(sending),
+        message(start),
+        Command.expectNone(),
+        model((next) => {
+          expect(next).toEqual(sending);
+        }),
+      );
+    }
+  });
+});
+
+describe("パスキーの入口が出ていない画面", () => {
+  test("入口を出す答えが来る前と、偽の答えの後は、押す操作が届いても、始めず画面を変えない", () => {
+    const unanswered = { ...pageOf("SignIn"), email: "user@example.com" };
+    const declined = update(
+      unanswered,
+      Message.CompletedLoadPasskeyEntry({ visit: VISIT, isShown: false }),
+    ).model;
+    for (const page of [unanswered, declined]) {
+      story(
+        update,
+        given(page),
+        message(Message.ClickedPasskeySignIn()),
+        Command.expectNone(),
+        model((next) => {
+          expect(next).toEqual(page);
+        }),
+      );
+    }
+  });
+});
+
+describe("古い画面の結果", () => {
+  test("Magic Link の送信中に届いた古い画面の成功と失敗は、今の画面を変えない", () => {
+    const sending = submittingOn(STARTS.magicLink);
+    for (const stale of [
+      Message.SucceededSendMagicLink({ visit: VISIT - 1 }),
+      Message.FailedSendMagicLink({ visit: VISIT - 1, message: "古い失敗" }),
+    ]) {
+      story(
+        update,
+        given(sending),
+        message(stale),
+        model((next) => {
+          expect(next).toEqual(sending);
+        }),
+      );
+    }
+  });
+
+  test("GitHub の送信中に届いた古い画面の失敗は、今の画面を変えない", () => {
+    const sending = submittingOn(STARTS.gitHub);
+    story(
+      update,
+      given(sending),
+      message(Message.FailedStartGitHubSignIn({ visit: VISIT - 1, message: "古い失敗" })),
+      model((next) => {
+        expect(next).toEqual(sending);
+      }),
+    );
+  });
+
+  test("パスキーの送信中に届いた古い画面の取り消しと失敗は、今の画面を変えない", () => {
+    const sending = submittingOn(STARTS.passkey);
+    for (const result of [PasskeySignIn.Cancelled(), PasskeySignIn.Failed()]) {
+      story(
+        update,
+        given(sending),
+        message(Message.CompletedSignInWithPasskey({ visit: VISIT - 1, result })),
+        model((next) => {
+          expect(next).toEqual(sending);
+        }),
+        expectNoOutMessage(),
+      );
+    }
+  });
+
+  test("パスキーの成功は、古い画面でも、どの経路が送信中でも、遷移先を application に渡して送信中のまま残る", () => {
+    for (const start of Object.values(STARTS)) {
+      const sending = submittingOn(start);
+      for (const visit of [VISIT, VISIT - 1]) {
+        story(
+          update,
+          given(sending),
+          message(Message.CompletedSignInWithPasskey({ visit, result: SIGNED_IN })),
+          model((next) => {
+            expect(next).toEqual(sending);
+          }),
+          expectOutMessage(
+            OutMessage.SignedInWithPasskey({ redirectUrl: "https://app.taimei-code.com/next" }),
+          ),
+        );
+      }
+    }
+  });
+});
+
+describe("送信の結果の受け方", () => {
+  test("Magic Link の送信中に別の経路の結果が届いても、動いていない画面に結果が届いても、状態を変えない", () => {
+    const sendingMagicLink = submittingOn(STARTS.magicLink);
+    const idle = readyPage();
+    const results = [
+      Message.FailedStartGitHubSignIn({ visit: VISIT, message: "GitHub の失敗" }),
+      Message.CompletedSignInWithPasskey({ visit: VISIT, result: PasskeySignIn.Failed() }),
+      Message.CompletedSignInWithPasskey({ visit: VISIT, result: PasskeySignIn.Cancelled() }),
+    ];
+    for (const result of results) {
+      story(
+        update,
+        given(sendingMagicLink),
+        message(result),
+        model((next) => {
+          expect(next).toEqual(sendingMagicLink);
+        }),
+      );
+    }
+    for (const result of [
+      ...results,
+      Message.SucceededSendMagicLink({ visit: VISIT }),
+      Message.FailedSendMagicLink({ visit: VISIT, message: "Magic Link の失敗" }),
+    ]) {
+      story(
+        update,
+        given(idle),
+        message(result),
+        model((next) => {
+          expect(next).toEqual(idle);
+        }),
+      );
+    }
+  });
+
+  test("Magic Link を送り終えた画面に開始の操作が届いても、Command を返さず、状態を変えない", () => {
+    const sent = update(
+      submittingOn(STARTS.magicLink),
+      Message.SucceededSendMagicLink({ visit: VISIT }),
+    ).model;
+    for (const start of Object.values(STARTS)) {
+      story(
+        update,
+        given(sent),
+        message(start),
+        Command.expectNone(),
+        model((next) => {
+          expect(next).toEqual(sent);
+        }),
+      );
+    }
   });
 });

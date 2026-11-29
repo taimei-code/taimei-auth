@@ -1,12 +1,17 @@
 import { Effect, Option, pipe, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import { Route } from "foldkit";
-import { defineRouteUnion, literal, slash, Transition } from "foldkit/route";
+import { defineRouteUnion, literal, slash } from "foldkit/route";
 
 import { AcceptInvitationSearch } from "@core/invitation/accept-path";
-import { ReauthenticationSearch, SignInParams } from "@core/sign-in-params";
+import {
+  ReauthenticationSearch,
+  RedirectTarget,
+  SignInParams,
+  SignInPurpose,
+  SignInSearch,
+} from "@core/sign-in-params";
 
 import { ErrorPageReason } from "../../auth/auth-error-reason";
-import * as SignInOrSignUp from "../../auth/pages/SignInOrSignUp";
 import { redirectUrlAfterAccept } from "../../invitation/redirect-target";
 
 const acceptInvitationFields = {
@@ -15,9 +20,9 @@ const acceptInvitationFields = {
 };
 
 export const AuthRoute = defineRouteUnion({
-  SignIn: SignInOrSignUp.Params.fields,
-  SignUp: SignInOrSignUp.Params.fields,
-  SignUpCompany: SignInOrSignUp.Params.fields,
+  SignIn: { purpose: SignInPurpose },
+  SignUp: { purpose: SignInPurpose },
+  SignUpCompany: RedirectTarget.fields,
   Reauthenticate: { redirect_url: Schema.String },
   AcceptInvitation: acceptInvitationFields,
   RejectedSignInParams: {},
@@ -27,7 +32,7 @@ export const AuthRoute = defineRouteUnion({
 });
 export type AuthRoute = typeof AuthRoute.Type;
 
-const COMPANY_SIGNUP_FALLBACK: SignInOrSignUp.Params = {
+const COMPANY_SIGNUP_FALLBACK: RedirectTarget = {
   service_name: "accounts",
   redirect_url: "/account",
 };
@@ -36,11 +41,14 @@ const decodeSignInParams = Schema.decodeUnknownOption(SignInParams);
 
 const companySignUpSearch = Schema.Record(Schema.String, Schema.String).pipe(
   Schema.decodeTo(
-    SignInOrSignUp.Params,
+    Schema.Struct(RedirectTarget.fields),
     SchemaTransformation.transform({
       decode: (search) =>
-        Option.getOrElse(decodeSignInParams(search), () => COMPANY_SIGNUP_FALLBACK),
-      encode: (params) => ({ ...params }),
+        Option.match(decodeSignInParams(search), {
+          onNone: () => COMPANY_SIGNUP_FALLBACK,
+          onSome: ({ service_name, redirect_url }) => ({ service_name, redirect_url }),
+        }),
+      encode: (target) => ({ ...target }),
     }),
   ),
 );
@@ -63,7 +71,7 @@ const acceptInvitationSearch = AcceptInvitationSearch.pipe(
 
 export const signInRouter = pipe(
   literal("auth"),
-  Route.query(SignInParams),
+  Route.query(SignInSearch),
   Route.mapTo(AuthRoute.SignIn),
 );
 
@@ -72,7 +80,7 @@ const signInRejectedRouter = pipe(literal("auth"), Route.mapTo(AuthRoute.Rejecte
 export const signUpRouter = pipe(
   literal("auth"),
   slash(literal("signup")),
-  Route.query(SignInParams),
+  Route.query(SignInSearch),
   Route.mapTo(AuthRoute.SignUp),
 );
 
@@ -143,8 +151,3 @@ export const urlToAuthRoute = Route.parseUrlWithFallback(
   ),
   AuthRoute.NotFound,
 );
-
-export const enteredAuthRoute = (
-  maybePreviousRoute: Option.Option<AuthRoute>,
-  nextRoute: AuthRoute,
-): Option.Option<AuthRoute> => Transition.enteredAny({ maybePreviousRoute, nextRoute });

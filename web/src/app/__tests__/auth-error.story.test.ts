@@ -20,19 +20,19 @@ describe("エラー画面の application は URL の理由を route に読む", 
     ["invalid_redirect_url", Option.some("invalid_redirect_url")],
     ["bogus", Option.none()],
   ])("reason=%s を開くと、その理由の route になる", (reason, maybeReason) => {
-    expect(modelAt(`https://auth.example.com/auth/error?reason=${reason}`).route).toEqual(
+    expect(modelAt(`https://auth.example.com/auth/error?reason=${reason}`).screen.route).toEqual(
       AuthRoute.Error({ reason: maybeReason }),
     );
   });
 
   test("末尾に / の付いたエラー画面も、同じ理由の route になる", () => {
-    expect(modelAt("https://auth.example.com/auth/error/?reason=signin_failed").route).toEqual(
-      AuthRoute.Error({ reason: Option.some("signin_failed") }),
-    );
+    expect(
+      modelAt("https://auth.example.com/auth/error/?reason=signin_failed").screen.route,
+    ).toEqual(AuthRoute.Error({ reason: Option.some("signin_failed") }));
   });
 
   test("理由の無いエラー画面は、理由なしの route になる", () => {
-    expect(modelAt("https://auth.example.com/auth/error").route).toEqual(
+    expect(modelAt("https://auth.example.com/auth/error").screen.route).toEqual(
       AuthRoute.Error({ reason: Option.none() }),
     );
   });
@@ -47,7 +47,9 @@ describe("エラー画面の application は URL の理由を route に読む", 
         }),
       ),
       model((next) => {
-        expect(next.route).toEqual(AuthRoute.Error({ reason: Option.some("signin_failed") }));
+        expect(next.screen.route).toEqual(
+          AuthRoute.Error({ reason: Option.some("signin_failed") }),
+        );
       }),
     );
   });
