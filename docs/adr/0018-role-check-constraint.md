@@ -35,5 +35,7 @@ Accepted (2026-09-11)。判断主体は maintainer。設計上の論点と採ら
   - (2026-10-11 追記) #264 で web は SPA の API の応答を契約 (ADR-0017「SPA の API 契約」) の Schema で decode するようになり、`getJson` は消えた。`role` は `RoleSchema` の 3 値で decode され、それ以外の値は client で decode の失敗になる
 - 同じ手法が `org_code` / `activation_status` / `invitation.status` の text 列に使える
   - (2026-10-13 追記) `company.org_code` にも同じ CHECK を置いた (migration `0013`)。SPA の契約が `company_org_code` を `ORG_CODES` の値だけで encode するので、DB に他の値が 1 行あると、その事業所の member 全員の一覧が 500 になるためである。本番の値は確認していないので、違反行があれば migration で deploy が止まる
+  - (2026-11-29 追記) `invitation` の `status` と時刻の 3 列 (`accepted_at`、`revoked_at`、`used_at`) の組にも CHECK を置いた (`invitation_status_timestamps_check`)。値域ではなく列の組の CHECK で、状態ごとにどの列を埋めるかの表を `db/enums.ts` に 1 つだけ置き、CHECK と、書き込む列の値を返す `invitationStatusColumns` の両方が、その表から導かれる。同じ形の CHECK は 1 つの事実を複数の列で持つほかの表にも使える。CHECK を足す migration はどの表でも merge の前に本番と staging の違反行を数える (手順は `docs/runbook/production.md` の「CHECK 制約を足す migration の前」)
+  - (2026-11-29 追記) `company` の `activation_status` と `deleted_at` の組にも CHECK を置いた (`company_activation_status_deleted_at_check`)。使える事業所は削除日時なし、削除済みの事業所は削除日時ありの 2 通りだけを通す。組は `db/active-company.ts` の `activeCompanyColumns` と `deletedCompanyColumns` で作る
 - prototype pollution 系のテスト (`"toString"` / `"constructor"`) は、引数が `Role` になり型で表現できなくなるため、`@ts-expect-error` の型レベルのテスト 1 件に置き換えた
 - `recordInvitationAcceptRejected` の `reason` は `string` のまま (db/ が src/ の型を import しない分担のため)。監視 query が `reason = 'unknown_invited_role'` を参照していても、値が来なくなるだけで query は壊れない

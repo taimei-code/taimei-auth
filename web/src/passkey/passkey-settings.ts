@@ -8,7 +8,7 @@ import { defineTaggedUnion } from "foldkit/schema";
 import { modifyFields } from "foldkit/struct";
 
 import {
-  isCurrentPageRequest,
+  forThisRequest,
   type PageRequest,
   PageRequestFields,
   firstPageRequest,
@@ -25,15 +25,13 @@ import { Submission, submissionWhile } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
 import {
-  Dialog,
-  type DialogContent,
-  type DialogMessage,
-  ReportingDialog,
-  dialogFooterView,
-  dialogView,
-  isDialogVisible,
-  reportingDialogFoldsOf,
-} from "../shared/ui/dialog-view";
+  ConfirmationDialog,
+  confirmationFoldsOf,
+  Nothing,
+  nothing,
+  submit,
+} from "../shared/ui/confirmation-dialog";
+import { Dialog, type DialogContent, dialogFooterView } from "../shared/ui/dialog-view";
 import { settingRowView } from "../shared/ui/setting-row-view";
 import { NoticeTone } from "../shared/ui/toast-view";
 import { passkeyFailureText } from "./passkey-failure-messages";
@@ -82,10 +80,9 @@ export const loadPasskeyList = (passkeyApi: PasskeyApi) =>
     }),
   );
 
-const Busy = defineTaggedUnion({
+const Registration = defineTaggedUnion({
   Idle: {},
   Registering: {},
-  Deleting: {},
 });
 
 export const OutMessage = defineMessageUnion({
@@ -98,9 +95,13 @@ export const OutMessage = defineMessageUnion({
 export type OutMessage = typeof OutMessage.Type;
 
 export const Model = Schema.Struct({
-  busy: Busy,
-  dialog: ReportingDialog.Model(OutMessage),
-  maybeDeletionTarget: Schema.Option(ListedPasskey),
+  registration: Registration,
+  confirmation: ConfirmationDialog.Model({
+    target: ListedPasskey,
+    draft: Nothing,
+    submitted: Nothing,
+    report: OutMessage,
+  }),
   ...PageRequestFields,
 });
 export type Model = typeof Model.Type;
@@ -177,67 +178,47 @@ export const DeletePasskey = Command.define("DeletePasskey", {
 const DIALOG_ID = "passkey-deletion-dialog";
 
 export const init = (visit: number): Model => ({
-  busy: Busy.Idle(),
-  dialog: ReportingDialog.init({ id: DIALOG_ID }),
-  maybeDeletionTarget: Option.none(),
+  registration: Registration.Idle(),
+  confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
   ...firstPageRequest(visit),
 });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 
-const isIdle = (model: Model) => Busy.guards.Idle(model.busy);
+const isRegistering = (model: Model) => Registration.guards.Registering(model.registration);
 
-const isRegistering = (model: Model) => Busy.guards.Registering(model.busy);
+export const isSubmitting = (model: Model) =>
+  isRegistering(model) || confirmationFolds.isSubmitting(model);
 
-const isDeleting = (model: Model) => Busy.guards.Deleting(model.busy);
+const backToIdle = (model: Model): Model =>
+  modifyFields(model, { registration: () => Registration.Idle() });
 
-const isBusy = (model: Model) => !isIdle(model);
-
-const backToIdle = (model: Model): Model => modifyFields(model, { busy: () => Busy.Idle() });
-
-const toDialogMessage = (message: DialogMessage) => Message.GotDialogMessage({ message });
-
-const dialogFolds = reportingDialogFoldsOf<OutMessage>()({
-  isClosingBlocked: isBusy,
-  toParentMessage: toDialogMessage,
-  whenClosed: (model) =>
-    modifyFields(isDeleting(model) ? backToIdle(model) : model, {
-      maybeDeletionTarget: () => Option.none(),
-    }),
-});
+const confirmationFolds = confirmationFoldsOf<Model>()<Message>(Message.GotDialogMessage);
 
 const whileIdle = (model: Model, next: () => UpdateReturn): UpdateReturn =>
-  isIdle(model) ? next() : { model };
+  isSubmitting(model) ? { model } : next();
 
 const startRegistration = (model: Model): UpdateReturn =>
   whileIdle(model, () => {
-    const requested = withNextPageRequest(modifyFields(model, { busy: () => Busy.Registering() }));
+    const requested = withNextPageRequest(
+      modifyFields(model, { registration: () => Registration.Registering() }),
+    );
     return { model: requested, commands: [RegisterPasskey(pageRequestOf(requested))] };
   });
 
-const maybeOpenDeletionTarget = (model: Model): Option.Option<ListedPasskey> =>
-  Option.filter(model.maybeDeletionTarget, () => model.dialog.isOpen);
-
 const openDeletion = (model: Model, passkey: ListedPasskey): UpdateReturn =>
-  whileIdle(model, () => {
-    const opened = dialogFolds.open(model);
-    return {
-      ...opened,
-      model: modifyFields(opened.model, { maybeDeletionTarget: () => Option.some(passkey) }),
-    };
-  });
+  whileIdle(model, () => confirmationFolds.open(model, { target: passkey, draft: nothing }));
 
 const confirmDeletion = (model: Model): UpdateReturn =>
   whileIdle(model, () =>
-    Option.match(maybeOpenDeletionTarget(model), {
-      onNone: () => ({ model }),
-      onSome: (passkey) => {
-        const requested = withNextPageRequest(modifyFields(model, { busy: () => Busy.Deleting() }));
-        return {
-          model: requested,
-          commands: [DeletePasskey({ ...pageRequestOf(requested), passkeyId: passkey.id })],
-        };
-      },
+    confirmationFolds.confirm(model, ({ target, draft }) => {
+      const requested = withNextPageRequest(model);
+      return submit({
+        model: requested,
+        draft,
+        submitted: nothing,
+        commands: [DeletePasskey({ ...pageRequestOf(requested), passkeyId: target.id })],
+      });
     }),
   );
 
@@ -246,12 +227,14 @@ const settleRegistration = (
   response: PageRequest,
   maybeOutMessage: Option.Option<OutMessage>,
 ): UpdateReturn =>
-  isCurrentPageRequest(model, response) && isRegistering(model)
-    ? Option.match(maybeOutMessage, {
-        onNone: () => ({ model: backToIdle(model) }),
-        onSome: (outMessage) => ({ model: backToIdle(model), outMessage }),
-      })
-    : { model };
+  forThisRequest(model, response, () =>
+    isRegistering(model)
+      ? Option.match(maybeOutMessage, {
+          onNone: () => ({ model: backToIdle(model) }),
+          onSome: (outMessage) => ({ model: backToIdle(model), outMessage }),
+        })
+      : { model },
+  );
 
 const outMessageOfFailure = (failure: RegistrationFailure | DeletionFailure): OutMessage =>
   failure === "Unauthorized"
@@ -265,9 +248,7 @@ const closeDeletionThen = (
   response: PageRequest,
   outMessage: OutMessage,
 ): UpdateReturn =>
-  isCurrentPageRequest(model, response) && isDeleting(model)
-    ? dialogFolds.closeThen(model, outMessage)
-    : { model };
+  forThisRequest(model, response, () => confirmationFolds.closeThen(model, outMessage));
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
@@ -278,9 +259,9 @@ export const update = (model: Model, message: Message) =>
     FailedRegisterPasskey: ({ failure, ...response }) =>
       settleRegistration(model, response, Option.some(outMessageOfFailure(failure))),
     ClickedDelete: ({ passkey }) => openDeletion(model, passkey),
-    ClickedCancelDeletion: () => whileIdle(model, () => dialogFolds.close(model)),
+    ClickedCancelDeletion: () => confirmationFolds.cancel(model),
     ClickedConfirmDeletion: () => confirmDeletion(model),
-    GotDialogMessage: ({ message: dialogMessage }) => dialogFolds.fold(model, dialogMessage),
+    GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
     SucceededDeletePasskey: (response) => closeDeletionThen(model, response, OutMessage.Deleted()),
     FailedDeletePasskey: ({ failure, ...response }) =>
       closeDeletionThen(model, response, outMessageOfFailure(failure)),
@@ -322,7 +303,7 @@ const passkeyItemView = (model: Model, passkey: ListedPasskey, h: HtmlBuilder<Me
           type: "button",
           look: "ghostSmall",
           submission: Submission.Idle(),
-          isBlocked: isBusy(model),
+          isBlocked: isSubmitting(model),
           onClick: Message.ClickedDelete({ passkey }),
         },
         h,
@@ -369,7 +350,7 @@ const registerButtonView = (model: Model, limitReached: boolean, h: HtmlBuilder<
       type: "button",
       look: "outlineSmall",
       submission: submissionWhile(isRegistering(model)),
-      isBlocked: isDeleting(model) || limitReached,
+      isBlocked: confirmationFolds.isSubmitting(model) || limitReached,
       describedBy: limitReached ? LIMIT_NOTICE_ID : undefined,
       onClick: Message.ClickedRegister(),
     },
@@ -380,7 +361,7 @@ const deletionContent = (
   model: Model,
   maybePasskey: Option.Option<ListedPasskey>,
   h: HtmlBuilder<Message>,
-): DialogContent => ({
+): Omit<DialogContent, "isClosingBlocked"> => ({
   title: "パスキーの削除",
   description: Option.match(maybePasskey, {
     onNone: () => "",
@@ -396,7 +377,7 @@ const deletionContent = (
             type: "button",
             look: "outlineInline",
             submission: Submission.Idle(),
-            isBlocked: isBusy(model),
+            isBlocked: isSubmitting(model),
             onClick: Message.ClickedCancelDeletion(),
           },
           h,
@@ -406,7 +387,7 @@ const deletionContent = (
             label: "削除する",
             type: "button",
             look: "destructive",
-            submission: submissionWhile(isDeleting(model)),
+            submission: submissionWhile(confirmationFolds.isSubmitting(model)),
             isBlocked: false,
             onClick: Message.ClickedConfirmDeletion(),
           },
@@ -416,14 +397,16 @@ const deletionContent = (
       h,
     ),
   ],
-  isClosingBlocked: isBusy(model),
 });
 
 const deletionDialogView = (model: Model, h: HtmlBuilder<Message>): Html =>
-  dialogView(
-    model.dialog,
-    toDialogMessage,
-    deletionContent(model, model.maybeDeletionTarget, h),
+  confirmationFolds.view(
+    model,
+    deletionContent(
+      model,
+      Option.map(confirmationFolds.contextOf(model), ({ target }) => target),
+      h,
+    ),
     h,
   );
 
@@ -431,7 +414,7 @@ export const view = Submodel.defineView<Model, Message, Readonly<{ list: Passkey
   (model, { list }, h) =>
     PasskeyList.match(list, {
       Hidden: () =>
-        isDialogVisible(model.dialog)
+        confirmationFolds.isVisible(model)
           ? passkeyRowView([deletionDialogView(model, h)], [], h)
           : null,
       Failed: () =>

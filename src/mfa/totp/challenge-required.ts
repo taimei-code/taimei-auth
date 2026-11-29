@@ -1,8 +1,11 @@
-import { Effect } from "effect";
-import { isMfaEnabled } from "../policy";
+import { Effect, Match } from "effect";
 import { MfaTotpRepo } from "./ports";
 
 export const mfaChallengeRequired = Effect.fnUntraced(function* (userId: string) {
   const mfa = yield* MfaTotpRepo;
-  return isMfaEnabled(yield* mfa.readMfaVerification(userId));
+  return Match.valueTags(yield* mfa.readMfaVerification(userId), {
+    Unregistered: () => false,
+    Unverified: () => false,
+    Enabled: () => true,
+  });
 });

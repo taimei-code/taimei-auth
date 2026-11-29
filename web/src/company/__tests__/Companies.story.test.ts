@@ -204,22 +204,30 @@ describe("事業所の追加とオーナーの委譲", () => {
     );
   });
 
-  test("委譲の dialog を開き直した後に届いた古い一覧は描かない", () => {
-    const openedTwice = update(
-      update(signedIn(), Message.ClickedTransferOwnership({ membership: COMPANY })).model,
+  test("委譲の dialog を閉じて開き直した後に届いた古い一覧は描かない", () => {
+    const first = update(signedIn(), Message.ClickedTransferOwnership({ membership: COMPANY }));
+    const closing = update(
+      first.model,
+      Message.GotOwnershipTransferMessage({
+        message: OwnershipTransfer.Message.GotDialogMessage({
+          message: { _tag: "RequestedClose" },
+        }),
+      }),
+    ).model;
+    const reopened = update(
+      closing,
       Message.ClickedTransferOwnership({ membership: COMPANY }),
     ).model;
     const stale = update(
-      openedTwice,
+      reopened,
       Message.GotOwnershipTransferMessage({
         message: OwnershipTransfer.Message.SucceededLoadCandidates({
-          visit: VISIT,
-          requestNumber: 1,
+          ...pageRequestOf(first.model.ownershipTransfer),
           candidates: [{ userId: "user-old", label: "古い候補" }],
         }),
       }),
     ).model;
-    expect(stale.ownershipTransfer.candidates._tag).toBe("Loading");
+    expect(JSON.stringify(stale.ownershipTransfer)).toContain('"candidates":{"_tag":"Loading"}');
   });
 
   test("委譲の要求の番号が同じでも、page を離れる前の要求の一覧は描かない", () => {
@@ -237,7 +245,7 @@ describe("事業所の追加とオーナーの委譲", () => {
         }),
       }),
     ).model;
-    expect(stale.ownershipTransfer.candidates._tag).toBe("Loading");
+    expect(JSON.stringify(stale.ownershipTransfer)).toContain('"candidates":{"_tag":"Loading"}');
   });
 
   test("委譲の成功で離脱を止めた印を消し、委譲した相手の名前で知らせる", () => {
@@ -363,8 +371,12 @@ describe("処理中の dialog", () => {
       ).model,
       Message.GotAddCompanyMessage({ message: AddCompany.Message.SubmittedAddCompanyForm() }),
     ).model;
-    expect(update(submitting, close).model.addCompany.dialog).toEqual(submitting.addCompany.dialog);
-    expect(update(opened, close).model.addCompany.dialog).not.toEqual(opened.addCompany.dialog);
+    expect(update(submitting, close).model.addCompany.confirmation).toEqual(
+      submitting.addCompany.confirmation,
+    );
+    expect(update(opened, close).model.addCompany.confirmation).not.toEqual(
+      opened.addCompany.confirmation,
+    );
   });
 });
 
@@ -384,6 +396,50 @@ const soleOwner = (): Model =>
     }),
   ).model;
 
+describe("委譲の dialog を取り消した後", () => {
+  const CANDIDATE = { userId: "user-mate", label: "メイト" };
+
+  test("閉じる要求 (Esc と閉じるボタン) の後、閉じる animation の間に委譲を押しても、委譲を送らず状態を変えない", () => {
+    const closing = update(
+      update(soleOwner(), Message.ClickedTransferOwnership({ membership: COMPANY })).model,
+      transferMessage(
+        OwnershipTransfer.Message.GotDialogMessage({ message: { _tag: "RequestedClose" } }),
+      ),
+    ).model;
+    const transferred = update(
+      closing,
+      transferMessage(OwnershipTransfer.Message.ClickedTransfer({ candidate: CANDIDATE })),
+    );
+    expect(transferred.commands ?? []).toEqual([]);
+    expect(transferred.model).toEqual(closing);
+  });
+
+  test("閉じる animation の間に開き直した後に届いた、開く前の古い一覧は描かない", () => {
+    const first = update(soleOwner(), Message.ClickedTransferOwnership({ membership: COMPANY }));
+    const firstRequest = pageRequestOf(first.model.ownershipTransfer);
+    const closing = update(
+      first.model,
+      transferMessage(
+        OwnershipTransfer.Message.GotDialogMessage({ message: { _tag: "RequestedClose" } }),
+      ),
+    ).model;
+    const reopened = update(
+      closing,
+      Message.ClickedTransferOwnership({ membership: COMPANY }),
+    ).model;
+    const stale = update(
+      reopened,
+      transferMessage(
+        OwnershipTransfer.Message.SucceededLoadCandidates({
+          ...firstRequest,
+          candidates: [{ userId: "user-old", label: "古い候補" }],
+        }),
+      ),
+    ).model;
+    expect(JSON.stringify(stale)).not.toContain("古い候補");
+  });
+});
+
 describe("追加と委譲の失敗", () => {
   test("事業所の作成が想定外の失敗をすると、dialog の中に作成の失敗の文言を出す", () => {
     story(
@@ -402,10 +458,7 @@ describe("追加と委譲の失敗", () => {
         }),
       ),
       model((next) => {
-        expect(next.addCompany.submission).toEqual({
-          _tag: "Rejected",
-          message: "事業所の作成に失敗しました。",
-        });
+        expect(JSON.stringify(next.addCompany)).toContain("事業所の作成に失敗しました。");
       }),
       expectNoOutMessage(),
     );
@@ -426,7 +479,7 @@ describe("追加と委譲の失敗", () => {
         }),
       ),
       model((next) => {
-        expect(next.ownershipTransfer.candidates._tag).toBe("Loaded");
+        expect(JSON.stringify(next.ownershipTransfer)).toContain('"candidates":{"_tag":"Loaded"');
       }),
       message(
         transferMessage(
@@ -444,7 +497,7 @@ describe("追加と委譲の失敗", () => {
         }),
       ),
       model((next) => {
-        expect(next.ownershipTransfer.transferring._tag).toBe("Failed");
+        expect(JSON.stringify(next.ownershipTransfer)).toContain('"hasTransferFailed":true');
         expect(next.maybeSoleOwnerCompanyId).toEqual(Option.some(COMPANY.companyId));
       }),
       expectNoOutMessage(),
@@ -466,7 +519,7 @@ describe("追加と委譲の失敗", () => {
         }),
       ),
       model((next) => {
-        expect(next.ownershipTransfer.candidates._tag).toBe("Failed");
+        expect(JSON.stringify(next.ownershipTransfer)).toContain('"candidates":{"_tag":"Failed"}');
       }),
     );
   });

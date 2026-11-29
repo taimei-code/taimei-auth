@@ -1,23 +1,28 @@
 import { describe, test } from "bun:test";
 import {
+  all,
   click,
   Command,
   expect,
+  expectAll,
   given,
+  inside,
   label,
   role,
   scene,
+  selector,
   submit,
   text,
   type,
 } from "foldkit/scene";
+
+import type { SignInPurpose } from "@core/sign-in-params";
 
 import { PASSKEY_SIGN_IN_FAILED_MESSAGE, PasskeySignIn } from "../../passkey/passkey-sign-in";
 import {
   FocusMagicLinkField,
   init,
   Message,
-  type Params,
   SendMagicLink,
   SignInWithPasskey,
   type SignKind,
@@ -26,15 +31,16 @@ import {
   view,
 } from "../pages/SignInOrSignUp";
 
-const PARAMS: Params = {
+const TARGET = {
   service_name: "accounts",
   redirect_url: "https://auth.taimei-code.com/account",
-};
+} as const;
+const ORDINARY: SignInPurpose = { type: "Ordinary", target: TARGET };
 
-const pageOf = (kind: SignKind, params: Params = PARAMS) =>
+const pageOf = (kind: SignKind, purpose: SignInPurpose = ORDINARY) =>
   init({
     kind,
-    params,
+    purpose,
     origin: "https://auth.taimei-code.com",
     otherPageHref: "/other",
     visit: 1,
@@ -103,7 +109,13 @@ describe("ログイン画面", () => {
   test("招待の token があると GitHub のボタンを出さない", () => {
     scene(
       { update, view },
-      given(pageOf("SignIn", { ...PARAMS, invitation_token: "token-1" })),
+      given(
+        pageOf("SignIn", {
+          type: "AcceptingInvitation",
+          target: TARGET,
+          invitation_token: "token-1",
+        }),
+      ),
       expect(role("button", { name: "GitHub でログイン" })).toBeAbsent(),
       expect(
         text("招待を受諾するには、招待されたメールアドレスで Magic Link をご利用ください。"),
@@ -246,6 +258,184 @@ describe("パスキーでログイン", () => {
       ),
       expect(role("alert")).toBeAbsent(),
       expect(role("button", { name: "パスキーでログイン" })).toBeEnabled(),
+    );
+  });
+});
+
+const readyPage = () => ({ ...withPasskeyEntry(), email: "user@example.com" });
+
+const MAGIC_LINK_FAILED = "Magic Link の送信に失敗しました";
+const GITHUB_FAILED = "GitHub ログインに失敗しました";
+
+const BUTTON_NAMES = {
+  magicLink: "Magic Link を送信",
+  gitHub: "GitHub でログイン",
+  passkey: "パスキーでログイン",
+} as const;
+
+const ROUTE_LABELS = { magicLink: "Magic Link", gitHub: "GitHub", passkey: "パスキー" } as const;
+
+type RouteKey = keyof typeof BUTTON_NAMES;
+
+const ROUTE_KEYS = ["magicLink", "gitHub", "passkey"] as const satisfies ReadonlyArray<RouteKey>;
+
+const startOf = {
+  magicLink: submit(role("form")),
+  gitHub: click(role("button", { name: BUTTON_NAMES.gitHub })),
+  passkey: click(role("button", { name: BUTTON_NAMES.passkey })),
+};
+
+const failureOf = {
+  magicLink: Command.resolve(
+    SendMagicLink,
+    Message.FailedSendMagicLink({ visit: 1, message: MAGIC_LINK_FAILED }),
+  ),
+  gitHub: Command.resolve(
+    StartGitHubSignIn,
+    Message.FailedStartGitHubSignIn({ visit: 1, message: GITHUB_FAILED }),
+  ),
+  passkey: Command.resolve(
+    SignInWithPasskey,
+    Message.CompletedSignInWithPasskey({ visit: 1, result: PasskeySignIn.Failed() }),
+  ),
+};
+
+const FAILED_MESSAGE_OF = {
+  magicLink: MAGIC_LINK_FAILED,
+  gitHub: GITHUB_FAILED,
+  passkey: PASSKEY_SIGN_IN_FAILED_MESSAGE,
+} as const;
+
+const spinnerOn = (route: RouteKey) =>
+  inside(
+    role("button", { name: BUTTON_NAMES[route] }),
+    expect(selector("svg.animate-spin")).toExist(),
+  );
+
+const noSpinnerOn = (route: RouteKey) =>
+  inside(
+    role("button", { name: BUTTON_NAMES[route] }),
+    expect(selector("svg.animate-spin")).toBeAbsent(),
+  );
+
+describe("送信中の表示", () => {
+  for (const route of ROUTE_KEYS) {
+    test(`${ROUTE_LABELS[route]} の送信中は、そのボタンだけが送信中の表示になり、ほかの 2 つのボタンと入力欄が止まる`, () => {
+      const others = ROUTE_KEYS.filter((other) => other !== route);
+      scene(
+        { update, view },
+        given(readyPage()),
+        startOf[route],
+        spinnerOn(route),
+        expect(role("button", { name: BUTTON_NAMES[route] })).toBeDisabled(),
+        ...others.flatMap((other) => [
+          noSpinnerOn(other),
+          expect(role("button", { name: BUTTON_NAMES[other] })).toBeDisabled(),
+        ]),
+        expect(label("メールアドレス")).toBeDisabled(),
+        failureOf[route],
+      );
+    });
+  }
+
+  test("どの経路も動いていない間は、3 つのボタンも入力欄も押せる", () => {
+    scene(
+      { update, view },
+      given(readyPage()),
+      ...ROUTE_KEYS.flatMap((route) => [
+        noSpinnerOn(route),
+        expect(role("button", { name: BUTTON_NAMES[route] })).toBeEnabled(),
+      ]),
+      expect(label("メールアドレス")).toBeEnabled(),
+    );
+  });
+
+  test("Magic Link を送り終えたら、入力欄と GitHub とパスキーのボタンを出さず、送信済みの文を出す", () => {
+    scene(
+      { update, view },
+      given(readyPage()),
+      startOf.magicLink,
+      Command.resolve(SendMagicLink, Message.SucceededSendMagicLink({ visit: 1 })),
+      expect(text("user@example.com")).toExist(),
+      expect(label("メールアドレス")).toBeAbsent(),
+      expect(role("button", { name: BUTTON_NAMES.magicLink })).toBeAbsent(),
+      expect(role("button", { name: BUTTON_NAMES.gitHub })).toBeAbsent(),
+      expect(role("button", { name: BUTTON_NAMES.passkey })).toBeAbsent(),
+    );
+  });
+});
+
+describe("失敗の文言", () => {
+  for (const route of ROUTE_KEYS) {
+    test(`${ROUTE_LABELS[route]} が失敗すると、その経路の文言だけを alert に 1 つ出し、3 つのボタンはまた押せる`, () => {
+      const otherMessages = ROUTE_KEYS.filter((other) => other !== route).map(
+        (other) => FAILED_MESSAGE_OF[other],
+      );
+      scene(
+        { update, view },
+        given(readyPage()),
+        startOf[route],
+        failureOf[route],
+        expectAll(all.role("alert")).toHaveCount(1),
+        expect(role("alert")).toHaveText(FAILED_MESSAGE_OF[route]),
+        ...otherMessages.map((otherMessage) => expect(text(otherMessage)).toBeAbsent()),
+        ...ROUTE_KEYS.map((other) =>
+          expect(role("button", { name: BUTTON_NAMES[other] })).toBeEnabled(),
+        ),
+      );
+    });
+
+    test(`${ROUTE_LABELS[route]} の失敗の後に、どの経路を始めても、前の文言は消え、次の経路が失敗するとその文言だけが出る`, () => {
+      for (const next of ROUTE_KEYS) {
+        scene(
+          { update, view },
+          given(readyPage()),
+          startOf[route],
+          failureOf[route],
+          startOf[next],
+          expect(role("alert")).toBeAbsent(),
+          failureOf[next],
+          expectAll(all.role("alert")).toHaveCount(1),
+          expect(role("alert")).toHaveText(FAILED_MESSAGE_OF[next]),
+        );
+      }
+    });
+
+    test(`${ROUTE_LABELS[route]} の失敗の後に、メールアドレスが空の Magic Link の送信が検証で止まっても、前の文言は残る`, () => {
+      scene(
+        { update, view },
+        given(readyPage()),
+        startOf[route],
+        failureOf[route],
+        type(label("メールアドレス"), ""),
+        submit(role("form")),
+        Command.resolve(FocusMagicLinkField, Message.CompletedFocusField()),
+        expect(text("メールアドレスを入力してください。")).toExist(),
+        expect(role("alert")).toHaveText(FAILED_MESSAGE_OF[route]),
+      );
+    });
+  }
+});
+
+describe("パスキーの入口の出し方", () => {
+  test("入口を出す答えが来ると、「パスキーでログイン」が出て押せる。偽の答えでは出ない", () => {
+    scene(
+      { update, view },
+      given(pageOf("SignIn")),
+      expect(role("button", { name: BUTTON_NAMES.passkey })).toBeAbsent(),
+    );
+    scene(
+      { update, view },
+      given(
+        update(pageOf("SignIn"), Message.CompletedLoadPasskeyEntry({ visit: 1, isShown: false }))
+          .model,
+      ),
+      expect(role("button", { name: BUTTON_NAMES.passkey })).toBeAbsent(),
+    );
+    scene(
+      { update, view },
+      given(withPasskeyEntry()),
+      expect(role("button", { name: BUTTON_NAMES.passkey })).toBeEnabled(),
     );
   });
 });

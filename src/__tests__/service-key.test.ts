@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
 import { ServiceKeyMisconfigured, ServiceKeyRejected } from "../failures";
-import { getValidServiceKeys, verifyServiceKey } from "../service-key";
+import { parseServiceKeys, type ServiceKeys, verifyServiceKey } from "../service-key";
 import { grepLines } from "./source-scan";
 
 const originalEnv = { ...process.env };
@@ -16,25 +16,36 @@ afterEach(() => {
   process.env = { ...originalEnv };
 });
 
-describe("getValidServiceKeys", () => {
-  test("active のみ set → active 1 個", () => {
-    process.env.AUTH_SERVICE_KEY = "active-key";
-    expect(getValidServiceKeys()).toEqual(["active-key"]);
-  });
+type ServiceKeysCase = [string, string | undefined, string | undefined, ServiceKeys];
 
-  test("active + previous 両方 set → 2 個", () => {
-    process.env.AUTH_SERVICE_KEY = "active-key";
-    process.env.AUTH_SERVICE_KEY_PREVIOUS = "previous-key";
-    expect(getValidServiceKeys()).toEqual(["active-key", "previous-key"]);
-  });
+const SERVICE_KEYS_CASES: ServiceKeysCase[] = [
+  ["active のみ", "active-key", undefined, { _tag: "ActiveOnly", active: "active-key" }],
+  [
+    "active + previous",
+    "active-key",
+    "previous-key",
+    { _tag: "Rotating", active: "active-key", previous: "previous-key" },
+  ],
+  ["previous のみ", undefined, "previous-key", { _tag: "PreviousOnly", previous: "previous-key" }],
+  ["両方 unset", undefined, undefined, { _tag: "Unset" }],
+  [
+    "active が空文字で previous が set",
+    "",
+    "previous-key",
+    { _tag: "PreviousOnly", previous: "previous-key" },
+  ],
+  [
+    "active が set で previous が空文字",
+    "active-key",
+    "",
+    { _tag: "ActiveOnly", active: "active-key" },
+  ],
+  ["両方空文字", "", "", { _tag: "Unset" }],
+];
 
-  test("previous のみ set → previous 1 個 (運用上想定外だが safe)", () => {
-    process.env.AUTH_SERVICE_KEY_PREVIOUS = "previous-key";
-    expect(getValidServiceKeys()).toEqual(["previous-key"]);
-  });
-
-  test("両方 unset → 空配列", () => {
-    expect(getValidServiceKeys()).toEqual([]);
+describe("parseServiceKeys", () => {
+  test.each(SERVICE_KEYS_CASES)("%s → 状態の表のとおり", (_, active, previous, expected) => {
+    expect(parseServiceKeys(active, previous)).toEqual(expected);
   });
 });
 
@@ -53,9 +64,9 @@ describe("verifyServiceKey", () => {
     expect(Effect.runSync(verifyServiceKey("previous-key"))).toBeUndefined();
   });
 
-  test("previous のみ → 通す (503 にしない)", () => {
+  test("previous のみ → ServiceKeyMisconfigured (503)、previous の key を示しても通さない", () => {
     process.env.AUTH_SERVICE_KEY_PREVIOUS = "previous-key";
-    expect(Effect.runSync(verifyServiceKey("previous-key"))).toBeUndefined();
+    expect(rejected("previous-key")).toBeInstanceOf(ServiceKeyMisconfigured);
   });
 
   test.each([

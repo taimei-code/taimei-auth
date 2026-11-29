@@ -3,6 +3,7 @@ import { Option } from "effect";
 import { given, message, model, story } from "foldkit/story";
 
 import { init, isRefreshing, Message, refresh, update } from "../current-company";
+import { currentOf, unselectedOf } from "./company-memberships";
 
 const COMPANY_A = {
   companyId: "company-a",
@@ -13,10 +14,7 @@ const COMPANY_A = {
 
 const COMPANY_B = { ...COMPANY_A, companyId: "company-b", companyName: "事業所B" } as const;
 
-const STATE = {
-  maybeCurrentCompanyId: Option.some(COMPANY_A.companyId),
-  memberships: [COMPANY_A, COMPANY_B],
-};
+const STATE = currentOf(COMPANY_A, [COMPANY_A, COMPANY_B]);
 
 describe("現在の事業所の切り替えの状態", () => {
   test("切り替えの送信中に別の操作の読み直しが届いても、切り替えの送信が返るまで切り替え中のままにする", () => {
@@ -38,7 +36,7 @@ describe("現在の事業所の切り替えの状態", () => {
   });
 });
 
-const STATE_ON_B = { ...STATE, maybeCurrentCompanyId: Option.some(COMPANY_B.companyId) };
+const STATE_ON_B = currentOf(COMPANY_B, [COMPANY_A, COMPANY_B]);
 
 const TEXTS = { maybeDoneText: Option.none(), actionText: "事業所情報を更新しました" };
 
@@ -119,5 +117,24 @@ describe("現在の事業所の読み直しの順序", () => {
         expect(next.state).toEqual(STATE_ON_B);
       }),
     );
+  });
+});
+
+describe("事業所の選択", () => {
+  test("所属に無い id の選択は切り替えを頼まない", () => {
+    for (const state of [STATE, unselectedOf([COMPANY_A, COMPANY_B])]) {
+      const next = update(init(state), Message.SelectedCompany({ companyId: "" }));
+      expect(next.commands).toBeUndefined();
+      expect(next.model.switching._tag).toBe("Idle");
+    }
+  });
+
+  test("現在の事業所が決まっていない所属では、所属のどの事業所の選択も切り替えを頼む", () => {
+    const next = update(
+      init(unselectedOf([COMPANY_A, COMPANY_B])),
+      Message.SelectedCompany({ companyId: COMPANY_A.companyId }),
+    );
+    expect(next.model.switching._tag).toBe("Switching");
+    expect(next.commands).toHaveLength(1);
   });
 });

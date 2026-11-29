@@ -17,6 +17,8 @@ import {
   peekLoginChallenge,
   readLoginChallengeState,
 } from "../../mfa/totp/login-challenge";
+import { parseMfaChallengeSwitch } from "../../mfa/kill-switch";
+import { parseMfaRegistrationState } from "../../mfa/policy";
 import { MfaTotpRepo } from "../../mfa/totp/ports";
 import { withWaitUntil } from "../../background";
 import { type AppRuntime, getRuntime } from "../../runtime";
@@ -24,10 +26,16 @@ import { TtlStore } from "../../ttl-store-service";
 import { SentryService } from "../../sentry";
 import { auditRowsFor, partial, dbTest, withSpy } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
-import { enforceChallenge, KILL_SWITCH_REPORT_INTERVAL_MS } from "../mfa-challenge";
+import {
+  type ChallengeRefusal,
+  decideWhenRuntimeUnavailable,
+  enforceChallenge,
+  KILL_SWITCH_REPORT_INTERVAL_MS,
+} from "../mfa-challenge";
 import { primaryAuth } from "../primary-auth";
 import type { PrimaryAuthRoute } from "../primary-auth-routes";
 import { testKvStore, testTtlStore } from "../../__tests__/test-ttl-store";
+import { nextKillSwitchReportWindow } from "../../__tests__/kill-switch-report-window";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { authApiWith } from "../../__tests__/test-layers";
 
@@ -55,10 +63,6 @@ const withKillSwitchOff = <A, E, R>(body: Effect.Effect<A, E, R>) =>
         else process.env.MFA_CHALLENGE_ENABLED = original;
       }),
   );
-let killSwitchReportEpochs = 0;
-const afterEveryEarlierKillSwitchReport = (): number =>
-  Date.now() + ++killSwitchReportEpochs * 3 * KILL_SWITCH_REPORT_INTERVAL_MS;
-
 const withClockAt = <A, E, R>(at: number, body: Effect.Effect<A, E, R>) =>
   withSpy(
     () => spyOn(Date, "now").mockReturnValue(at),
@@ -287,7 +291,7 @@ describe("チャレンジ強制プラグイン", () => {
             );
             expect(killSwitchWarnings()[0]?.context?.level).toBe("warning");
 
-            const afterInterval = afterEveryEarlierKillSwitchReport();
+            const afterInterval = nextKillSwitchReportWindow();
             yield* withClockAt(
               afterInterval,
               runOAuthCallbackHook({
@@ -466,13 +470,19 @@ describe("enforceChallenge (program 単体)", () => {
     sessionToken: "token-unit",
     route,
     location: CONSUMER_CALLBACK,
-    challengeEnabled: true,
+    killSwitch: parseMfaChallengeSwitch(undefined),
   });
-  const killSwitchOff = () => ({ ...inputWith(), challengeEnabled: false });
+  const killSwitchOff = () => ({ ...inputWith(), killSwitch: parseMfaChallengeSwitch("false") });
+  const killSwitchUnreadable = () => ({
+    ...inputWith(),
+    killSwitch: parseMfaChallengeSwitch("fasle"),
+  });
   const enrollment = (row: { verifiedAt: Date | null } | undefined) =>
     Layer.succeed(
       MfaTotpRepo,
-      partial<MfaTotpRepo["Service"]>({ readMfaVerification: () => Effect.succeed(row) }),
+      partial<MfaTotpRepo["Service"]>({
+        readMfaVerification: () => Effect.succeed(parseMfaRegistrationState(row)),
+      }),
     );
   const mfaEnabled = enrollment({ verifiedAt: new Date() });
   const failingRepo = Layer.succeed(
@@ -521,7 +531,7 @@ describe("enforceChallenge (program 単体)", () => {
       value: expect.stringMatching(/.+/),
     }),
   });
-  const challengeWithoutCookie = Exit.succeed({ _tag: "Challenge" as const, cookie: null });
+  const refused = (reason: ChallengeRefusal) => Exit.succeed({ _tag: "Refuse" as const, reason });
   const _programNeverFails: [Effect.Error<ReturnType<typeof enforceChallenge>>] extends [never]
     ? true
     : never = true;
@@ -564,7 +574,7 @@ describe("enforceChallenge (program 単体)", () => {
       }),
     ));
 
-  test("未知 provider は fail-closed: Challenge { null }、deleteSession 1 回、TTL store 0 回、Sentry warning 1 件", () =>
+  test("未知 provider は fail-closed: Refuse { UnmappedRoute }、deleteSession 1 回、TTL store 0 回、Sentry warning 1 件", () =>
     run(
       Effect.gen(function* () {
         const deleted: string[] = [];
@@ -572,7 +582,7 @@ describe("enforceChallenge (program 単体)", () => {
           inputWith(UNMAPPED_GITLAB),
           Layer.mergeAll(mfaEnabled, ttlStoreUntouched, authApiRecording(deleted)),
         );
-        expect(exit).toEqual(challengeWithoutCookie);
+        expect(exit).toEqual(refused("UnmappedRoute"));
         expect(deleted).toEqual(["token-unit"]);
         expectMfaChallengeException(1);
         expect(sentry.exceptions[0]?.[1]?.level).toBe("warning");
@@ -596,7 +606,7 @@ describe("enforceChallenge (program 単体)", () => {
       }),
     ));
 
-  test("チャレンジ発行失敗: Challenge { null } でも deleteSession は 1 回", () =>
+  test("チャレンジ発行失敗: Refuse { IssueFailed } でも deleteSession は 1 回", () =>
     run(
       Effect.gen(function* () {
         const deleted: string[] = [];
@@ -608,7 +618,7 @@ describe("enforceChallenge (program 単体)", () => {
             authApiRecording(deleted),
           ),
         );
-        expect(exit).toEqual(challengeWithoutCookie);
+        expect(exit).toEqual(refused("IssueFailed"));
         expect(deleted).toEqual(["token-unit"]);
         expectMfaChallengeException(1);
       }),
@@ -630,7 +640,7 @@ describe("enforceChallenge (program 単体)", () => {
       }),
     ));
 
-  test("Sentry backend の defect でも介入経路は Challenge で完走する", () =>
+  test("Sentry backend の defect でも介入経路は Refuse で完走する", () =>
     run(
       Effect.gen(function* () {
         const deleted: string[] = [];
@@ -643,7 +653,7 @@ describe("enforceChallenge (program 単体)", () => {
             dyingSentry("captureException"),
           ),
         );
-        expect(exit).toEqual(challengeWithoutCookie);
+        expect(exit).toEqual(refused("UnmappedRoute"));
         expect(deleted).toEqual(["token-unit"]);
       }),
     ));
@@ -665,7 +675,7 @@ describe("enforceChallenge (program 単体)", () => {
   test("Sentry backend の defect でも kill switch off は Pass (kill switch が無効化されない)", () =>
     run(
       Effect.gen(function* () {
-        const t0 = afterEveryEarlierKillSwitchReport();
+        const t0 = nextKillSwitchReportWindow();
         const exit = yield* withClockAt(
           t0,
           decide(
@@ -677,11 +687,39 @@ describe("enforceChallenge (program 単体)", () => {
       }),
     ));
 
+  test("読めない値の通報は、止めている時の通報とは別の間隔で鳴り、強制は続く", () =>
+    run(
+      Effect.gen(function* () {
+        const layer = Layer.mergeAll(enrollment({ verifiedAt: null }), untouched);
+        const t0 = nextKillSwitchReportWindow();
+
+        yield* withClockAt(t0, decide(killSwitchUnreadable(), layer));
+        expect(killSwitchWarnings().map(({ message }) => message)).toEqual([
+          "mfa: MFA_CHALLENGE_ENABLED is unreadable, so challenge enforcement stays on",
+        ]);
+
+        yield* withClockAt(t0, decide(killSwitchOff(), layer));
+        expect(killSwitchWarnings().map(({ message }) => message)).toEqual([
+          "mfa: MFA_CHALLENGE_ENABLED is unreadable, so challenge enforcement stays on",
+          "mfa: challenge enforcement disabled by kill switch",
+        ]);
+
+        const deleted: string[] = [];
+        const exit = yield* withClockAt(
+          t0,
+          decide(killSwitchUnreadable(), Layer.mergeAll(mfaEnabled, interventionSucceeds(deleted))),
+        );
+        expect(exit).toEqual(challengeWithCookie);
+        expect(deleted).toEqual(["token-unit"]);
+        expect(killSwitchWarnings().length).toBe(2);
+      }),
+    ));
+
   test("再通知の境界: 初回で鳴り、INTERVAL - 1 では鳴らず、ちょうど INTERVAL で鳴る", () =>
     run(
       Effect.gen(function* () {
         const layer = Layer.mergeAll(mfaEnabled, untouched);
-        const t0 = afterEveryEarlierKillSwitchReport();
+        const t0 = nextKillSwitchReportWindow();
         const at = (offset: number) =>
           withClockAt(t0 + offset, decide(killSwitchOff(), layer)).pipe(
             Effect.map(() => killSwitchWarnings().length),
@@ -696,4 +734,22 @@ describe("enforceChallenge (program 単体)", () => {
         expect(yield* at(KILL_SWITCH_REPORT_INTERVAL_MS)).toBe(2);
       }),
     ));
+});
+
+describe("decideWhenRuntimeUnavailable", () => {
+  test.each([
+    ["強制している", undefined],
+    ["読めない値で強制している", "fasle"],
+  ])("kill switch が%s時は RuntimeUnavailable の理由で拒否する", (_, raw) => {
+    expect(decideWhenRuntimeUnavailable(parseMfaChallengeSwitch(raw))).toEqual({
+      _tag: "Refuse",
+      reason: "RuntimeUnavailable",
+    });
+  });
+
+  test("kill switch が止めていれば通す", () => {
+    expect(decideWhenRuntimeUnavailable(parseMfaChallengeSwitch("false"))).toEqual({
+      _tag: "Pass",
+    });
+  });
 });

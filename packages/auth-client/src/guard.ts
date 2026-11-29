@@ -45,6 +45,9 @@ const asInternalSession = (data: SessionData): InternalSession => data as Intern
 
 const failure = (reason: Result): { ok: false; reason: Result } => ({ ok: false, reason });
 
+const roleOf = (role: ProtoRole | undefined): Role | undefined =>
+  role === undefined ? undefined : ROLE_BY_PROTO[role];
+
 const toSessionResult = ({
   user,
   session,
@@ -53,6 +56,8 @@ const toSessionResult = ({
   if (!user || !session) {
     return failure(Result.UNSPECIFIED);
   }
+  const companyId = session.companyId ?? user.defaultCompanyId;
+  const role = roleOf(currentRole);
   const internal: InternalSession = asInternalSession({
     user: {
       id: user.id,
@@ -68,8 +73,10 @@ const toSessionResult = ({
       expiresAt: session.expiresAt,
       kind: "user",
     },
-    companyId: session.companyId ?? user.defaultCompanyId,
-    role: currentRole === undefined ? undefined : ROLE_BY_PROTO[currentRole],
+    ...(user.defaultCompanyId !== undefined &&
+      role !== undefined && { currentCompany: { companyId: user.defaultCompanyId, role } }),
+    companyId,
+    role,
   });
   return { ok: true, data: internal };
 };

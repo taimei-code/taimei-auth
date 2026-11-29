@@ -49,4 +49,31 @@ describe("/rpc/* の service key middleware (応答 byte 不変、Sentry 0 件)"
     expect(res.status).toBe(404);
     expect(await res.text()).toBe('{"_tag":"NotFound"}');
   });
+
+  test.each([
+    ["新", "k"],
+    ["旧", "old"],
+  ])("新と旧の両方が設定済みなら、%s の key で next() が呼ばれ rpc router の 404", async (_, key) => {
+    process.env.AUTH_SERVICE_KEY = "k";
+    process.env.AUTH_SERVICE_KEY_PREVIOUS = "old";
+    const res = await request({ "X-Service-Key": key });
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe('{"_tag":"NotFound"}');
+  });
+
+  test("新と旧の両方が設定済みでも、どちらとも違う key は 401 JSON", async () => {
+    process.env.AUTH_SERVICE_KEY = "k";
+    process.env.AUTH_SERVICE_KEY_PREVIOUS = "old";
+    const res = await request({ "X-Service-Key": "wrong" });
+    expect(res.status).toBe(401);
+    expect(await res.text()).toBe('{"_tag":"ServiceKeyRejected"}');
+  });
+
+  test("新が未設定で旧だけが設定済みなら、旧の key を示しても 503 JSON", async () => {
+    process.env.AUTH_SERVICE_KEY_PREVIOUS = "old";
+    const res = await request({ "X-Service-Key": "old" });
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe('{"_tag":"ServiceKeyMisconfigured"}');
+    expect(res.headers.get("content-type")).toBe("application/json");
+  });
 });

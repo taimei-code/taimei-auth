@@ -8,7 +8,7 @@ import { Github, KeyRound, Mail } from "lucide";
 
 import { acceptInvitationPath } from "@core/invitation/accept-path";
 import { TAIMEI_SERVICES } from "@core/services";
-import { SignInParams } from "@core/sign-in-params";
+import { SignInPurpose } from "@core/sign-in-params";
 
 import {
   loadPasskeySignInEntry,
@@ -17,12 +17,7 @@ import {
   signInWithPasskey,
 } from "../../passkey/passkey-sign-in";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import {
-  maybeRejectedMessage,
-  Submission,
-  submissionWhile,
-  withoutRejection,
-} from "../../shared/submission";
+import { Submission, submissionWhile } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { maybeAlertTextView } from "../../shared/ui/alert-text-view";
 import { textLinkClassName } from "../../shared/ui/class-names";
@@ -43,34 +38,34 @@ import {
 } from "../canary-tokens";
 import { signInClient } from "../sign-in-client";
 
-export const Params = Schema.Struct(SignInParams.fields);
-export type Params = typeof Params.Type;
-
 export const SignKind = Schema.Literals(["SignIn", "SignUp", "Reauthenticate"]);
 export type SignKind = typeof SignKind.Type;
 
-const Form = defineTaggedUnion({
-  Editing: {},
-  SentMagicLink: {},
+const Route = Schema.Literals(["MagicLink", "GitHub", "Passkey"]);
+type Route = typeof Route.Type;
+
+const Attempt = defineTaggedUnion({
+  Idle: {},
+  Submitting: { route: Route },
+  Rejected: { message: Schema.String },
+  MagicLinkSent: {},
 });
+type Attempt = typeof Attempt.Type;
 
 const PasskeyEntry = defineTaggedUnion({
   Hidden: {},
-  Shown: { submission: Submission },
+  Shown: {},
 });
-type PasskeyEntry = typeof PasskeyEntry.Type;
 
 export const Model = Schema.Struct({
   kind: SignKind,
-  params: Params,
+  purpose: SignInPurpose,
   origin: Schema.String,
   otherPageHref: Schema.String,
   visit: Schema.Int,
   email: Schema.String,
   name: Schema.String,
-  form: Form,
-  magicLink: Submission,
-  gitHub: Submission,
+  attempt: Attempt,
   passkey: PasskeyEntry,
   showsRequiredErrors: Schema.Boolean,
 });
@@ -148,35 +143,34 @@ const TEXTS: Readonly<Record<SignKind, SignTexts>> = {
 
 const MAGIC_LINK_FAILED_MESSAGE = "Magic Link の送信に失敗しました";
 
-const callbackUrlOf = (model: Model): string =>
-  Option.match(Option.fromNullishOr(model.params.invitation_token), {
-    onNone: () =>
-      model.kind === "SignUp"
-        ? (model.params.sign_up_url ?? model.params.redirect_url)
-        : model.params.redirect_url,
-    onSome: (token) => `${model.origin}${acceptInvitationPath(token)}`,
-  });
+const callbackUrlOf = ({ kind, origin, purpose }: Model): string => {
+  switch (purpose.type) {
+    case "AcceptingInvitation":
+      return `${origin}${acceptInvitationPath({ invitation_token: purpose.invitation_token, target: purpose.target })}`;
+    case "Ordinary":
+      return kind === "SignUp"
+        ? (purpose.sign_up_url ?? purpose.target.redirect_url)
+        : purpose.target.redirect_url;
+  }
+};
 
-const maybePasskeySubmission = (model: Model): Option.Option<Submission> =>
-  PasskeyEntry.matchOrElse(
-    model.passkey,
-    { Shown: ({ submission }) => Option.some(submission) },
-    () => Option.none(),
+const attemptSubmission = (attempt: Attempt, route: Route): Submission =>
+  Attempt.matchOrElse(
+    attempt,
+    { Submitting: ({ route: running }) => submissionWhile(running === route) },
+    () => Submission.Idle(),
   );
 
-const isPasskeySubmitting = (model: Model): boolean =>
-  Option.exists(maybePasskeySubmission(model), Submission.guards.Submitting);
+const isBlockedFor = (attempt: Attempt, route: Route): boolean =>
+  Attempt.matchOrElse(
+    attempt,
+    { Submitting: ({ route: running }) => running !== route },
+    () => false,
+  );
 
-const isBusy = (model: Model): boolean =>
-  Submission.guards.Submitting(model.magicLink) ||
-  Submission.guards.Submitting(model.gitHub) ||
-  isPasskeySubmitting(model);
-
-const withoutPasskeyRejection = (entry: PasskeyEntry): PasskeyEntry =>
-  PasskeyEntry.matchOrElse(
-    entry,
-    { Shown: ({ submission }) => PasskeyEntry.Shown({ submission: withoutRejection(submission) }) },
-    () => entry,
+const maybeAttemptRejection = (attempt: Attempt): Option.Option<string> =>
+  Attempt.matchOrElse(attempt, { Rejected: ({ message }) => Option.some(message) }, () =>
+    Option.none(),
   );
 
 const NAME_FIELD = { id: "name", label: "お名前" } as const;
@@ -192,13 +186,6 @@ export const FocusMagicLinkField = Command.define("FocusMagicLinkField", {
   messages: [Message.CompletedFocusField],
   execute: ({ id }) => focusField(id).pipe(Effect.as(Message.CompletedFocusField())),
 });
-
-const maybeRejectedMessageOf = (model: Model): Option.Option<string> =>
-  Option.firstSomeOf([
-    maybeRejectedMessage(model.magicLink),
-    maybeRejectedMessage(model.gitHub),
-    Option.flatMap(maybePasskeySubmission(model), maybeRejectedMessage),
-  ]);
 
 const AddCanaryIcon = Command.define("AddCanaryIcon", {
   args: { tokenId: Schema.String },
@@ -297,13 +284,13 @@ const OFFERS_PASSKEY: Readonly<Record<SignKind, boolean>> = {
   Reauthenticate: true,
 };
 
-const offersPasskey = (kind: SignKind, params: Params): boolean =>
-  OFFERS_PASSKEY[kind] && params.invitation_token === undefined;
+const offersPasskey = (kind: SignKind, purpose: SignInPurpose): boolean =>
+  OFFERS_PASSKEY[kind] && purpose.type === "Ordinary";
 
 export const init = (
   start: Readonly<{
     kind: SignKind;
-    params: Params;
+    purpose: SignInPurpose;
     origin: string;
     otherPageHref: string;
     visit: number;
@@ -313,9 +300,7 @@ export const init = (
     ...start,
     email: "",
     name: "",
-    form: Form.Editing(),
-    magicLink: Submission.Idle(),
-    gitHub: Submission.Idle(),
+    attempt: Attempt.Idle(),
     passkey: PasskeyEntry.Hidden(),
     showsRequiredErrors: false,
   },
@@ -324,74 +309,84 @@ export const init = (
       onNone: () => [],
       onSome: (tokenId) => [AddCanaryIcon({ tokenId })],
     }),
-    ...(offersPasskey(start.kind, start.params) ? [LoadPasskeyEntry({ visit: start.visit })] : []),
+    ...(offersPasskey(start.kind, start.purpose) ? [LoadPasskeyEntry({ visit: start.visit })] : []),
   ],
+});
+
+const whenStartable = <R>(
+  model: Model,
+  next: () => Update.Return<Model, Message, R>,
+): Update.Return<Model, Message, R> =>
+  Attempt.matchOrElse(model.attempt, { Idle: next, Rejected: next }, () => ({ model }));
+
+const begin = <R>(
+  model: Model,
+  route: Route,
+  command: Update.Commands<Message, R>[number],
+): Update.Return<Model, Message, R> => ({
+  model: modifyFields(model, { attempt: () => Attempt.Submitting({ route }) }),
+  commands: [command],
 });
 
 const submitMagicLink = (model: Model): Update.Return<Model, Message> =>
-  isBusy(model)
-    ? { model }
-    : Option.match(maybeFirstInvalidField(requiredFieldsOf(model)), {
-        onSome: (field) => ({
-          model: modifyFields(model, { showsRequiredErrors: () => true }),
-          commands: [FocusMagicLinkField({ id: field.id })],
-        }),
-        onNone: () => sendMagicLink(model),
-      });
-
-const sendMagicLink = (model: Model): Update.Return<Model, Message> => ({
-  model: modifyFields(model, {
-    magicLink: () => Submission.Submitting(),
-    gitHub: () => Submission.Idle(),
-    passkey: withoutPasskeyRejection,
-  }),
-  commands: [
-    SendMagicLink({
-      visit: model.visit,
-      email: model.email,
-      maybeName: model.kind === "SignUp" ? Option.some(model.name) : Option.none(),
-      callbackUrl: callbackUrlOf(model),
+  whenStartable(model, () =>
+    Option.match(maybeFirstInvalidField(requiredFieldsOf(model)), {
+      onSome: (field) => ({
+        model: modifyFields(model, { showsRequiredErrors: () => true }),
+        commands: [FocusMagicLinkField({ id: field.id })],
+      }),
+      onNone: () =>
+        begin(
+          model,
+          "MagicLink",
+          SendMagicLink({
+            visit: model.visit,
+            email: model.email,
+            maybeName: model.kind === "SignUp" ? Option.some(model.name) : Option.none(),
+            callbackUrl: callbackUrlOf(model),
+          }),
+        ),
     }),
-  ],
-});
+  );
 
 const startGitHubSignIn = (model: Model): Update.Return<Model, Message> =>
-  isBusy(model)
-    ? { model }
-    : {
-        model: modifyFields(model, {
-          gitHub: () => Submission.Submitting(),
-          magicLink: () => Submission.Idle(),
-          passkey: withoutPasskeyRejection,
-        }),
-        commands: [
-          StartGitHubSignIn({
-            visit: model.visit,
-            callbackUrl: callbackUrlOf(model),
-            failedMessage: TEXTS[model.kind].gitHubFailedMessage,
-          }),
-        ],
-      };
+  whenStartable(model, () =>
+    begin(
+      model,
+      "GitHub",
+      StartGitHubSignIn({
+        visit: model.visit,
+        callbackUrl: callbackUrlOf(model),
+        failedMessage: TEXTS[model.kind].gitHubFailedMessage,
+      }),
+    ),
+  );
 
 const startPasskeySignIn = (model: Model): UpdateReturn =>
-  isBusy(model) || PasskeyEntry.guards.Hidden(model.passkey)
+  PasskeyEntry.guards.Hidden(model.passkey)
     ? { model }
-    : {
-        model: modifyFields(model, {
-          passkey: () => PasskeyEntry.Shown({ submission: Submission.Submitting() }),
-          magicLink: () => Submission.Idle(),
-          gitHub: () => Submission.Idle(),
-        }),
-        commands: [
-          SignInWithPasskey({ visit: model.visit, redirectUrl: model.params.redirect_url }),
-        ],
-      };
-
-const withPasskeySubmission = (model: Model, submission: Submission): Model =>
-  modifyFields(model, { passkey: () => PasskeyEntry.Shown({ submission }) });
+    : whenStartable(model, () =>
+        begin(
+          model,
+          "Passkey",
+          SignInWithPasskey({ visit: model.visit, redirectUrl: model.purpose.target.redirect_url }),
+        ),
+      );
 
 const forThisVisit = (model: Model, visit: number, next: () => UpdateReturn): UpdateReturn =>
   visit === model.visit ? next() : { model };
+
+const settle = (model: Model, visit: number, route: Route, next: Attempt): UpdateReturn =>
+  forThisVisit(model, visit, () =>
+    Attempt.matchOrElse<UpdateReturn>(
+      model.attempt,
+      {
+        Submitting: ({ route: running }) =>
+          running === route ? { model: modifyFields(model, { attempt: () => next }) } : { model },
+      },
+      () => ({ model }),
+    ),
+  );
 
 const finishPasskeySignIn = (model: Model, visit: number, result: PasskeySignIn): UpdateReturn =>
   PasskeySignIn.match<UpdateReturn>(result, {
@@ -399,17 +394,14 @@ const finishPasskeySignIn = (model: Model, visit: number, result: PasskeySignIn)
       model,
       outMessage: OutMessage.SignedInWithPasskey({ redirectUrl }),
     }),
-    Cancelled: () =>
-      forThisVisit(model, visit, () => ({
-        model: withPasskeySubmission(model, Submission.Idle()),
-      })),
+    Cancelled: () => settle(model, visit, "Passkey", Attempt.Idle()),
     Failed: () =>
-      forThisVisit(model, visit, () => ({
-        model: withPasskeySubmission(
-          model,
-          Submission.Rejected({ message: PASSKEY_SIGN_IN_FAILED_MESSAGE }),
-        ),
-      })),
+      settle(
+        model,
+        visit,
+        "Passkey",
+        Attempt.Rejected({ message: PASSKEY_SIGN_IN_FAILED_MESSAGE }),
+      ),
   });
 
 export const update = (model: Model, message: Message) =>
@@ -420,28 +412,18 @@ export const update = (model: Model, message: Message) =>
     CompletedFocusField: () => ({ model }),
     ClickedGitHubSignIn: () => startGitHubSignIn(model),
     SucceededSendMagicLink: ({ visit }) =>
-      forThisVisit(model, visit, () => ({
-        model: modifyFields(model, {
-          form: () => Form.SentMagicLink(),
-          magicLink: () => Submission.Idle(),
-        }),
-      })),
+      settle(model, visit, "MagicLink", Attempt.MagicLinkSent()),
     FailedSendMagicLink: ({ visit, message: failure }) =>
-      forThisVisit(model, visit, () => ({
-        model: modifyFields(model, { magicLink: () => Submission.Rejected({ message: failure }) }),
-      })),
+      settle(model, visit, "MagicLink", Attempt.Rejected({ message: failure })),
     SucceededStartGitHubSignIn: () => ({ model }),
     FailedStartGitHubSignIn: ({ visit, message: failure }) =>
-      forThisVisit(model, visit, () => ({
-        model: modifyFields(model, { gitHub: () => Submission.Rejected({ message: failure }) }),
-      })),
+      settle(model, visit, "GitHub", Attempt.Rejected({ message: failure })),
     CompletedAddCanaryIcon: () => ({ model }),
     CompletedRemoveCanaryIcon: () => ({ model }),
     CompletedLoadPasskeyEntry: ({ visit, isShown }) =>
       forThisVisit(model, visit, () => ({
         model: modifyFields(model, {
-          passkey: () =>
-            isShown ? PasskeyEntry.Shown({ submission: Submission.Idle() }) : PasskeyEntry.Hidden(),
+          passkey: () => (isShown ? PasskeyEntry.Shown() : PasskeyEntry.Hidden()),
         }),
       })),
     ClickedPasskeySignIn: () => startPasskeySignIn(model),
@@ -473,7 +455,7 @@ const magicLinkFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
                     value: model.name,
                   }),
                   onInput: (value) => Message.UpdatedName({ value }),
-                  submission: submissionWhile(isBusy(model)),
+                  submission: submissionWhile(Attempt.guards.Submitting(model.attempt)),
                   placeholder: "山田 太郎",
                   autocomplete: "name",
                 },
@@ -493,7 +475,7 @@ const magicLinkFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
               isEmail: true,
             }),
             onInput: (value) => Message.UpdatedEmail({ value }),
-            submission: submissionWhile(isBusy(model)),
+            submission: submissionWhile(Attempt.guards.Submitting(model.attempt)),
             placeholder: "you@example.com",
             autocomplete: "username",
           },
@@ -504,8 +486,8 @@ const magicLinkFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
             label: TEXTS[model.kind].submitLabel,
             type: "submit",
             look: "primary",
-            submission: model.magicLink,
-            isBlocked: Submission.guards.Submitting(model.gitHub) || isPasskeySubmitting(model),
+            submission: attemptSubmission(model.attempt, "MagicLink"),
+            isBlocked: isBlockedFor(model.attempt, "MagicLink"),
             icon: Mail,
           },
           h,
@@ -516,28 +498,29 @@ const magicLinkFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
   );
 
 const passkeySignInView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
-  Option.match(maybePasskeySubmission(model), {
-    onNone: () => [],
-    onSome: (submission) => [
-      buttonView(
-        {
-          label: "パスキーでログイン",
-          type: "button",
-          look: "outline",
-          submission,
-          isBlocked:
-            Submission.guards.Submitting(model.magicLink) ||
-            Submission.guards.Submitting(model.gitHub),
-          onClick: Message.ClickedPasskeySignIn(),
-          icon: KeyRound,
-        },
-        h,
-      ),
-    ],
-  });
+  PasskeyEntry.matchOrElse(
+    model.passkey,
+    {
+      Shown: () => [
+        buttonView(
+          {
+            label: "パスキーでログイン",
+            type: "button",
+            look: "outline",
+            submission: attemptSubmission(model.attempt, "Passkey"),
+            isBlocked: isBlockedFor(model.attempt, "Passkey"),
+            onClick: Message.ClickedPasskeySignIn(),
+            icon: KeyRound,
+          },
+          h,
+        ),
+      ],
+    },
+    () => [],
+  );
 
 const socialSignInView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> =>
-  model.params.invitation_token === undefined
+  model.purpose.type === "Ordinary"
     ? [
         h.div(
           [h.Class("relative")],
@@ -557,8 +540,8 @@ const socialSignInView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<
             label: TEXTS[model.kind].gitHubLabel,
             type: "button",
             look: "outline",
-            submission: model.gitHub,
-            isBlocked: Submission.guards.Submitting(model.magicLink) || isPasskeySubmitting(model),
+            submission: attemptSubmission(model.attempt, "GitHub"),
+            isBlocked: isBlockedFor(model.attempt, "GitHub"),
             onClick: Message.ClickedGitHubSignIn(),
             icon: Github,
           },
@@ -594,16 +577,15 @@ const editingView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html>
 export const view = Submodel.defineView<Model, Message>((model, h) =>
   authPageCardView(
     {
-      title: TEXTS[model.kind].title(TAIMEI_SERVICES[model.params.service_name].name),
+      title: TEXTS[model.kind].title(TAIMEI_SERVICES[model.purpose.target.service_name].name),
       description: TEXTS[model.kind].description,
       width: "sm",
       hidden: canaryTokensView(h),
       content: [
-        ...Form.match(model.form, {
-          Editing: () => editingView(model, h),
-          SentMagicLink: () => [sentView(model, h)],
-        }),
-        ...maybeAlertTextView(maybeRejectedMessageOf(model), h),
+        ...Attempt.matchOrElse(model.attempt, { MagicLinkSent: () => [sentView(model, h)] }, () =>
+          editingView(model, h),
+        ),
+        ...maybeAlertTextView(maybeAttemptRejection(model.attempt), h),
       ],
     },
     h,

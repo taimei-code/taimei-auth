@@ -1,4 +1,4 @@
-import { Equal, Option, pipe, Schema } from "effect";
+import { pipe, Schema } from "effect";
 import { Route } from "foldkit";
 import { defineRouteUnion, literal, slash } from "foldkit/route";
 
@@ -70,13 +70,3 @@ export const urlToAccountRoute = Route.parseUrlWithFallback(
   ),
   AccountRoute.NotFound,
 );
-
-export const accountRouteToEnter = (
-  maybePreviousRoute: Option.Option<AccountRoute>,
-  nextRoute: AccountRoute,
-): Option.Option<AccountRoute> =>
-  Option.liftPredicate(
-    nextRoute,
-    (route) =>
-      !Option.exists(maybePreviousRoute, (previousRoute) => Equal.equals(previousRoute, route)),
-  );

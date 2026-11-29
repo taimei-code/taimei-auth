@@ -250,6 +250,18 @@ describe("requireInvitationAccept (404 (token) → 403 (email) → reused → 41
     expect(r).toEqual({ mode: "reused", companyId: "c1" });
   });
 
+  test.each([
+    "ACCEPTED",
+    "REVOKED",
+  ] as const)("既所属短絡 (%s の invitation でも既所属なら reused=200)", async (status) => {
+    const layer = Layer.mergeAll(
+      members(["u1", "c1", "MEMBER"]),
+      invitationRepoLayer([invitationOf({ status })]),
+    );
+    const r = await runOk(accept("tok").pipe(Effect.provide(layer)));
+    expect(r).toEqual({ mode: "reused", companyId: "c1" });
+  });
+
   test("期限切れ + 未所属 → 410 (isAcceptable の最後)", async () => {
     const expired = invitationOf({ expiresAt: new Date(Date.now() - 60_000) });
     const layer = Layer.mergeAll(members(), invitationRepoLayer([expired]));

@@ -1,5 +1,5 @@
 import type { CompanyRow } from "@/db/repositories/company";
-import type { MemberRow, Role } from "@/db/repositories/membership";
+import type { CurrentCompany, MemberRow, Role } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
 import type { Session } from "../auth";
 import { CompanyActivationStatus, Role as ProtoRole } from "../gen/auth/v1/auth_pb";
@@ -19,7 +19,10 @@ export function toProtoCompanyMember(row: MemberRow) {
   };
 }
 
-export function toProtoUser(userRow: UserRow) {
+export function toProtoUser(
+  userRow: Omit<UserRow, "lastUsedCompanyId">,
+  current: CurrentCompany | undefined,
+) {
   return {
     id: userRow.id,
     name: userRow.name,
@@ -29,7 +32,7 @@ export function toProtoUser(userRow: UserRow) {
     createdAt: userRow.createdAt.toISOString(),
     updatedAt: userRow.updatedAt.toISOString(),
     revision: userRow.revision,
-    defaultCompanyId: userRow.lastUsedCompanyId ?? undefined,
+    defaultCompanyId: current?.companyId,
   };
 }
 

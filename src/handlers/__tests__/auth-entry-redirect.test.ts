@@ -139,7 +139,7 @@ describe("authEntryRedirect", () => {
           const actor = yield* db.seedUser("del");
           const companyId = yield* db.seedCompany("del");
           yield* db.seedMembership(actor.id, companyId, "OWNER");
-          yield* db.markCompanyDeleted(companyId, { deletedAt: false });
+          yield* db.markCompanyDeleted(companyId);
           const res = yield* request(actor, `/auth/?${VALID_QUERY}`, {
             headers: SESSION_COOKIE_HEADER,
           });
@@ -159,7 +159,7 @@ describe("authEntryRedirect", () => {
           const deletedCompanyId = yield* db.seedCompany("mix-d");
           yield* db.seedMembership(actor.id, activeCompanyId, "OWNER");
           yield* db.seedMembership(actor.id, deletedCompanyId, "OWNER");
-          yield* db.markCompanyDeleted(deletedCompanyId, { deletedAt: false });
+          yield* db.markCompanyDeleted(deletedCompanyId);
           const res = yield* request(actor, `/auth/?${VALID_QUERY}`, {
             headers: SESSION_COOKIE_HEADER,
           });
@@ -171,20 +171,75 @@ describe("authEntryRedirect", () => {
   });
 
   describe("認証済 + invitation_token", () => {
-    test("membership 判定より優先で /auth/signup/accept-invitation へ 302 (redirect_url は伝播しない現状仕様)", () =>
+    const INVITATION_QUERY = `service_name=taimei&redirect_url=${encodeURIComponent("https://app.taimei-code.com/dashboard")}&invitation_token=inv-abc`;
+
+    test("membership 判定より優先で /auth/signup/accept-invitation へ 302 し、invitation_token、service_name、redirect_url を運ぶ", () =>
       run(
         Effect.gen(function* () {
           const actor = yield* seedAuthenticated("inv");
 
-          const res = yield* request(actor, `/auth/?${VALID_QUERY}&invitation_token=inv-abc`, {
+          const res = yield* request(actor, `/auth/?${INVITATION_QUERY}`, {
             headers: SESSION_COOKIE_HEADER,
           });
 
           expect(res.status).toBe(302);
           const location = new URL(res.headers.get("location") ?? "", "http://localhost");
           expect(location.pathname).toBe("/auth/signup/accept-invitation");
-          expect(location.searchParams.get("invitation_token")).toBe("inv-abc");
-          expect(location.searchParams.has("redirect_url")).toBe(false);
+          expect(Object.fromEntries(location.searchParams)).toEqual({
+            invitation_token: "inv-abc",
+            service_name: "taimei",
+            redirect_url: "https://app.taimei-code.com/dashboard",
+          });
+        }),
+      ));
+
+    test("所属が 0 件でも受諾画面へ 302 し、redirect_url を運ぶ", () =>
+      run(
+        Effect.gen(function* () {
+          const db = yield* TestDb;
+          const actor = yield* db.seedUser("inv-m0");
+
+          const res = yield* request(actor, `/auth/?${INVITATION_QUERY}`, {
+            headers: SESSION_COOKIE_HEADER,
+          });
+
+          expect(res.status).toBe(302);
+          const location = new URL(res.headers.get("location") ?? "", "http://localhost");
+          expect(location.pathname).toBe("/auth/signup/accept-invitation");
+          expect(location.searchParams.get("redirect_url")).toBe(
+            "https://app.taimei-code.com/dashboard",
+          );
+        }),
+      ));
+
+    test("query と fragment を含む redirect_url は、受諾画面の URL まで元のまま残る", () =>
+      run(
+        Effect.gen(function* () {
+          const actor = yield* seedAuthenticated("inv-frag");
+          const redirectUrl = "https://app.taimei-code.com/dashboard?tab=1&x=2#top";
+
+          const res = yield* request(
+            actor,
+            `/auth/?service_name=taimei&redirect_url=${encodeURIComponent(redirectUrl)}&invitation_token=inv-abc`,
+            { headers: SESSION_COOKIE_HEADER },
+          );
+
+          expect(res.status).toBe(302);
+          const location = new URL(res.headers.get("location") ?? "", "http://localhost");
+          expect(location.searchParams.get("redirect_url")).toBe(redirectUrl);
+        }),
+      ));
+
+    test("redirect_url が allowlist 外なら、invitation_token があっても受諾画面へ 302 せず pass-through する", () =>
+      run(
+        Effect.gen(function* () {
+          const actor = yield* seedAuthenticated("inv-evil");
+          const res = yield* request(
+            actor,
+            `/auth/?service_name=taimei&redirect_url=${encodeURIComponent("https://evil.com/")}&invitation_token=inv-abc`,
+            { headers: SESSION_COOKIE_HEADER },
+          );
+          yield* expectPassThrough(res);
         }),
       ));
   });

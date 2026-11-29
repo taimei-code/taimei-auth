@@ -10,6 +10,11 @@ import {
   story,
 } from "foldkit/story";
 
+import {
+  DIALOG_RESOURCES_RELEASED,
+  FIRST_DIALOG_CLOSING,
+  FIRST_DIALOG_OPENING,
+} from "../../shared/__tests__/dialog-resolvers";
 import { DeleteAccount } from "../account-deletion";
 import * as AccountDeletion from "../account-deletion";
 import {
@@ -157,20 +162,25 @@ describe("プロフィール写真", () => {
 });
 
 describe("退会", () => {
+  const asked = (): Model =>
+    update(loaded(), deletionMessage(AccountDeletion.Message.ClickedDeleteAccount())).model;
+
   const confirming = (): Model =>
-    update(loaded(), deletionMessage(AccountDeletion.Message.ClickedConfirmDeletion())).model;
+    update(asked(), deletionMessage(AccountDeletion.Message.ClickedConfirmDeletion())).model;
 
   test("確定すると削除を送り、成功しても画面は送信中のまま (document の置き換えは application が行う)", () => {
     story(
       update,
       given(loaded()),
+      message(deletionMessage(AccountDeletion.Message.ClickedDeleteAccount())),
+      ...FIRST_DIALOG_OPENING,
       message(deletionMessage(AccountDeletion.Message.ClickedConfirmDeletion())),
       Command.resolve(
         DeleteAccount,
         AccountDeletion.Message.SucceededDeleteAccount({ visit: VISIT }),
       ),
       model((next) => {
-        expect(next.deletion.deletion._tag).toBe("Submitting");
+        expect(AccountDeletion.isSubmitting(next.deletion)).toBe(true);
       }),
       expectNoOutMessage(),
     );
@@ -185,11 +195,12 @@ describe("退会", () => {
           AccountDeletion.Message.FailedDeleteAccount({ visit: VISIT, failure: "LastOwner" }),
         ),
       ),
+      ...FIRST_DIALOG_CLOSING,
+      DIALOG_RESOURCES_RELEASED,
       model((next) => {
-        expect(next.deletion.deletion).toEqual({
-          _tag: "Rejected",
-          message: "所有者として残っている事業所があります。先に委譲または削除してください。",
-        });
+        expect(next.deletion.maybeFailureText).toEqual(
+          Option.some("所有者として残っている事業所があります。先に委譲または削除してください。"),
+        );
       }),
       expectNoOutMessage(),
     );

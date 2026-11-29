@@ -17,7 +17,10 @@ const callRpc = (path: string, request: unknown) =>
       headers: { "content-type": "application/json", "x-service-key": SERVICE_KEY },
       body: JSON.stringify(request),
     });
-    const body = res.status === 200 ? ((await res.json()) as { user?: { id: string } }) : undefined;
+    const body =
+      res.status === 200
+        ? ((await res.json()) as { user?: { id: string; defaultCompanyId?: string } })
+        : undefined;
     return { status: res.status, body };
   });
 
@@ -39,6 +42,36 @@ describe("service key で呼べる UserService は FindUserByEmail だけで、�
         const res = yield* callRpc("UserService/FindUserByEmail", { email: user.email });
 
         expect([res.status, res.body?.user?.id]).toEqual([200, user.id]);
+      }),
+    ));
+
+  test("FindUserByEmail は、現在の事業所に所属する user の default_company_id にその事業所を返す", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const company = yield* db.seedCompany("found-current");
+        const user = yield* db.seedUser("found-current", { lastUsedCompanyId: company });
+        yield* db.seedMembership(user.id, company, "MEMBER");
+
+        const res = yield* callRpc("UserService/FindUserByEmail", { email: user.email });
+
+        expect(res.body?.user?.defaultCompanyId).toBe(company);
+      }),
+    ));
+
+  test("FindUserByEmail は、現在の事業所が所属の無い事業所を指す user の default_company_id を返さない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const elsewhere = yield* db.seedCompany("found-stale");
+        const user = yield* db.seedUser("found-stale", { lastUsedCompanyId: elsewhere });
+
+        const res = yield* callRpc("UserService/FindUserByEmail", { email: user.email });
+
+        expect([res.body?.user?.id, res.body?.user?.defaultCompanyId]).toEqual([
+          user.id,
+          undefined,
+        ]);
       }),
     ));
 

@@ -1,7 +1,9 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, notExists, sql } from "drizzle-orm";
+import { activeCompanyOfMembership } from "../active-company";
 import { db } from "../client";
-import { user } from "../schema";
+import { company, membership, user } from "../schema";
 import type { DbOrTx, DbTx } from "../transaction";
+import { oldestJoinedFirst } from "./membership";
 
 export type UserRow = typeof user.$inferSelect;
 
@@ -61,11 +63,13 @@ export async function findAbandonedSignupUserIds(
     .where(
       and(
         lt(user.createdAt, olderThan),
-        sql`NOT EXISTS (
-          SELECT 1 FROM membership m
-          JOIN company c ON c.id = m.company_id
-          WHERE m.user_id = ${user.id} AND c.activation_status = 'ACTIVE'
-        )`,
+        notExists(
+          txOrDb
+            .select({ one: sql`1` })
+            .from(membership)
+            .innerJoin(company, activeCompanyOfMembership)
+            .where(eq(membership.userId, user.id)),
+        ),
       ),
     );
   return rows.map((r) => r.id);
@@ -89,13 +93,13 @@ export async function reassignLastUsedCompanyAfterLeaving(
   await tx
     .update(user)
     .set({
-      lastUsedCompanyId: sql`(
-        SELECT m.company_id FROM membership m
-        JOIN company c ON c.id = m.company_id
-        WHERE m.user_id = ${user.id} AND c.activation_status = 'ACTIVE'
-        ORDER BY m.joined_at, m.id
-        LIMIT 1
-      )`,
+      lastUsedCompanyId: sql`(${tx
+        .select({ companyId: membership.companyId })
+        .from(membership)
+        .innerJoin(company, activeCompanyOfMembership)
+        .where(eq(membership.userId, user.id))
+        .orderBy(...oldestJoinedFirst)
+        .limit(1)})`,
     })
     .where(and(inArray(user.id, [...userIds]), eq(user.lastUsedCompanyId, companyId)));
 }

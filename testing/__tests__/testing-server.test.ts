@@ -149,6 +149,18 @@ describe("試験用の entry は本番以外の APP_ENV の時だけ起動する
     expect(result.stderr.toString()).toContain("FATAL: AUTH_SERVICE_KEY is required");
   });
 
+  test("AUTH_SERVICE_KEY が無く AUTH_SERVICE_KEY_PREVIOUS だけなら、APP_ENV=test でも 0 以外で終わり、鍵を求める", () => {
+    const env: Record<string, string | undefined> = {
+      ...testingServerEnv("test", unusedPort()),
+      AUTH_SERVICE_KEY_PREVIOUS: "previous-key",
+    };
+    delete env.AUTH_SERVICE_KEY;
+    const result = Bun.spawnSync(testingServerCommand, { cwd: tmpdir(), env });
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain("FATAL: AUTH_SERVICE_KEY is required");
+  });
+
   test("redirect 先の差し替えの preload が無ければ、APP_ENV=test でも 0 以外で終わり、preload を求める", () => {
     const result = Bun.spawnSync([process.execPath, TESTING_ENTRY], {
       cwd: tmpdir(),

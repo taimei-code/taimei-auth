@@ -93,7 +93,12 @@ describe("auth-client が組む画面の URL の query は、その画面の sea
 
   test("共通ログイン画面は service_name と redirect_url を Foldkit の route に読む", () => {
     expect(authRouteOf(buildAuthLoginUrl(fromTaimei))).toEqual(
-      AuthRoute.SignIn({ service_name: "taimei", redirect_url: fromTaimei.returnTo }),
+      AuthRoute.SignIn({
+        purpose: {
+          type: "Ordinary",
+          target: { service_name: "taimei", redirect_url: fromTaimei.returnTo },
+        },
+      }),
     );
   });
 

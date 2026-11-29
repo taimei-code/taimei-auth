@@ -1,4 +1,14 @@
-import { afterAll, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type Mock,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { Effect, Exit } from "effect";
 import { ExpiredOrUsed } from "../errors";
 import { auditRowsFor, dbTest, expectFailure, withSpy } from "../../__tests__/live-runner";
@@ -405,6 +415,113 @@ describe("acceptInvitation", () => {
           expect((yield* db.readMembership(invitee.id, co))?.role).toBe("OWNER");
           yield* db.setMembershipRole(inviter.id, co, "ADMIN");
           expect((yield* db.readMembership(inviter.id, co))?.role).toBe("ADMIN");
+        }
+      }),
+    ));
+});
+
+describe("acceptInvitation は期限と状態を受諾の時点で見る", () => {
+  beforeEach(cleanup);
+  afterEach(() => setSystemTime());
+  afterAll(cleanup);
+
+  type Status = "PENDING" | "ACCEPTED" | "REVOKED";
+
+  const seedGrantFor = (suffix: string, opts: { status?: Status; expiresAt: Date }) =>
+    Effect.gen(function* () {
+      const db = yield* TestDb;
+      const owner = yield* db.seedUser(`${suffix}-owner`);
+      const co = yield* db.seedCompany(suffix);
+      yield* db.seedMembership(owner.id, co, "OWNER");
+      const invitee = yield* db.seedUser(`${suffix}-invitee`);
+      const inv = yield* db.seedInvitation({
+        companyId: co,
+        email: invitee.email,
+        role: "MEMBER",
+        invitedByUserId: owner.id,
+        ...opts,
+      });
+      const invitationRow = yield* reloadInvitation(inv.token);
+      return {
+        invitee,
+        co,
+        inv,
+        grant: acceptGrantForTest({
+          actor: { id: invitee.id, email: invitee.email },
+          invitation: invitationRow,
+        }),
+      };
+    });
+
+  const expectRejectedWithoutMembership = (
+    seeded: { invitee: { id: string }; co: string; inv: { token: string } },
+    status: Status,
+  ) =>
+    Effect.gen(function* () {
+      const db = yield* TestDb;
+      expect((yield* reloadInvitation(seeded.inv.token)).status).toBe(status);
+      expect(yield* db.readMembership(seeded.invitee.id, seeded.co)).toBeUndefined();
+      expect(yield* auditCountByType(seeded.invitee.id, "invitation_accept_rejected")).toBe(1);
+      expect(yield* auditCountByType(seeded.invitee.id, "invitation_accepted")).toBe(0);
+    });
+
+  test("受諾の guard を通った後に期限が過ぎた未対応の招待は、410 を返し、所属を作らず、未対応のまま、reject の audit を 1 件残す", () =>
+    run(
+      Effect.gen(function* () {
+        const seeded = yield* seedGrantFor("exp-after", {
+          expiresAt: new Date(Date.now() - 60_000),
+        });
+
+        const failure = yield* withWarnSpy(() => Effect.flip(acceptInvitation(seeded.grant)));
+
+        expect(failure).toBeInstanceOf(ExpiredOrUsed);
+        yield* expectRejectedWithoutMembership(seeded, "PENDING");
+      }),
+    ));
+
+  test("期限がちょうど今の未対応の招待は、受諾に渡されると 410 を返し、所属を作らず、未対応のまま、reject の audit を 1 件残す", () =>
+    run(
+      Effect.gen(function* () {
+        const expiresAt = new Date(Date.now() + 3_600_000);
+        const seeded = yield* seedGrantFor("exp-exact", { expiresAt });
+        setSystemTime(expiresAt);
+
+        const failure = yield* withWarnSpy(() => Effect.flip(acceptInvitation(seeded.grant)));
+
+        expect(failure).toBeInstanceOf(ExpiredOrUsed);
+        yield* expectRejectedWithoutMembership(seeded, "PENDING");
+      }),
+    ));
+
+  test("期限の 1 ミリ秒前の未対応の招待は受諾でき、所属ができて受諾済みになる", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const expiresAt = new Date(Date.now() + 3_600_000);
+        const seeded = yield* seedGrantFor("exp-before", { expiresAt });
+        setSystemTime(expiresAt.getTime() - 1);
+
+        const result = yield* acceptInvitation(seeded.grant);
+
+        expect(result).toEqual({ companyId: seeded.co });
+        expect((yield* reloadInvitation(seeded.inv.token)).status).toBe("ACCEPTED");
+        expect((yield* db.readMembership(seeded.invitee.id, seeded.co))?.role).toBe("MEMBER");
+      }),
+    ));
+
+  test("受諾済みと取消済みの招待は、期限の前でも受諾に渡されると 410 を返し、所属を作らず、状態を変えない", () =>
+    run(
+      Effect.gen(function* () {
+        for (const status of ["ACCEPTED", "REVOKED"] as const) {
+          const seeded = yield* seedGrantFor(`state-${status.toLowerCase()}`, {
+            status,
+            expiresAt: new Date(Date.now() + 3_600_000),
+          });
+
+          const failure = yield* withWarnSpy(() => Effect.flip(acceptInvitation(seeded.grant)));
+
+          expect(failure).toBeInstanceOf(ExpiredOrUsed);
+          yield* expectRejectedWithoutMembership(seeded, status);
         }
       }),
     ));

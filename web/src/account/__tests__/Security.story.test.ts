@@ -9,6 +9,7 @@ import {
   FIRST_DIALOG_CLOSING_MESSAGES,
   FIRST_DIALOG_OPENING,
 } from "../../shared/__tests__/dialog-resolvers";
+import { isDialogVisible } from "../../shared/ui/dialog-view";
 import {
   init,
   LoadSecuritySettings,
@@ -307,10 +308,77 @@ describe("MFA の無効化", () => {
         }),
       ),
     );
-    expect(failed.disabling.submission).toEqual({
-      _tag: "Rejected",
-      message: "入力されたコードが正しくありません。",
-    });
+    expect(JSON.stringify(failed.disabling)).toContain("入力されたコードが正しくありません。");
+  });
+});
+
+describe("MFA の無効化の dialog の入力", () => {
+  const typed = (): Model =>
+    send(
+      disabled(),
+      disablingMessage(MfaDisabling.Message.ClickedDisable()),
+      disablingMessage(MfaDisabling.Message.UpdatedCode({ value: "654321" })),
+    );
+
+  const submit = disablingMessage(MfaDisabling.Message.SubmittedCode());
+
+  test.each([
+    ["キャンセルの操作", disablingMessage(MfaDisabling.Message.ClickedCancel())],
+    [
+      "閉じる要求 (Esc と閉じるボタン)",
+      disablingMessage(
+        MfaDisabling.Message.GotDialogMessage({ message: { _tag: "RequestedClose" } }),
+      ),
+    ],
+  ] as const)("%s の後、閉じる animation の間に送った submit は、無効化を送らず状態を変えない", (_name, close) => {
+    const closing = send(typed(), close);
+    const submitted = update(closing, submit);
+    expect(submitted.commands ?? []).toEqual([]);
+    expect(submitted.model).toEqual(closing);
+  });
+
+  test("dialog の表示に失敗して閉じた状態へ戻ると、入力は残らず、submit は無効化を送らない", () => {
+    const failedToShow = send(
+      typed(),
+      disablingMessage(
+        MfaDisabling.Message.GotDialogMessage({ message: { _tag: "FailedShowDialog" } }),
+      ),
+    );
+    expect(JSON.stringify(failedToShow)).not.toContain("654321");
+    expect(update(failedToShow, submit).commands ?? []).toEqual([]);
+  });
+
+  test("閉じ終わると入力は残らず、開き直すと空の入力で始まる", () => {
+    const closed = send(
+      typed(),
+      disablingMessage(MfaDisabling.Message.ClickedCancel()),
+      disablingDialogPaintedClosing,
+      disablingDialogClosed,
+    );
+    expect(JSON.stringify(closed)).not.toContain("654321");
+    expect(
+      JSON.stringify(send(closed, disablingMessage(MfaDisabling.Message.ClickedDisable()))),
+    ).not.toContain("654321");
+  });
+
+  test("無効化に成功して閉じる animation の間に開き直すと、前の結果をそこで報告して読み直し、後の閉じ終わりで出し直さない", () => {
+    const closingAfterSuccess = send(
+      typed(),
+      submit,
+      disablingMessage(
+        MfaDisabling.Message.SucceededDisableMfa({ visit: VISIT, requestNumber: 1 }),
+      ),
+    );
+    const reopened = update(
+      closingAfterSuccess,
+      disablingMessage(MfaDisabling.Message.ClickedDisable()),
+    );
+    expect(
+      (reopened.commands ?? []).filter((command) => command.name === LoadSecuritySettings.name),
+    ).toHaveLength(1);
+    expect(
+      loadsSettings(send(reopened.model, disablingDialogPaintedClosing), disablingDialogClosed),
+    ).toBe(false);
   });
 });
 
@@ -395,18 +463,19 @@ describe("session の切れた操作", () => {
       disablingMessage(MfaDisabling.Message.UpdatedCode({ value: "654321" })),
       disablingMessage(MfaDisabling.Message.SubmittedCode()),
     );
-    expect(
-      update(
-        disabling,
-        disablingMessage(
-          MfaDisabling.Message.FailedDisableMfa({
-            visit: VISIT,
-            requestNumber: 1,
-            failure: "Unauthorized",
-          }),
-        ),
-      ).outMessage,
-    ).toEqual(OutMessage.RequiredSignIn());
+    const unauthorized = update(
+      disabling,
+      disablingMessage(
+        MfaDisabling.Message.FailedDisableMfa({
+          visit: VISIT,
+          requestNumber: 1,
+          failure: "Unauthorized",
+        }),
+      ),
+    ).model;
+    const closed = update(send(unauthorized, disablingDialogPaintedClosing), disablingDialogClosed);
+    expect(closed.outMessage).toEqual(OutMessage.RequiredSignIn());
+    expect(isDialogVisible(closed.model.disabling.confirmation.dialog)).toBe(false);
   });
 
   test("リカバリーコードを出している間に閉じる要求が来ても、有効化の処理中は捨てる", () => {

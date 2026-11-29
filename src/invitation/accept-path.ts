@@ -20,10 +20,25 @@ export const AcceptInvitationSearch = Schema.Struct({
 const ACCEPT_INVITATION_ROUTE = "/signup/accept-invitation";
 const ACCEPT_INVITATION_PATH = `/auth${ACCEPT_INVITATION_ROUTE}` as const;
 
-export const acceptInvitationPath = (invitationToken: string, target?: RedirectTarget): string => {
+export const acceptInvitationPath = ({
+  invitation_token,
+  target,
+}: Readonly<{ invitation_token: string; target: RedirectTarget | undefined }>): string => {
   const search = {
-    invitation_token: invitationToken,
+    invitation_token,
     ...target,
   } satisfies typeof AcceptInvitationSearch.Encoded;
   return `${ACCEPT_INVITATION_PATH}?${new URLSearchParams(search)}`;
+};
+
+const RELATIVE_URL_BASE = "http://localhost";
+
+export const safeParseUrl = (value: string): URL | null =>
+  URL.canParse(value, RELATIVE_URL_BASE) ? new URL(value, RELATIVE_URL_BASE) : null;
+
+export const invitationTokenOf = (callbackUrl: string): string | null => {
+  const parsed = safeParseUrl(callbackUrl);
+  if (!parsed) return null;
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  return parsed.searchParams.get("invitation_token");
 };

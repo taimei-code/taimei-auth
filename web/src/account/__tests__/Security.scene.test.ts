@@ -142,8 +142,8 @@ describe("セキュリティの画面", () => {
         given(clicked),
         expect(role("textbox", { name: "確認コード" })).toBeAbsent(),
       );
-      expectBun(clicked.passkeySettings.busy._tag).toBe("Registering");
-      expectBun(clicked.passkeySettings.dialog.isOpen).toBe(false);
+      expectBun(PasskeySettings.isSubmitting(clicked.passkeySettings)).toBe(true);
+      expectBun(clicked.passkeySettings.confirmation.dialog.isOpen).toBe(false);
     });
 
     test("一覧の各項目に登録日と最後に使った日を出し、使っていないパスキーは最後に使った日を「未使用」と出す", () => {
@@ -309,7 +309,9 @@ describe("パスキーの削除", () => {
       { update, view },
       given(opened),
       Mount.resolve(Dialog.AcquireResources, Dialog.Message.SucceededAcquireResources()),
-      Command.resolveAll(...pendingDialogTransitionResolvers(opened.passkeySettings.dialog)),
+      Command.resolveAll(
+        ...pendingDialogTransitionResolvers(opened.passkeySettings.confirmation.dialog),
+      ),
       expect(DELETION_TITLE).toExist(),
       expect(
         text(
@@ -330,7 +332,9 @@ describe("パスキーの削除", () => {
       { update, view },
       given(rowHidden),
       Mount.resolve(Dialog.AcquireResources, Dialog.Message.SucceededAcquireResources()),
-      Command.resolveAll(...pendingDialogTransitionResolvers(rowHidden.passkeySettings.dialog)),
+      Command.resolveAll(
+        ...pendingDialogTransitionResolvers(rowHidden.passkeySettings.confirmation.dialog),
+      ),
       expect(DELETION_TITLE).toExist(),
     );
   });

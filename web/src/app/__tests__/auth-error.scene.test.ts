@@ -5,7 +5,7 @@ import { Option } from "effect";
 import { expect, given, role, scene } from "foldkit/scene";
 import { fromString } from "foldkit/url";
 
-import { init, type Model, update, view } from "../auth/main";
+import { init, Message, type Model, update, view } from "../auth/main";
 
 const modelAt = (href: string): Model =>
   init(Option.getOrThrowWith(fromString(href), () => new Error(`URL として読めない: ${href}`)))
@@ -85,5 +85,24 @@ describe("エラー画面の document", () => {
     expectBun(rendered[0]?.ogUrl).toBeUndefined();
     expectBun(html).toContain("<title>taimei-auth</title>");
     expectBun(html).not.toMatch(/canonical|og:url/);
+  });
+});
+
+describe("エラー画面は URL の理由が替わると文言を替える", () => {
+  test("理由だけが違う URL へ移ると、新しい理由の title を出す", () => {
+    const { model } = update(
+      modelAt("https://auth.example.com/auth/error?reason=signin_failed"),
+      Message.ChangedUrl({
+        url: Option.getOrThrow(
+          fromString("https://auth.example.com/auth/error?reason=signup_already_completed"),
+        ),
+      }),
+    );
+    scene(
+      { update, view },
+      given(model),
+      expect(role("alert")).toContainText("サインアップ済みです"),
+      expect(role("alert")).not.toContainText("ログインに失敗しました"),
+    );
   });
 });

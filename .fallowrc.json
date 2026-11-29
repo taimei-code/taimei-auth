@@ -69,7 +69,8 @@
         "init",
         "update",
         "view",
-        "visitOfCompanyChange"
+        "visitOfCompanyChange",
+        "submittingCount"
       ]
     },
     {
@@ -81,7 +82,9 @@
         "init",
         "update",
         "view",
-        "visitOfCompanyChange"
+        "visitOfCompanyChange",
+        "isSubmitting",
+        "submittingCount"
       ]
     },
     {

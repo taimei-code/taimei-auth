@@ -1,6 +1,26 @@
 export const ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
 export type Role = (typeof ROLES)[number];
 
+export const INVITATION_STATUSES = ["PENDING", "ACCEPTED", "REVOKED"] as const;
+export type InvitationStatus = (typeof INVITATION_STATUSES)[number];
+
+export const INVITATION_STATUS_TIMESTAMPS = {
+  PENDING: { acceptedAt: false, revokedAt: false, usedAt: false },
+  ACCEPTED: { acceptedAt: true, revokedAt: false, usedAt: true },
+  REVOKED: { acceptedAt: false, revokedAt: true, usedAt: true },
+} as const satisfies Record<
+  InvitationStatus,
+  Record<"acceptedAt" | "revokedAt" | "usedAt", boolean>
+>;
+
+export const ACTIVATION_STATUSES = ["ACTIVE", "DELETED"] as const;
+export type ActivationStatus = (typeof ACTIVATION_STATUSES)[number];
+
+export const ACTIVATION_STATUS_HAS_DELETED_AT = {
+  ACTIVE: false,
+  DELETED: true,
+} as const satisfies Record<ActivationStatus, boolean>;
+
 export const ORG_CODES = ["PERSONAL", "CORPORATE"] as const;
 export type OrgCode = (typeof ORG_CODES)[number];
 

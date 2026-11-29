@@ -2,15 +2,13 @@ import { Effect, Option, Schema, String } from "effect";
 import { Command, Submodel, Update } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { defineMessageUnion } from "foldkit/message";
-import { modifyFields } from "foldkit/struct";
 import { Plus } from "lucide";
 
 import { OrgCodeSchema } from "@core/company/company-contract";
 import type { OrgCode } from "@core/company/org-code";
 
 import {
-  isCurrentPageRequest,
-  type PageRequest,
+  forThisRequest,
   PageRequestFields,
   firstPageRequest,
   pageRequestOf,
@@ -20,17 +18,18 @@ import { focusField, isBlank, maybeFieldError } from "../shared/required-field";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { formView } from "../shared/ui/form-view";
-import { maybeRejectedMessage, Submission } from "../shared/submission";
+import { Submission, submissionOf } from "../shared/submission";
 import { maybeAlertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
 import {
-  Dialog,
-  type DialogMessage,
-  ReportingDialog,
-  reportingDialogFoldsOf,
-  dialogFooterView,
-  dialogView,
-} from "../shared/ui/dialog-view";
+  ConfirmationDialog,
+  confirmationFoldsOf,
+  Nothing,
+  nothing,
+  revise,
+  submit,
+} from "../shared/ui/confirmation-dialog";
+import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { inputView } from "../shared/ui/input-view";
 import { radioFieldsetView } from "../shared/ui/radio-fieldset-view";
 import { orgCodeOptionsIn } from "./org-code-options";
@@ -41,12 +40,21 @@ export const OutMessage = defineMessageUnion({
 });
 export type OutMessage = typeof OutMessage.Type;
 
-export const Model = Schema.Struct({
-  dialog: ReportingDialog.Model(OutMessage),
-  nameDraft: Schema.String,
+const Draft = Schema.Struct({
+  name: Schema.String,
   orgCode: OrgCodeSchema,
-  submission: Submission,
   showsRequiredErrors: Schema.Boolean,
+  maybeRejection: Schema.Option(Schema.String),
+});
+type Draft = typeof Draft.Type;
+
+export const Model = Schema.Struct({
+  confirmation: ConfirmationDialog.Model({
+    target: Nothing,
+    draft: Draft,
+    submitted: Nothing,
+    report: OutMessage,
+  }),
   ...PageRequestFields,
 });
 export type Model = typeof Model.Type;
@@ -102,92 +110,78 @@ export const AddCompany = Command.define("AddCompany", {
 
 const DIALOG_ID = "add-company-dialog";
 
+const emptyDraft: Draft = {
+  name: "",
+  orgCode: DEFAULT_ORG_CODE,
+  showsRequiredErrors: false,
+  maybeRejection: Option.none(),
+};
+
 export const init = (visit: number): Model => ({
   ...firstPageRequest(visit),
-  dialog: ReportingDialog.init({ id: DIALOG_ID }),
-  nameDraft: "",
-  orgCode: DEFAULT_ORG_CODE,
-  submission: Submission.Idle(),
-  showsRequiredErrors: false,
+  confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
 });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 
-const isSubmitting = (model: Model) => Submission.guards.Submitting(model.submission);
+const confirmationFolds = confirmationFoldsOf<Model>()<Message>(Message.GotDialogMessage);
 
-const clearedForm = (model: Model): Model =>
-  modifyFields(model, {
-    nameDraft: () => "",
-    orgCode: () => DEFAULT_ORG_CODE,
-    submission: () => Submission.Idle(),
-    showsRequiredErrors: () => false,
+export const { isSubmitting } = confirmationFolds;
+
+const submitForm = (model: Model): UpdateReturn =>
+  confirmationFolds.confirm(model, ({ draft }) => {
+    const name = String.trim(draft.name);
+    if (isBlank(name)) {
+      return revise({
+        draft: { ...draft, showsRequiredErrors: true },
+        commands: [FocusAddCompanyName()],
+      });
+    }
+    const requested = withNextPageRequest(model);
+    return submit({
+      model: requested,
+      draft: { ...draft, showsRequiredErrors: false, maybeRejection: Option.none() },
+      submitted: nothing,
+      commands: [AddCompany({ ...pageRequestOf(requested), name, orgCode: draft.orgCode })],
+    });
   });
-
-const toDialogMessage = (message: DialogMessage) => Message.GotDialogMessage({ message });
-
-const dialogFolds = reportingDialogFoldsOf<OutMessage>()({
-  isClosingBlocked: isSubmitting,
-  toParentMessage: toDialogMessage,
-  whenClosed: clearedForm,
-});
-
-const submitForm = (model: Model): UpdateReturn => {
-  const name = String.trim(model.nameDraft);
-  if (isSubmitting(model)) {
-    return { model };
-  }
-  if (isBlank(name)) {
-    return {
-      model: modifyFields(model, { showsRequiredErrors: () => true }),
-      commands: [FocusAddCompanyName()],
-    };
-  }
-  const requested = withNextPageRequest(
-    modifyFields(model, { submission: () => Submission.Submitting() }),
-  );
-  return {
-    model: requested,
-    commands: [
-      AddCompany({
-        ...pageRequestOf(requested),
-        name,
-        orgCode: requested.orgCode,
-      }),
-    ],
-  };
-};
-
-const forThisRequest = (model: Model, response: PageRequest, next: () => UpdateReturn) =>
-  isCurrentPageRequest(model, response) && isSubmitting(model) ? next() : { model };
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
-    ClickedAddCompany: () => (model.dialog.isOpen ? { model } : dialogFolds.open(model)),
-    GotDialogMessage: ({ message: dialogMessage }) => dialogFolds.fold(model, dialogMessage),
+    ClickedAddCompany: () => confirmationFolds.open(model, { target: nothing, draft: emptyDraft }),
+    GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
     UpdatedName: ({ value }) =>
-      isSubmitting(model) ? { model } : { model: modifyFields(model, { nameDraft: () => value }) },
+      confirmationFolds.reviseDraft(model, (draft) => ({ ...draft, name: value })),
     SelectedOrgCode: ({ orgCode }) =>
-      isSubmitting(model) ? { model } : { model: modifyFields(model, { orgCode: () => orgCode }) },
+      confirmationFolds.reviseDraft(model, (draft) => ({ ...draft, orgCode })),
     SubmittedAddCompanyForm: () => submitForm(model),
     SucceededAddCompany: (added) =>
       forThisRequest(model, added, () =>
-        dialogFolds.closeThen(model, OutMessage.AddedCompany({ companyName: added.companyName })),
+        confirmationFolds.closeThen(
+          model,
+          OutMessage.AddedCompany({ companyName: added.companyName }),
+        ),
       ),
     FailedAddCompany: (failed) =>
       forThisRequest(model, failed, () =>
         failed.failure === "Unauthorized"
           ? { model, outMessage: OutMessage.RequiredSignIn() }
-          : {
-              model: modifyFields(model, {
-                submission: () => Submission.Rejected({ message: ADD_FAILED }),
-              }),
-            },
+          : confirmationFolds.returnToConfirming(model, (draft) => ({
+              ...draft,
+              maybeRejection: Option.some(ADD_FAILED),
+            })),
       ),
     CompletedFocusField: () => ({ model }),
   });
 
-const addCompanyFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
-  formView(
+const addCompanyFormView = (
+  model: Model,
+  draft: Draft,
+  isBlocked: boolean,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const submission = submissionOf(isSubmitting(model), draft.maybeRejection);
+  return formView(
     {
       onSubmit: Message.SubmittedAddCompanyForm(),
       attributes: [h.Class("space-y-4"), h.AriaLabel("事業所追加フォーム")],
@@ -196,16 +190,16 @@ const addCompanyFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
           {
             ...NAME_FIELD,
             type: "text",
-            value: model.nameDraft,
+            value: draft.name,
             onInput: (value) => Message.UpdatedName({ value }),
-            submission: model.submission,
+            submission,
             placeholder: "例: 株式会社サンプル / 山田太郎",
             autocomplete: "organization",
             maxLength: 100,
             hint: "法人なら正式社名、個人事業主なら屋号 (なければご自身のお名前)",
-            maybeErrorMessage: maybeFieldError(model.showsRequiredErrors, {
+            maybeErrorMessage: maybeFieldError(draft.showsRequiredErrors, {
               ...NAME_FIELD,
-              value: model.nameDraft,
+              value: draft.name,
             }),
             enterKeyHint: "done",
           },
@@ -217,13 +211,13 @@ const addCompanyFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
             legend: "事業形態",
             name: "add-org-code",
             options: ORG_CODE_OPTIONS,
-            selected: model.orgCode,
+            selected: draft.orgCode,
             onSelect: (orgCode) => Message.SelectedOrgCode({ orgCode }),
             isDisabled: isSubmitting(model),
           },
           h,
         ),
-        ...maybeAlertTextView(maybeRejectedMessage(model.submission), h),
+        ...maybeAlertTextView(draft.maybeRejection, h),
         dialogFooterView(
           [
             buttonView(
@@ -231,8 +225,8 @@ const addCompanyFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
                 label: "作成する",
                 type: "submit",
                 look: "primaryInline",
-                submission: model.submission,
-                isBlocked: false,
+                submission,
+                isBlocked,
               },
               h,
             ),
@@ -243,8 +237,11 @@ const addCompanyFormView = (model: Model, h: HtmlBuilder<Message>): Html =>
     },
     h,
   );
+};
 
-export const view = Submodel.defineView<Model, Message>((model, h) =>
+type ViewInputs = Readonly<{ isBlocked: boolean }>;
+
+export const view = Submodel.defineView<Model, Message, ViewInputs>((model, { isBlocked }, h) =>
   h.div(
     [h.Class("shrink-0")],
     [
@@ -260,15 +257,16 @@ export const view = Submodel.defineView<Model, Message>((model, h) =>
         },
         h,
       ),
-      dialogView(
-        model.dialog,
-        toDialogMessage,
+      confirmationFolds.view(
+        model,
         {
           title: "事業所を追加",
           description:
             "新しい事業所を作成します。作成後は自動でこの事業所に切り替わり、あなたがオーナーになります。",
-          body: [addCompanyFormView(model, h)],
-          isClosingBlocked: isSubmitting(model),
+          body: Option.match(confirmationFolds.contextOf(model), {
+            onNone: () => [],
+            onSome: ({ draft }) => [addCompanyFormView(model, draft, isBlocked, h)],
+          }),
         },
         h,
       ),

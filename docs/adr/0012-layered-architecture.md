@@ -80,8 +80,8 @@ drizzle の行はデータだけでメソッドを持てないためである。
 | `requireInvitationAccept` | POST `/api/account/accept-invitation` | 401 → 400 (parseBody) → 404 (token) → 403 (email_mismatch) → 既所属短絡 (ok, reused) → 410 (isAcceptable) | `AcceptGrant` か既所属の短絡 |
 
 `requireInvite` は現行実装の判定順 (403 ADMIN、400 parse、403 canInviteRole) を維持する。
-`requireInvitationAccept` の既所属短絡は、「期限切れでも既所属なら 200 reused」という現行の冪等性を保つため
-`isAcceptable` より先に配置する。
+`requireInvitationAccept` の既所属短絡は、「招待の状態と期限にかかわらず、既所属なら 200 reused」という現行の冪等性を保つため
+`isAcceptable` より先に配置する。この短絡は所属も招待の状態も変えない。
 
 OWNER 招待受諾の再検証は entry (tx 外) ではなく、accept use-case (`src/invitation/accept.ts`) の
 tx 内で行う。tx 外だと、(invitedByUserId, companyId) 行の role 判定と membership INSERT の commit の

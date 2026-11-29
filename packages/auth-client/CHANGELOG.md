@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.3.0 — 2026-11-29
+
+現在の事業所を、事業所と role の組 `SessionData.currentCompany` で受け取れるようにした。`companyId` と `role` の値は変えていない。
+
+### Features
+
+- `SessionData.currentCompany?: { companyId, role }` を足した。現在の事業所があり、その事業所での role を SDK が知っている時だけ値を持ち、無い時は key ごと持たない。事業所だけがあって role が無い形は、この型では書けない
+- `currentCompany` は `companyId` と `role` の元になる値から導く。proto は変えていないので、新しい SDK は旧い auth ホストでも、`GetSession` を持たない auth ホストでも動く。旧い auth ホストが role の無い応答を返した時と、auth ホストが SDK の知らない role を返した時は、`getSession()` を失敗にしない。この時、`currentCompany` は持たず、`companyId` は今までの値、`role` は `undefined` で返す
+- `SessionData.companyId` と `SessionData.role` を deprecated にした。値は今までと同じで、次の major で消す
+
+### 移行
+
+- 権限は `session.data.currentCompany` で決める。値がある時は `currentCompany.companyId` と `currentCompany.role` を読み、`undefined` の時は権限なしとして扱う
+- 事業所の作成の画面への案内は、今までどおり `companyId` が `undefined` の時だけにする。`currentCompany` が `undefined` でも、role を SDK が読めない時は事業所があるので、`currentCompany` で分けると事業所の作成の画面と行き来する
+- `companyId` と `role` を別々に読んで組み合わせている処理は、`currentCompany` を 1 度読む形に直す
+- `Member.role` は変えていない
+
 ## 6.2.1 — 2026-11-28
 
 試験の環境の断片を arm64 の host の docker でも pull できるようにした。SDK の export と wire は変えていない。

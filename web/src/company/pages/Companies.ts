@@ -14,7 +14,7 @@ import { readSignedInUserId } from "../../auth/sign-in-client";
 import * as OwnershipTransfer from "../../membership/ownership-transfer";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import { Submission, submissionWhile } from "../../shared/submission";
+import { countSubmitting, Submission, submissionWhile } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { iconView } from "../../shared/ui/icon-view";
 import { NoticeTone } from "../../shared/ui/toast-view";
@@ -135,6 +135,13 @@ type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaH
 type Step = Update.StepWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 
 const isLeaving = (model: Model) => Submission.guards.Submitting(model.leaving);
+
+export const submittingCount = (model: Model): number =>
+  countSubmitting([
+    isLeaving(model),
+    AddCompany.isSubmitting(model.addCompany),
+    OwnershipTransfer.isSubmitting(model.ownershipTransfer),
+  ]);
 
 const forThisVisit = (model: Model, visit: number, next: () => UpdateReturn): UpdateReturn =>
   visit === model.visit ? next() : { model };
@@ -285,7 +292,7 @@ const switchButtonView = (
         },
         () => Submission.Idle(),
       ),
-      isBlocked: isLeaving(model) || CurrentCompany.isBusy(currentCompany),
+      isBlocked: submittingCount(model) > 0 || CurrentCompany.isBusy(currentCompany),
       onClick: Message.ClickedSwitchCompany({ companyId: membership.companyId }),
     },
     h,
@@ -330,10 +337,7 @@ const companyRowView = (
   membership: CurrentCompany.Membership,
   h: HtmlBuilder<Message>,
 ): Html => {
-  const isCurrent = Option.contains(
-    currentCompany.state.maybeCurrentCompanyId,
-    membership.companyId,
-  );
+  const isCurrent = CurrentCompany.isCurrentCompany(currentCompany.state, membership.companyId);
   return h.keyed("div")(
     membership.companyId,
     [
@@ -380,6 +384,17 @@ const companyRowView = (
   );
 };
 
+const companyRowsView = (
+  model: Model,
+  currentCompany: CurrentCompany.Model,
+  memberships: ReadonlyArray<CurrentCompany.Membership>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [h.Class("space-y-2")],
+    memberships.map((membership) => companyRowView(model, currentCompany, membership, h)),
+  );
+
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
   (model, { currentCompany }, h) =>
     h.div(
@@ -393,16 +408,25 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
               slotId: "add-company",
               view: AddCompany.view,
               model: model.addCompany,
+              viewInputs: { isBlocked: CurrentCompany.isBusy(currentCompany) },
               toParentMessage: (message) => Message.GotAddCompanyMessage({ message }),
             }),
           ],
         ),
         separatorView("my-6", h),
-        h.div(
-          [h.Class("space-y-2")],
-          currentCompany.state.memberships.map((membership) =>
-            companyRowView(model, currentCompany, membership, h),
-          ),
+        CurrentCompany.CompanyMemberships.matchOrElse(
+          currentCompany.state,
+          {
+            Unavailable: () => CurrentCompany.unavailableView(h),
+            NoCompany: () => h.empty,
+          },
+          () =>
+            companyRowsView(
+              model,
+              currentCompany,
+              CurrentCompany.membershipsOf(currentCompany.state),
+              h,
+            ),
         ),
         ...(Option.isSome(model.maybeSoleOwnerCompanyId)
           ? [
@@ -416,6 +440,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
           slotId: "ownership-transfer",
           view: OwnershipTransfer.view,
           model: model.ownershipTransfer,
+          viewInputs: { isBlocked: CurrentCompany.isBusy(currentCompany) },
           toParentMessage: (message) => Message.GotOwnershipTransferMessage({ message }),
         }),
       ],

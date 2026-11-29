@@ -1,0 +1,1 @@
+ALTER TABLE "company" ADD CONSTRAINT "company_activation_status_deleted_at_check" CHECK (("company"."activation_status" = 'ACTIVE' AND "company"."deleted_at" IS NULL) OR ("company"."activation_status" = 'DELETED' AND "company"."deleted_at" IS NOT NULL));

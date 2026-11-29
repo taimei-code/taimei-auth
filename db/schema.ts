@@ -11,22 +11,39 @@ import {
   check,
   customType,
 } from "drizzle-orm/pg-core";
-import { inArray, relations, sql } from "drizzle-orm";
+import { type AnyColumn, inArray, relations, sql } from "drizzle-orm";
 import {
+  ACTIVATION_STATUS_HAS_DELETED_AT,
+  ACTIVATION_STATUSES,
+  INVITATION_STATUS_TIMESTAMPS,
+  INVITATION_STATUSES,
   ORG_CODES,
   PASSKEY_CREDENTIAL_ID_MAX_BASE64URL_LENGTH,
   PASSKEY_TRANSPORTS,
   ROLES,
+  type ActivationStatus,
+  type InvitationStatus,
   type OrgCode,
   type PasskeyTransport,
   type Role,
 } from "./enums";
 
-export type { OrgCode, Role } from "./enums";
+export type { ActivationStatus, InvitationStatus, OrgCode, Role } from "./enums";
 
-export type ActivationStatus = "ACTIVE" | "DELETED";
-
-export type InvitationStatus = "PENDING" | "ACCEPTED" | "REVOKED";
+const activationStatusDeletedAtCheck = (activationStatus: AnyColumn, deletedAt: AnyColumn) =>
+  check(
+    "company_activation_status_deleted_at_check",
+    sql
+      .join(
+        ACTIVATION_STATUSES.map((status) =>
+          ACTIVATION_STATUS_HAS_DELETED_AT[status]
+            ? sql`(${activationStatus} = ${status} AND ${deletedAt} IS NOT NULL)`
+            : sql`(${activationStatus} = ${status} AND ${deletedAt} IS NULL)`,
+        ),
+        sql` OR `,
+      )
+      .inlineParams(),
+  );
 
 export const company = pgTable(
   "company",
@@ -45,7 +62,10 @@ export const company = pgTable(
       .$onUpdate(() => new Date())
       .notNull(),
   },
-  (table) => [check("company_org_code_check", inArray(table.orgCode, ORG_CODES).inlineParams())],
+  (table) => [
+    check("company_org_code_check", inArray(table.orgCode, ORG_CODES).inlineParams()),
+    activationStatusDeletedAtCheck(table.activationStatus, table.deletedAt),
+  ],
 );
 
 export const user = pgTable(
@@ -270,6 +290,20 @@ export const invitation = pgTable(
     index("invitation_company_id_idx").on(table.companyId),
     index("invitation_email_idx").on(table.email),
     check("invitation_role_check", inArray(table.role, ROLES).inlineParams()),
+    check(
+      "invitation_status_timestamps_check",
+      sql
+        .join(
+          INVITATION_STATUSES.map((status) => {
+            const present = INVITATION_STATUS_TIMESTAMPS[status];
+            const nullness = (column: AnyColumn, isPresent: boolean) =>
+              isPresent ? sql`${column} IS NOT NULL` : sql`${column} IS NULL`;
+            return sql`(${table.status} = ${status} AND ${nullness(table.acceptedAt, present.acceptedAt)} AND ${nullness(table.revokedAt, present.revokedAt)} AND ${nullness(table.usedAt, present.usedAt)})`;
+          }),
+          sql` OR `,
+        )
+        .inlineParams(),
+    ),
   ],
 );
 

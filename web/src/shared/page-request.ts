@@ -17,5 +17,12 @@ export const withNextPageRequest = <M extends PageRequest>(model: M): M => ({
   requestNumber: model.requestNumber + 1,
 });
 
-export const isCurrentPageRequest = (current: PageRequest, response: PageRequest): boolean =>
+const isCurrentPageRequest = (current: PageRequest, response: PageRequest): boolean =>
   response.visit === current.visit && response.requestNumber === current.requestNumber;
+
+export const forThisRequest = <Model extends PageRequest, Result>(
+  model: Model,
+  response: PageRequest,
+  next: () => Result,
+): Result | Readonly<{ model: Model }> =>
+  isCurrentPageRequest(model, response) ? next() : { model };

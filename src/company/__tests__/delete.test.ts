@@ -176,6 +176,43 @@ describe("deleteCompany", () => {
       }),
     ));
 
+  test("期限切れの未対応の招待も REVOKED 化され、招待 1 件ごとに invitation_revoked が記帳される。受諾済みの招待は変わらない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const ownerId = yield* seedUser("exp-owner");
+        const target = yield* seedCompany("exp-target");
+        yield* join(ownerId, target, "OWNER");
+        yield* join(ownerId, yield* seedCompany("exp-other"), "OWNER");
+        const seedInvitation = (suffix: string, opts: { status?: "ACCEPTED"; expiresAt?: Date }) =>
+          db.seedInvitation({
+            companyId: target,
+            email: db.ids.email(suffix),
+            role: "MEMBER",
+            invitedByUserId: ownerId,
+            ...opts,
+          });
+        const expired = yield* seedInvitation("exp-expired", {
+          expiresAt: new Date(Date.now() - 60_000),
+        });
+        const valid = yield* seedInvitation("exp-valid", {});
+        const accepted = yield* seedInvitation("exp-accepted", { status: "ACCEPTED" });
+
+        yield* deleteCompany(memberForTest(ownerId, target, "OWNER"));
+
+        expect([
+          (yield* db.readInvitation(expired.id))?.status,
+          (yield* db.readInvitation(valid.id))?.status,
+          (yield* db.readInvitation(accepted.id))?.status,
+        ]).toEqual(["REVOKED", "REVOKED", "ACCEPTED"]);
+        expect(
+          (yield* auditRowsFor(ownerId, "invitation_revoked"))
+            .map((r) => (r.payload as { invitation_id: string }).invitation_id)
+            .toSorted(),
+        ).toEqual([expired.id, valid.id].toSorted());
+      }),
+    ));
+
   test("guard 通過後に降格された actor (MEMBER) は lock 後の再確認で forbidden、無変更", () =>
     run(
       Effect.gen(function* () {

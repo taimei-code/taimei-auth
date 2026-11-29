@@ -115,7 +115,7 @@ describe("createInvitation (use-case)", () => {
         );
         expect(sentLinks.sentTo).toEqual([email]);
         expect(sentLinks.callbackURLs.map(String)).toEqual([
-          `${getAppUrl()}${acceptInvitationPath(result.invitation.token, REDIRECT_TARGET)}`,
+          `${getAppUrl()}${acceptInvitationPath({ invitation_token: result.invitation.token, target: REDIRECT_TARGET })}`,
         ]);
       }),
     ));
@@ -537,7 +537,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         expect(res.status).toBe(200);
         const [row] = yield* invitationRowsByEmail(co, email);
         expect(magicLinks.callbackURLs.map(String)).toEqual([
-          `${getAppUrl()}${acceptInvitationPath(row?.token ?? "")}`,
+          `${getAppUrl()}${acceptInvitationPath({ invitation_token: row?.token ?? "", target: undefined })}`,
         ]);
         expect(magicLinks.callbackURLs[0]?.searchParams.has("service_name")).toBe(false);
       }),

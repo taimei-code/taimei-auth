@@ -1,6 +1,7 @@
 import { and, eq, gt, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "../client";
+import { INVITATION_STATUS_TIMESTAMPS } from "../enums";
 import { type InvitationStatus, invitation, type Role } from "../schema";
 import type { DbOrTx } from "../transaction";
 
@@ -8,15 +9,20 @@ export const generateInvitationId = (): string => `inv_${nanoid(24)}`;
 
 export const generateInvitationToken = (): string => nanoid(32);
 
-export const invitationStatusColumns = (status: InvitationStatus, now: Date) => ({
-  status,
-  acceptedAt: status === "ACCEPTED" ? now : null,
-  revokedAt: status === "REVOKED" ? now : null,
-  usedAt: status === "PENDING" ? null : now,
-});
+export const invitationStatusColumns = (status: InvitationStatus, now: Date) => {
+  const stamps = INVITATION_STATUS_TIMESTAMPS[status];
+  return {
+    status,
+    acceptedAt: stamps.acceptedAt ? now : null,
+    revokedAt: stamps.revokedAt ? now : null,
+    usedAt: stamps.usedAt ? now : null,
+  };
+};
 
-export const pendingAt = (now: Date): SQL | undefined =>
-  and(eq(invitation.status, "PENDING"), gt(invitation.expiresAt, now));
+const pendingStatus = eq(invitation.status, "PENDING");
+
+export const acceptableAt = (now: Date): SQL | undefined =>
+  and(pendingStatus, gt(invitation.expiresAt, now));
 
 export type InvitationRow = typeof invitation.$inferSelect;
 export type { Role };
@@ -58,7 +64,7 @@ export async function findActivePendingInvitation(
       and(
         eq(invitation.companyId, companyId),
         sql`lower(${invitation.email}) = lower(${email})`,
-        pendingAt(now),
+        acceptableAt(now),
       ),
     )
     .limit(1)
@@ -73,7 +79,7 @@ export async function listPendingInvitations(
   return txOrDb
     .select()
     .from(invitation)
-    .where(and(eq(invitation.companyId, companyId), pendingAt(now)));
+    .where(and(eq(invitation.companyId, companyId), acceptableAt(now)));
 }
 
 export async function insertInvitation(
@@ -110,12 +116,13 @@ export async function insertInvitation(
 
 export async function markInvitationAccepted(
   id: string,
+  now: Date,
   txOrDb: DbOrTx = db,
 ): Promise<InvitationRow | undefined> {
   return txOrDb
     .update(invitation)
-    .set(invitationStatusColumns("ACCEPTED", new Date()))
-    .where(and(eq(invitation.id, id), eq(invitation.status, "PENDING")))
+    .set(invitationStatusColumns("ACCEPTED", now))
+    .where(and(eq(invitation.id, id), acceptableAt(now)))
     .returning()
     .then((rows) => rows.at(0));
 }
@@ -128,13 +135,7 @@ export async function markInvitationRevoked(
   return txOrDb
     .update(invitation)
     .set(invitationStatusColumns("REVOKED", new Date()))
-    .where(
-      and(
-        eq(invitation.id, id),
-        eq(invitation.companyId, companyId),
-        eq(invitation.status, "PENDING"),
-      ),
-    )
+    .where(and(eq(invitation.id, id), eq(invitation.companyId, companyId), pendingStatus))
     .returning()
     .then((rows) => rows.at(0));
 }
@@ -146,6 +147,6 @@ export async function revokePendingInvitationsOfCompany(
   return txOrDb
     .update(invitation)
     .set(invitationStatusColumns("REVOKED", new Date()))
-    .where(and(eq(invitation.companyId, companyId), eq(invitation.status, "PENDING")))
+    .where(and(eq(invitation.companyId, companyId), pendingStatus))
     .returning();
 }

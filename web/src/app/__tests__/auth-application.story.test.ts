@@ -48,11 +48,10 @@ const commandNamesAt = (path: string) =>
   (init(urlOf(`${ORIGIN}${path}`)).commands ?? []).map((command) => command.name);
 
 const signInOrSignUpOf = (current: Model): SignInOrSignUp.Model => {
-  const page = Option.getOrThrowWith(current.maybePage, () => new Error("画面が無い"));
-  if (page._tag !== "SignInOrSignUp") {
-    throw new Error(`ログイン画面でない: ${page._tag}`);
+  if (current.screen._tag !== "SignInOrSignUp") {
+    throw new Error(`ログイン画面でない: ${current.screen._tag}`);
   }
-  return page.model;
+  return current.screen.model;
 };
 
 describe("共通ログイン画面と共通サインアップ画面への入り方", () => {
@@ -73,7 +72,10 @@ describe("共通ログイン画面と共通サインアップ画面への入り�
       modelAt(`/auth/reauthenticate?redirect_url=${encodeURIComponent(returnTo)}`),
     );
     expect(page.kind).toBe("Reauthenticate");
-    expect(page.params).toEqual({ service_name: "accounts", redirect_url: returnTo });
+    expect(page.purpose).toEqual({
+      type: "Ordinary",
+      target: { service_name: "accounts", redirect_url: returnTo },
+    });
     expect(page.otherPageHref).toBe(returnTo);
   });
 
@@ -95,13 +97,14 @@ describe("共通ログイン画面と共通サインアップ画面への入り�
   test("ログイン画面から新規登録画面へ移ると、入力を引き継がずに画面を作り直す", () => {
     story(
       update,
-      given({
-        ...modelAt(`/auth?${SEARCH}`),
-        maybePage: Option.some({
-          _tag: "SignInOrSignUp",
-          model: { ...signInOrSignUpOf(modelAt(`/auth?${SEARCH}`)), email: "user@example.com" },
-        }),
-      }),
+      given(
+        update(
+          modelAt(`/auth?${SEARCH}`),
+          Message.GotSignInOrSignUpMessage({
+            message: SignInOrSignUp.Message.UpdatedEmail({ value: "user@example.com" }),
+          }),
+        ).model,
+      ),
       message(Message.ChangedUrl({ url: urlOf(`${ORIGIN}/auth/signup?${SEARCH}`) })),
       model((next) => {
         const page = signInOrSignUpOf(next);
@@ -140,7 +143,7 @@ describe("共通ログイン画面と共通サインアップ画面への入り�
         }),
       ),
       model((next) => {
-        expect(signInOrSignUpOf(next).form._tag).toBe("Editing");
+        expect(signInOrSignUpOf(next).attempt._tag).toBe("Idle");
       }),
     );
   });
@@ -152,11 +155,8 @@ describe("MFA チャレンジの画面への入り方と出方", () => {
   });
 
   test("戻り先の許可の一覧に無い host でも、ログインのやり直しの link を作って画面を出す", () => {
-    const page = Option.getOrThrowWith(
-      init(urlOf("https://auth.unlisted.example.net/auth/mfa")).model.maybePage,
-      () => new Error("画面が無い"),
-    );
-    expect(page).toMatchObject({
+    const { screen } = init(urlOf("https://auth.unlisted.example.net/auth/mfa")).model;
+    expect(screen).toMatchObject({
       _tag: "MfaChallenge",
       model: {
         signInHref: `/auth?service_name=accounts&redirect_url=${encodeURIComponent("https://auth.unlisted.example.net/account")}`,
@@ -207,7 +207,7 @@ describe("MFA チャレンジの画面への入り方と出方", () => {
         }),
       ),
       model((next) => {
-        expect(next.maybePage).toEqual(Option.none());
+        expect(next.screen._tag).toBe("Error");
       }),
       message(Message.ChangedUrl({ url: urlOf(`${ORIGIN}/auth/mfa`) })),
       Command.resolve(
@@ -218,23 +218,20 @@ describe("MFA チャレンジの画面への入り方と出方", () => {
         }),
       ),
       model((next) => {
-        expect(next.maybePage).toMatchObject(
-          Option.some({
-            _tag: "MfaChallenge",
-            model: { visit: next.pageVisit, phase: { _tag: "Observing" } },
-          }),
-        );
+        expect(next.screen).toMatchObject({
+          _tag: "MfaChallenge",
+          model: { visit: next.pageVisit, phase: { _tag: "Observing" } },
+        });
       }),
     );
   });
 });
 
 const signUpCompanyOf = (current: Model): SignUpCompany.Model => {
-  const page = Option.getOrThrowWith(current.maybePage, () => new Error("画面が無い"));
-  if (page._tag !== "SignUpCompany") {
-    throw new Error(`事業所の登録の画面でない: ${page._tag}`);
+  if (current.screen._tag !== "SignUpCompany") {
+    throw new Error(`事業所の登録の画面でない: ${current.screen._tag}`);
   }
-  return page.model;
+  return current.screen.model;
 };
 
 const signUpCompanyMessage = (message: SignUpCompany.Message) =>
@@ -333,7 +330,7 @@ describe("事業所の登録の画面への入り方と出方", () => {
       ),
       Command.expectNone(),
       model((next) => {
-        expect(next.maybePage).toEqual(Option.none());
+        expect(next.screen._tag).toBe("Error");
       }),
     );
   });
@@ -489,5 +486,109 @@ describe("共通ログイン画面のパスキーでのログインの出方", (
       Command.expectExact(ReplaceDocument({ href: "https://app.taimei-code.com/next" })),
       Command.resolve(ReplaceDocument, NavigationMessage.CompletedReplaceDocument()),
     );
+  });
+});
+
+describe("招待の token を持つ入口と持たない入口", () => {
+  const TARGET_URL = "https://app.taimei-code.com/dashboard?tab=1&x=2#top";
+  const INVITATION_SEARCH = new URLSearchParams({
+    service_name: "taimei",
+    redirect_url: TARGET_URL,
+    invitation_token: "token-1",
+  }).toString();
+  const ACCEPT_URL = `${ORIGIN}/auth/signup/accept-invitation?${new URLSearchParams({
+    invitation_token: "token-1",
+    service_name: "taimei",
+    redirect_url: TARGET_URL,
+  })}`;
+
+  const sentCallbackUrl = (path: string): unknown => {
+    const opened = modelAt(path);
+    const submitted = [
+      SignInOrSignUp.Message.UpdatedName({ value: "山田 太郎" }),
+      SignInOrSignUp.Message.UpdatedEmail({ value: "user@example.com" }),
+      SignInOrSignUp.Message.SubmittedMagicLinkForm(),
+    ].reduce(
+      (previous, pageMessage) =>
+        update(previous.model, Message.GotSignInOrSignUpMessage({ message: pageMessage })),
+      { model: opened } as ReturnType<typeof update>,
+    );
+    const sent = (submitted.commands ?? []).find(
+      (command) => command.name === SignInOrSignUp.SendMagicLink.name,
+    );
+    return sent?.args?.["callbackUrl"];
+  };
+
+  test.each([
+    "/auth",
+    "/auth/signup",
+  ])("%s を招待の token つきで開いてメールアドレスを送ると、Magic Link の callback は受諾画面の URL で token と戻り先の組を持つ", (path) => {
+    expect(sentCallbackUrl(`${path}?${INVITATION_SEARCH}`)).toBe(ACCEPT_URL);
+  });
+
+  test("招待の token が無い /auth の Magic Link の callback は redirect_url のまま", () => {
+    expect(
+      sentCallbackUrl(
+        `/auth?${new URLSearchParams({ service_name: "taimei", redirect_url: TARGET_URL })}`,
+      ),
+    ).toBe(TARGET_URL);
+  });
+
+  test("戻り先が許可の外なら、招待の token があっても不正なリダイレクト URL のエラー画面へ置き換える", () => {
+    expect(
+      commandNamesAt(
+        `/auth?${new URLSearchParams({
+          service_name: "taimei",
+          redirect_url: "https://evil.example.com/",
+          invitation_token: "token-1",
+        })}`,
+      ),
+    ).toEqual([RedirectToInvalidRedirectUrlError.name]);
+  });
+
+  test("招待の token を持つログイン画面は、GitHub のボタンを出さず、パスキーの入口を問い合わせない", () => {
+    scene(
+      { update, view },
+      givenScene(modelAt(`/auth?${INVITATION_SEARCH}`)),
+      expectScene(role("button", { name: "Magic Link を送信" })).toExist(),
+      expectScene(role("button", { name: "GitHub でログイン" })).toBeAbsent(),
+    );
+    expect(commandNamesAt(`/auth?${INVITATION_SEARCH}`)).not.toContain(
+      SignInOrSignUp.LoadPasskeyEntry.name,
+    );
+  });
+
+  test("招待の token を持たないログイン画面は、GitHub のボタンを出し、パスキーの入口を問い合わせる", () => {
+    scene(
+      { update, view },
+      givenScene(modelAt(`/auth?${SEARCH}`)),
+      expectScene(role("button", { name: "GitHub でログイン" })).toExist(),
+    );
+    expect(commandNamesAt(`/auth?${SEARCH}`)).toContain(SignInOrSignUp.LoadPasskeyEntry.name);
+  });
+
+  test("招待の token と sign_up_url を持つログイン画面と新規登録画面の間の link は、両方を引き継ぐ", () => {
+    const carried = new URLSearchParams({
+      service_name: "taimei",
+      redirect_url: TARGET_URL,
+      sign_up_url: "https://app.taimei-code.com/welcome",
+      invitation_token: "token-1",
+    });
+    expect(signInOrSignUpOf(modelAt(`/auth?${carried}`)).otherPageHref).toBe(
+      `/auth/signup?${carried}`,
+    );
+    expect(signInOrSignUpOf(modelAt(`/auth/signup?${carried}`)).otherPageHref).toBe(
+      `/auth?${carried}`,
+    );
+  });
+
+  test("受諾画面の URL を戻り先にしたログイン画面 (invitation_token の param が無い) は、GitHub を出し、callback はその戻り先のまま", () => {
+    const search = new URLSearchParams({ service_name: "accounts", redirect_url: ACCEPT_URL });
+    scene(
+      { update, view },
+      givenScene(modelAt(`/auth?${search}`)),
+      expectScene(role("button", { name: "GitHub でログイン" })).toExist(),
+    );
+    expect(sentCallbackUrl(`/auth?${search}`)).toBe(ACCEPT_URL);
   });
 });

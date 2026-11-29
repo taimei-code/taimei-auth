@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { Context } from "hono";
 import { findChoosableAccount, type listChoosableAccounts } from "../db/testing/dev-accounts";
+import { isActiveCompany } from "../src/company/policy";
 import { NotFound } from "../src/failures";
 import type { PageAccount } from "../web/non-production/page-props";
 import { browserKeyOf } from "./browser-key";
@@ -28,7 +29,7 @@ export const pageAccountOf = ({
   name,
   email,
   companies: memberships
-    .filter(({ company }) => company.activationStatus === "ACTIVE")
+    .filter(({ company }) => isActiveCompany(company))
     .map(({ company, role }) => ({
       id: company.id,
       name: company.name,

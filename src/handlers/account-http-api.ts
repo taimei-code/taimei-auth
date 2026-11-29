@@ -4,7 +4,11 @@ import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { CurrentActor } from "../account/actor-contract";
 import { deleteAccountUnlessLastOwner } from "../account/delete-account";
-import { activeMembershipsOf, switchCurrentCompany } from "../membership/current-company";
+import {
+  activeMembershipsOf,
+  currentCompanyIdAmong,
+  switchCurrentCompany,
+} from "../membership/current-company";
 import { SpaApi } from "../spa-contract";
 import { dieOnBoundary } from "./request-http-api";
 
@@ -17,7 +21,7 @@ export const AccountHandlers = HttpApiBuilder.group(SpaApi, "account", (handlers
       const actor = yield* CurrentActor;
       const rows = yield* activeMembershipsOf(actor.id);
       return {
-        current_company_id: actor.lastUsedCompanyId,
+        current_company_id: currentCompanyIdAmong(actor, rows),
         memberships: rows.map((row) => ({
           id: row.id,
           company_id: row.companyId,

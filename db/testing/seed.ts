@@ -1,4 +1,5 @@
 import { and, eq, like, or } from "drizzle-orm";
+import { activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { db } from "../client";
 import { generateCompanyId } from "../repositories/company";
 import {
@@ -82,7 +83,7 @@ export function createSeed(prefix: string) {
       id: companyId,
       name: id.companyName(suffix),
       orgCode,
-      activationStatus: "ACTIVE",
+      ...activeCompanyColumns(),
     });
     return companyId;
   };
@@ -117,16 +118,10 @@ export function createSeed(prefix: string) {
     return { id: invitationId, token };
   };
 
-  const markCompanyDeleted = async (
-    companyId: string,
-    opts: { deletedAt?: boolean } = {},
-  ): Promise<void> => {
+  const markCompanyDeleted = async (companyId: string): Promise<void> => {
     await db
       .update(company)
-      .set({
-        activationStatus: "DELETED",
-        ...((opts.deletedAt ?? true) ? { deletedAt: new Date() } : {}),
-      })
+      .set(deletedCompanyColumns(new Date()))
       .where(eq(company.id, companyId));
   };
 

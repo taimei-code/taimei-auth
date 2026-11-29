@@ -15,12 +15,16 @@ import {
 import * as CurrentCompany from "../../account/current-company";
 import { ChangeRole, init, LoadMembers, Message, type Model, update, view } from "../pages/Members";
 
+const currentOf = (
+  current: CurrentCompany.Membership,
+  memberships: ReadonlyArray<CurrentCompany.Membership> = [current],
+) => CurrentCompany.CompanyMemberships.Current({ current, memberships });
+
+const NO_COMPANY = CurrentCompany.CompanyMemberships.NoCompany();
+
 const VISIT = 1;
 
-const idleCompany = CurrentCompany.init({
-  maybeCurrentCompanyId: Option.some("company-a"),
-  memberships: [],
-});
+const idleCompany = CurrentCompany.init(NO_COMPANY);
 
 const membersView = withViewInputs(view, { currentCompany: idleCompany });
 const SELF = "user-self";
@@ -48,7 +52,7 @@ const membershipOf = (role: "OWNER" | "ADMIN" | "MEMBER") => ({
 
 const opened = (role: "OWNER" | "ADMIN" | "MEMBER"): Model =>
   update(
-    init(VISIT, Option.some(membershipOf(role)), {}).model,
+    init(VISIT, currentOf(membershipOf(role)), {}).model,
     Message.CompletedReadSelfUserId({ visit: VISIT, maybeUserId: Option.some(SELF) }),
   ).model;
 
@@ -102,7 +106,7 @@ describe("メンバーの画面", () => {
       { update, view: membersView() },
       given(
         update(
-          init(VISIT, Option.some(membershipOf("OWNER")), {}).model,
+          init(VISIT, currentOf(membershipOf("OWNER")), {}).model,
           Message.SucceededLoadMembers({
             visit: VISIT,
             members: [ME, MATE],
@@ -185,7 +189,7 @@ describe("メンバーの画面", () => {
   test("現在の事業所が無いと、事業所が見つからない旨を出す", () => {
     scene(
       { update, view: membersView() },
-      given(init(VISIT, Option.none(), {}).model),
+      given(init(VISIT, NO_COMPANY, {}).model),
       expect(text("事業所が見つかりません。")).toExist(),
     );
   });

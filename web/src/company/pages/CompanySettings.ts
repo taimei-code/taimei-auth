@@ -12,7 +12,7 @@ import * as CurrentCompany from "../../account/current-company";
 import type { FailureMessages } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
-import { Submission } from "../../shared/submission";
+import { countSubmitting, Submission } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { inputView } from "../../shared/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
@@ -34,6 +34,8 @@ type Editing = typeof Editing.Type;
 
 const Settings = defineTaggedUnion({
   NotOwner: {},
+  Unavailable: {},
+  Unselected: {},
   Editing: Editing.fields,
 });
 
@@ -130,25 +132,28 @@ export const UpdateCompany = Command.define("UpdateCompany", {
     ),
 });
 
-export const init = (
-  visit: number,
-  maybeCurrentMembership: Option.Option<CurrentCompany.Membership>,
-): Model => ({
+const settingsOf = (membership: CurrentCompany.Membership, visit: number) =>
+  membership.role === "OWNER"
+    ? Settings.Editing({
+        companyId: membership.companyId,
+        nameDraft: membership.companyName,
+        orgCode: membership.orgCode,
+        save: Submission.Idle(),
+        showsRequiredErrors: false,
+        deletion: CompanyDeletion.init({ visit, companyId: membership.companyId }),
+      })
+    : Settings.NotOwner();
+
+export const init = (visit: number, state: CurrentCompany.CompanyMemberships): Model => ({
   visit,
-  settings: Option.match(
-    Option.filter(maybeCurrentMembership, (membership) => membership.role === "OWNER"),
+  settings: CurrentCompany.CompanyMemberships.matchOrElse(
+    state,
     {
-      onNone: () => Settings.NotOwner(),
-      onSome: (membership) =>
-        Settings.Editing({
-          companyId: membership.companyId,
-          nameDraft: membership.companyName,
-          orgCode: membership.orgCode,
-          save: Submission.Idle(),
-          showsRequiredErrors: false,
-          deletion: CompanyDeletion.init({ visit, companyId: membership.companyId }),
-        }),
+      Current: ({ current }) => settingsOf(current, visit),
+      NoCompany: () => Settings.NotOwner(),
+      Unselected: () => Settings.Unselected(),
     },
+    () => Settings.Unavailable(),
   ),
 });
 
@@ -161,14 +166,17 @@ const withEditing = (model: Model, next: (editing: Editing) => UpdateReturn): Up
 const withSettings = (model: Model, editing: Editing): Model =>
   modifyFields(model, { settings: () => Settings.Editing(editing) });
 
-export const isSubmitting = (model: Model): boolean =>
+export const submittingCount = (model: Model): number =>
   Settings.matchOrElse(
     model.settings,
     {
       Editing: ({ save, deletion }) =>
-        Submission.guards.Submitting(save) || CompanyDeletion.isDeleting(deletion),
+        countSubmitting([
+          Submission.guards.Submitting(save),
+          CompanyDeletion.isSubmitting(deletion),
+        ]),
     },
-    () => false,
+    () => 0,
   );
 
 const whileEditable = (model: Model, next: (editing: Editing) => UpdateReturn): UpdateReturn =>
@@ -343,7 +351,7 @@ const editingView = (
             onNone: () => editing.nameDraft,
             onSome: (membership) => membership.companyName,
           }),
-          isLastCompany: currentCompany.state.memberships.length <= 1,
+          isLastCompany: CurrentCompany.membershipsOf(currentCompany.state).length <= 1,
           isBlocked:
             Submission.guards.Submitting(editing.save) || CurrentCompany.isBusy(currentCompany),
         },
@@ -360,6 +368,8 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
           [h.Class("text-sm text-muted-foreground")],
           ["事業所設定の編集はオーナーのみ可能です。"],
         ),
+      Unavailable: () => CurrentCompany.unavailableView(h),
+      Unselected: () => CurrentCompany.unselectedView(h),
       Editing: (editing) => editingView(editing, currentCompany, h),
     }),
 );

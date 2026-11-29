@@ -1,9 +1,8 @@
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Match } from "effect";
 import { appendAuditBestEffort } from "../../audit/append";
 import { getClientContext } from "../../request-context";
 import { AlreadyEnabled, EnrollmentChanged, InvalidCode, MfaNotFound } from "../errors";
 import { notifyMfaEnabled } from "../notification-adapter";
-import { isMfaEnabled } from "../policy";
 import { decryptValue, secretCipher } from "./cipher";
 import { MfaKeyring, MfaTotpRepo } from "./ports";
 import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
@@ -17,9 +16,11 @@ export const activate = Effect.fnUntraced(function* (input: {
   code: string;
 }) {
   const mfa = yield* MfaTotpRepo;
-  const row = yield* mfa.findMfaTotp(input.actor.id);
-  if (!row) return yield* new MfaNotFound();
-  if (isMfaEnabled(row)) return yield* new AlreadyEnabled();
+  const { row } = yield* Match.valueTags(yield* mfa.findMfaTotp(input.actor.id), {
+    Unregistered: () => Effect.fail(new MfaNotFound()),
+    Enabled: () => Effect.fail(new AlreadyEnabled()),
+    Unverified: Effect.succeed,
+  });
   if (input.enrollmentId !== row.enrollmentId) return yield* new EnrollmentChanged();
 
   const ring = yield* MfaKeyring.use((k) => k.ring);

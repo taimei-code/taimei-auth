@@ -34,6 +34,7 @@ import { disable } from "../disable-mfa";
 import { enroll } from "../enroll-mfa";
 import { MfaTotpRepo } from "../ports";
 import { readOwnedMfaStatus } from "../read-status";
+import { mfaChallengeRequired } from "../challenge-required";
 import { consumeMatchedCode, matchOwnedCode } from "../verify-code";
 import { testKvStore } from "../../../__tests__/test-ttl-store";
 import { recordSentry } from "../../../__tests__/sentry-recorder";
@@ -502,6 +503,95 @@ describe("MFA 登録遷移 (自前 totp)", () => {
         expect(a).toEqual(b);
         expect(yield* countMfaTotpRows(user.id)).toBe(1);
         expect(yield* countRecoveryCodeRows(user.id)).toBe(10);
+      }),
+    ));
+
+  test("enroll が競合に負けた後に行が消えていると EnrollmentChanged で失敗し、行も回復コードも残らない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const user = yield* db.seedUser("race-lost-row-gone");
+        const actor = { id: user.id, email: user.email };
+        const ops = buildOps();
+        const lostInsertRace = Layer.effect(
+          MfaTotpRepo,
+          Effect.map(MfaTotpRepo, (repo) =>
+            MfaTotpRepo.of({ ...repo, insertMfaTotpEnrollment: () => Effect.succeed(false) }),
+          ),
+        );
+
+        const failure = yield* Effect.flip(
+          ops.run(enroll({ actor }).pipe(Effect.provide(lostInsertRace))),
+        );
+
+        expectFailure(failure, EnrollmentChanged);
+        expect(yield* countMfaTotpRows(user.id)).toBe(0);
+        expect(yield* countRecoveryCodeRows(user.id)).toBe(0);
+      }),
+    ));
+
+  test("コードの照合は、未登録と登録済み未有効の user では NotEnabled で失敗し、有効な user では通る", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const ops = buildOps();
+        const unregistered = yield* db.seedUser("match-unregistered");
+        const pending = yield* db.seedUser("match-pending");
+        yield* ops.run(enroll({ actor: { id: pending.id, email: pending.email } }));
+        const { user: enabledUser, secret } = yield* seedUserWithMfaEnabled(ops, "match-enabled");
+
+        for (const user of [unregistered, pending]) {
+          expectFailure(
+            yield* Effect.flip(matchOwnedCode(user.id, { code: "123456", kind: "totp" })),
+            NotEnabled,
+          );
+        }
+        yield* matchOwnedCode(enabledUser.id, { code: yield* totpCode(secret), kind: "totp" });
+      }),
+    ));
+
+  test("ログインの後の MFA チャレンジが要るのは、有効な user だけ", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const ops = buildOps();
+        const unregistered = yield* db.seedUser("challenge-unregistered");
+        const pending = yield* db.seedUser("challenge-pending");
+        yield* ops.run(enroll({ actor: { id: pending.id, email: pending.email } }));
+        const { user: enabledUser } = yield* seedUserWithMfaEnabled(ops, "challenge-enabled");
+
+        expect(yield* mfaChallengeRequired(unregistered.id)).toBe(false);
+        expect(yield* mfaChallengeRequired(pending.id)).toBe(false);
+        expect(yield* mfaChallengeRequired(enabledUser.id)).toBe(true);
+      }),
+    ));
+
+  test("本人の無効化が NotEnabled で止まる未登録と登録済み未有効の user には、mfa_disabled の audit event も通知メールも出ない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const ops = buildOps();
+        const unregistered = yield* db.seedUser("quiet-unregistered");
+        const pending = yield* db.seedUser("quiet-pending");
+        yield* ops.run(enroll({ actor: { id: pending.id, email: pending.email } }));
+
+        for (const user of [unregistered, pending]) {
+          expectFailure(
+            yield* Effect.flip(
+              ops.run(
+                disable({
+                  actor: { id: user.id, email: user.email },
+                  headers,
+                  code: "123456",
+                  kind: "totp",
+                }),
+              ),
+            ),
+            NotEnabled,
+          );
+          expect((yield* auditRowsFor(user.id, "mfa_disabled")).length).toBe(0);
+        }
+        expect(ops.mailed).toEqual([]);
       }),
     ));
 });

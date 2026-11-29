@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { COMPANY_ID_PATTERN, isJustSignedUp } from "@taimei-code/auth-client";
 import { count, eq, inArray } from "drizzle-orm";
+import { activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { db } from "../client";
 import { auditLog, company, membership, user } from "../schema";
 import { deleteUsersByIds } from "../testing/cleanup";
@@ -132,17 +133,14 @@ describe("起動のたびに、開発用アカウントの無い行だけを足�
   test("削除した開発用の事業所は、seed の後も削除済みのまま", async () => {
     await db
       .update(company)
-      .set({ activationStatus: "DELETED" })
+      .set(deletedCompanyColumns(new Date()))
       .where(eq(company.id, firstCompany.id));
     try {
       await seedDevAccounts();
 
       expect((await readCompany(firstCompany.id))?.activationStatus).toBe("DELETED");
     } finally {
-      await db
-        .update(company)
-        .set({ activationStatus: "ACTIVE" })
-        .where(eq(company.id, firstCompany.id));
+      await db.update(company).set(activeCompanyColumns()).where(eq(company.id, firstCompany.id));
     }
   });
 });

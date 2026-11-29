@@ -20,17 +20,17 @@ import * as MemberInvitations from "../../invitation/member-invitations";
 import type { FailureMessages } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
-import { Submission, submissionWhile } from "../../shared/submission";
+import { countSubmitting, Submission, submissionWhile } from "../../shared/submission";
 import { alertTextView } from "../../shared/ui/alert-text-view";
 import { buttonView } from "../../shared/ui/button-view";
 import {
-  Dialog,
-  type DialogMessage,
-  ReportingDialog,
-  reportingDialogFoldsOf,
-  dialogFooterView,
-  dialogView,
-} from "../../shared/ui/dialog-view";
+  ConfirmationDialog,
+  confirmationFoldsOf,
+  Nothing,
+  nothing,
+  submit,
+} from "../../shared/ui/confirmation-dialog";
+import { Dialog, dialogFooterView } from "../../shared/ui/dialog-view";
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView } from "../../shared/ui/select-view";
 import { NoticeTone, ReloadTexts, staleNoticeOf } from "../../shared/ui/toast-view";
@@ -53,7 +53,6 @@ const Members = defineTaggedUnion({
 const Busy = defineTaggedUnion({
   Idle: {},
   ChangingRole: { userId: Schema.String },
-  Removing: { userId: Schema.String },
 });
 type Busy = typeof Busy.Type;
 
@@ -76,14 +75,20 @@ const Listing = Schema.Struct({
   maybeSelfUserId: Schema.Option(Schema.String),
   members: Members,
   busy: Busy,
-  maybeRemovalTarget: Schema.Option(Member),
-  dialog: ReportingDialog.Model(OutMessage),
+  confirmation: ConfirmationDialog.Model({
+    target: Member,
+    draft: Nothing,
+    submitted: Nothing,
+    report: OutMessage,
+  }),
   maybeInvitations: Schema.Option(MemberInvitations.Model),
 });
 type Listing = typeof Listing.Type;
 
 const Page = defineTaggedUnion({
   NoCompany: {},
+  Unavailable: {},
+  Unselected: {},
   Listing: Listing.fields,
 });
 
@@ -240,51 +245,55 @@ const assignableRolesOf = (actorRole: Role): ReadonlyArray<Role> =>
 
 export const init = (
   visit: number,
-  maybeCurrentMembership: Option.Option<CurrentCompany.Membership>,
+  state: CurrentCompany.CompanyMemberships,
   redirectSearch: MemberInvitations.RedirectSearch,
 ): Update.Return<Model, Message, SpaHttpClient> =>
-  Option.match(maybeCurrentMembership, {
-    onNone: () => ({ model: { visit, page: Page.NoCompany() } }),
-    onSome: ({ companyId, role }) => {
-      const maybeInvitationsInit = canManage(role)
-        ? Option.some(
-            MemberInvitations.init({
-              visit,
+  CurrentCompany.CompanyMemberships.matchOrElse(
+    state,
+    {
+      NoCompany: () => ({ model: { visit, page: Page.NoCompany() } }),
+      Unselected: () => ({ model: { visit, page: Page.Unselected() } }),
+      Current: ({ current: { companyId, role } }) => {
+        const maybeInvitationsInit = canManage(role)
+          ? Option.some(
+              MemberInvitations.init({
+                visit,
+                companyId,
+                assignableRoles: assignableRolesOf(role),
+                redirectSearch,
+              }),
+            )
+          : Option.none();
+        return {
+          model: {
+            visit,
+            page: Page.Listing({
               companyId,
-              assignableRoles: assignableRolesOf(role),
-              redirectSearch,
+              actorRole: role,
+              maybeSelfUserId: Option.none(),
+              members: Members.Loading(),
+              busy: Busy.Idle(),
+              confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
+              maybeInvitations: Option.map(
+                maybeInvitationsInit,
+                (invitationsInit) => invitationsInit.model,
+              ),
             }),
-          )
-        : Option.none();
-      return {
-        model: {
-          visit,
-          page: Page.Listing({
-            companyId,
-            actorRole: role,
-            maybeSelfUserId: Option.none(),
-            members: Members.Loading(),
-            busy: Busy.Idle(),
-            maybeRemovalTarget: Option.none(),
-            dialog: ReportingDialog.init({ id: DIALOG_ID }),
-            maybeInvitations: Option.map(
-              maybeInvitationsInit,
-              (invitationsInit) => invitationsInit.model,
-            ),
-          }),
-        },
-        commands: [
-          ReadSelfUserId({ visit }),
-          LoadMembers({ visit, companyId, reload: Reload.Opened() }),
-          ...Option.match(maybeInvitationsInit, {
-            onNone: () => [],
-            onSome: (invitationsInit) =>
-              Command.mapMessages(invitationsInit.commands, toInvitationsMessage),
-          }),
-        ],
-      };
+          },
+          commands: [
+            ReadSelfUserId({ visit }),
+            LoadMembers({ visit, companyId, reload: Reload.Opened() }),
+            ...Option.match(maybeInvitationsInit, {
+              onNone: () => [],
+              onSome: (invitationsInit) =>
+                Command.mapMessages(invitationsInit.commands, toInvitationsMessage),
+            }),
+          ],
+        };
+      },
     },
-  });
+    () => ({ model: { visit, page: Page.Unavailable() } }),
+  );
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 type ListingReturn = Update.ReturnWithOutMessage<Listing, Message, OutMessage, SpaHttpClient>;
@@ -310,26 +319,23 @@ const withListing = (
       )
     : { model };
 
-const isBusy = (listing: Listing) => !Busy.guards.Idle(listing.busy);
+const isBusy = (listing: Listing) =>
+  !Busy.guards.Idle(listing.busy) || confirmationFolds.isSubmitting(listing);
 
-export const isSubmitting = (model: Model): boolean =>
+export const submittingCount = (model: Model): number =>
   Page.match(model.page, {
-    NoCompany: () => false,
+    NoCompany: () => 0,
+    Unavailable: () => 0,
+    Unselected: () => 0,
     Listing: (listing) =>
-      isBusy(listing) ||
-      Option.exists(listing.maybeInvitations, MemberInvitations.isSendingOrRevoking),
+      countSubmitting([!Busy.guards.Idle(listing.busy), confirmationFolds.isSubmitting(listing)]) +
+      Option.match(listing.maybeInvitations, {
+        onNone: () => 0,
+        onSome: MemberInvitations.submittingCount,
+      }),
   });
 
-const toDialogMessage = (message: DialogMessage) => Message.GotDialogMessage({ message });
-
-const dialogFolds = reportingDialogFoldsOf<OutMessage>()({
-  isClosingBlocked: (listing: Listing) => Busy.guards.Removing(listing.busy),
-  toParentMessage: toDialogMessage,
-  whenClosed: (listing) =>
-    Busy.guards.Removing(listing.busy)
-      ? modifyFields(listing, { busy: () => Busy.Idle() })
-      : listing,
-});
+const confirmationFolds = confirmationFoldsOf<Listing>()<Message>(Message.GotDialogMessage);
 
 const finishReload = (
   listing: Listing,
@@ -342,7 +348,7 @@ const finishReload = (
       model: modifyFields(listing, { busy: () => Busy.Idle() }),
       outMessage: noticeOf(texts),
     }),
-    Removed: ({ texts }) => dialogFolds.closeThen(listing, noticeOf(texts)),
+    Removed: ({ texts }) => confirmationFolds.closeThen(listing, noticeOf(texts)),
   });
 
 const reloadMembers = (visit: number, listing: Listing, reload: Reload): ListingReturn => ({
@@ -369,16 +375,15 @@ const selectRole = (
   );
 
 const confirmRemoval = (visit: number, listing: Listing): ListingReturn =>
-  Option.match(
-    Option.filter(listing.maybeRemovalTarget, () => !isBusy(listing)),
-    {
-      onNone: () => ({ model: listing }),
-      onSome: (member) => ({
-        model: modifyFields(listing, { busy: () => Busy.Removing({ userId: member.userId }) }),
-        commands: [RemoveMember({ visit, companyId: listing.companyId, member })],
-      }),
-    },
-  );
+  Busy.guards.Idle(listing.busy)
+    ? confirmationFolds.confirm(listing, ({ target, draft }) =>
+        submit({
+          draft,
+          submitted: nothing,
+          commands: [RemoveMember({ visit, companyId: listing.companyId, member: target })],
+        }),
+      )
+    : { model: listing };
 
 const finishFailedChange = (
   listing: Listing,
@@ -451,14 +456,10 @@ export const update = (model: Model, message: Message) =>
       withListing(model, model.visit, (listing) =>
         isBusy(listing)
           ? { model: listing }
-          : dialogFolds.open(
-              modifyFields(listing, { maybeRemovalTarget: () => Option.some(member) }),
-            ),
+          : confirmationFolds.open(listing, { target: member, draft: nothing }),
       ),
     ClickedCancelRemoval: () =>
-      withListing(model, model.visit, (listing) =>
-        Busy.guards.Removing(listing.busy) ? { model: listing } : dialogFolds.close(listing),
-      ),
+      withListing(model, model.visit, (listing) => confirmationFolds.cancel(listing)),
     ClickedConfirmRemoval: () =>
       withListing(model, model.visit, (listing) => confirmRemoval(model.visit, listing)),
     SucceededRemoveMember: ({ visit, texts }) =>
@@ -467,10 +468,10 @@ export const update = (model: Model, message: Message) =>
       ),
     FailedRemoveMember: ({ visit, failure }) =>
       withListing(model, visit, (listing) =>
-        finishFailedChange(listing, failure, REMOVAL_FAILURE_MESSAGES, dialogFolds.closeThen),
+        finishFailedChange(listing, failure, REMOVAL_FAILURE_MESSAGES, confirmationFolds.closeThen),
       ),
     GotDialogMessage: ({ message: dialogMessage }) =>
-      withListing(model, model.visit, (listing) => dialogFolds.fold(listing, dialogMessage)),
+      withListing(model, model.visit, (listing) => confirmationFolds.fold(listing, dialogMessage)),
     GotMemberInvitationsMessage: ({ message: invitationsMessage }) =>
       withListing(model, model.visit, (listing) => foldInvitations(listing, invitationsMessage)),
   });
@@ -484,14 +485,16 @@ const canOperateOn = (listing: Listing, member: Member) =>
   !isSelf(listing, member) &&
   assignableRolesOf(listing.actorRole).includes(member.role);
 
-const isBusyWith = (busy: Busy, member: Member) =>
+const isBusyWith = (listing: Listing, member: Member) =>
   Busy.matchOrElse(
-    busy,
-    {
-      ChangingRole: ({ userId }) => userId === member.userId,
-      Removing: ({ userId }) => userId === member.userId,
-    },
+    listing.busy,
+    { ChangingRole: ({ userId }) => userId === member.userId },
     () => false,
+  ) ||
+  Option.exists(
+    confirmationFolds.contextOf(listing),
+    ({ target, maybeSubmitted }) =>
+      Option.isSome(maybeSubmitted) && target.userId === member.userId,
   );
 
 const operationsView = (
@@ -563,7 +566,7 @@ const memberRowView = (
       h.div(
         [h.Class("flex shrink-0 items-center gap-2")],
         [
-          ...(isBusyWith(listing.busy, member)
+          ...(isBusyWith(listing, member)
             ? [h.span([h.Class("size-4 text-muted-foreground")], [spinnerView(h)])]
             : []),
           ...operationsView(listing, isCompanyChanging, member, h),
@@ -609,15 +612,14 @@ const removalDialogView = (
   isCompanyChanging: boolean,
   h: HtmlBuilder<Message>,
 ): Html =>
-  dialogView(
-    listing.dialog,
-    toDialogMessage,
+  confirmationFolds.view(
+    listing,
     {
       title: "メンバーの削除",
-      description: Option.match(listing.maybeRemovalTarget, {
+      description: Option.match(confirmationFolds.contextOf(listing), {
         onNone: () => "",
-        onSome: (member) =>
-          `${member.label} をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。`,
+        onSome: ({ target }) =>
+          `${target.label} をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。`,
       }),
       body: [
         dialogFooterView(
@@ -628,7 +630,7 @@ const removalDialogView = (
                 type: "button",
                 look: "outlineInline",
                 submission: Submission.Idle(),
-                isBlocked: Busy.guards.Removing(listing.busy),
+                isBlocked: confirmationFolds.isSubmitting(listing),
                 onClick: Message.ClickedCancelRemoval(),
               },
               h,
@@ -638,7 +640,7 @@ const removalDialogView = (
                 label: "削除する",
                 type: "button",
                 look: "destructive",
-                submission: submissionWhile(Busy.guards.Removing(listing.busy)),
+                submission: submissionWhile(confirmationFolds.isSubmitting(listing)),
                 isBlocked: isCompanyChanging,
                 onClick: Message.ClickedConfirmRemoval(),
               },
@@ -648,7 +650,6 @@ const removalDialogView = (
           h,
         ),
       ],
-      isClosingBlocked: Busy.guards.Removing(listing.busy),
     },
     h,
   );
@@ -682,6 +683,8 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
   (model, { currentCompany }, h) =>
     Page.match(model.page, {
       NoCompany: () => listEmptyView("事業所が見つかりません。", h),
+      Unavailable: () => CurrentCompany.unavailableView(h),
+      Unselected: () => CurrentCompany.unselectedView(h),
       Listing: (listing) => listingView(listing, CurrentCompany.isBusy(currentCompany), h),
     }),
 );

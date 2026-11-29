@@ -4,6 +4,7 @@ import { db } from "../client";
 import { generateCompanyId, insertCompany } from "../repositories/company";
 import {
   findActivePendingInvitation,
+  findInvitationById,
   findInvitationByToken,
   generateInvitationId,
   generateInvitationToken,
@@ -150,10 +151,53 @@ describe("invitation repository", () => {
       expiresAt: new Date(Date.now() + 3600_000),
       invitedByUserId: userId,
     });
-    const first = await markInvitationAccepted(id);
+    const first = await markInvitationAccepted(id, new Date());
     expect(first?.status).toBe("ACCEPTED");
-    const second = await markInvitationAccepted(id);
+    const second = await markInvitationAccepted(id, new Date());
     expect(second).toBeUndefined();
+  });
+
+  test("markInvitationAccepted は期限が now ちょうどか過ぎた未対応の行を更新せず、未対応のまま残す", async () => {
+    const { userId, companyId } = await seedInviter();
+    const now = new Date(Date.now() + 3600_000);
+    const seedExpiringAt = async (suffix: string, expiresAt: Date) => {
+      const id = generateInvitationId();
+      await insertInvitation({
+        id,
+        companyId,
+        email: `inv-test-accept-expired-${suffix}@example.com`,
+        role: "MEMBER",
+        token: generateInvitationToken(),
+        expiresAt,
+        invitedByUserId: userId,
+      });
+      return id;
+    };
+    const atNow = await seedExpiringAt("at-now", now);
+    const past = await seedExpiringAt("past", new Date(now.getTime() - 1000));
+
+    expect(await markInvitationAccepted(atNow, now)).toBeUndefined();
+    expect(await markInvitationAccepted(past, now)).toBeUndefined();
+    expect((await findInvitationById(atNow))?.status).toBe("PENDING");
+    expect((await findInvitationById(past))?.status).toBe("PENDING");
+  });
+
+  test("markInvitationRevoked は期限切れの未対応の招待も取消済みにする", async () => {
+    const { userId, companyId } = await seedInviter();
+    const id = generateInvitationId();
+    await insertInvitation({
+      id,
+      companyId,
+      email: "inv-test-revoke-expired@example.com",
+      role: "MEMBER",
+      token: generateInvitationToken(),
+      expiresAt: new Date(Date.now() - 3600_000),
+      invitedByUserId: userId,
+    });
+
+    const revoked = await markInvitationRevoked(id, companyId);
+
+    expect(revoked?.status).toBe("REVOKED");
   });
 
   test("markInvitationRevoked は PENDING のみ revoke + listPendingInvitations から消える", async () => {

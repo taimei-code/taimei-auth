@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { activeCompanyColumns } from "../active-company";
 import { db } from "../client";
 import { company, membership, type Role, user } from "../schema";
 
@@ -59,7 +60,7 @@ export const seedDevAccounts = () =>
           id,
           name,
           orgCode: "CORPORATE" as const,
-          activationStatus: "ACTIVE" as const,
+          ...activeCompanyColumns(),
           createdAt,
         })),
       )

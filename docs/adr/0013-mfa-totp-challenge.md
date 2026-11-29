@@ -224,8 +224,8 @@ stateDiagram-v2
 運用上の境界:
 
 - `MfaStatus` (画面表示用、`src/mfa/registration/status.ts`) はこの状態の射影であり別概念である。表示の enabled は kind から
-  導出せず `isMfaEnabled` (policy.ts、旧 `requiresMfaChallenge`) を通す。表示とチャレンジ要否の判定が二重化することを防ぐ規律である
-- force-disable (`management/disable-user-mfa.ts`) も同じ述語を通す (旧構成では `user.twoFactorEnabled` の
+  導出せず `parseMfaRegistrationState` (policy.ts、旧 `isMfaEnabled`、さらに前は `requiresMfaChallenge`) の結果を通す。表示とチャレンジ要否の判定が二重化することを防ぐ規律である
+- force-disable (`management/disable-user-mfa.ts`) も同じ判定を通す (旧構成では `user.twoFactorEnabled` の
   直接比較を policy 規律の既知の例外としていた)
 - この表と `registration/state.ts` は kill-switch (`MFA_CHALLENGE_ENABLED`) と **直交** する。kill-switch は
   ログイン境界 (src/auth-plugins/) のみに作用する。登録状態の判定に混ぜると kill-switch off の

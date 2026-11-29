@@ -13,8 +13,9 @@ import { roleLabelJa } from "@core/membership/role-label";
 
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
+import { listEmptyView } from "./account-page-header-view";
 import { iconView, spinnerView } from "../shared/ui/icon-view";
-import { compactSelectView } from "../shared/ui/select-view";
+import { compactSelectView, type SelectOption } from "../shared/ui/select-view";
 import { NoticeTone, staleNoticeOf } from "../shared/ui/toast-view";
 
 export const Membership = Schema.Struct({
@@ -25,11 +26,16 @@ export const Membership = Schema.Struct({
 });
 export type Membership = typeof Membership.Type;
 
-export const CompanyMemberships = Schema.Struct({
-  maybeCurrentCompanyId: Schema.Option(Schema.String),
-  memberships: Schema.Array(Membership),
+export const CompanyMemberships = defineTaggedUnion({
+  Current: { current: Membership, memberships: Schema.Array(Membership) },
+  Unselected: { memberships: Schema.Array(Membership) },
+  NoCompany: {},
+  Unavailable: {},
 });
 export type CompanyMemberships = typeof CompanyMemberships.Type;
+
+const COMPANY_UNAVAILABLE = "事業所の情報を取得できませんでした。";
+const UNSELECTED_LABEL = "事業所を選択してください";
 
 export const Switching = defineTaggedUnion({
   Idle: {},
@@ -86,18 +92,37 @@ const AFTER_SWITCH: RefreshTexts = {
   actionText: "事業所を切り替えました",
 };
 
+const parseCompanyState = (
+  currentCompanyId: string | null,
+  memberships: ReadonlyArray<Membership>,
+): CompanyMemberships =>
+  Option.match(
+    Array.findFirst(memberships, (membership) => membership.companyId === currentCompanyId),
+    {
+      onSome: (current) => CompanyMemberships.Current({ current, memberships }),
+      onNone: () =>
+        Array.match(memberships, {
+          onEmpty: () =>
+            currentCompanyId === null
+              ? CompanyMemberships.NoCompany()
+              : CompanyMemberships.Unavailable(),
+          onNonEmpty: () => CompanyMemberships.Unselected({ memberships }),
+        }),
+    },
+  );
+
 export const readCompanyState = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
   const state = yield* client.account.memberships();
-  return {
-    maybeCurrentCompanyId: Option.fromNullishOr(state.current_company_id),
-    memberships: state.memberships.map((membership) => ({
+  return parseCompanyState(
+    state.current_company_id,
+    state.memberships.map((membership) => ({
       companyId: membership.company_id,
       companyName: membership.company_name,
       orgCode: membership.company_org_code,
       role: membership.role,
     })),
-  } satisfies CompanyMemberships;
+  );
 });
 
 export const SwitchCompany = Command.define("SwitchCompany", {
@@ -151,15 +176,35 @@ export const init = (state: CompanyMemberships): Model => ({
 });
 
 export const maybeCurrentMembership = (state: CompanyMemberships): Option.Option<Membership> =>
-  Option.flatMap(state.maybeCurrentCompanyId, (companyId) =>
-    Array.findFirst(state.memberships, (membership) => membership.companyId === companyId),
-  );
+  CompanyMemberships.match(state, {
+    Current: ({ current }) => Option.some(current),
+    Unselected: () => Option.none(),
+    NoCompany: () => Option.none(),
+    Unavailable: () => Option.none(),
+  });
+
+export const isCurrentCompany = (state: CompanyMemberships, companyId: string): boolean =>
+  Option.exists(maybeCurrentMembership(state), (current) => current.companyId === companyId);
+
+export const unavailableView = <Message>(h: HtmlBuilder<Message>): Html =>
+  listEmptyView(COMPANY_UNAVAILABLE, h);
+
+export const unselectedView = <Message>(h: HtmlBuilder<Message>): Html =>
+  listEmptyView(UNSELECTED_LABEL, h);
+
+export const membershipsOf = (state: CompanyMemberships): ReadonlyArray<Membership> =>
+  CompanyMemberships.match(state, {
+    Current: ({ memberships }) => memberships,
+    Unselected: ({ memberships }) => memberships,
+    NoCompany: () => [],
+    Unavailable: () => [],
+  });
 
 const isSamePageMembership = Option.makeEquivalence(
   Equivalence.Struct({ companyId: String.Equivalence, role: String.Equivalence }),
 );
 
-const isSwitching = (model: Model): boolean => Switching.guards.Switching(model.switching);
+export const isSwitching = (model: Model): boolean => Switching.guards.Switching(model.switching);
 
 export const isRefreshing = (model: Model): boolean => model.pendingRefreshCount > 0;
 
@@ -193,7 +238,9 @@ const replaceState = (
 });
 
 export const switchTo = (model: Model, companyId: string): UpdateReturn =>
-  isSwitching(model) || Option.contains(model.state.maybeCurrentCompanyId, companyId)
+  isSwitching(model) ||
+  !Array.some(membershipsOf(model.state), (membership) => membership.companyId === companyId) ||
+  isCurrentCompany(model.state, companyId)
     ? { model }
     : {
         model: modifyFields(model, { switching: () => Switching.Switching({ companyId }) }),
@@ -254,57 +301,98 @@ const membershipSummary = (membership: Membership): string =>
 
 type ViewInputs = Readonly<{ isBlocked: boolean }>;
 
-const switcherView = (
+const UNSELECTED_VALUE = "";
+
+type SwitcherSelection = Readonly<{
+  value: string;
+  title: string;
+  options: ReadonlyArray<SelectOption>;
+}>;
+
+const selectionView = (
   model: Model,
-  current: Membership,
+  selection: SwitcherSelection,
   isBlocked: boolean,
   h: HtmlBuilder<Message>,
-): ReadonlyArray<Html> =>
-  Array.match(Array.drop(model.state.memberships, 1), {
-    onEmpty: () => [
-      h.p([h.Class("mt-1 text-sm font-medium text-foreground")], [current.companyName]),
-    ],
-    onNonEmpty: () => [
-      h.div(
-        [h.Class("mt-1.5 flex items-center gap-2")],
-        [
-          compactSelectView(
-            {
-              id: SWITCHER_ID,
-              ariaLabel: "事業所を切り替え",
-              title: current.companyName,
-              value: current.companyId,
-              options: model.state.memberships.map((membership) => ({
-                value: membership.companyId,
-                label: membership.companyName,
-              })),
-              isDisabled: isSwitching(model) || isBlocked,
-              onChange: (companyId) => Message.SelectedCompany({ companyId }),
-            },
-            h,
-          ),
-          ...(isSwitching(model)
-            ? [h.span([h.Class("size-4 text-muted-foreground")], [spinnerView(h)])]
-            : []),
-        ],
+): Html =>
+  h.div(
+    [h.Class("mt-1.5 flex items-center gap-2")],
+    [
+      compactSelectView(
+        {
+          id: SWITCHER_ID,
+          ariaLabel: "事業所を切り替え",
+          ...selection,
+          isDisabled: isSwitching(model) || isBlocked,
+          onChange: (companyId) => Message.SelectedCompany({ companyId }),
+        },
+        h,
       ),
+      ...(isSwitching(model)
+        ? [h.span([h.Class("size-4 text-muted-foreground")], [spinnerView(h)])]
+        : []),
     ],
-  });
+  );
+
+const optionsOf = (memberships: ReadonlyArray<Membership>): ReadonlyArray<SelectOption> =>
+  memberships.map((membership) => ({ value: membership.companyId, label: membership.companyName }));
+
+const panelView = (children: ReadonlyArray<Html>, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class("mb-3 rounded-md border border-border bg-muted/40 p-3")],
+    [
+      h.div(
+        [h.Class("flex items-center gap-2 text-xs text-muted-foreground [&_svg]:size-3.5")],
+        [iconView(Building2, h), "現在の事業所"],
+      ),
+      ...children,
+    ],
+  );
 
 export const view = Submodel.defineView<Model, Message, ViewInputs>((model, { isBlocked }, h) =>
-  Option.match(maybeCurrentMembership(model.state), {
-    onNone: () => h.empty,
-    onSome: (current) =>
-      h.div(
-        [h.Class("mb-3 rounded-md border border-border bg-muted/40 p-3")],
+  CompanyMemberships.match(model.state, {
+    NoCompany: () => h.empty,
+    Unavailable: () => h.empty,
+    Unselected: ({ memberships }) =>
+      panelView(
         [
-          h.div(
-            [h.Class("flex items-center gap-2 text-xs text-muted-foreground [&_svg]:size-3.5")],
-            [iconView(Building2, h), "現在の事業所"],
+          selectionView(
+            model,
+            {
+              value: UNSELECTED_VALUE,
+              title: UNSELECTED_LABEL,
+              options: [
+                { value: UNSELECTED_VALUE, label: UNSELECTED_LABEL, isDisabled: true },
+                ...optionsOf(memberships),
+              ],
+            },
+            isBlocked,
+            h,
           ),
-          ...switcherView(model, current, isBlocked, h),
+        ],
+        h,
+      ),
+    Current: ({ current, memberships }) =>
+      panelView(
+        [
+          Array.match(Array.drop(memberships, 1), {
+            onEmpty: () =>
+              h.p([h.Class("mt-1 text-sm font-medium text-foreground")], [current.companyName]),
+            onNonEmpty: () =>
+              selectionView(
+                model,
+                {
+                  value: current.companyId,
+                  title: current.companyName,
+                  options: optionsOf(memberships),
+                },
+                isBlocked,
+                h,
+              ),
+          }),
           h.p([h.Class("mt-1 text-xs text-muted-foreground")], [membershipSummary(current)]),
         ],
+        h,
       ),
   }),
 );

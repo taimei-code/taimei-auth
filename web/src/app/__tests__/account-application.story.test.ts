@@ -22,7 +22,9 @@ import {
   update,
   view,
 } from "../account/main";
+import { maybePageOf } from "./account-page";
 import * as AccountDeletion from "../../account/account-deletion";
+import { currentOf, NO_COMPANY } from "../../account/__tests__/company-memberships";
 import * as CurrentCompany from "../../account/current-company";
 import * as Profile from "../../account/pages/Profile";
 import * as Companies from "../../company/pages/Companies";
@@ -38,6 +40,7 @@ import { Animation, Toast } from "@foldkit/ui";
 import {
   DIALOG_RESOURCES_RELEASED,
   FIRST_DIALOG_CLOSING,
+  FIRST_DIALOG_CLOSING_MESSAGES,
 } from "../../shared/__tests__/dialog-resolvers";
 import { Dialog } from "../../shared/ui/dialog-view";
 import {
@@ -51,6 +54,8 @@ import {
 } from "../document-navigation";
 
 const ORIGIN = "https://auth.taimei-code.com";
+
+const [DIALOG_PAINTED_CLOSING, DIALOG_ENDED_CLOSING] = FIRST_DIALOG_CLOSING_MESSAGES;
 
 const urlOf = (href: string) =>
   Option.getOrThrowWith(fromString(href), () => new Error(`URL として読めない: ${href}`));
@@ -71,10 +76,8 @@ const COMPANY_B = {
   role: "OWNER",
 } as const;
 
-const stateWithCurrent = (companyId: string) => ({
-  maybeCurrentCompanyId: Option.some(companyId),
-  memberships: [COMPANY_A, COMPANY_B],
-});
+const stateWithCurrent = (companyId: string) =>
+  currentOf(companyId === COMPANY_A.companyId ? COMPANY_A : COMPANY_B, [COMPANY_A, COMPANY_B]);
 
 const ready = (
   path = "/account",
@@ -107,7 +110,7 @@ describe("アカウント管理画面の入口の確認", () => {
       update(
         opened().model,
         Message.SucceededLoadCompanyState({
-          state: { maybeCurrentCompanyId: Option.none(), memberships: [] },
+          state: NO_COMPANY,
         }),
       ).commands,
     ).toMatchObject([{ name: LeaveToCompanySignup.name }]);
@@ -119,7 +122,7 @@ describe("アカウント管理画面の入口の確認", () => {
       Message.FailedLoadCompanyState({ failure: "Unexpected" }),
     ).model;
     expect(next.entry._tag).toBe("Ready");
-    expect(Option.map(next.maybePage, (page) => page._tag)).toEqual(Option.some("Sessions"));
+    expect(Option.map(maybePageOf(next), (page) => page._tag)).toEqual(Option.some("Sessions"));
   });
 });
 
@@ -143,7 +146,7 @@ describe("dialog を開いたまま page が替わる", () => {
     ).model;
 
     expect(releasedDialogsAfterLeavingProfile(withDeletionDialogOpen)).toEqual([
-      { id: AccountDeletion.init(0).dialog.id },
+      { id: AccountDeletion.init(0).confirmation.dialog.id },
     ]);
   });
 
@@ -277,7 +280,7 @@ describe("現在の事業所の切り替え", () => {
     const refreshed = refreshedWith(settings, stateWithCurrent(COMPANY_B.companyId));
     expect(refreshed.pageVisit).toBe(settings.pageVisit + 1);
     expect(
-      Option.map(refreshed.maybePage, (page) =>
+      Option.map(maybePageOf(refreshed), (page) =>
         page._tag === "CompanySettings" ? page.model.settings : undefined,
       ),
     ).toMatchObject(Option.some({ _tag: "Editing", companyId: COMPANY_B.companyId }));
@@ -292,12 +295,10 @@ describe("現在の事業所の切り替え", () => {
         }),
       }),
     ).model;
-    const refreshed = refreshedWith(settings, {
-      ...stateWithCurrent(COMPANY_A.companyId),
-      memberships: [{ ...COMPANY_A, companyName: "事業所A2" }, COMPANY_B],
-    });
+    const renamedA = { ...COMPANY_A, companyName: "事業所A2" };
+    const refreshed = refreshedWith(settings, currentOf(renamedA, [renamedA, COMPANY_B]));
     expect(refreshed.pageVisit).toBe(settings.pageVisit);
-    expect(refreshed.maybePage).toEqual(settings.maybePage);
+    expect(maybePageOf(refreshed)).toEqual(maybePageOf(settings));
   });
 
   test("メンバーの画面で URL の戻り先だけが変わると、画面を入れ直して新しい戻り先を招待に使う", () => {
@@ -319,7 +320,7 @@ describe("現在の事業所の切り替え", () => {
     expect(sameUrl.pageVisit).toBe(withRedirect.pageVisit);
     expect(withoutRedirect.pageVisit).toBe(withRedirect.pageVisit + 1);
     expect(
-      Option.flatMap(withoutRedirect.maybePage, (page) =>
+      Option.flatMap(maybePageOf(withoutRedirect), (page) =>
         page._tag === "Members" && page.model.page._tag === "Listing"
           ? Option.map(
               page.model.page.maybeInvitations,
@@ -367,7 +368,7 @@ describe("現在の事業所の切り替え", () => {
       }),
     ).model;
     expect(
-      Option.map(afterStale.maybePage, (page) =>
+      Option.map(maybePageOf(afterStale), (page) =>
         page._tag === "Members" && page.model.page._tag === "Listing"
           ? page.model.page.members._tag
           : undefined,
@@ -397,9 +398,14 @@ describe("現在の事業所の切り替え", () => {
         }),
       ),
     ).model;
-    expect(currentCompanyOf(stale)?.state.maybeCurrentCompanyId).toEqual(
-      Option.some(COMPANY_B.companyId),
-    );
+    expect(
+      Option.map(
+        Option.flatMap(Option.fromNullishOr(currentCompanyOf(stale)), (company) =>
+          CurrentCompany.maybeCurrentMembership(company.state),
+        ),
+        (membership) => membership.companyId,
+      ),
+    ).toEqual(Option.some(COMPANY_B.companyId));
   });
 
   test("読み直しが失敗すると、再読み込みの案内を出す", () => {
@@ -459,7 +465,7 @@ const deletedCompanyA = () => {
     deletionMessage({ _tag: "ClickedDeleteCompany" }),
     deletionMessage({ _tag: "ClickedConfirmDeletion", companyName: "事業所A" }),
   ].reduce((current, each) => update(current, each).model, ready("/account/company-settings"));
-  const visit = Option.match(deleting.maybePage, {
+  const visit = Option.match(maybePageOf(deleting), {
     onNone: () => 0,
     onSome: (page) => (page._tag === "CompanySettings" ? page.model.visit : 0),
   });
@@ -485,10 +491,7 @@ describe("page から頼まれる事業所の操作", () => {
         CurrentCompany.RefreshCompanyState,
         CurrentCompany.Message.SucceededRefreshCompanyState({
           refreshNumber: 1,
-          state: {
-            maybeCurrentCompanyId: Option.some(COMPANY_B.companyId),
-            memberships: [COMPANY_B],
-          },
+          state: currentOf(COMPANY_B),
           maybeDoneText: Option.some("「事業所A」を削除しました。"),
         }),
       ),
@@ -568,7 +571,11 @@ describe("page から頼まれる事業所の操作", () => {
       ),
       model((next) => {
         expect(
-          next.entry._tag === "Ready" && next.entry.currentCompany.state.maybeCurrentCompanyId,
+          next.entry._tag === "Ready" &&
+            Option.map(
+              CurrentCompany.maybeCurrentMembership(next.entry.currentCompany.state),
+              (membership) => membership.companyId,
+            ),
         ).toEqual(Option.some(COMPANY_B.companyId));
       }),
     );
@@ -647,7 +654,7 @@ const companiesWithSelf = (memberships: ReadonlyArray<CurrentCompany.Membership>
     update(
       opened("/account/companies").model,
       Message.SucceededLoadCompanyState({
-        state: { maybeCurrentCompanyId: Option.some(COMPANY_A.companyId), memberships },
+        state: currentOf(COMPANY_A, memberships),
       }),
     ).model,
     Message.GotCompaniesMessage({
@@ -762,10 +769,7 @@ describe("事業所から抜けた後の読み直しまで", () => {
       currentCompanyMessage(
         CurrentCompany.Message.SucceededRefreshCompanyState({
           refreshNumber: 1,
-          state: {
-            maybeCurrentCompanyId: Option.some(COMPANY_A.companyId),
-            memberships: [COMPANY_A, companyC],
-          },
+          state: currentOf(COMPANY_A, [COMPANY_A, companyC]),
           maybeDoneText: Option.some(`「${COMPANY_B.companyName}」から抜けました。`),
         }),
       ),
@@ -879,10 +883,7 @@ describe("事業所の状態の読み直しで役割だけが変わる", () => {
   const stateOf = (
     current: CurrentCompany.Membership,
     memberships: ReadonlyArray<CurrentCompany.Membership>,
-  ): CurrentCompany.CompanyMemberships => ({
-    maybeCurrentCompanyId: Option.some(current.companyId),
-    memberships,
-  });
+  ): CurrentCompany.CompanyMemberships => currentOf(current, memberships);
 
   test("事業所設定の page で、現在の事業所が同じまま役割だけが OWNER から ADMIN になる読み直しが届くと、オーナーのみの案内が出て事業所名の入力欄が無くなる", () => {
     const owner = ready("/account/company-settings");
@@ -975,6 +976,31 @@ describe("事業所の設定の送信中の切り替え", () => {
 
   const SWITCHES = (commands: ReadonlyArray<{ readonly name: string }> | undefined) =>
     (commands ?? []).some((command) => command.name === CurrentCompany.SwitchCompany.name);
+
+  const deleteRefused = (): Model => {
+    const deleting = [
+      deletionMessage({ _tag: "ClickedDeleteCompany" }),
+      deletionMessage({ _tag: "ClickedConfirmDeletion", companyName: COMPANY_A.companyName }),
+    ].reduce((current, each) => update(current, each).model, ready("/account/company-settings"));
+    return update(
+      deleting,
+      deletionMessage({
+        _tag: "FailedDeleteCompany",
+        visit: deleting.pageVisit,
+        failure: "Forbidden",
+      }),
+    ).model;
+  };
+
+  test("削除が拒まれて dialog が閉じる animation の間は、枠で選ばれても切り替えを送らず、閉じ切ると送る", () => {
+    const closing = deleteRefused();
+    expect(SWITCHES(update(closing, selectOther).commands)).toBe(false);
+    const closed = [
+      deletionMessage({ _tag: "GotDialogMessage", message: DIALOG_PAINTED_CLOSING }),
+      deletionMessage({ _tag: "GotDialogMessage", message: DIALOG_ENDED_CLOSING }),
+    ].reduce((current, each) => update(current, each).model, closing);
+    expect(SWITCHES(update(closed, selectOther).commands)).toBe(true);
+  });
 
   const selectOther = currentCompanyMessage(
     CurrentCompany.Message.SelectedCompany({ companyId: COMPANY_B.companyId }),
@@ -1090,6 +1116,27 @@ describe("メンバーの画面の送信中の切り替え", () => {
       ],
     ].map((messages) => after(membersShown(), messages));
     expect(sending.map((model) => update(model, selectB).commands ?? [])).toEqual([[], [], []]);
+  });
+
+  test("メンバーの削除が失敗して dialog が閉じる animation の間は、枠で選ばれても切り替えを送らず、閉じ切ると送る", () => {
+    const removing = after(membersShown(), [
+      membersMessage(Members.Message.ClickedRemove({ member: MEMBER })),
+      membersMessage(Members.Message.ClickedConfirmRemoval()),
+    ]);
+    const closing = update(
+      removing,
+      membersMessage(
+        Members.Message.FailedRemoveMember({ visit: removing.pageVisit, failure: "Forbidden" }),
+      ),
+    ).model;
+    expect(update(closing, selectB).commands ?? []).toEqual([]);
+    const closed = after(closing, [
+      membersMessage(Members.Message.GotDialogMessage({ message: DIALOG_PAINTED_CLOSING })),
+      membersMessage(Members.Message.GotDialogMessage({ message: DIALOG_ENDED_CLOSING })),
+    ]);
+    expect(update(closed, selectB).commands).toContainEqual(
+      expect.objectContaining({ name: CurrentCompany.SwitchCompany.name }),
+    );
   });
 
   test("役割の変更の失敗が届いた後は、枠で選ぶと切り替えを送る", () => {
@@ -1291,8 +1338,8 @@ describe("サイドバーの nav", () => {
 
 describe("セキュリティの画面の再認証", () => {
   const securityModelOf = (model: Model): Security.Model => {
-    if (model.maybePage._tag === "Some" && model.maybePage.value._tag === "Security") {
-      return model.maybePage.value.model;
+    if (model.entry._tag === "Ready" && model.entry.screen._tag === "Security") {
+      return model.entry.screen.model;
     }
     throw new Error("セキュリティの画面が開いていない");
   };

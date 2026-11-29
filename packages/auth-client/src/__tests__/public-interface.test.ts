@@ -17,6 +17,15 @@ describe("SDK の公開 interface の差分は、commit した api/ の写しに
     expect(declarationsIn("dist")).toEqual(declarationsIn("api"));
   });
 
+  test("SessionData は currentCompany を持ち、companyId と role は deprecated である (consumer は api/ の差分で、移行先を知る)", () => {
+    const { ["types.d.ts"]: types = "" } = declarationsIn("api");
+    const sessionData = /export type SessionData = \{[\s\S]*?\n\};/.exec(types)?.[0] ?? "";
+
+    expect(sessionData).toMatch(/currentCompany\?: \{/);
+    expect(sessionData).toMatch(/@deprecated[^\n]*\n\s*companyId\?: string;/);
+    expect(sessionData).toMatch(/@deprecated[^\n]*\n\s*role\?: Role;/);
+  });
+
   test("公開の型は never を返す関数を持たない (consumer の framework が throw で遷移する前提を持ち込まない)", () => {
     expect(
       Object.entries(declarationsIn("api"))

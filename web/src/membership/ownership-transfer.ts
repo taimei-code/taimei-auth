@@ -1,13 +1,11 @@
-import { Array, Effect, Option, Schema, pipe } from "effect";
+import { Array, Effect, Option, Schema } from "effect";
 import { Command, Submodel, Update } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { defineMessageUnion } from "foldkit/message";
 import { defineTaggedUnion } from "foldkit/schema";
-import { modifyFields } from "foldkit/struct";
 
 import {
-  isCurrentPageRequest,
-  type PageRequest,
+  forThisRequest,
   PageRequestFields,
   firstPageRequest,
   pageRequestOf,
@@ -15,16 +13,11 @@ import {
 } from "../shared/page-request";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
-import { Submission, submissionWhile } from "../shared/submission";
+import { submissionWhile } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
-import {
-  Dialog,
-  type DialogMessage,
-  ReportingDialog,
-  reportingDialogFoldsOf,
-  dialogView,
-} from "../shared/ui/dialog-view";
+import { ConfirmationDialog, confirmationFoldsOf, submit } from "../shared/ui/confirmation-dialog";
+import { Dialog } from "../shared/ui/dialog-view";
 import { loadingStatusView } from "../shared/ui/icon-view";
 import { memberLabel } from "./member-label";
 
@@ -45,11 +38,10 @@ const Candidates = defineTaggedUnion({
 });
 type Candidates = typeof Candidates.Type;
 
-const Transferring = defineTaggedUnion({
-  Idle: {},
-  Transferring: { userId: Schema.String },
-  Failed: {},
-});
+const Draft = Schema.Struct({ candidates: Candidates, hasTransferFailed: Schema.Boolean });
+type Draft = typeof Draft.Type;
+
+const Submitted = Schema.Struct({ userId: Schema.String });
 
 export const OutMessage = defineMessageUnion({
   TransferredOwnership: { memberLabel: Schema.String },
@@ -58,10 +50,12 @@ export const OutMessage = defineMessageUnion({
 export type OutMessage = typeof OutMessage.Type;
 
 export const Model = Schema.Struct({
-  dialog: ReportingDialog.Model(OutMessage),
-  maybeTarget: Schema.Option(Target),
-  candidates: Candidates,
-  transferring: Transferring,
+  confirmation: ConfirmationDialog.Model({
+    target: Target,
+    draft: Draft,
+    submitted: Submitted,
+    report: OutMessage,
+  }),
   ...PageRequestFields,
 });
 export type Model = typeof Model.Type;
@@ -131,89 +125,69 @@ export const TransferOwnership = Command.define("TransferOwnership", {
 
 const DIALOG_ID = "ownership-transfer-dialog";
 
+const loadingDraft: Draft = { candidates: Candidates.Loading(), hasTransferFailed: false };
+
 export const init = (visit: number): Model => ({
   ...firstPageRequest(visit),
-  dialog: ReportingDialog.init({ id: DIALOG_ID }),
-  maybeTarget: Option.none(),
-  candidates: Candidates.Loading(),
-  transferring: Transferring.Idle(),
+  confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
 });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 
-const isTransferring = (model: Model) => Transferring.guards.Transferring(model.transferring);
+const confirmationFolds = confirmationFoldsOf<Model>()<Message>(Message.GotDialogMessage);
 
-const toDialogMessage = (message: DialogMessage) => Message.GotDialogMessage({ message });
-
-const dialogFolds = reportingDialogFoldsOf<OutMessage>()({
-  isClosingBlocked: isTransferring,
-  toParentMessage: toDialogMessage,
-  whenClosed: (model) => modifyFields(model, { transferring: () => Transferring.Idle() }),
-});
+export const { isSubmitting } = confirmationFolds;
 
 export const open = (model: Model, target: Target): UpdateReturn => {
-  const requested = withNextPageRequest(
-    modifyFields(model, {
-      maybeTarget: () => Option.some(target),
-      candidates: () => Candidates.Loading(),
-      transferring: () => Transferring.Idle(),
-    }),
-  );
-  const opened = dialogFolds.open(requested);
-  const loading: Update.Return<Model, Message, SpaHttpClient> = {
-    model: opened.model,
-    commands: [...(opened.commands ?? []), LoadCandidates({ ...pageRequestOf(requested), target })],
-  };
-  return pipe(loading, Update.withOutMessage(opened.outMessage));
+  const requested = withNextPageRequest(model);
+  return confirmationFolds.open(model, {
+    model: requested,
+    target,
+    draft: loadingDraft,
+    commands: [LoadCandidates({ ...pageRequestOf(requested), target })],
+  });
 };
 
-const forThisRequest = (model: Model, response: PageRequest, next: () => UpdateReturn) =>
-  isCurrentPageRequest(model, response) ? next() : { model };
-
 const startTransfer = (model: Model, candidate: Candidate): UpdateReturn =>
-  Option.match(model.maybeTarget, {
-    onNone: () => ({ model }),
-    onSome: ({ companyId }) => {
-      if (isTransferring(model)) {
-        return { model };
-      }
-      const requested = withNextPageRequest(
-        modifyFields(model, {
-          transferring: () => Transferring.Transferring({ userId: candidate.userId }),
+  confirmationFolds.confirm(model, ({ target, draft }) => {
+    const requested = withNextPageRequest(model);
+    return submit({
+      model: requested,
+      draft: { ...draft, hasTransferFailed: false },
+      submitted: { userId: candidate.userId },
+      commands: [
+        TransferOwnership({
+          ...pageRequestOf(requested),
+          companyId: target.companyId,
+          candidate,
         }),
-      );
-      return {
-        model: requested,
-        commands: [
-          TransferOwnership({
-            ...pageRequestOf(requested),
-            companyId,
-            candidate,
-          }),
-        ],
-      };
-    },
+      ],
+    });
   });
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
-    GotDialogMessage: ({ message: dialogMessage }) => dialogFolds.fold(model, dialogMessage),
+    GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
     SucceededLoadCandidates: (loaded) =>
-      forThisRequest(model, loaded, () => ({
-        model: modifyFields(model, {
-          candidates: () => Candidates.Loaded({ candidates: loaded.candidates }),
-        }),
-      })),
+      forThisRequest(model, loaded, () =>
+        confirmationFolds.reviseDraft(model, (draft) => ({
+          ...draft,
+          candidates: Candidates.Loaded({ candidates: loaded.candidates }),
+        })),
+      ),
     FailedLoadCandidates: (failed) =>
       forThisRequest(model, failed, () =>
         failed.failure === "Unauthorized"
           ? { model, outMessage: OutMessage.RequiredSignIn() }
-          : { model: modifyFields(model, { candidates: () => Candidates.Failed() }) },
+          : confirmationFolds.reviseDraft(model, (draft) => ({
+              ...draft,
+              candidates: Candidates.Failed(),
+            })),
       ),
     ClickedTransfer: ({ candidate }) => startTransfer(model, candidate),
     SucceededTransferOwnership: (transferred) =>
       forThisRequest(model, transferred, () =>
-        dialogFolds.closeThen(
+        confirmationFolds.closeThen(
           model,
           OutMessage.TransferredOwnership({ memberLabel: transferred.memberLabel }),
         ),
@@ -222,15 +196,20 @@ export const update = (model: Model, message: Message) =>
       forThisRequest(model, failed, () =>
         failed.failure === "Unauthorized"
           ? { model, outMessage: OutMessage.RequiredSignIn() }
-          : {
-              model: modifyFields(model, {
-                transferring: () => Transferring.Failed(),
-              }),
-            },
+          : confirmationFolds.returnToConfirming(model, (draft) => ({
+              ...draft,
+              hasTransferFailed: true,
+            })),
       ),
   });
 
-const candidateRowView = (model: Model, candidate: Candidate, h: HtmlBuilder<Message>): Html =>
+const candidateRowView = (
+  model: Model,
+  isBlocked: boolean,
+  maybeSubmittedUserId: Option.Option<string>,
+  candidate: Candidate,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.keyed("div")(
     candidate.userId,
     [
@@ -245,14 +224,8 @@ const candidateRowView = (model: Model, candidate: Candidate, h: HtmlBuilder<Mes
           label: "委譲",
           type: "button",
           look: "primarySmall",
-          submission: Transferring.matchOrElse(
-            model.transferring,
-            {
-              Transferring: ({ userId }) => submissionWhile(userId === candidate.userId),
-            },
-            () => Submission.Idle(),
-          ),
-          isBlocked: isTransferring(model),
+          submission: submissionWhile(Option.contains(maybeSubmittedUserId, candidate.userId)),
+          isBlocked: isSubmitting(model) || isBlocked,
           onClick: Message.ClickedTransfer({ candidate }),
         },
         h,
@@ -260,7 +233,13 @@ const candidateRowView = (model: Model, candidate: Candidate, h: HtmlBuilder<Mes
     ],
   );
 
-const candidatesView = (model: Model, candidates: Candidates, h: HtmlBuilder<Message>): Html =>
+const candidatesView = (
+  model: Model,
+  isBlocked: boolean,
+  maybeSubmittedUserId: Option.Option<string>,
+  candidates: Candidates,
+  h: HtmlBuilder<Message>,
+): Html =>
   Candidates.match(candidates, {
     Loading: () => loadingStatusView("読み込み中…", h),
     Failed: () => alertTextView("メンバーの取得に失敗しました。", h),
@@ -274,30 +253,40 @@ const candidatesView = (model: Model, candidates: Candidates, h: HtmlBuilder<Mes
         onNonEmpty: (rows) =>
           h.div(
             [h.Class("space-y-2")],
-            rows.map((candidate) => candidateRowView(model, candidate, h)),
+            rows.map((candidate) =>
+              candidateRowView(model, isBlocked, maybeSubmittedUserId, candidate, h),
+            ),
           ),
       }),
   });
 
-export const view = Submodel.defineView<Model, Message>((model, h) =>
-  dialogView(
-    model.dialog,
-    toDialogMessage,
+type ViewInputs = Readonly<{ isBlocked: boolean }>;
+
+export const view = Submodel.defineView<Model, Message, ViewInputs>((model, { isBlocked }, h) => {
+  const maybeContext = confirmationFolds.contextOf(model);
+  return confirmationFolds.view(
+    model,
     {
       title: "オーナーを委譲",
-      description: Option.match(model.maybeTarget, {
+      description: Option.match(maybeContext, {
         onNone: () => "",
-        onSome: ({ companyName }) =>
+        onSome: ({ target: { companyName } }) =>
           `「${companyName}」のオーナーを別のメンバーに委譲します。あなたは管理者になります。`,
       }),
-      body: [
-        candidatesView(model, model.candidates, h),
-        ...(Transferring.guards.Failed(model.transferring)
-          ? [alertTextView(TRANSFER_FAILED, h)]
-          : []),
-      ],
-      isClosingBlocked: isTransferring(model),
+      body: Option.match(maybeContext, {
+        onNone: () => [],
+        onSome: ({ draft, maybeSubmitted }) => [
+          candidatesView(
+            model,
+            isBlocked,
+            Option.map(maybeSubmitted, ({ userId }) => userId),
+            draft.candidates,
+            h,
+          ),
+          ...(draft.hasTransferFailed ? [alertTextView(TRANSFER_FAILED, h)] : []),
+        ],
+      }),
     },
     h,
-  ),
-);
+  );
+});

@@ -1,9 +1,9 @@
 import { Clock, Effect } from "effect";
-import { InvalidCode, NotEnabled } from "../errors";
-import { isMfaEnabled } from "../policy";
+import { InvalidCode } from "../errors";
 import type { MfaCodeKind } from "../mfa-contract";
 import { codeCipher, decryptText, decryptValue, secretCipher } from "./cipher";
 import { MfaKeyring, MfaTotpRepo } from "./ports";
+import { requireEnabled } from "./require-enabled";
 import { matchTotpCode } from "./totp-engine";
 
 type MatchedOwnedCode = { kind: "totp"; timestep: number } | { kind: "recovery_code"; id: string };
@@ -15,8 +15,7 @@ export const matchOwnedCode = Effect.fnUntraced(function* (
   const mfa = yield* MfaTotpRepo;
   const ring = yield* MfaKeyring.use((k) => k.ring);
 
-  const row = yield* mfa.findMfaTotp(userId);
-  if (!isMfaEnabled(row)) return yield* new NotEnabled();
+  const { row } = yield* requireEnabled(yield* mfa.findMfaTotp(userId));
 
   if (input.kind === "totp") {
     const secret = yield* Effect.promise(() => decryptValue(ring, secretCipher(row), userId));

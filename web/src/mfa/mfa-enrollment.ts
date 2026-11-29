@@ -7,8 +7,7 @@ import { modifyFields } from "foldkit/struct";
 import { ShieldCheck } from "lucide";
 
 import {
-  isCurrentPageRequest,
-  type PageRequest,
+  forThisRequest,
   PageRequestFields,
   firstPageRequest,
   pageRequestOf,
@@ -86,7 +85,7 @@ export type Model = typeof Model.Type;
 
 const EnrollFailure = contractFailure([
   "AlreadyEnabled",
-  "ChallengeExpired",
+  "EnrollmentChanged",
   "RateLimited",
   "Unauthorized",
   "ReauthenticationRequired",
@@ -264,9 +263,6 @@ const openDialog = (model: Model): UpdateReturn =>
       return pipe(enrolling, Update.withOutMessage(opened.outMessage));
     },
   });
-
-const forThisRequest = (model: Model, response: PageRequest, next: () => UpdateReturn) =>
-  isCurrentPageRequest(model, response) ? next() : { model };
 
 const forResumable = (model: Model, enrollmentId: string, qrCode: QrCode): UpdateReturn =>
   Option.exists(

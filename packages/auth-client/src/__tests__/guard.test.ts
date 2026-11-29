@@ -181,6 +181,7 @@ describe("createAuthGuard.getSession", () => {
         session: { id: "sess-1", expiresAt: "2026-12-31T00:00:00Z", kind: "user" },
         companyId: "cmp_abcdefghijklmnopqrstuvwx",
         role: "ADMIN",
+        currentCompany: { companyId: "cmp_abcdefghijklmnopqrstuvwx", role: "ADMIN" },
       },
     });
   });
@@ -312,6 +313,120 @@ describe("createAuthGuard.getSession", () => {
 
     expect(rpcCalls).toBe(1);
     expect(a).toEqual(b);
+  });
+});
+
+describe("現在の事業所の組 (currentCompany)", () => {
+  const resultOf = async (
+    user: Record<string, unknown>,
+    currentRole: ProtoRole | undefined,
+    members: unknown[] = [],
+  ) =>
+    createAuthGuard({
+      client: makeClient(async () => ({
+        outcome: {
+          case: "ok" as const,
+          value: { user, session: validSession, currentRole, members },
+        },
+      })),
+      getSessionToken: async () => "valid-token",
+    }).getSession();
+
+  const COMPANY_ID = "cmp_abcdefghijklmnopqrstuvwx";
+
+  test("事業所があり role を知っている時は、currentCompany に事業所と role の組を返す", async () => {
+    for (const [currentRole, role] of [
+      [ProtoRole.OWNER, "OWNER"],
+      [ProtoRole.ADMIN, "ADMIN"],
+      [ProtoRole.MEMBER, "MEMBER"],
+    ] as const) {
+      const result = await resultOf(validUser, currentRole);
+
+      if (!result.ok) throw new Error("not ok");
+      expect(result.data.currentCompany).toEqual({ companyId: COMPANY_ID, role });
+    }
+  });
+
+  test("currentCompany を足しても、companyId と role は今までと同じ値を返す", async () => {
+    for (const [currentRole, role] of [
+      [ProtoRole.OWNER, "OWNER"],
+      [ProtoRole.ADMIN, "ADMIN"],
+      [ProtoRole.MEMBER, "MEMBER"],
+    ] as const) {
+      const result = await resultOf(validUser, currentRole);
+
+      if (!result.ok) throw new Error("not ok");
+      expect([result.data.companyId, result.data.role]).toEqual([COMPANY_ID, role]);
+    }
+  });
+
+  test("session.companyId が user.defaultCompanyId と違っても、currentCompany は defaultCompanyId と role の組で、companyId は今までの値を返す", async () => {
+    const SESSION_COMPANY_ID = "cmp_zyxwvutsrqponmlkjihgfedc";
+    const result = await createAuthGuard({
+      client: makeClient(async () => ({
+        outcome: {
+          case: "ok" as const,
+          value: {
+            user: validUser,
+            session: { ...validSession, companyId: SESSION_COMPANY_ID },
+            currentRole: ProtoRole.ADMIN,
+            members: [],
+          },
+        },
+      })),
+      getSessionToken: async () => "valid-token",
+    }).getSession();
+
+    if (!result.ok) throw new Error("not ok");
+    expect(result.data.currentCompany).toEqual({ companyId: COMPANY_ID, role: "ADMIN" });
+    expect(result.data.companyId).toBe(SESSION_COMPANY_ID);
+  });
+
+  test("事業所が無い時は、currentCompany を持たない", async () => {
+    const { defaultCompanyId: _omitted, ...userWithoutCompany } = validUser;
+
+    const result = await resultOf(userWithoutCompany, undefined);
+
+    if (!result.ok) throw new Error("not ok");
+    expect("currentCompany" in result.data).toBe(false);
+    expect([result.data.companyId, result.data.role]).toEqual([undefined, undefined]);
+  });
+
+  test("事業所があり role が空の応答 (旧い auth ホスト) は、currentCompany を持たず、companyId は今までの値を返す", async () => {
+    const result = await resultOf(validUser, undefined);
+
+    if (!result.ok) throw new Error("not ok");
+    expect("currentCompany" in result.data).toBe(false);
+    expect([result.data.companyId, result.data.role]).toEqual([COMPANY_ID, undefined]);
+  });
+
+  test("事業所があり role が UNSPECIFIED の応答は、currentCompany を持たず、role は undefined のまま ok を返す", async () => {
+    const result = await resultOf(validUser, ProtoRole.UNSPECIFIED);
+
+    if (!result.ok) throw new Error("not ok");
+    expect("currentCompany" in result.data).toBe(false);
+    expect([result.data.companyId, result.data.role]).toEqual([COMPANY_ID, undefined]);
+  });
+
+  test("事業所があり role が SDK の知らない値の応答は、currentCompany を持たず、role は undefined のまま ok を返し、listMembers も ok になる", async () => {
+    const guard = createAuthGuard({
+      client: makeClient(async () => ({
+        outcome: {
+          case: "ok" as const,
+          value: { user: validUser, session: validSession, currentRole: 99, members: [] },
+        },
+      })),
+      getSessionToken: async () => "valid-token",
+    });
+
+    const result = await guard.getSession();
+    if (!result.ok) throw new Error("not ok");
+    expect("currentCompany" in result.data).toBe(false);
+    expect([result.data.companyId, result.data.role]).toEqual([COMPANY_ID, undefined]);
+    expect(await guard.listMembers()).toEqual({
+      ok: true,
+      data: { companyId: COMPANY_ID, members: [] },
+    });
   });
 });
 

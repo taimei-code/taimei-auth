@@ -3,7 +3,7 @@ import type { PasskeySavingRefusal } from "@/db/repositories/passkey";
 import type { Actor } from "../account/actor-contract";
 import { appendAuditBestEffort, passkeyEntry } from "../audit/append";
 import { IdGenerator } from "../id-generator";
-import { PasskeyAlreadyRegistered, PasskeyLimitReached } from "./errors";
+import { PasskeyAlreadyRegistered, PasskeyLimitReached, PasskeyRejected } from "./errors";
 import type { RegistrationResponse } from "./passkey-contract";
 import { notifyPasskeyChanged } from "./notify-passkey-change";
 import { isPasskeyLimitReached } from "./policy";
@@ -21,6 +21,7 @@ export const issueRegistrationOptions = Effect.fnUntraced(function* (
 const FAILURE_BY_SAVING_REFUSAL = {
   CredentialTaken: PasskeyAlreadyRegistered,
   LimitReached: PasskeyLimitReached,
+  UserMissing: PasskeyRejected,
 } satisfies Record<PasskeySavingRefusal, unknown>;
 
 export const registerPasskey = Effect.fnUntraced(function* (

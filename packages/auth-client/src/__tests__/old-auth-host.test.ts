@@ -52,3 +52,44 @@ describe("GetSession を持たない auth ホスト", () => {
     expect(result.ok && result.data.user.id).toBe("u1");
   });
 });
+
+describe("GetSession を持たない auth ホストの現在の事業所", () => {
+  const verifySessionWithRole = {
+    ok: {
+      ...verifySessionOk.ok,
+      currentRole: "ROLE_ADMIN",
+    },
+  };
+
+  const fetchOfHostWithRole = (async (input: RequestInfo | URL) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    if (pathname.endsWith("/VerifySession")) return Response.json(verifySessionWithRole);
+    if (pathname.endsWith("/ListCurrentCompanyMembers")) {
+      return Response.json({ ok: { companyId: "cmp_1", members: [] } });
+    }
+    return Response.json({ _tag: "NotFound" }, { status: 404 });
+  }) as typeof fetch;
+
+  test("VerifySession と ListCurrentCompanyMembers へ送り直した結果も、事業所と role の組を currentCompany に返す", async () => {
+    const guard = createAuthGuard({
+      client: createAuthClient({
+        transport: createTransport({
+          baseUrl: "http://auth.test/rpc",
+          httpClient: createFetchClient(fetchOfHostWithRole),
+          useBinaryFormat: false,
+          interceptors: [],
+          acceptCompression: [],
+          sendCompression: null,
+          compressMinBytes: 0,
+          readMaxBytes: 0xffffffff,
+          writeMaxBytes: 0xffffffff,
+        }),
+      }),
+      getSessionToken: async () => "valid-token",
+    });
+
+    const result = await guard.getSession();
+
+    expect(result.ok && result.data.currentCompany).toEqual({ companyId: "cmp_1", role: "ADMIN" });
+  });
+});

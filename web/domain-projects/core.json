@@ -27,6 +27,7 @@
     "../../src/spa-contract-schemas.ts",
     "../../src/spa-contract.ts",
     "../../src/url-allowlist.ts",
+    "../../db/active-company.ts",
     "../../db/client.ts",
     "../../db/enums.ts",
     "../../db/repositories/membership.ts",

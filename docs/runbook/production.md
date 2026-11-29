@@ -90,6 +90,17 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
 5. `https://auth.taimei-code.com/health` の DB が ok であることを確かめ、10 分以内に、owner で `SELECT usename, count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() GROUP BY 1` が `taimei_auth_worker` を含み、`<owner>` を含まないことを見る。`<owner>` の行が残る時は、`client_addr`・`application_name`・`backend_start` で接続元 (CI の migrate、Neon の画面、切り替え前の Hyperdrive の接続) を見て判断する。接続の一覧だけを理由に戻さない (`/health` は `SELECT 1` しか流さないので、権限は手順 3 と QA で確かめる)。続けて QA-MR-01・QA-MR-06・QA-MR-10 を行う (QA-MR-10 は事業所の作成の書き込みと、その直後の読み取りを確かめる)
 6. `/health` の DB が error か、QA-MR-01・QA-MR-06・QA-MR-10 のどれかが通らなければ、すぐ owner に戻す: `bunx wrangler hyperdrive update <id> --origin-user neondb_owner --origin-password "$OWNER_PASSWORD"` (`read -rs OWNER_PASSWORD` で owner の password を読む。GitHub の secret は読み返せないので、Neon の画面の接続情報から取る)
 
+## CHECK 制約を足す migration の前
+
+どの表の CHECK にも同じ手順を使う。違反する行が 1 件でもあると `ALTER TABLE … ADD CONSTRAINT` は失敗する。drizzle の migrator は未適用の全 file を 1 つの transaction で流すので、DB は変わらず、`Deploy` の `deploy` の job の `Apply migrations` が止まり、Worker は出ない (古い Worker が動き続ける)。main に入った後の次の deploy も、直すまで同じ所で止まる。CHECK を足す PR は merge の前に本番と staging の DB で違反行を数える (ADR-0018)。
+
+1. 接続先を確かめる。本番の DB は database `auth` で、Neon の既定の `neondb` ではない。`SELECT current_database(), (SELECT count(*) FROM <表>)` が `auth` と、0 より大きい件数を返すこと (0 件なら別の database を見ている)。読むだけの SQL で、owner の接続を使う。VPN を付けたままだと時間切れになることがある
+2. migration の CHECK の式の否定を数える: `SELECT count(*) AS violating FROM <表> WHERE NOT (<migration の CHECK と同じ式>)`。式は migration の SQL からそのまま写す
+3. 0 なら merge してよい。staging の DB でも手順 1 と 2 を行う (staging の `db:migrate` が先に流れ、止まると本番の job に進まない)
+4. 0 でなければ merge しない。式の項ごとに件数を分けて行を見て、機械的に直せる形 (欠けた列をほかの列から埋められる) と、行を見て運用者が決める形に分ける。直す SQL は 1 つの transaction で流し、直した後に手順 2 を流し直して 0 を確かめてから merge する
+5. merge の後に止まった時も手順 4 を行い、`Deploy` を `workflow_dispatch` で流し直す
+6. 数える式と直す SQL は、その PR で 1 回しか使わず、使った後は古くなるので、この文書に置かない。PR に数えた件数と直した行の数を書く
+
 ## フィーチャーフラグ
 
 判断の理由は [ADR-0030](../adr/0030-feature-flags-by-flagship.md) にある。app (`taimei-auth`) と Worker の binding (`FLAGS`) は alchemy が作る。flag とルールは dashboard の Flagship で作り、定義には書かない。

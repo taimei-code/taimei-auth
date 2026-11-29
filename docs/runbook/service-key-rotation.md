@@ -6,7 +6,7 @@
 
 ## 前提
 
-- `GLOSSARY.md` の **Service Key** のとおり、`AUTH_SERVICE_KEY` (active) と `AUTH_SERVICE_KEY_PREVIOUS` (optional) の 2 本を同時に受理する。判定は `verifyServiceKey` (`src/service-key.ts`)、鍵の集合は `getValidServiceKeys()` が返す
+- `GLOSSARY.md` の **Service Key** のとおり、`AUTH_SERVICE_KEY` (active) と `AUTH_SERVICE_KEY_PREVIOUS` (optional) の 2 本を同時に受理する。判定は `verifyServiceKey` (`src/service-key.ts`)。新が設定されていない時 (旧だけの時を含む) は 503 `ServiceKeyMisconfigured` になる
 - 正しい手順で実施すれば **end user への影響は 0** である
 - 手順を誤ると (例: consumer を更新する前に PREVIOUS を削除する)、taimei から taimei-auth への RPC が全て 401 になり、end user 全員の session 検証が失敗する
 
@@ -48,7 +48,7 @@ deploy が完了すると、旧 key は完全に無効になる。
 ## トラブルシューティング
 
 - **3 の完了前に 5 を実行してしまった**: consumer にはまだ旧 key を送る instance があるため 401 が連続し、end user 全員の session 検証が失敗する。即座に `AUTH_SERVICE_KEY_PREVIOUS` に旧 key を戻して redeploy し、3 をやり直す
-- **新 key の deploy 完了確認**: taimei-auth 側で `getValidServiceKeys()` の戻り値の件数 (2) をログに出し、両方が含まれていることを確認する
+- **新 key の deploy 完了確認**: deploy の後に、新 key と旧 key のそれぞれで RPC を呼び、どちらも 200 になることを確認する
 
 ## env 設定例
 

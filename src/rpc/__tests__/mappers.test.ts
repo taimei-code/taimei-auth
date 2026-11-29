@@ -11,11 +11,10 @@ describe("toProtoUser", () => {
       emailVerified: true,
       image: null,
       revision: 0,
-      lastUsedCompanyId: null,
       createdAt: new Date("2026-01-01T00:00:00Z"),
       updatedAt: new Date("2026-01-02T00:00:00Z"),
     };
-    expect(toProtoUser(row)).toMatchObject({
+    expect(toProtoUser(row, undefined)).toMatchObject({
       id: "u-1",
       name: "Alice",
       email: "alice@example.com",
@@ -28,47 +27,53 @@ describe("toProtoUser", () => {
   });
 
   test("image が string ならそのまま流す", () => {
-    const result = toProtoUser({
-      id: "u-2",
-      name: "Bob",
-      email: "bob@example.com",
-      emailVerified: false,
-      image: "https://example.com/b.png",
-      revision: 0,
-      lastUsedCompanyId: null,
-      createdAt: new Date("2026-03-01T00:00:00Z"),
-      updatedAt: new Date("2026-03-01T00:00:00Z"),
-    });
+    const result = toProtoUser(
+      {
+        id: "u-2",
+        name: "Bob",
+        email: "bob@example.com",
+        emailVerified: false,
+        image: "https://example.com/b.png",
+        revision: 0,
+        createdAt: new Date("2026-03-01T00:00:00Z"),
+        updatedAt: new Date("2026-03-01T00:00:00Z"),
+      },
+      undefined,
+    );
     expect(result.image).toBe("https://example.com/b.png");
   });
 
   test("revision を proto に乗せる", () => {
-    const result = toProtoUser({
-      id: "u-3",
-      name: "Carol",
-      email: "carol@example.com",
-      emailVerified: true,
-      image: null,
-      revision: 7,
-      lastUsedCompanyId: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    const result = toProtoUser(
+      {
+        id: "u-3",
+        name: "Carol",
+        email: "carol@example.com",
+        emailVerified: true,
+        image: null,
+        revision: 7,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      undefined,
+    );
     expect(result.revision).toBe(7);
   });
 
-  test("lastUsedCompanyId が文字列なら defaultCompanyId proto field に流す", () => {
-    const result = toProtoUser({
-      id: "u-4",
-      name: "Dave",
-      email: "dave@example.com",
-      emailVerified: true,
-      image: null,
-      revision: 0,
-      lastUsedCompanyId: "cmp_abcdefghijklmnopqrstuvwx",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+  test("現在の事業所の組があれば、その事業所を defaultCompanyId proto field に流す", () => {
+    const result = toProtoUser(
+      {
+        id: "u-4",
+        name: "Dave",
+        email: "dave@example.com",
+        emailVerified: true,
+        image: null,
+        revision: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      { companyId: "cmp_abcdefghijklmnopqrstuvwx", role: "ADMIN" },
+    );
     expect(result.defaultCompanyId).toBe("cmp_abcdefghijklmnopqrstuvwx");
   });
 });

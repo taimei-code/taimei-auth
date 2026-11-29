@@ -1,13 +1,11 @@
-import { Effect, Schema, String } from "effect";
+import { Effect, Option, Schema, String } from "effect";
 import { Command, Submodel, Update } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { defineMessageUnion } from "foldkit/message";
-import { modifyFields } from "foldkit/struct";
 import { ShieldOff } from "lucide";
 
 import {
-  isCurrentPageRequest,
-  type PageRequest,
+  forThisRequest,
   PageRequestFields,
   firstPageRequest,
   pageRequestOf,
@@ -15,16 +13,17 @@ import {
 } from "../shared/page-request";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { maybeRejectedMessage, Submission, withoutRejection } from "../shared/submission";
+import { Submission, submissionOf } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import {
-  Dialog,
-  type DialogMessage,
-  ReportingDialog,
-  reportingDialogFoldsOf,
-  dialogFooterView,
-  dialogView,
-} from "../shared/ui/dialog-view";
+  ConfirmationDialog,
+  confirmationFoldsOf,
+  Nothing,
+  nothing,
+  revise,
+  submit,
+} from "../shared/ui/confirmation-dialog";
+import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { inputView } from "../shared/ui/input-view";
 import { formView } from "../shared/ui/form-view";
 import { focusField, requiredErrorText } from "../shared/required-field";
@@ -43,11 +42,20 @@ export const OutMessage = defineMessageUnion({
 });
 export type OutMessage = typeof OutMessage.Type;
 
-export const Model = Schema.Struct({
-  dialog: ReportingDialog.Model(OutMessage),
+const Draft = Schema.Struct({
   kind: MfaCodeKindSchema,
   code: Schema.String,
-  submission: Submission,
+  maybeRejection: Schema.Option(Schema.String),
+});
+type Draft = typeof Draft.Type;
+
+export const Model = Schema.Struct({
+  confirmation: ConfirmationDialog.Model({
+    target: Nothing,
+    draft: Draft,
+    submitted: Nothing,
+    report: OutMessage,
+  }),
   ...PageRequestFields,
 });
 export type Model = typeof Model.Type;
@@ -99,100 +107,78 @@ export const DisableMfa = Command.define("DisableMfa", {
     ),
 });
 
+const emptyDraft: Draft = { kind: "totp", code: "", maybeRejection: Option.none() };
+
 export const init = (visit: number): Model => ({
-  dialog: ReportingDialog.init({ id: DIALOG_ID }),
-  kind: "totp",
-  code: "",
-  submission: Submission.Idle(),
+  confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
   ...firstPageRequest(visit),
 });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 
-const isSubmitting = (model: Model) => Submission.guards.Submitting(model.submission);
+const confirmationFolds = confirmationFoldsOf<Model>()<Message>(Message.GotDialogMessage);
 
-const clearedEntry = (model: Model): Model =>
-  modifyFields(model, {
-    kind: () => "totp" as const,
-    code: () => "",
-    submission: () => Submission.Idle(),
-  });
-
-const toDialogMessage = (message: DialogMessage) => Message.GotDialogMessage({ message });
-
-const dialogFolds = reportingDialogFoldsOf<OutMessage>()({
-  isClosingBlocked: isSubmitting,
-  toParentMessage: toDialogMessage,
-  whenClosed: clearedEntry,
-});
-
-const whileEditable = (model: Model, next: () => UpdateReturn): UpdateReturn =>
-  isSubmitting(model) ? { model } : next();
+export const { isSubmitting } = confirmationFolds;
 
 const submitCode = (model: Model): UpdateReturn =>
-  whileEditable(model, () => {
-    const code = normalizeMfaCode(model.code, model.kind);
+  confirmationFolds.confirm(model, ({ draft }) => {
+    const code = normalizeMfaCode(draft.code, draft.kind);
     if (String.isEmpty(code)) {
-      return {
-        model: modifyFields(model, {
-          submission: () =>
-            Submission.Rejected({ message: requiredErrorText(MFA_CODE_TEXTS[model.kind].label) }),
-        }),
+      return revise({
+        draft: {
+          ...draft,
+          maybeRejection: Option.some(requiredErrorText(MFA_CODE_TEXTS[draft.kind].label)),
+        },
         commands: [FocusDisablingCode()],
-      };
+      });
     }
-    const requested = withNextPageRequest(
-      modifyFields(model, { submission: () => Submission.Submitting() }),
-    );
-    return {
+    const requested = withNextPageRequest(model);
+    return submit({
       model: requested,
-      commands: [DisableMfa({ ...pageRequestOf(requested), code, kind: requested.kind })],
-    };
+      draft: { ...draft, maybeRejection: Option.none() },
+      submitted: nothing,
+      commands: [DisableMfa({ ...pageRequestOf(requested), code, kind: draft.kind })],
+    });
   });
-
-const forThisRequest = (model: Model, response: PageRequest, next: () => UpdateReturn) =>
-  isCurrentPageRequest(model, response) && isSubmitting(model) ? next() : { model };
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
-    ClickedDisable: () => (model.dialog.isOpen ? { model } : dialogFolds.open(model)),
-    ClickedCancel: () => whileEditable(model, () => dialogFolds.close(model)),
-    GotDialogMessage: ({ message: dialogMessage }) => dialogFolds.fold(model, dialogMessage),
+    ClickedDisable: () => confirmationFolds.open(model, { target: nothing, draft: emptyDraft }),
+    ClickedCancel: () => confirmationFolds.cancel(model),
+    GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
     UpdatedCode: ({ value }) =>
-      whileEditable(model, () => ({
-        model: modifyFields(model, { code: () => value, submission: withoutRejection }),
+      confirmationFolds.reviseDraft(model, (draft) => ({
+        ...draft,
+        code: value,
+        maybeRejection: Option.none(),
       })),
     ClickedToggleCodeKind: () =>
-      whileEditable(model, () => ({
-        model: modifyFields(model, {
-          kind: otherMfaCodeKind,
-          code: () => "",
-          submission: () => Submission.Idle(),
-        }),
+      confirmationFolds.reviseDraft(model, (draft) => ({
+        kind: otherMfaCodeKind(draft.kind),
+        code: "",
+        maybeRejection: Option.none(),
       })),
     SubmittedCode: () => submitCode(model),
     SucceededDisableMfa: (response) =>
-      forThisRequest(model, response, () => dialogFolds.closeThen(model, OutMessage.Disabled())),
+      forThisRequest(model, response, () =>
+        confirmationFolds.closeThen(model, OutMessage.Disabled()),
+      ),
     FailedDisableMfa: ({ failure, ...response }) =>
       forThisRequest(model, response, () =>
         failure === "Unauthorized"
-          ? {
-              model: modifyFields(model, { submission: () => Submission.Idle() }),
-              outMessage: OutMessage.RequiredSignIn(),
-            }
-          : {
-              model: modifyFields(model, {
-                submission: () => Submission.Rejected({ message: mfaFailureText(failure) }),
-              }),
-              commands: [FocusDisablingCode()],
-            },
+          ? confirmationFolds.closeThen(model, OutMessage.RequiredSignIn())
+          : confirmationFolds.returnToConfirming(
+              model,
+              (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(failure)) }),
+              [FocusDisablingCode()],
+            ),
       ),
     CompletedFocusField: () => ({ model }),
   });
 
-const codeFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const texts = MFA_CODE_TEXTS[model.kind];
-  const maybeErrorMessage = maybeRejectedMessage(model.submission);
+const codeFormView = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html => {
+  const texts = MFA_CODE_TEXTS[draft.kind];
+  const submission = submissionOf(isSubmitting(model), draft.maybeRejection);
   return formView(
     {
       onSubmit: Message.SubmittedCode(),
@@ -203,16 +189,16 @@ const codeFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
             id: CODE_INPUT_ID,
             label: texts.label,
             type: "text",
-            value: model.code,
+            value: draft.code,
             onInput: (value) => Message.UpdatedCode({ value }),
-            submission: model.submission,
+            submission,
             placeholder: texts.placeholder,
             autocomplete: "one-time-code",
             inputMode: texts.inputMode,
             maxLength: MFA_CODE_PASTE_TOLERANT_MAX_LENGTH,
             isAutoCorrectionOff: true,
             hint: texts.hint,
-            maybeErrorMessage,
+            maybeErrorMessage: draft.maybeRejection,
             enterKeyHint: "go",
           },
           h,
@@ -246,7 +232,7 @@ const codeFormView = (model: Model, h: HtmlBuilder<Message>): Html => {
                 label: "無効にする",
                 type: "submit",
                 look: "destructive",
-                submission: model.submission,
+                submission,
                 isBlocked: false,
                 icon: ShieldOff,
               },
@@ -276,15 +262,16 @@ export const view = Submodel.defineView<Model, Message>((model, h) =>
         },
         h,
       ),
-      dialogView(
-        model.dialog,
-        toDialogMessage,
+      confirmationFolds.view(
+        model,
         {
           title: "多要素認証 (MFA) を無効にする",
           description:
             "無効にすると、ログイン時の確認コードの入力が不要になります。本人確認のため、現在の確認コードまたはリカバリーコードを入力してください。",
-          body: [codeFormView(model, h)],
-          isClosingBlocked: isSubmitting(model),
+          body: Option.match(confirmationFolds.contextOf(model), {
+            onNone: () => [],
+            onSome: ({ draft }) => [codeFormView(model, draft, h)],
+          }),
         },
         h,
       ),

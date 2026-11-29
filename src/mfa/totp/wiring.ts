@@ -1,10 +1,26 @@
 import { Effect, Layer } from "effect";
 import * as repo from "@/db/repositories/mfa-totp";
+import type { DbError } from "../../errors";
 import { liftAll } from "../../errors";
+import { type MfaRegistrationStateRow, parseMfaRegistrationState } from "../policy";
 import { type MfaKeyRing, parseMfaKeyRing } from "./cipher";
 import { MfaKeyring, MfaTotpRepo } from "./ports";
 
-const MfaTotpRepoLive = Layer.succeed(MfaTotpRepo, liftAll(repo));
+const parsedRead =
+  <Args extends unknown[], Row extends MfaRegistrationStateRow>(
+    read: (...args: Args) => Effect.Effect<Row | undefined, DbError>,
+  ) =>
+  (...args: Args) =>
+    Effect.map(read(...args), parseMfaRegistrationState);
+
+const lifted = liftAll(repo);
+
+const MfaTotpRepoLive = Layer.succeed(MfaTotpRepo, {
+  ...lifted,
+  findMfaTotp: parsedRead(lifted.findMfaTotp),
+  readMfaVerification: parsedRead(lifted.readMfaVerification),
+  readMfaStatusRow: parsedRead(lifted.readMfaStatusRow),
+});
 
 let cached: MfaKeyRing | undefined;
 

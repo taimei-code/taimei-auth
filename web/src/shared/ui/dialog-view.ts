@@ -17,6 +17,9 @@ export const Dialog = {
   CloseDialog: FoldkitDialog.CloseDialog,
   AcquireResources: FoldkitDialog.AcquireResources,
   ReleaseDialogResources: FoldkitDialog.ReleaseDialogResources,
+  update: FoldkitDialog.update,
+  open: FoldkitDialog.open,
+  close: FoldkitDialog.close,
 };
 export type DialogModel = FoldkitDialog.Model;
 export type DialogMessage = FoldkitDialog.Message;
@@ -123,16 +126,23 @@ export const releaseDialogsIn = (discarded: unknown) =>
 
 const isReportingDialogModel = Schema.is(ReportingDialog.Model(Schema.Unknown));
 
+const isClosingWithReport = Schema.is(
+  Schema.Struct({
+    phase: Schema.TaggedStruct("Closing", { maybeReport: Schema.Option(Schema.Unknown) }),
+  }),
+);
+
+const holdsReport = (node: object): boolean =>
+  (isReportingDialogModel(node) &&
+    isDialogVisible(node) &&
+    Option.isSome(node.maybeOutMessageAfterClose)) ||
+  (isClosingWithReport(node) && Option.isSome(node.phase.maybeReport));
+
 export const hasHeldReportIn = (discarded: unknown): boolean =>
-  visibleDialogsIn(discarded).some(
-    (dialog) => isReportingDialogModel(dialog) && Option.isSome(dialog.maybeOutMessageAfterClose),
-  );
+  Predicate.isObjectOrArray(discarded) &&
+  (holdsReport(discarded) || Object.values(discarded).some(hasHeldReportIn));
 
 type ModelWithDialog = Readonly<{ dialog: DialogModel }>;
-
-type ModelWithSilentDialog = Readonly<{
-  dialog: DialogModel & Readonly<{ maybeOutMessageAfterClose?: never }>;
-}>;
 
 type ModelWithReportingDialog<OutMessage> = Readonly<{
   dialog: ReportingDialogModel<OutMessage>;
@@ -149,7 +159,7 @@ type HeldReport<Model, OutMessage> = Readonly<{
   write: (model: Model, maybeOutMessage: Option.Option<OutMessage>) => Model;
 }>;
 
-const isRequestedClose = Schema.is(FoldkitDialog.Message.RequestedClose);
+export const isRequestedClose = Schema.is(FoldkitDialog.Message.RequestedClose);
 
 const isClosing = (dialog: DialogModel): boolean => !dialog.isOpen && isDialogVisible(dialog);
 
@@ -224,16 +234,6 @@ const dialogFoldsHolding = <Model extends ModelWithDialog, Message, OutMessage>(
         Option.some(outMessage),
       ),
   };
-};
-
-export const dialogFoldsOf = <Model extends ModelWithSilentDialog, Message>(
-  config: DialogFoldsConfig<Model, Message>,
-) => {
-  const { fold, open, close } = dialogFoldsHolding<Model, Message, never>(config, {
-    read: Option.none,
-    write: identity,
-  });
-  return { fold, open, close };
 };
 
 export const reportingDialogFoldsOf =

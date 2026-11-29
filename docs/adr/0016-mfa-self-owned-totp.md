@@ -60,6 +60,7 @@ PoC (crypto core と session 発行) とプロトタイプの 2 段で、TOTP �
   分かるのは次の送信になる。余分な送信が 1 回増えるだけで通過はできないので、これは受け入れる
 
 ADR-0013 が導入した次の判断はこの ADR が引き継ぐ: kill-switch (`MFA_CHALLENGE_ENABLED`) と 6h ごとの通報、
+チャレンジを出すと決めた後の発行の失敗を fail-closed にする扱い (session を破棄し、チャレンジの cookie 無しで `/auth/mfa` へ移す)、
 redirect-guard (出口検証)、チャレンジ verify の IP rate limit、sign-in 観測の構造、共通画面 SPA のチャレンジフロー
 (§9。上の 2026-09-28 追記で改めた部分を除く)。
 

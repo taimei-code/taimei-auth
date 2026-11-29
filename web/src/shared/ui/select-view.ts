@@ -6,7 +6,7 @@ import { defineTaggedUnion } from "foldkit/schema";
 import { cn } from "../utils";
 import { labelClassName, nativeSelectClassNames } from "./class-names";
 
-export type SelectOption = Readonly<{ value: string; label: string }>;
+export type SelectOption = Readonly<{ value: string; label: string; isDisabled?: boolean }>;
 
 export type SelectViewConfig<Message> = Readonly<{
   id: string;
@@ -60,7 +60,11 @@ const nativeSelectView = <Message>(
           config.options.map((option) =>
             h.keyed("option")(
               option.value,
-              [h.Value(option.value), h.Selected(option.value === config.value)],
+              [
+                h.Value(option.value),
+                h.Selected(option.value === config.value),
+                h.Disabled(option.isDisabled === true),
+              ],
               [option.label],
             ),
           ),
