@@ -6,6 +6,7 @@ import {
   generateInvitationId,
   generateInvitationToken,
   insertInvitation,
+  invitationStatusColumns,
   revokePendingInvitationsOfCompany,
 } from "../repositories/invitation";
 import {
@@ -209,7 +210,7 @@ describe("revokePendingInvitationsOfCompany", () => {
     const accepted = await mk("acc");
     await db
       .update(invitation)
-      .set({ status: "ACCEPTED", acceptedAt: new Date() })
+      .set(invitationStatusColumns("ACCEPTED", new Date()))
       .where(eq(invitation.id, accepted.id));
 
     const revoked = await revokePendingInvitationsOfCompany(companyId);

@@ -83,7 +83,7 @@ describe("db/testing seed", () => {
       });
       const moved =
         transition === "ACCEPTED"
-          ? await markInvitationAccepted(row.id)
+          ? await markInvitationAccepted(row.id, new Date())
           : await markInvitationRevoked(row.id, co);
       if (!moved) throw new Error("transition failed");
       return moved;
@@ -105,16 +105,11 @@ describe("db/testing seed", () => {
     expect(Object.keys(seed).sort()).toEqual(Object.keys(SEED_KEYS).sort());
   });
 
-  test("markCompanyDeleted は既定で deleted_at も書き、deletedAt: false なら status だけ変える", async () => {
-    const full = await seed.seedCompany("full");
-    await seed.markCompanyDeleted(full);
-    const fullRow = await readCompany(full);
-    expect([fullRow?.activationStatus, fullRow?.deletedAt !== null]).toEqual(["DELETED", true]);
-
-    const statusOnly = await seed.seedCompany("status");
-    await seed.markCompanyDeleted(statusOnly, { deletedAt: false });
-    const statusRow = await readCompany(statusOnly);
-    expect([statusRow?.activationStatus, statusRow?.deletedAt]).toEqual(["DELETED", null]);
+  test("markCompanyDeleted は status と deleted_at を一緒に書く", async () => {
+    const co = await seed.seedCompany("full");
+    await seed.markCompanyDeleted(co);
+    const row = await readCompany(co);
+    expect([row?.activationStatus, row?.deletedAt !== null]).toEqual(["DELETED", true]);
   });
 
   test("readPendingInvitation は PENDING かつ expires_at > now (strict) だけを返す", async () => {

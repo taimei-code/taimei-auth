@@ -45,43 +45,88 @@ export async function recordPasskeyUse(
     .then((rows) => rows.at(0));
 }
 
-export type PasskeySavingRefusal = "CredentialTaken" | "LimitReached";
+export type PasskeySavingRefusal = "CredentialTaken" | "LimitReached" | "UserMissing";
 
 export async function insertPasskey(
   values: NewPasskey,
   txOrDb: DbOrTx = db,
 ): Promise<PasskeyRow | PasskeySavingRefusal> {
-  const saved = await txOrDb
-    .insert(passkey)
-    .select((qb) =>
-      qb
-        .select({
-          id: sql`${values.id}`.as("id"),
-          userId: user.id,
-          credentialId: sql`${values.credentialId}`.as("credential_id"),
-          publicKey: sql`${sql.param(values.publicKey, passkey.publicKey)}`.as("public_key"),
-          counter: sql`${values.counter}`.as("counter"),
-          aaguid: sql`${values.aaguid}`.as("aaguid"),
-          transports: sql`${sql.param(values.transports ?? [], passkey.transports)}`.as(
-            "transports",
+  const saved = txOrDb.$with("saved").as(
+    txOrDb
+      .insert(passkey)
+      .select((qb) =>
+        qb
+          .select({
+            id: sql`${values.id}`.as("id"),
+            userId: user.id,
+            credentialId: sql`${values.credentialId}`.as("credential_id"),
+            publicKey: sql`${sql.param(values.publicKey, passkey.publicKey)}`.as("public_key"),
+            counter: sql`${values.counter}`.as("counter"),
+            aaguid: sql`${values.aaguid}`.as("aaguid"),
+            transports: sql`${sql.param(values.transports ?? [], passkey.transports)}`.as(
+              "transports",
+            ),
+            createdAt: sql`now()`.as("created_at"),
+            lastUsedAt: sql`null`.as("last_used_at"),
+          })
+          .from(user)
+          .where(
+            and(
+              eq(user.id, values.userId),
+              sql`(select count(*) from ${passkey} where ${passkey.userId} = ${values.userId}) < ${PASSKEY_LIMIT}`,
+            ),
           ),
-          createdAt: sql`now()`.as("created_at"),
-          lastUsedAt: sql`null`.as("last_used_at"),
-        })
-        .from(user)
-        .where(
-          and(
-            eq(user.id, values.userId),
-            sql`(select count(*) from ${passkey} where ${passkey.userId} = ${values.userId}) < ${PASSKEY_LIMIT}`,
-          ),
-        ),
-    )
-    .onConflictDoNothing({ target: passkey.credentialId })
-    .returning()
-    .then((rows) => rows.at(0));
-  if (saved !== undefined) return saved;
-  const taken = await findPasskeyByCredentialId(values.credentialId, txOrDb);
-  return taken === undefined ? "LimitReached" : "CredentialTaken";
+      )
+      .onConflictDoNothing({ target: passkey.credentialId })
+      .returning(),
+  );
+  const rows = await txOrDb
+    .with(saved)
+    .select({
+      refusal: sql<PasskeySavingRefusal | null>`case
+        when exists (select 1 from ${saved}) then null
+        when not exists (select 1 from ${user} where ${user.id} = ${values.userId}) then 'UserMissing'
+        when exists (select 1 from ${passkey} where ${passkey.credentialId} = ${values.credentialId}) then 'CredentialTaken'
+        when (select count(*) from ${passkey} where ${passkey.userId} = ${values.userId}) >= ${PASSKEY_LIMIT} then 'LimitReached'
+        else 'CredentialTaken'
+      end`,
+      id: saved.id,
+      userId: saved.userId,
+      credentialId: saved.credentialId,
+      publicKey: saved.publicKey,
+      counter: saved.counter,
+      aaguid: saved.aaguid,
+      transports: saved.transports,
+      createdAt: saved.createdAt,
+      lastUsedAt: saved.lastUsedAt,
+    })
+    .from(sql`(select 1) as one`)
+    .leftJoin(saved, sql`true`);
+  const row = rows.at(0);
+  if (
+    row === undefined ||
+    row.id === null ||
+    row.userId === null ||
+    row.credentialId === null ||
+    row.publicKey === null ||
+    row.counter === null ||
+    row.aaguid === null ||
+    row.transports === null ||
+    row.createdAt === null
+  ) {
+    return row?.refusal ?? "CredentialTaken";
+  }
+  return {
+    id: row.id,
+    userId: row.userId,
+    credentialId: row.credentialId,
+    publicKey: row.publicKey,
+    counter: row.counter,
+    aaguid: row.aaguid,
+    transports: row.transports,
+    createdAt: row.createdAt,
+    lastUsedAt: row.lastUsedAt,
+  };
 }
 
 export async function deletePasskey(

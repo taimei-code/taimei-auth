@@ -17,7 +17,7 @@ const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 const sendInvitationLink = Effect.fnUntraced(function* (grant: InviteGrant, token: string) {
   const authApi = yield* AuthApi;
   const background = yield* Background;
-  const callbackURL = `${getAppUrl()}${acceptInvitationPath(token, grant.redirectTarget)}`;
+  const callbackURL = `${getAppUrl()}${acceptInvitationPath({ invitation_token: token, target: grant.redirectTarget })}`;
   yield* background.run(
     authApi
       .signInMagicLink({ email: grant.email, callbackURL })

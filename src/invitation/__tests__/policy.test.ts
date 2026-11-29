@@ -76,4 +76,54 @@ describe("未対応で期限内の判定は、repository の SQL と isAcceptabl
         expect(isAcceptableAt(row, now.getTime())).toBe(false);
       }),
     ));
+
+  const STATUSES = ["PENDING", "ACCEPTED", "REVOKED"] as const;
+  const EXPIRY_OFFSETS = [
+    ["期限の前", 60_000],
+    ["期限がちょうど今", 0],
+    ["期限の後", -60_000],
+  ] as const;
+
+  test("状態 3 値と期限の前・ちょうど今・後の 9 通りで、未対応の一覧の SQL と isAcceptableAt は同じ答えになり、受諾できるのは未対応で期限の前の 1 通りだけである", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const owner = yield* db.seedUser("matrix-owner");
+        const co = yield* db.seedCompany("matrix");
+        const now = new Date(Date.now() + 3_600_000);
+        const seeded = new Map<string, string>();
+        for (const status of STATUSES) {
+          for (const [label, offset] of EXPIRY_OFFSETS) {
+            const inv = yield* db.seedInvitation({
+              companyId: co,
+              email: `policy-matrix-${status}-${offset}@example.com`,
+              role: "MEMBER",
+              invitedByUserId: owner.id,
+              status,
+              expiresAt: new Date(now.getTime() + offset),
+            });
+            seeded.set(inv.token, `${status} ${label}`);
+          }
+        }
+
+        const listedIds = new Set(
+          (yield* InvitationRepo.use((repo) => repo.listPendingInvitations(co, now))).map(
+            (row) => row.id,
+          ),
+        );
+        const verdicts: Array<{ case: string; bySql: boolean; byPolicy: boolean }> = [];
+        for (const [token, label] of seeded) {
+          const row = yield* db.readInvitationByToken(token);
+          if (!row) throw new Error("seed failed");
+          verdicts.push({
+            case: label,
+            bySql: listedIds.has(row.id),
+            byPolicy: isAcceptableAt(row, now.getTime()),
+          });
+        }
+
+        expect(verdicts.filter((v) => v.bySql !== v.byPolicy)).toEqual([]);
+        expect(verdicts.filter((v) => v.byPolicy).map((v) => v.case)).toEqual(["PENDING 期限の前"]);
+      }),
+    ));
 });

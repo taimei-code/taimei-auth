@@ -9,6 +9,7 @@ import type { VerifiedMember } from "../membership/guard";
 import { isAtLeast } from "../membership/policy";
 import { MembershipRepo } from "../membership/ports";
 import { Transaction } from "../transaction";
+import { isActiveCompany } from "./policy";
 import { CompanyRepo } from "./ports";
 
 export const deleteCompany = Effect.fnUntraced(function* (member: VerifiedMember<"OWNER">) {
@@ -24,7 +25,7 @@ export const deleteCompany = Effect.fnUntraced(function* (member: VerifiedMember
       yield* memberships.lockOwnerMembershipsOfCompany(t, companyId);
       const target = yield* companies.findCompanyById(companyId, t);
       if (!target) return yield* new Forbidden();
-      if (target.activationStatus !== "ACTIVE") return [];
+      if (!isActiveCompany(target)) return [];
 
       const actorMembership = yield* memberships.findMembership(actorUserId, companyId, t);
       if (!actorMembership || !isAtLeast(actorMembership.role, "OWNER"))

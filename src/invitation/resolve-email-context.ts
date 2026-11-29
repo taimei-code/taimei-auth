@@ -4,12 +4,14 @@ import { CompanyRepo } from "../company/ports";
 import { toDisplayText } from "../email/sanitize";
 import type { InvitationEmailParams } from "../email/send-invitation";
 import { roleLabelJa } from "../membership/role-label";
+import { invitationTokenOf, safeParseUrl } from "./accept-path";
 import { InvitationRepo } from "./ports";
 
 type InvitationEmailContext = Omit<InvitationEmailParams, "inviteeEmail" | "url">;
 
 export const resolveInvitationEmailContext = Effect.fnUntraced(function* (magicLinkUrl: string) {
-  const token = extractInvitationToken(magicLinkUrl);
+  const callbackUrl = callbackUrlOf(magicLinkUrl);
+  const token = callbackUrl === null ? null : invitationTokenOf(callbackUrl);
   if (!token) return null;
 
   const invitations = yield* InvitationRepo;
@@ -35,17 +37,5 @@ export const resolveInvitationEmailContext = Effect.fnUntraced(function* (magicL
   } satisfies InvitationEmailContext;
 });
 
-function extractInvitationToken(magicLinkUrl: string): string | null {
-  const callback = safeParseUrl(magicLinkUrl)?.searchParams.get("callbackURL");
-  if (!callback) return null;
-  const parsed = safeParseUrl(callback);
-  if (!parsed) return null;
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  return parsed.searchParams.get("invitation_token");
-}
-
-const RELATIVE_URL_BASE = "http://localhost";
-
-function safeParseUrl(value: string): URL | null {
-  return URL.canParse(value, RELATIVE_URL_BASE) ? new URL(value, RELATIVE_URL_BASE) : null;
-}
+const callbackUrlOf = (magicLinkUrl: string): string | null =>
+  safeParseUrl(magicLinkUrl)?.searchParams.get("callbackURL") ?? null;

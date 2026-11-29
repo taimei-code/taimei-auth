@@ -61,9 +61,9 @@ describe("送った Magic Link を開くと、callbackURL へそのまま移る"
           invitedByUserId: owner.id,
         });
         const redirectUrl = "https://app.example.com/dashboard?a=1&b=2";
-        const callbackURL = `${getAppUrl()}${acceptInvitationPath(invitation.token, {
-          service_name: "taimei",
-          redirect_url: redirectUrl,
+        const callbackURL = `${getAppUrl()}${acceptInvitationPath({
+          invitation_token: invitation.token,
+          target: { service_name: "taimei", redirect_url: redirectUrl },
         })}`;
 
         const { value: link, logs } = yield* observing(magicLinkUrlFor(inviteeEmail, callbackURL));

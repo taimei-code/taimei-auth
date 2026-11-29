@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { toDisplayText } from "../../email/sanitize";
-import { acceptInvitationPath } from "../accept-path";
+import type { RedirectTarget } from "../../sign-in-params";
 import { resolveInvitationEmailContext } from "../resolve-email-context";
 
 const P = "rec-test-";
@@ -12,7 +12,8 @@ const { run, cleanup } = dbTest(P);
 const magicLinkUrl = (callbackURL: string) =>
   `http://auth.taimei-code.localhost:3100/api/auth/magic-link/verify?token=tok-123&callbackURL=${encodeURIComponent(callbackURL)}`;
 
-const inviteCallback = acceptInvitationPath;
+const inviteCallback = (invitation_token: string, target?: RedirectTarget) =>
+  `/auth/signup/accept-invitation?${new URLSearchParams({ invitation_token, ...target })}`;
 
 const seedInvite = (role: "OWNER" | "ADMIN" | "MEMBER", inviterName = "招待 花子") =>
   Effect.gen(function* () {
@@ -48,6 +49,19 @@ describe("resolveInvitationEmailContext", () => {
           inviterEmail: toDisplayText(inviter.email),
           roleLabel: "管理者",
         });
+      }),
+    ));
+
+  test("相対 URL の Magic Link でも、callbackURL の invitation_token から招待の文脈を解決する", () =>
+    run(
+      Effect.gen(function* () {
+        const { invitation } = yield* seedInvite("ADMIN");
+
+        const context = yield* resolveInvitationEmailContext(
+          `/api/auth/magic-link/verify?token=tok-123&callbackURL=${encodeURIComponent(inviteCallback(invitation.token))}`,
+        );
+
+        expect(context?.roleLabel).toBe("管理者");
       }),
     ));
 
@@ -97,6 +111,29 @@ describe("resolveInvitationEmailContext", () => {
 
         expect(withoutTarget).not.toBeNull();
         expect(withTarget).toEqual(withoutTarget);
+      }),
+    ));
+
+  test("受諾画面以外の path でも、invitation_token を持つ http か https の callbackURL は招待の文脈を返す", () =>
+    run(
+      Effect.gen(function* () {
+        const { invitation } = yield* seedInvite("MEMBER");
+        const expected = yield* resolveInvitationEmailContext(
+          magicLinkUrl(inviteCallback(invitation.token)),
+        );
+
+        const absolute = yield* resolveInvitationEmailContext(
+          magicLinkUrl(
+            `https://app.taimei-code.com/dashboard?invitation_token=${invitation.token}`,
+          ),
+        );
+        const relative = yield* resolveInvitationEmailContext(
+          magicLinkUrl(`/account?invitation_token=${invitation.token}`),
+        );
+
+        expect(expected).not.toBeNull();
+        expect(absolute).toEqual(expected);
+        expect(relative).toEqual(expected);
       }),
     ));
 

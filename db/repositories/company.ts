@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
+import { activeCompany, activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { db } from "../client";
 import { company, type OrgCode } from "../schema";
 import type { DbOrTx } from "../transaction";
@@ -31,7 +32,7 @@ export async function insertCompany(
       id: params.id,
       name: params.name,
       orgCode: params.orgCode,
-      activationStatus: "ACTIVE",
+      ...activeCompanyColumns(),
     })
     .returning()
     .then((rows) => {
@@ -51,7 +52,7 @@ export async function updateCompany(
   return txOrDb
     .update(company)
     .set({ name: updates.name, orgCode: updates.orgCode })
-    .where(and(eq(company.id, id), eq(company.activationStatus, "ACTIVE")))
+    .where(and(eq(company.id, id), activeCompany))
     .returning()
     .then((rows) => rows.at(0));
 }
@@ -62,8 +63,8 @@ export async function softDeleteCompany(
 ): Promise<CompanyRow | undefined> {
   return txOrDb
     .update(company)
-    .set({ activationStatus: "DELETED", deletedAt: new Date() })
-    .where(and(eq(company.id, id), eq(company.activationStatus, "ACTIVE")))
+    .set(deletedCompanyColumns(new Date()))
+    .where(and(eq(company.id, id), activeCompany))
     .returning()
     .then((rows) => rows.at(0));
 }

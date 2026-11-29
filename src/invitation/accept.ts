@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Clock, Data, Effect } from "effect";
 import type { InvitationRow } from "@/db/repositories/invitation";
 import type { AcceptGrant } from "../membership/guard";
 import type { InviterSeen } from "@/db/repositories/membership";
@@ -31,9 +31,10 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
   const memberships = yield* MembershipRepo;
   const ids = yield* IdGenerator;
   const tx = yield* Transaction;
+  const now = new Date(yield* Clock.currentTimeMillis);
 
   const apply = Effect.fnUntraced(function* (t: DbTx) {
-    const accepted = yield* invitations.markInvitationAccepted(invitation.id, t);
+    const accepted = yield* invitations.markInvitationAccepted(invitation.id, now, t);
     if (!accepted) return yield* new DoubleAccept();
 
     if (invitation.role === "OWNER") {

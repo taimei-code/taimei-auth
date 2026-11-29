@@ -1,4 +1,5 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { runWithRequestPool } from "../client";
 import { generatePasskeyId, insertPasskey, listPasskeys } from "../repositories/passkey";
 import { deleteUser } from "../repositories/user";
 import { createSeed } from "../testing/seed";
@@ -116,5 +117,57 @@ describe("パスキーの保存と一覧", () => {
     expect(await savingOf(roomy, roomyPasskey)).toBe("CredentialTaken");
     expect(await savingOf(full, fullPasskey)).toBe("CredentialTaken");
     expect(await listPasskeys(full)).toHaveLength(10);
+  });
+
+  test("上限に達した user が、ほかの user が保存済みの credential の id を保存すると「登録済み」で拒まれ、一覧は 10 本のまま増えない", async () => {
+    const full = await createUser("full");
+    const other = await createUser("other");
+    const otherPasskey = passkeyToSave();
+    await savePasskey(other, otherPasskey);
+    await saveMany(full, 10);
+
+    expect(await savingOf(full, otherPasskey)).toBe("CredentialTaken");
+    expect(await listPasskeys(full)).toHaveLength(10);
+  });
+
+  test("存在しない user へのパスキーの保存は、保存されず、上限とも「登録済み」とも違う拒否で返る", async () => {
+    const passkey = passkeyToSave();
+    const missing = `missing-${crypto.randomUUID()}`;
+
+    const saving = await savingOf(missing, passkey);
+
+    expect(typeof saving).toBe("string");
+    expect(saving).not.toBe("LimitReached");
+    expect(saving).not.toBe("CredentialTaken");
+    expect(await listPasskeys(missing)).toEqual([]);
+  });
+
+  const queriesForSaving = (toSave: () => Promise<unknown>) =>
+    runWithRequestPool(process.env.DATABASE_URL ?? "", async (pool) => {
+      try {
+        const queried = spyOn(pool, "query");
+        await toSave();
+        return queried.mock.calls.length;
+      } finally {
+        await pool.end();
+      }
+    });
+
+  test("保存が上限、「登録済み」、user の不在のどれで拒まれる時も、DB への問い合わせは 1 回である", async () => {
+    const full = await createUser("full");
+    const taken = passkeyToSave();
+    await savePasskey(full, taken);
+    await saveMany(full, 9);
+    const missing = `missing-${crypto.randomUUID()}`;
+
+    const byLimit = await queriesForSaving(() => savingOf(full, passkeyToSave()));
+    const byCredential = await queriesForSaving(() => savingOf(full, taken));
+    const byMissingUser = await queriesForSaving(() => savingOf(missing, passkeyToSave()));
+
+    expect({ byLimit, byCredential, byMissingUser }).toEqual({
+      byLimit: 1,
+      byCredential: 1,
+      byMissingUser: 1,
+    });
   });
 });

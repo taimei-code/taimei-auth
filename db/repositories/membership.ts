@@ -1,5 +1,6 @@
-import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
+import { activeCompanyOfMembership } from "../active-company";
 import { db } from "../client";
 import { company, membership, type OrgCode, type Role, user } from "../schema";
 import type { DbOrTx, DbTx } from "../transaction";
@@ -25,7 +26,7 @@ export const lockOwnerMembershipsOfUserCompanies = (tx: DbTx, userId: string): P
     sql`company_id IN (SELECT company_id FROM membership WHERE user_id = ${userId})`,
   );
 
-const oldestJoinedFirst = [asc(membership.joinedAt), asc(membership.id)] as const;
+export const oldestJoinedFirst = [asc(membership.joinedAt), asc(membership.id)] as const;
 
 export type MembershipRow = typeof membership.$inferSelect;
 export type { Role };
@@ -33,6 +34,8 @@ export type { Role };
 export type InviterSeen =
   | { readonly _tag: "Demoted"; readonly role: Exclude<Role, "OWNER"> }
   | { readonly _tag: "Missing" };
+
+export type CurrentCompany = { readonly companyId: string; readonly role: Role };
 
 export type MembershipWithCompany = MembershipRow & {
   companyName: string;
@@ -56,9 +59,23 @@ export async function findActiveMembershipsByUserId(
       companyOrgCode: company.orgCode,
     })
     .from(membership)
-    .innerJoin(company, eq(company.id, membership.companyId))
-    .where(and(eq(membership.userId, userId), eq(company.activationStatus, "ACTIVE")))
+    .innerJoin(company, activeCompanyOfMembership)
+    .where(eq(membership.userId, userId))
     .orderBy(...oldestJoinedFirst);
+}
+
+export async function findCurrentCompanyOfUser(
+  userId: string,
+  companyId: string,
+  txOrDb: DbOrTx = db,
+): Promise<CurrentCompany | undefined> {
+  return txOrDb
+    .select({ companyId: membership.companyId, role: membership.role })
+    .from(membership)
+    .innerJoin(company, activeCompanyOfMembership)
+    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
+    .limit(1)
+    .then((rows) => rows.at(0));
 }
 
 export async function countActiveMembershipsByUserId(
@@ -68,8 +85,8 @@ export async function countActiveMembershipsByUserId(
   const rows = await txOrDb
     .select({ count: sql<number>`count(*)::int` })
     .from(membership)
-    .innerJoin(company, eq(company.id, membership.companyId))
-    .where(and(eq(membership.userId, userId), eq(company.activationStatus, "ACTIVE")));
+    .innerJoin(company, activeCompanyOfMembership)
+    .where(eq(membership.userId, userId));
   return rows.at(0)?.count ?? 0;
 }
 
@@ -108,6 +125,31 @@ export async function findMembersByCompanyId(
     .orderBy(...oldestJoinedFirst);
 }
 
+export async function findCurrentCompanyMembers(
+  userId: string,
+  companyId: string,
+  txOrDb: DbOrTx = db,
+): Promise<MemberRow[]> {
+  const callerIsMember = txOrDb
+    .select({ one: sql`1` })
+    .from(membership)
+    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)));
+  return txOrDb
+    .select({
+      membershipId: membership.id,
+      userId: membership.userId,
+      userName: user.name,
+      userEmail: user.email,
+      role: membership.role,
+      joinedAt: membership.joinedAt,
+    })
+    .from(membership)
+    .innerJoin(company, activeCompanyOfMembership)
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(and(eq(membership.companyId, companyId), exists(callerIsMember)))
+    .orderBy(...oldestJoinedFirst);
+}
+
 export async function findMemberUserIds(
   companyId: string,
   userIds: readonly string[],
@@ -142,6 +184,7 @@ export async function lockMembershipForShare(
   return tx
     .select({ role: membership.role })
     .from(membership)
+    .innerJoin(company, activeCompanyOfMembership)
     .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
     .limit(1)
     .for("share")
@@ -221,13 +264,12 @@ export async function findCompaniesBlockingUserDeletion(
   return tx
     .select({ companyId: company.id })
     .from(membership)
-    .innerJoin(company, eq(company.id, membership.companyId))
+    .innerJoin(company, activeCompanyOfMembership)
     .innerJoin(ownerCountByCompany, eq(ownerCountByCompany.companyId, membership.companyId))
     .where(
       and(
         eq(membership.userId, userId),
         eq(membership.role, "OWNER"),
-        eq(company.activationStatus, "ACTIVE"),
         eq(ownerCountByCompany.ownerCount, 1),
       ),
     );

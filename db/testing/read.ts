@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray, like } from "drizzle-orm";
 import { db } from "../client";
-import { pendingAt } from "../repositories/invitation";
+import { acceptableAt } from "../repositories/invitation";
 import {
   account,
   auditLog,
@@ -94,7 +94,7 @@ export function readPendingInvitation(
   return db
     .select()
     .from(invitation)
-    .where(and(eq(invitation.companyId, companyId), eq(invitation.email, email), pendingAt(now)))
+    .where(and(eq(invitation.companyId, companyId), eq(invitation.email, email), acceptableAt(now)))
     .then(first);
 }
 
