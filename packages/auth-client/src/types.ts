@@ -18,9 +18,10 @@ export type SessionData = {
     expiresAt: string;
     kind: "user";
   };
-  /** 出どころは proto の User.default_company_id で、値の約束もそこに書いてある。undefined は事業所未選択なので、consumer は /auth/signup/company へ誘導する。 */
+  currentCompany?: { companyId: string; role: Role };
+  /** @deprecated */
   companyId?: string;
-  /** 出どころは proto の VerifySessionOk.current_role で、値の約束もそこに書いてある。undefined の時、consumer は権限なしとして扱う。 */
+  /** @deprecated */
   role?: Role;
 };
 

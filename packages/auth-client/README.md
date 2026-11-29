@@ -61,8 +61,11 @@ if (!session.ok) {
 - `getSession()` は `{ ok: true, data: SessionData } | { ok: false, reason: Result }` を返す。cookie が無い時は RPC を送らず、`reason: Result.SESSION_NOT_FOUND` を返す。
 - `listMembers()` は現在の事業所のメンバー一覧を返す。`getSession()` が失敗する時は同じ `reason` で失敗する。
 - RPC の失敗 (通信の失敗、service key の拒否、auth ホストの障害) は例外にならず、`reason: Result.UNSPECIFIED` になる。session が無い・失効した時の `reason` (`SESSION_NOT_FOUND`・`REVOKED` など) と区別して、監視に記録する。
-- `SessionData.companyId` が `undefined` の時は事業所が未選択なので、`buildCompanySignupUrl` の画面へ移す。
-- `SessionData.role` と `Member.role` が `undefined` の時は、権限なしとして扱う。
+- `SessionData.currentCompany` は、現在の事業所と、その事業所での role の組である。値がある時は `currentCompany.role` で権限を決め、`undefined` の時は権限なしとして扱う。
+- 事業所が未選択かは `SessionData.companyId` で分け、`undefined` の時は `buildCompanySignupUrl` の画面へ移す。`currentCompany` だけで分けると、role が SDK の知らない値の user も事業所作成の画面へ移り、戻ってくる。
+- `SessionData.companyId` と `SessionData.role` は deprecated で、値は今までと同じである。
+- 現在の事業所があり role が SDK の知らない値の時も、`getSession()` は成功する。`currentCompany` は持たず、`companyId` は今までの値、`role` は `undefined` である。
+- `Member.role` が `undefined` の時は、権限なしとして扱う。
 - 新規登録の直後かは `isJustSignedUp(session.data)` で判定する。user を作ってから Magic Link の有効期限の内側なら `true` を返す。`user.createdAt` と有効期限を自分で比べない。
 - redirect は consumer が行う。SDK は redirect をしない。
 - 1 request で auth ホストに送る RPC は `/rpc/auth.v1.AuthService/GetSession` の 1 回である。auth ホストが `GetSession` を持たない (`Unimplemented`) 時だけ、`VerifySession` と `ListCurrentCompanyMembers` を順に送る。

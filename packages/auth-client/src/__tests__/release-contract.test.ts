@@ -104,6 +104,20 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
     expect(readPackageFile("README.md")).toMatch(/^- .*arm64.*DOCKER_DEFAULT_PLATFORM/m);
   });
 
+  test("SDK の版は 6.3.0 以降で、CHANGELOG に 6.3.0 の見出しがある", () => {
+    expect(Bun.semver.order(packageJson.version, "6.3.0")).toBeGreaterThanOrEqual(0);
+    expect(readPackageFile("CHANGELOG.md")).toMatch(/^## 6\.3\.0 /m);
+  });
+
+  test("6.3.0 の CHANGELOG は、currentCompany への移行の手順を持ち、知らない role で getSession が失敗になる変更を Breaking changes に持たない", () => {
+    const section =
+      /^## 6\.3\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+
+    expect(section).toMatch(/^### 移行$/m);
+    expect(section).toContain("currentCompany");
+    expect(section).not.toMatch(/^### Breaking changes$/m);
+  });
+
   test("README の code の中に名前の無い export は、地の文に出ても漏れとして報告される", () => {
     expect(
       exportsMissingFrom("`createAuthClient(options)` と NEW_EXPORT", [
