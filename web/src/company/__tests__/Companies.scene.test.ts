@@ -23,6 +23,11 @@ import {
   view,
 } from "../pages/Companies";
 
+const currentOf = (
+  current: CurrentCompany.Membership,
+  memberships: ReadonlyArray<CurrentCompany.Membership> = [current],
+) => CurrentCompany.CompanyMemberships.Current({ current, memberships });
+
 const COMPANY_A = {
   companyId: "company-a",
   companyName: "事業所A",
@@ -37,10 +42,7 @@ const COMPANY_B = {
   role: "ADMIN",
 } as const;
 
-const currentCompany = CurrentCompany.init({
-  maybeCurrentCompanyId: Option.some(COMPANY_A.companyId),
-  memberships: [COMPANY_A, COMPANY_B],
-});
+const currentCompany = CurrentCompany.init(currentOf(COMPANY_A, [COMPANY_A, COMPANY_B]));
 
 const companiesView = withViewInputs(view, { currentCompany });
 
@@ -103,10 +105,7 @@ describe("事業所の一覧の画面", () => {
 
 describe("事業所の一覧の操作", () => {
   const onlyCompanyView = withViewInputs(view, {
-    currentCompany: CurrentCompany.init({
-      maybeCurrentCompanyId: Option.some(COMPANY_A.companyId),
-      memberships: [COMPANY_A],
-    }),
+    currentCompany: CurrentCompany.init(currentOf(COMPANY_A)),
   });
 
   test("唯一の OWNER が抜けるを押して拒まれると、委譲のボタンと理由を出す", () => {

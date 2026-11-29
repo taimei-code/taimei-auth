@@ -1,4 +1,4 @@
-import { Array, Effect, Number, Option, Schema } from "effect";
+import { Array, Effect, Equal, Option, Schema } from "effect";
 import { Nav } from "@foldkit/ui";
 import { Command, Update } from "foldkit";
 import type { Document, Html, HtmlBuilder } from "foldkit/html";
@@ -44,12 +44,12 @@ import {
 } from "../../shared/ui/toast-view";
 import * as DocumentNavigation from "../document-navigation";
 import { documentTitleOf, ERROR_PAGE_NAME } from "../document-title";
+import { screenFoldOf } from "../screen-fold";
 import {
   AccountRoute,
   companiesRouter,
   companySettingsRouter,
   connectionsRouter,
-  accountRouteToEnter,
   membersRouter,
   profileRouter,
   securityRouter,
@@ -57,28 +57,31 @@ import {
   urlToAccountRoute,
 } from "./route";
 
-const AccountPage = defineTaggedUnion({
-  Profile: { model: Profile.Model },
-  Companies: { model: Companies.Model },
-  CompanySettings: { model: CompanySettings.Model },
-  Members: { model: Members.Model },
-  Security: { model: Security.Model },
-  Sessions: { model: Sessions.Model },
-  Connections: { model: Connections.Model },
+const AccountScreen = defineTaggedUnion({
+  Profile: { route: AccountRoute.subset(["Profile"]), model: Profile.Model },
+  Companies: { route: AccountRoute.subset(["Companies"]), model: Companies.Model },
+  CompanySettings: {
+    route: AccountRoute.subset(["CompanySettings"]),
+    model: CompanySettings.Model,
+  },
+  Members: { route: AccountRoute.subset(["Members"]), model: Members.Model },
+  Security: { route: AccountRoute.subset(["Security"]), model: Security.Model },
+  Sessions: { route: AccountRoute.subset(["Sessions"]), model: Sessions.Model },
+  Connections: { route: AccountRoute.subset(["Connections"]), model: Connections.Model },
+  NotFound: { route: AccountRoute.subset(["NotFound"]) },
 });
-type AccountPage = typeof AccountPage.Type;
+type AccountScreen = typeof AccountScreen.Type;
 
 const Entry = defineTaggedUnion({
-  Checking: {},
-  Ready: { currentCompany: CurrentCompany.Model },
+  Checking: { route: AccountRoute },
+  Ready: { currentCompany: CurrentCompany.Model, screen: AccountScreen },
 });
 type Entry = typeof Entry.Type;
+type Ready = Extract<Entry, { readonly _tag: "Ready" }>;
 
 export const Model = Schema.Struct({
-  route: AccountRoute,
   pageVisit: Schema.Int,
   entry: Entry,
-  maybePage: Schema.Option(AccountPage),
   signOut: Submission,
   toast: NoticeToast.Model,
 });
@@ -147,11 +150,6 @@ const AFTER_SIGN_OUT_HREF = "/";
 
 const TOAST_ID = "account-notices";
 
-const EMPTY_COMPANY_STATE: CurrentCompany.CompanyMemberships = {
-  maybeCurrentCompanyId: Option.none(),
-  memberships: [],
-};
-
 const toCurrentCompanyMessage = (message: CurrentCompany.Message) =>
   Message.GotCurrentCompanyMessage({ message });
 const toProfileMessage = (message: Profile.Message) => Message.GotProfileMessage({ message });
@@ -166,8 +164,29 @@ const toConnectionsMessage = (message: Connections.Message) =>
 const toToastMessage = (message: typeof NoticeToast.Message.Type) =>
   Message.GotToastMessage({ message });
 
-const withPage = (model: Model, page: AccountPage): Model =>
-  modifyFields(model, { maybePage: (): Option.Option<AccountPage> => Option.some(page) });
+const readyOf = (model: Model): Option.Option<Ready> =>
+  Entry.matchOrElse(model.entry, { Ready: (ready) => Option.some(ready) }, () => Option.none());
+
+const screenOf = (model: Model): Option.Option<AccountScreen> =>
+  Option.map(readyOf(model), ({ screen }) => screen);
+
+const routeOf = (model: Model): AccountRoute =>
+  Entry.match(model.entry, {
+    Checking: ({ route }) => route,
+    Ready: ({ screen }) => screen.route,
+  });
+
+const withScreen = (model: Model, screen: AccountScreen): Model =>
+  Entry.matchOrElse(
+    model.entry,
+    {
+      Ready: ({ currentCompany }) =>
+        modifyFields(model, { entry: (): Entry => Entry.Ready({ currentCompany, screen }) }),
+    },
+    () => model,
+  );
+
+const screenFold = screenFoldOf({ read: screenOf, write: withScreen });
 
 const leaveToSignIn: Step = (model) => ({
   model,
@@ -189,104 +208,91 @@ const AFTER_LEAVING_PAGE: CurrentCompany.RefreshTexts = {
   actionText: "画面を移動しました",
 };
 
-const discardPage: Step = (model) => {
-  const releaseDialogsAndEmptyPage: Step = (stepModel) => ({
-    model: modifyFields(stepModel, {
-      pageVisit: Number.increment,
-      maybePage: () => Option.none(),
+type Entered = Readonly<{
+  screen: AccountScreen;
+  commands?: Update.Commands<Message, SpaHttpClient>;
+}>;
+
+const initScreen = (
+  route: AccountRoute,
+  visit: number,
+  currentCompany: CurrentCompany.Model,
+): Entered =>
+  AccountRoute.match<Entered>(route, {
+    Profile: (profile) => {
+      const profileInit = Profile.init(visit);
+      return {
+        screen: AccountScreen.Profile({ route: profile, model: profileInit.model }),
+        commands: Command.mapMessages(profileInit.commands, toProfileMessage),
+      };
+    },
+    Companies: (companies) => {
+      const companiesInit = Companies.init(visit);
+      return {
+        screen: AccountScreen.Companies({ route: companies, model: companiesInit.model }),
+        commands: Command.mapMessages(companiesInit.commands, toCompaniesMessage),
+      };
+    },
+    CompanySettings: (companySettings) => ({
+      screen: AccountScreen.CompanySettings({
+        route: companySettings,
+        model: CompanySettings.init(visit, currentCompany.state),
+      }),
     }),
-    commands: Command.mapMessages(releaseDialogsIn(stepModel.maybePage), (message) =>
+    Members: (members) => {
+      const membersInit = Members.init(visit, currentCompany.state, {
+        service_name: members.service_name,
+        redirect_url: members.redirect_url,
+      });
+      return {
+        screen: AccountScreen.Members({ route: members, model: membersInit.model }),
+        commands: Command.mapMessages(membersInit.commands, toMembersMessage),
+      };
+    },
+    Security: (security) => {
+      const securityInit = Security.init(visit);
+      return {
+        screen: AccountScreen.Security({ route: security, model: securityInit.model }),
+        commands: Command.mapMessages(securityInit.commands, toSecurityMessage),
+      };
+    },
+    Sessions: (sessions) => {
+      const sessionsInit = Sessions.init(visit);
+      return {
+        screen: AccountScreen.Sessions({ route: sessions, model: sessionsInit.model }),
+        commands: Command.mapMessages(sessionsInit.commands, toSessionsMessage),
+      };
+    },
+    Connections: (connections) => {
+      const connectionsInit = Connections.init(visit);
+      return {
+        screen: AccountScreen.Connections({ route: connections, model: connectionsInit.model }),
+        commands: Command.mapMessages(connectionsInit.commands, toConnectionsMessage),
+      };
+    },
+    NotFound: (notFound) => ({ screen: AccountScreen.NotFound({ route: notFound }) }),
+  });
+
+const enterScreen = (model: Model, ready: Ready, route: AccountRoute): UpdateReturn => {
+  const leaving = ready.screen;
+  const visit = model.pageVisit + 1;
+  const entered = initScreen(route, visit, ready.currentCompany);
+  const swapScreen: Step = (stepModel) => ({
+    model: modifyFields(withScreen(stepModel, entered.screen), { pageVisit: () => visit }),
+    commands: Command.mapMessages(releaseDialogsIn(leaving), (message) =>
       Message.GotLeftPageDialogMessage({ message }),
     ),
   });
-  return hasHeldReportIn(model.maybePage)
-    ? Update.combine(model, [releaseDialogsAndEmptyPage, refreshCompanyState(AFTER_LEAVING_PAGE)])
-    : releaseDialogsAndEmptyPage(model);
+  const startScreen: Step = (stepModel) => ({ model: stepModel, commands: entered.commands });
+  return hasHeldReportIn(leaving)
+    ? Update.combine(model, [swapScreen, refreshCompanyState(AFTER_LEAVING_PAGE), startScreen])
+    : Update.combine(model, [swapScreen, startScreen]);
 };
-
-const initPage = (entered: Model, currentCompany: CurrentCompany.Model): UpdateReturn => {
-  const visit = entered.pageVisit;
-  return AccountRoute.matchOrElse<UpdateReturn>(
-    entered.route,
-    {
-      Profile: () => {
-        const profileInit = Profile.init(visit);
-        return {
-          model: withPage(entered, AccountPage.Profile({ model: profileInit.model })),
-          commands: Command.mapMessages(profileInit.commands, toProfileMessage),
-        };
-      },
-      Companies: () => {
-        const companiesInit = Companies.init(visit);
-        return {
-          model: withPage(entered, AccountPage.Companies({ model: companiesInit.model })),
-          commands: Command.mapMessages(companiesInit.commands, toCompaniesMessage),
-        };
-      },
-      CompanySettings: () => ({
-        model: withPage(
-          entered,
-          AccountPage.CompanySettings({
-            model: CompanySettings.init(
-              visit,
-              CurrentCompany.maybeCurrentMembership(currentCompany.state),
-            ),
-          }),
-        ),
-      }),
-      Members: ({ service_name, redirect_url }) => {
-        const membersInit = Members.init(
-          visit,
-          CurrentCompany.maybeCurrentMembership(currentCompany.state),
-          { service_name, redirect_url },
-        );
-        return {
-          model: withPage(entered, AccountPage.Members({ model: membersInit.model })),
-          commands: Command.mapMessages(membersInit.commands, toMembersMessage),
-        };
-      },
-      Security: () => {
-        const securityInit = Security.init(visit);
-        return {
-          model: withPage(entered, AccountPage.Security({ model: securityInit.model })),
-          commands: Command.mapMessages(securityInit.commands, toSecurityMessage),
-        };
-      },
-      Sessions: () => {
-        const sessionsInit = Sessions.init(visit);
-        return {
-          model: withPage(entered, AccountPage.Sessions({ model: sessionsInit.model })),
-          commands: Command.mapMessages(sessionsInit.commands, toSessionsMessage),
-        };
-      },
-      Connections: () => {
-        const connectionsInit = Connections.init(visit);
-        return {
-          model: withPage(entered, AccountPage.Connections({ model: connectionsInit.model })),
-          commands: Command.mapMessages(connectionsInit.commands, toConnectionsMessage),
-        };
-      },
-    },
-    () => ({ model: entered }),
-  );
-};
-
-const enterPage = (model: Model, currentCompany: CurrentCompany.Model): UpdateReturn =>
-  Update.combine(model, [discardPage, (entered) => initPage(entered, currentCompany)]);
-
-const enterRouteWhenReady: Step = (model) =>
-  Entry.matchOrElse(
-    model.entry,
-    { Ready: ({ currentCompany }) => enterPage(model, currentCompany) },
-    () => ({ model }),
-  );
 
 export const init = (url: Url): UpdateReturn => ({
   model: {
-    route: urlToAccountRoute(url),
     pageVisit: 0,
-    entry: Entry.Checking(),
-    maybePage: Option.none(),
+    entry: Entry.Checking({ route: urlToAccountRoute(url) }),
     signOut: Submission.Idle(),
     toast: NoticeToast.init({ id: TOAST_ID }),
   },
@@ -294,13 +300,24 @@ export const init = (url: Url): UpdateReturn => ({
 });
 
 const becomeReady = (model: Model, state: CurrentCompany.CompanyMemberships): UpdateReturn =>
-  Entry.guards.Checking(model.entry)
-    ? enterRouteWhenReady(
-        modifyFields(model, {
-          entry: () => Entry.Ready({ currentCompany: CurrentCompany.init(state) }),
-        }),
-      )
-    : { model };
+  Entry.matchOrElse(
+    model.entry,
+    {
+      Checking: ({ route }) => {
+        const visit = model.pageVisit + 1;
+        const currentCompany = CurrentCompany.init(state);
+        const entered = initScreen(route, visit, currentCompany);
+        return {
+          model: modifyFields(model, {
+            pageVisit: () => visit,
+            entry: (): Entry => Entry.Ready({ currentCompany, screen: entered.screen }),
+          }),
+          commands: entered.commands,
+        };
+      },
+    },
+    () => ({ model }),
+  );
 
 const toastChild = {
   read: (model: Model) => Option.some(model.toast),
@@ -326,34 +343,42 @@ const notifyDone =
       onSome: (text) => notify("Success", text)(model),
     });
 
-const isCompanySwitchBlocked = (model: Model): boolean =>
-  Option.exists(model.maybePage, (page) =>
-    AccountPage.match(page, {
-      Profile: () => false,
-      Companies: () => false,
-      CompanySettings: ({ model: settings }) => CompanySettings.isSubmitting(settings),
-      Members: ({ model: members }) => Members.isSubmitting(members),
-      Security: () => false,
-      Sessions: () => false,
-      Connections: () => false,
-    }),
-  );
+const submittingCountOf = (model: Model): number =>
+  Option.match(screenOf(model), {
+    onNone: () => 0,
+    onSome: (screen) =>
+      AccountScreen.match(screen, {
+        Profile: () => 0,
+        Companies: ({ model: companies }) => Companies.submittingCount(companies),
+        CompanySettings: ({ model: settings }) => CompanySettings.submittingCount(settings),
+        Members: ({ model: members }) => Members.submittingCount(members),
+        Security: () => 0,
+        Sessions: () => 0,
+        Connections: () => 0,
+        NotFound: () => 0,
+      }),
+  });
+
+const isCompanySwitchBlocked = (model: Model): boolean => submittingCountOf(model) > 0;
 
 const reenterCompanyPage: Step = (model) =>
-  AccountRoute.isAnyOf(["CompanySettings", "Members"])(model.route)
-    ? enterRouteWhenReady(model)
-    : { model };
+  Option.match(readyOf(model), {
+    onNone: () => ({ model }),
+    onSome: (ready) =>
+      AccountScreen.isAnyOf(["CompanySettings", "Members"])(ready.screen)
+        ? enterScreen(model, ready, ready.screen.route)
+        : { model },
+  });
 
 const currentCompanyChild = {
-  read: (model: Model) =>
-    Entry.matchOrElse(
-      model.entry,
-      { Ready: ({ currentCompany }) => Option.some(currentCompany) },
-      () => Option.none(),
-    ),
+  read: (model: Model) => Option.map(readyOf(model), ({ currentCompany }) => currentCompany),
   write: (model: Model, nextCurrentCompany: CurrentCompany.Model): Model =>
-    modifyFields(model, {
-      entry: (): Entry => Entry.Ready({ currentCompany: nextCurrentCompany }),
+    Option.match(readyOf(model), {
+      onNone: () => model,
+      onSome: ({ screen }) =>
+        modifyFields(model, {
+          entry: (): Entry => Entry.Ready({ currentCompany: nextCurrentCompany, screen }),
+        }),
     }),
   toParentMessage: toCurrentCompanyMessage,
   foldOutMessage: CurrentCompany.OutMessage.match<Step>({
@@ -401,10 +426,7 @@ const pushCompanies: Step = (model) => ({
 
 const foldProfile = Update.foldChild({
   update: Profile.update,
-  read: (model: Model) =>
-    Option.map(Option.filter(model.maybePage, AccountPage.guards.Profile), ({ model }) => model),
-  write: (model: Model, nextProfile: Profile.Model) =>
-    withPage(model, AccountPage.Profile({ model: nextProfile })),
+  ...screenFold(AccountScreen.guards.Profile),
   toParentMessage: toProfileMessage,
   foldOutMessage: Profile.OutMessage.match<Step>({
     Notified: ({ tone, text }) => notify(tone, text),
@@ -414,10 +436,7 @@ const foldProfile = Update.foldChild({
 
 const foldCompanies = Update.foldChild({
   update: Companies.update,
-  read: (model: Model) =>
-    Option.map(Option.filter(model.maybePage, AccountPage.guards.Companies), ({ model }) => model),
-  write: (model: Model, nextCompanies: Companies.Model) =>
-    withPage(model, AccountPage.Companies({ model: nextCompanies })),
+  ...screenFold(AccountScreen.guards.Companies),
   toParentMessage: toCompaniesMessage,
   foldOutMessage: Companies.OutMessage.match<Step>({
     Notified: ({ tone, text }) => notify(tone, text),
@@ -429,13 +448,7 @@ const foldCompanies = Update.foldChild({
 
 const foldCompanySettings = Update.foldChild({
   update: CompanySettings.update,
-  read: (model: Model) =>
-    Option.map(
-      Option.filter(model.maybePage, AccountPage.guards.CompanySettings),
-      ({ model }) => model,
-    ),
-  write: (model: Model, nextSettings: CompanySettings.Model) =>
-    withPage(model, AccountPage.CompanySettings({ model: nextSettings })),
+  ...screenFold(AccountScreen.guards.CompanySettings),
   toParentMessage: toCompanySettingsMessage,
   foldOutMessage: CompanySettings.OutMessage.match<Step>({
     Notified: ({ tone, text }) => notify(tone, text),
@@ -454,10 +467,7 @@ const foldCompanySettings = Update.foldChild({
 
 const foldMembers = Update.foldChild({
   update: Members.update,
-  read: (model: Model) =>
-    Option.map(Option.filter(model.maybePage, AccountPage.guards.Members), ({ model }) => model),
-  write: (model: Model, nextMembers: Members.Model) =>
-    withPage(model, AccountPage.Members({ model: nextMembers })),
+  ...screenFold(AccountScreen.guards.Members),
   toParentMessage: toMembersMessage,
   foldOutMessage: Members.OutMessage.match<Step>({
     Notified: ({ tone, text }) => notify(tone, text),
@@ -467,10 +477,7 @@ const foldMembers = Update.foldChild({
 
 const foldSecurity = Update.foldChild({
   update: Security.update,
-  read: (model: Model) =>
-    Option.map(Option.filter(model.maybePage, AccountPage.guards.Security), ({ model }) => model),
-  write: (model: Model, nextSecurity: Security.Model) =>
-    withPage(model, AccountPage.Security({ model: nextSecurity })),
+  ...screenFold(AccountScreen.guards.Security),
   toParentMessage: toSecurityMessage,
   foldOutMessage: Security.OutMessage.match<Step>({
     Notified: ({ tone, text }) => notify(tone, text),
@@ -481,26 +488,17 @@ const foldSecurity = Update.foldChild({
 
 const foldSessions = Update.foldChild({
   update: Sessions.update,
-  read: (model: Model) =>
-    Option.map(Option.filter(model.maybePage, AccountPage.guards.Sessions), ({ model }) => model),
-  write: (model: Model, nextSessions: Sessions.Model) =>
-    withPage(model, AccountPage.Sessions({ model: nextSessions })),
+  ...screenFold(AccountScreen.guards.Sessions),
   toParentMessage: toSessionsMessage,
 });
 
 const foldConnections = Update.foldChild({
   update: Connections.update,
-  read: (model: Model) =>
-    Option.map(
-      Option.filter(model.maybePage, AccountPage.guards.Connections),
-      ({ model }) => model,
-    ),
-  write: (model: Model, nextConnections: Connections.Model) =>
-    withPage(model, AccountPage.Connections({ model: nextConnections })),
+  ...screenFold(AccountScreen.guards.Connections),
   toParentMessage: toConnectionsMessage,
 });
 
-export const update = (model: Model, message: Message) =>
+const updateByMessage = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     GotDocumentNavigationMessage: () => ({ model }),
     ClickedLink: ({ request }) => ({
@@ -515,18 +513,25 @@ export const update = (model: Model, message: Message) =>
       ],
     }),
     ChangedUrl: ({ url }) => {
-      const nextModel = modifyFields(model, { route: () => urlToAccountRoute(url) });
-      return Option.isSome(accountRouteToEnter(Option.some(model.route), nextModel.route))
-        ? enterRouteWhenReady(nextModel)
-        : { model: nextModel };
+      const route = urlToAccountRoute(url);
+      return Entry.match(model.entry, {
+        Checking: () => ({
+          model: modifyFields(model, { entry: (): Entry => Entry.Checking({ route }) }),
+        }),
+        Ready: (ready) =>
+          Equal.equals(ready.screen.route, route) ? { model } : enterScreen(model, ready, route),
+      });
     },
     SucceededLoadCompanyState: ({ state }) =>
-      Array.match(state.memberships, {
-        onEmpty: () => ({ model, commands: [LeaveToCompanySignup()] }),
-        onNonEmpty: () => becomeReady(model, state),
-      }),
+      CurrentCompany.CompanyMemberships.matchOrElse(
+        state,
+        { NoCompany: () => ({ model, commands: [LeaveToCompanySignup()] }) },
+        () => becomeReady(model, state),
+      ),
     FailedLoadCompanyState: ({ failure }) =>
-      failure === "Unauthorized" ? leaveToSignIn(model) : becomeReady(model, EMPTY_COMPANY_STATE),
+      failure === "Unauthorized"
+        ? leaveToSignIn(model)
+        : becomeReady(model, CurrentCompany.CompanyMemberships.Unavailable()),
     ClickedSignOut: () =>
       Submission.guards.Submitting(model.signOut)
         ? { model }
@@ -542,10 +547,7 @@ export const update = (model: Model, message: Message) =>
       notify("Error", SIGN_OUT_FAILED)(modifyFields(model, { signOut: () => Submission.Idle() })),
     CompletedLeaveToCompanySignup: () => ({ model }),
     GotCurrentCompanyMessage: ({ message: childMessage }) =>
-      Schema.is(CurrentCompany.Message.SelectedCompany)(childMessage) &&
-      isCompanySwitchBlocked(model)
-        ? { model }
-        : foldCurrentCompany(model, childMessage),
+      foldCurrentCompany(model, childMessage),
     GotProfileMessage: ({ message: pageMessage }) =>
       Profile.isAccountDeleted(pageMessage)
         ? leaveAfterAccountDeleted(model)
@@ -573,6 +575,26 @@ export const update = (model: Model, message: Message) =>
     GotToastMessage: ({ message: toastMessage }) => foldToast(model, toastMessage),
     GotLeftPageDialogMessage: () => ({ model }),
   });
+
+const isCompanyChanging = (model: Model): boolean =>
+  Option.exists(currentCompanyChild.read(model), CurrentCompany.isBusy);
+
+const isSwitchingCompany = (model: Model): boolean =>
+  Option.exists(currentCompanyChild.read(model), CurrentCompany.isSwitching);
+
+const startsPageOperationWhileCompanyChanging = (before: Model, after: Model): boolean =>
+  isCompanyChanging(before) && submittingCountOf(after) > submittingCountOf(before);
+
+const startsCompanySwitchWhilePageOperating = (before: Model, after: Model): boolean =>
+  isCompanySwitchBlocked(before) && !isSwitchingCompany(before) && isSwitchingCompany(after);
+
+export const update = (model: Model, message: Message): UpdateReturn => {
+  const next = updateByMessage(model, message);
+  return startsPageOperationWhileCompanyChanging(model, next.model) ||
+    startsCompanySwitchWhilePageOperating(model, next.model)
+    ? { model }
+    : next;
+};
 
 const NAV_LINK_CLASS =
   "flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[current]:bg-accent data-[current]:font-semibold data-[current]:text-accent-foreground [&_svg]:size-4";
@@ -622,12 +644,12 @@ const navGroupView = (
   ...items.map((item) => navLinkView(item, h)),
 ];
 
-const sidebarNavView = (model: Model, h: HtmlBuilder<Message>): Html =>
+const sidebarNavView = (route: AccountRoute, h: HtmlBuilder<Message>): Html =>
   Nav.view<NavRoute>({
     items: NAV_ROUTES,
     ariaLabel: "アカウントのメニュー",
     toHref: (route) => NAV_ITEMS[route].href,
-    isItemCurrent: (route) => AccountRoute.isAnyOf([route])(model.route),
+    isItemCurrent: (item) => AccountRoute.isAnyOf([item])(route),
     toView: ({ nav, items }) => {
       const [companyItems, accountItems] = Array.splitAt(items, COMPANY_NAV_ROUTES.length);
       return h.nav(
@@ -641,74 +663,71 @@ const sidebarNavView = (model: Model, h: HtmlBuilder<Message>): Html =>
   });
 
 const pageView = (
-  model: Model,
+  screen: AccountScreen,
   currentCompany: CurrentCompany.Model,
   h: HtmlBuilder<Message>,
-): ReadonlyArray<Html> =>
-  Option.match(model.maybePage, {
-    onNone: () => [],
-    onSome: (page) => [
-      AccountPage.match(page, {
-        Profile: ({ model: pageModel }) =>
-          h.submodel({
-            slotId: "profile",
-            view: Profile.view,
-            model: pageModel,
-            viewInputs: { currentCompany },
-            toParentMessage: toProfileMessage,
-          }),
-        Companies: ({ model: pageModel }) =>
-          h.submodel({
-            slotId: "companies",
-            view: Companies.view,
-            model: pageModel,
-            viewInputs: { currentCompany },
-            toParentMessage: toCompaniesMessage,
-          }),
-        CompanySettings: ({ model: pageModel }) =>
-          h.submodel({
-            slotId: "company-settings",
-            view: CompanySettings.view,
-            model: pageModel,
-            viewInputs: { currentCompany },
-            toParentMessage: toCompanySettingsMessage,
-          }),
-        Members: ({ model: pageModel }) =>
-          h.submodel({
-            slotId: "members",
-            view: Members.view,
-            model: pageModel,
-            viewInputs: { currentCompany },
-            toParentMessage: toMembersMessage,
-          }),
-        Security: ({ model: pageModel }) =>
-          h.submodel({
-            slotId: "security",
-            view: Security.view,
-            model: pageModel,
-            toParentMessage: toSecurityMessage,
-          }),
-        Sessions: ({ model: pageModel }) =>
-          h.submodel({
-            slotId: "sessions",
-            view: Sessions.view,
-            model: pageModel,
-            toParentMessage: toSessionsMessage,
-          }),
-        Connections: ({ model: pageModel }) =>
-          h.submodel({
-            slotId: "connections",
-            view: Connections.view,
-            model: pageModel,
-            toParentMessage: toConnectionsMessage,
-          }),
+): Html =>
+  AccountScreen.match(screen, {
+    Profile: ({ model: pageModel }) =>
+      h.submodel({
+        slotId: "profile",
+        view: Profile.view,
+        model: pageModel,
+        viewInputs: { currentCompany },
+        toParentMessage: toProfileMessage,
       }),
-    ],
+    Companies: ({ model: pageModel }) =>
+      h.submodel({
+        slotId: "companies",
+        view: Companies.view,
+        model: pageModel,
+        viewInputs: { currentCompany },
+        toParentMessage: toCompaniesMessage,
+      }),
+    CompanySettings: ({ model: pageModel }) =>
+      h.submodel({
+        slotId: "company-settings",
+        view: CompanySettings.view,
+        model: pageModel,
+        viewInputs: { currentCompany },
+        toParentMessage: toCompanySettingsMessage,
+      }),
+    Members: ({ model: pageModel }) =>
+      h.submodel({
+        slotId: "members",
+        view: Members.view,
+        model: pageModel,
+        viewInputs: { currentCompany },
+        toParentMessage: toMembersMessage,
+      }),
+    Security: ({ model: pageModel }) =>
+      h.submodel({
+        slotId: "security",
+        view: Security.view,
+        model: pageModel,
+        toParentMessage: toSecurityMessage,
+      }),
+    Sessions: ({ model: pageModel }) =>
+      h.submodel({
+        slotId: "sessions",
+        view: Sessions.view,
+        model: pageModel,
+        toParentMessage: toSessionsMessage,
+      }),
+    Connections: ({ model: pageModel }) =>
+      h.submodel({
+        slotId: "connections",
+        view: Connections.view,
+        model: pageModel,
+        toParentMessage: toConnectionsMessage,
+      }),
+    NotFound: () => AuthError.view(Option.none(), h),
   });
 
 const frameView = (
   model: Model,
   currentCompany: CurrentCompany.Model,
+  screen: AccountScreen,
   h: HtmlBuilder<Message>,
 ): Html =>
   h.div(
@@ -724,7 +743,7 @@ const frameView = (
             viewInputs: { isBlocked: isCompanySwitchBlocked(model) },
             toParentMessage: toCurrentCompanyMessage,
           }),
-          sidebarNavView(model, h),
+          sidebarNavView(screen.route, h),
           h.div(
             [h.Class("mt-auto border-t pt-3")],
             [
@@ -746,21 +765,22 @@ const frameView = (
       ),
       h.main(
         [h.Class("flex-1 p-6 md:p-10")],
-        [h.div([h.Class("mx-auto max-w-2xl")], pageView(model, currentCompany, h))],
+        [h.div([h.Class("mx-auto max-w-2xl")], [pageView(screen, currentCompany, h)])],
       ),
       noticeToastView(model.toast, toToastMessage, h),
     ],
   );
 
+const titleOf = (route: AccountRoute): string =>
+  AccountRoute.guards.NotFound(route) ? ERROR_PAGE_NAME : NAV_ITEMS[route._tag].label;
+
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
-  title: documentTitleOf(
-    AccountRoute.guards.NotFound(model.route) ? ERROR_PAGE_NAME : NAV_ITEMS[model.route._tag].label,
-  ),
+  title: documentTitleOf(titleOf(routeOf(model))),
   body: Entry.match(model.entry, {
     Checking: () => fullScreenStatusView("読み込み中…", h),
-    Ready: ({ currentCompany }) =>
-      AccountRoute.guards.NotFound(model.route)
+    Ready: ({ currentCompany, screen }) =>
+      AccountScreen.guards.NotFound(screen)
         ? AuthError.view(Option.none(), h)
-        : frameView(model, currentCompany, h),
+        : frameView(model, currentCompany, screen, h),
   }),
 });

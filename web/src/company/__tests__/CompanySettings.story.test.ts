@@ -26,6 +26,14 @@ import {
   update,
   UpdateCompany,
 } from "../pages/CompanySettings";
+import * as CurrentCompany from "../../account/current-company";
+
+const currentOf = (
+  current: CurrentCompany.Membership,
+  memberships: ReadonlyArray<CurrentCompany.Membership> = [current],
+) => CurrentCompany.CompanyMemberships.Current({ current, memberships });
+
+const NO_COMPANY = CurrentCompany.CompanyMemberships.NoCompany();
 
 const VISIT = 4;
 
@@ -36,7 +44,7 @@ const OWNER = {
   role: "OWNER",
 } as const;
 
-const editing = (): Model => init(VISIT, Option.some(OWNER));
+const editing = (): Model => init(VISIT, currentOf(OWNER));
 
 const saving = (): Model => update(editing(), Message.SubmittedCompanyForm()).model;
 
@@ -45,8 +53,8 @@ const deletionMessage = (message: CompanyDeletion.Message) =>
 
 describe("事業所の設定を開く", () => {
   test("現在の事業所の OWNER でなければ編集できない", () => {
-    expect(init(VISIT, Option.some({ ...OWNER, role: "ADMIN" })).settings._tag).toBe("NotOwner");
-    expect(init(VISIT, Option.none()).settings._tag).toBe("NotOwner");
+    expect(init(VISIT, currentOf({ ...OWNER, role: "ADMIN" })).settings._tag).toBe("NotOwner");
+    expect(init(VISIT, NO_COMPANY).settings._tag).toBe("NotOwner");
   });
 });
 
@@ -235,9 +243,9 @@ describe("保存と削除の想定外の失敗", () => {
       given(deleting),
       message(deletionMessage(CompanyDeletion.Message.SucceededDeleteLastCompany())),
       model((next) => {
-        expect(next.settings._tag === "Editing" && next.settings.deletion.deletion._tag).toBe(
-          "Submitting",
-        );
+        expect(
+          next.settings._tag === "Editing" && CompanyDeletion.isSubmitting(next.settings.deletion),
+        ).toBe(true);
       }),
       expectNoOutMessage(),
     );

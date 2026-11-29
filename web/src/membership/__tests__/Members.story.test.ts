@@ -23,6 +23,15 @@ import {
   RemoveMember,
   update,
 } from "../pages/Members";
+import * as MembersPage from "../pages/Members";
+import * as CurrentCompany from "../../account/current-company";
+
+const currentOf = (
+  current: CurrentCompany.Membership,
+  memberships: ReadonlyArray<CurrentCompany.Membership> = [current],
+) => CurrentCompany.CompanyMemberships.Current({ current, memberships });
+
+const NO_COMPANY = CurrentCompany.CompanyMemberships.NoCompany();
 
 const VISIT = 3;
 const SELF = "user-self";
@@ -49,7 +58,7 @@ const CHANGED_ROLE_TEXTS = {
 };
 
 const opened = (role: "OWNER" | "ADMIN" | "MEMBER" = "OWNER") =>
-  init(VISIT, Option.some(membershipOf(role)), NO_REDIRECT);
+  init(VISIT, currentOf(membershipOf(role)), NO_REDIRECT);
 
 const listed = (role: "OWNER" | "ADMIN" | "MEMBER" = "OWNER"): Model => {
   const signedIn = update(
@@ -104,7 +113,7 @@ describe("メンバーの画面を開く", () => {
   });
 
   test("現在の事業所が無いと、何も読まない", () => {
-    const noCompany = init(VISIT, Option.none(), NO_REDIRECT);
+    const noCompany = init(VISIT, NO_COMPANY, NO_REDIRECT);
     expect(noCompany.model.page._tag).toBe("NoCompany");
     expect(noCompany.commands ?? []).toEqual([]);
   });
@@ -269,12 +278,12 @@ describe("メンバーの削除", () => {
 
   test("削除の処理中は、dialog を閉じる操作を受けない", () => {
     const blocked = update(removing(), Message.ClickedCancelRemoval()).model;
-    expect(listing(blocked).dialog).toEqual(listing(removing()).dialog);
+    expect(listing(blocked).confirmation).toEqual(listing(removing()).confirmation);
     const requestedClose = update(
       removing(),
       Message.GotDialogMessage({ message: { _tag: "RequestedClose" } }),
     ).model;
-    expect(listing(requestedClose).dialog).toEqual(listing(removing()).dialog);
+    expect(listing(requestedClose).confirmation).toEqual(listing(removing()).confirmation);
   });
 
   test("削除の成功の後は取り直し、取り直しが終わると dialog を閉じて成功の文言を出す", () => {
@@ -292,13 +301,13 @@ describe("メンバーの削除", () => {
     );
     expect(reloaded.outMessage).toBeUndefined();
     expect(reloaded.commands).toMatchObject([{ name: Animation.WaitForPaint.name }]);
-    expect(listing(reloaded.model).dialog.isOpen).toBe(false);
+    expect(listing(reloaded.model).confirmation.dialog.isOpen).toBe(false);
     expect(update(reloaded.model, Message.ClickedConfirmRemoval()).commands ?? []).toEqual([]);
     const closed = afterDialogClosed(reloaded.model);
     expect(closed.outMessage).toEqual(
       OutMessage.Notified({ tone: "Success", text: "メンバーを削除しました。" }),
     );
-    expect(listing(closed.model).busy._tag).toBe("Idle");
+    expect(MembersPage.submittingCount(closed.model)).toBe(0);
   });
 
   test("削除の成功の後の取り直しが失敗しても、dialog を閉じて表示の更新の失敗を通知する", () => {
@@ -318,7 +327,7 @@ describe("メンバーの削除", () => {
       }),
     );
     expect(reloaded.commands).toMatchObject([{ name: Animation.WaitForPaint.name }]);
-    expect(listing(reloaded.model).dialog.isOpen).toBe(false);
+    expect(listing(reloaded.model).confirmation.dialog.isOpen).toBe(false);
     expect(listing(reloaded.model).members).toMatchObject({ _tag: "Loaded", members: [ME, MATE] });
   });
 
@@ -331,10 +340,10 @@ describe("メンバーの削除", () => {
     const failed = update(removing(), Message.FailedRemoveMember({ visit: VISIT, failure }));
     expect(failed.outMessage).toBeUndefined();
     expect(failed.commands).toMatchObject([{ name: Animation.WaitForPaint.name }]);
-    expect(listing(failed.model).dialog.isOpen).toBe(false);
+    expect(listing(failed.model).confirmation.dialog.isOpen).toBe(false);
     const closed = afterDialogClosed(failed.model);
     expect(closed.outMessage).toEqual(OutMessage.Notified({ tone: "Error", text }));
-    expect(listing(closed.model).busy._tag).toBe("Idle");
+    expect(MembersPage.submittingCount(closed.model)).toBe(0);
   });
 
   test("古い訪問の削除の結果は、今の画面を変えない", () => {
@@ -343,12 +352,47 @@ describe("メンバーの削除", () => {
       Message.SucceededRemoveMember({ visit: VISIT - 1, texts: textsOf(false) }),
     );
     expect(stale.commands ?? []).toEqual([]);
-    expect(listing(stale.model).busy._tag).toBe("Removing");
+    expect(MembersPage.submittingCount(stale.model)).toBe(1);
   });
 
   test("役割の変更の処理中は、削除の dialog を開かない", () => {
     const changing = update(listed(), Message.SelectedRole({ member: MATE, value: "ADMIN" })).model;
     expect(update(changing, Message.ClickedRemove({ member: MATE })).commands ?? []).toEqual([]);
+  });
+});
+
+describe("メンバーの削除の確認の dialog を取り消した後", () => {
+  const CLOSE_REQUESTS = [
+    ["キャンセルの操作", Message.ClickedCancelRemoval()],
+    [
+      "閉じる要求 (Esc と閉じるボタン)",
+      Message.GotDialogMessage({ message: { _tag: "RequestedClose" } }),
+    ],
+  ] as const;
+
+  test.each(
+    CLOSE_REQUESTS,
+  )("%s の後、閉じる animation の間に確定を送っても、削除を送らず状態を変えない", (_name, close) => {
+    const closing = update(
+      update(listed(), Message.ClickedRemove({ member: MATE })).model,
+      close,
+    ).model;
+    const confirmed = update(closing, Message.ClickedConfirmRemoval());
+    expect(confirmed.commands ?? []).toEqual([]);
+    expect(confirmed.model).toEqual(closing);
+  });
+
+  test("削除の失敗で閉じる animation の間は、取消と開き直しを受けず、閉じ切ると開き直せる", () => {
+    const failedClosing = update(
+      removing(),
+      Message.FailedRemoveMember({ visit: VISIT, failure: "Forbidden" }),
+    ).model;
+    expect(update(failedClosing, Message.ClickedCancelRemoval()).model).toEqual(failedClosing);
+    expect(update(failedClosing, Message.ClickedRemove({ member: MATE })).model).toEqual(
+      failedClosing,
+    );
+    const closed = afterDialogClosed(failedClosing).model;
+    expect(update(closed, Message.ClickedRemove({ member: MATE })).model).not.toEqual(closed);
   });
 });
 

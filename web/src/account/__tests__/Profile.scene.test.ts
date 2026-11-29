@@ -5,10 +5,11 @@ import { expect, given, label, role, scene, text, withViewInputs } from "foldkit
 import { Submission } from "../../shared/submission";
 import * as CurrentCompany from "../current-company";
 import { init, type Model, update, view } from "../pages/Profile";
+import { currentOf, NO_COMPANY } from "./company-memberships";
 
-const NO_COMPANY = CurrentCompany.init({ maybeCurrentCompanyId: Option.none(), memberships: [] });
+const NO_CURRENT_COMPANY = CurrentCompany.init(NO_COMPANY);
 
-const profileView = withViewInputs(view, { currentCompany: NO_COMPANY });
+const profileView = withViewInputs(view, { currentCompany: NO_CURRENT_COMPANY });
 
 const present = (overrides: Partial<Model> = {}): Model => ({
   ...init(1).model,
@@ -44,17 +45,14 @@ describe("プロフィールの画面", () => {
       {
         update,
         view: profileView({
-          currentCompany: CurrentCompany.init({
-            maybeCurrentCompanyId: Option.some("company-1"),
-            memberships: [
-              {
-                companyId: "company-1",
-                companyName: "株式会社サンプル",
-                role: "OWNER",
-                orgCode: "CORPORATE",
-              },
-            ],
-          }),
+          currentCompany: CurrentCompany.init(
+            currentOf({
+              companyId: "company-1",
+              companyName: "株式会社サンプル",
+              role: "OWNER",
+              orgCode: "CORPORATE",
+            }),
+          ),
         }),
       },
       given(present()),
@@ -78,9 +76,9 @@ describe("プロフィールの画面", () => {
         ...base,
         deletion: {
           ...base.deletion,
-          deletion: Submission.Rejected({
-            message: "所有者として残っている事業所があります。先に委譲または削除してください。",
-          }),
+          maybeFailureText: Option.some(
+            "所有者として残っている事業所があります。先に委譲または削除してください。",
+          ),
         },
       }),
       expect(role("alert")).toHaveText(

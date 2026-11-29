@@ -13,7 +13,7 @@ import { separatorView } from "../account/account-page-header-view";
 import type { FailureMessages } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
-import { Submission } from "../shared/submission";
+import { countSubmitting, Submission } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
 import { spinnerView } from "../shared/ui/icon-view";
@@ -277,7 +277,8 @@ const isSending = (model: Model) => Submission.guards.Submitting(model.sending);
 
 const isRevoking = (model: Model) => RevokeProgress.guards.Revoking(model.revoking);
 
-export const isSendingOrRevoking = (model: Model): boolean => isSending(model) || isRevoking(model);
+export const submittingCount = (model: Model): number =>
+  countSubmitting([isSending(model), isRevoking(model)]);
 
 const forThisVisit = (model: Model, visit: number, next: () => UpdateReturn): UpdateReturn =>
   visit === model.visit ? next() : { model };

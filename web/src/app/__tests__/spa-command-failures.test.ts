@@ -109,7 +109,7 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
     enrollMfa,
     {
       AlreadyEnabled: "AlreadyEnabled",
-      ChallengeExpired: "ChallengeExpired",
+      EnrollmentChanged: "EnrollmentChanged",
       RateLimited: "RateLimited",
       Unauthorized: "Unauthorized",
     },
