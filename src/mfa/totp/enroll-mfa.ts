@@ -1,22 +1,20 @@
-import { Effect } from "effect";
+import { Effect, Match } from "effect";
 import type { MfaTotpRow } from "@/db/repositories/mfa-totp";
 import { getAppName } from "../../email/client";
 import { IdGenerator } from "../../id-generator";
 import { Transaction } from "../../transaction";
-import { AlreadyEnabled, ChallengeExpired } from "../errors";
-import { isMfaEnabled } from "../policy";
+import { AlreadyEnabled, EnrollmentChanged } from "../errors";
+import type { MfaRegistrationState, UnverifiedMfaRegistrationState } from "../policy";
 import { codeCipher, decryptText, decryptValue, encryptValue, secretCipher } from "./cipher";
 import { MfaKeyring, MfaTotpRepo } from "./ports";
 import { generateRecoveryCodes } from "./recovery-codes";
 import { buildTotpUri, generateTotpSecret } from "./totp-engine";
 import type { Actor } from "../../account/actor-contract";
 
-const replayPendingEnrollment = Effect.fnUntraced(function* (
+const replayUnverifiedEnrollment = Effect.fnUntraced(function* (
   actor: Pick<Actor, "id" | "email">,
-  row: MfaTotpRow,
+  { row }: UnverifiedMfaRegistrationState<MfaTotpRow>,
 ) {
-  if (isMfaEnabled(row)) return yield* new AlreadyEnabled();
-
   const ring = yield* MfaKeyring.use((k) => k.ring);
 
   const secret = yield* Effect.promise(() => decryptValue(ring, secretCipher(row), actor.id));
@@ -34,11 +32,21 @@ const replayPendingEnrollment = Effect.fnUntraced(function* (
   };
 });
 
-export const enroll = Effect.fnUntraced(function* (input: { actor: Pick<Actor, "id" | "email"> }) {
-  const mfa = yield* MfaTotpRepo;
-  const existing = yield* mfa.findMfaTotp(input.actor.id);
-  if (existing) return yield* replayPendingEnrollment(input.actor, existing);
+const settleRegistration = <A, E, R>(
+  actor: Pick<Actor, "id" | "email">,
+  registration: MfaRegistrationState<MfaTotpRow>,
+  whenUnregistered: () => Effect.Effect<A, E, R>,
+) =>
+  Match.valueTags(registration, {
+    Unregistered: whenUnregistered,
+    Enabled: () => Effect.fail(new AlreadyEnabled()),
+    Unverified: (pending) => replayUnverifiedEnrollment(actor, pending),
+  });
 
+const createEnrollment = Effect.fnUntraced(function* (input: {
+  actor: Pick<Actor, "id" | "email">;
+}) {
+  const mfa = yield* MfaTotpRepo;
   const ring = yield* MfaKeyring.use((k) => k.ring);
   const ids = yield* IdGenerator;
   const tx = yield* Transaction;
@@ -88,7 +96,14 @@ export const enroll = Effect.fnUntraced(function* (input: { actor: Pick<Actor, "
     };
   }
 
-  const winner = yield* mfa.findMfaTotp(input.actor.id);
-  if (!winner) return yield* new ChallengeExpired();
-  return yield* replayPendingEnrollment(input.actor, winner);
+  return yield* settleRegistration(input.actor, yield* mfa.findMfaTotp(input.actor.id), () =>
+    Effect.fail(new EnrollmentChanged()),
+  );
+});
+
+export const enroll = Effect.fnUntraced(function* (input: { actor: Pick<Actor, "id" | "email"> }) {
+  const mfa = yield* MfaTotpRepo;
+  return yield* settleRegistration(input.actor, yield* mfa.findMfaTotp(input.actor.id), () =>
+    createEnrollment(input),
+  );
 });

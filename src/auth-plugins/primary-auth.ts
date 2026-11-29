@@ -1,12 +1,12 @@
 import type { BetterAuthPlugin } from "better-auth";
+import { Match } from "effect";
 import { createAuthMiddleware } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
-import { isMfaChallengeEnabled } from "../mfa/kill-switch";
+import { mfaChallengeSwitchFromEnv } from "../mfa/kill-switch";
 import type { AppRuntime } from "../runtime";
 import {
   type ChallengeDecision,
-  challengeWith,
-  PASS,
+  decideWhenRuntimeUnavailable,
   enforceChallenge,
   MFA_CHALLENGE_PAGE,
 } from "./mfa-challenge";
@@ -18,7 +18,7 @@ const afterPrimaryAuth = (runtime: AppRuntime) =>
     const issued = ctx.context.newSession;
     if (!issued) return;
     const route = parsePrimaryAuthRoute(ctx.path, ctx.params);
-    const challengeEnabled = isMfaChallengeEnabled(process.env.MFA_CHALLENGE_ENABLED);
+    const killSwitch = mfaChallengeSwitchFromEnv();
 
     let decision: ChallengeDecision;
     try {
@@ -28,24 +28,27 @@ const afterPrimaryAuth = (runtime: AppRuntime) =>
           sessionToken: issued.session.token,
           route,
           location: ctx.context.responseHeaders?.get("location"),
-          challengeEnabled,
+          killSwitch,
         }),
       );
     } catch (error) {
       console.error("[mfa-challenge] runtime unavailable", error);
-      decision = challengeEnabled ? challengeWith(null) : PASS;
+      decision = decideWhenRuntimeUnavailable(killSwitch);
     }
-    if (decision._tag === "Challenge") {
-      deleteSessionCookie(ctx, true);
-      ctx.context.setNewSession(null);
-      if (decision.cookie)
-        ctx.setCookie(decision.cookie.name, decision.cookie.value, decision.cookie.attributes);
-      throw ctx.redirect(new URL(MFA_CHALLENGE_PAGE, ctx.context.baseURL).toString());
+    if (decision._tag === "Pass") {
+      await runtime.runPromise(
+        observeSignInProgram({ user: issued.user, route, headers: ctx.headers }),
+      );
+      return;
     }
 
-    await runtime.runPromise(
-      observeSignInProgram({ user: issued.user, route, headers: ctx.headers }),
-    );
+    deleteSessionCookie(ctx, true);
+    ctx.context.setNewSession(null);
+    Match.valueTags(decision, {
+      Challenge: ({ cookie }) => ctx.setCookie(cookie.name, cookie.value, cookie.attributes),
+      Refuse: () => undefined,
+    });
+    throw ctx.redirect(new URL(MFA_CHALLENGE_PAGE, ctx.context.baseURL).toString());
   });
 
 export const primaryAuth = (runtime: AppRuntime): BetterAuthPlugin => ({

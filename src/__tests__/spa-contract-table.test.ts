@@ -43,4 +43,10 @@ describe("SPA の API 契約から、endpoint の path と宣言した失敗の 
     expect(() => declaredFailure("nope.nope", "Forbidden")).toThrow();
     expect(() => declaredFailure("mfaChallenge.verify", "Forbidden")).toThrow();
   });
+
+  test("mfa.enroll は EnrollmentChanged を 409 で宣言し、ChallengeExpired を宣言しない", () => {
+    const enroll = spaEndpointTable().find((endpoint) => endpoint.name === "mfa.enroll");
+    expect(enroll?.failures.get("EnrollmentChanged")).toBe(409);
+    expect(enroll?.failures.has("ChallengeExpired")).toBe(false);
+  });
 });

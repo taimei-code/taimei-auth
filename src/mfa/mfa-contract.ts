@@ -59,7 +59,7 @@ export class MfaGroup extends HttpApiGroup.make("mfa")
     HttpApiEndpoint.get("status", "/api/account/mfa", { success: MfaStatus }),
     HttpApiEndpoint.post("enroll", "/api/account/mfa/enroll", {
       success: MfaEnrollment,
-      error: [AlreadyEnabled, ChallengeExpired],
+      error: [AlreadyEnabled, EnrollmentChanged],
     })
       .middleware(Reauthenticated)
       .middleware(MfaChangeBudget),
