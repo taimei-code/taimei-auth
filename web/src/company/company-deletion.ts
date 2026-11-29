@@ -2,21 +2,20 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Submodel, Update } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { defineMessageUnion } from "foldkit/message";
-import { modifyFields } from "foldkit/struct";
 
 import type { FailureMessages } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
-import { Submission } from "../shared/submission";
+import { Submission, submissionWhile } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import {
-  Dialog,
-  type DialogMessage,
-  ReportingDialog,
-  reportingDialogFoldsOf,
-  dialogFooterView,
-  dialogView,
-} from "../shared/ui/dialog-view";
+  ConfirmationDialog,
+  confirmationFoldsOf,
+  Nothing,
+  nothing,
+  submit,
+} from "../shared/ui/confirmation-dialog";
+import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { NoticeTone } from "../shared/ui/toast-view";
 
 const DeleteCompanyFailure = contractFailure(["Forbidden", "LastOwner", "Unauthorized"]);
@@ -32,8 +31,12 @@ export type OutMessage = typeof OutMessage.Type;
 export const Model = Schema.Struct({
   visit: Schema.Int,
   companyId: Schema.String,
-  dialog: ReportingDialog.Model(OutMessage),
-  deletion: Submission,
+  confirmation: ConfirmationDialog.Model({
+    target: Nothing,
+    draft: Nothing,
+    submitted: Nothing,
+    report: OutMessage,
+  }),
 });
 export type Model = typeof Model.Type;
 
@@ -95,50 +98,47 @@ const DIALOG_ID = "company-deletion-dialog";
 
 export const init = (start: Readonly<{ visit: number; companyId: string }>): Model => ({
   ...start,
-  dialog: ReportingDialog.init({ id: DIALOG_ID }),
-  deletion: Submission.Idle(),
+  confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
 });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 
-export const isDeleting = (model: Model) => Submission.guards.Submitting(model.deletion);
+const confirmationFolds = confirmationFoldsOf<Model>()<Message>(Message.GotDialogMessage);
 
-const toDialogMessage = (message: DialogMessage) => Message.GotDialogMessage({ message });
-
-const dialogFolds = reportingDialogFoldsOf<OutMessage>()({
-  isClosingBlocked: isDeleting,
-  toParentMessage: toDialogMessage,
-  whenClosed: (model) => modifyFields(model, { deletion: () => Submission.Idle() }),
-});
+export const { isSubmitting } = confirmationFolds;
 
 const forThisVisit = (model: Model, visit: number, next: () => UpdateReturn): UpdateReturn =>
-  visit === model.visit && isDeleting(model) ? next() : { model };
+  visit === model.visit ? next() : { model };
 
 const failDeletion = (model: Model, failure: DeleteCompanyFailure): UpdateReturn =>
   failure === "Unauthorized"
     ? { model, outMessage: OutMessage.RequiredSignIn() }
-    : dialogFolds.closeThen(
+    : confirmationFolds.closeThen(
         model,
         OutMessage.Notified({ tone: "Error", text: FAILURE_MESSAGES[failure] }),
       );
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
-    ClickedDeleteCompany: () => (isDeleting(model) ? { model } : dialogFolds.open(model)),
-    ClickedCancelDeletion: () => (isDeleting(model) ? { model } : dialogFolds.close(model)),
-    ClickedConfirmDeletion: ({ companyName }) =>
-      isDeleting(model)
+    ClickedDeleteCompany: () =>
+      isSubmitting(model)
         ? { model }
-        : {
-            model: modifyFields(model, { deletion: () => Submission.Submitting() }),
-            commands: [
-              DeleteCompany({ visit: model.visit, companyId: model.companyId, companyName }),
-            ],
-          },
-    GotDialogMessage: ({ message: dialogMessage }) => dialogFolds.fold(model, dialogMessage),
+        : confirmationFolds.open(model, { target: nothing, draft: nothing }),
+    ClickedCancelDeletion: () => confirmationFolds.cancel(model),
+    ClickedConfirmDeletion: ({ companyName }) =>
+      confirmationFolds.confirm(model, ({ draft }) =>
+        submit({
+          draft,
+          submitted: nothing,
+          commands: [
+            DeleteCompany({ visit: model.visit, companyId: model.companyId, companyName }),
+          ],
+        }),
+      ),
+    GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
     SucceededDeleteCompany: ({ visit, companyName }) =>
       forThisVisit(model, visit, () =>
-        dialogFolds.closeThen(model, OutMessage.DeletedCompany({ companyName })),
+        confirmationFolds.closeThen(model, OutMessage.DeletedCompany({ companyName })),
       ),
     SucceededDeleteLastCompany: () => ({ model }),
     FailedDeleteCompany: ({ visit, failure }) =>
@@ -147,7 +147,7 @@ export const update = (model: Model, message: Message) =>
 
 const dialogBodyView = (
   model: Model,
-  { companyName, isLastCompany }: ViewInputs,
+  { companyName, isLastCompany, isBlocked }: ViewInputs,
   h: HtmlBuilder<Message>,
 ): ReadonlyArray<Html> => [
   ...(isLastCompany
@@ -166,7 +166,7 @@ const dialogBodyView = (
           type: "button",
           look: "outlineInline",
           submission: Submission.Idle(),
-          isBlocked: isDeleting(model),
+          isBlocked: isSubmitting(model),
           onClick: Message.ClickedCancelDeletion(),
         },
         h,
@@ -176,8 +176,8 @@ const dialogBodyView = (
           label: "削除する",
           type: "button",
           look: "destructive",
-          submission: model.deletion,
-          isBlocked: false,
+          submission: submissionWhile(isSubmitting(model)),
+          isBlocked,
           onClick: Message.ClickedConfirmDeletion({ companyName }),
         },
         h,
@@ -213,14 +213,12 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, view
             },
             h,
           ),
-          dialogView(
-            model.dialog,
-            toDialogMessage,
+          confirmationFolds.view(
+            model,
             {
               title: "事業所削除の確認",
               description: `「${viewInputs.companyName}」を削除します。この操作は元に戻せません。`,
               body: dialogBodyView(model, viewInputs, h),
-              isClosingBlocked: isDeleting(model),
             },
             h,
           ),

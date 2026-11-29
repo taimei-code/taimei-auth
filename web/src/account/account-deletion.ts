@@ -2,23 +2,22 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Submodel, Update } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { defineMessageUnion } from "foldkit/message";
-import { modifyFields } from "foldkit/struct";
 import { Trash2 } from "lucide";
 
 import { signOut } from "../auth/sign-out";
 import type { FailureMessages } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
-import { maybeRejectedMessage, Submission } from "../shared/submission";
+import { Submission, submissionWhile } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import {
-  Dialog,
-  type DialogMessage,
-  dialogFoldsOf,
-  isDialogVisible,
-  dialogFooterView,
-  dialogView,
-} from "../shared/ui/dialog-view";
+  ConfirmationDialog,
+  confirmationFoldsOf,
+  Nothing,
+  nothing,
+  submit,
+} from "../shared/ui/confirmation-dialog";
+import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 
 const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound", "Unauthorized"]);
 type DeleteAccountFailure = typeof DeleteAccountFailure.Type;
@@ -30,8 +29,13 @@ export type OutMessage = typeof OutMessage.Type;
 
 export const Model = Schema.Struct({
   visit: Schema.Int,
-  dialog: Dialog.Model,
-  deletion: Submission,
+  confirmation: ConfirmationDialog.Model({
+    target: Nothing,
+    draft: Nothing,
+    submitted: Nothing,
+    report: Schema.Never,
+  }),
+  maybeFailureText: Schema.Option(Schema.String),
 });
 export type Model = typeof Model.Type;
 
@@ -76,55 +80,54 @@ const DIALOG_ID = "account-deletion-dialog";
 
 export const init = (visit: number): Model => ({
   visit,
-  dialog: Dialog.init({ id: DIALOG_ID }),
-  deletion: Submission.Idle(),
+  confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
+  maybeFailureText: Option.none(),
 });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 
-const isDeleting = (model: Model) => Submission.guards.Submitting(model.deletion);
+const confirmationFolds = confirmationFoldsOf<Model>()<Message>(Message.GotDialogMessage);
 
-const toDialogMessage = (message: DialogMessage) => Message.GotDialogMessage({ message });
-
-const dialogFolds = dialogFoldsOf({
-  isClosingBlocked: isDeleting,
-  toParentMessage: toDialogMessage,
-});
+export const { isSubmitting } = confirmationFolds;
 
 const forThisVisit = (model: Model, visit: number, next: () => UpdateReturn): UpdateReturn =>
-  visit === model.visit && isDeleting(model) ? next() : { model };
+  visit === model.visit ? next() : { model };
 
 const failDeletion = (model: Model, failure: DeleteAccountFailure): UpdateReturn =>
   failure === "Unauthorized"
     ? { model, outMessage: OutMessage.RequiredSignIn() }
-    : dialogFolds.close(
-        modifyFields(model, {
-          deletion: () => Submission.Rejected({ message: FAILURE_MESSAGES[failure] }),
-        }),
-      );
+    : confirmationFolds.closeQuietly({
+        ...model,
+        maybeFailureText: Option.some(FAILURE_MESSAGES[failure]),
+      });
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     ClickedDeleteAccount: () =>
-      isDeleting(model)
-        ? { model }
-        : dialogFolds.open(modifyFields(model, { deletion: () => Submission.Idle() })),
-    ClickedCancelDeletion: () => (isDeleting(model) ? { model } : dialogFolds.close(model)),
+      confirmationFolds.open(model, {
+        model: { ...model, maybeFailureText: Option.none() },
+        target: nothing,
+        draft: nothing,
+      }),
+    ClickedCancelDeletion: () => confirmationFolds.cancel(model),
     ClickedConfirmDeletion: () =>
-      isDeleting(model)
-        ? { model }
-        : {
-            model: modifyFields(model, { deletion: () => Submission.Submitting() }),
-            commands: [DeleteAccount({ visit: model.visit })],
-          },
-    GotDialogMessage: ({ message: dialogMessage }) => dialogFolds.fold(model, dialogMessage),
+      confirmationFolds.confirm(model, ({ draft }) =>
+        submit({
+          draft,
+          submitted: nothing,
+          commands: [DeleteAccount({ visit: model.visit })],
+        }),
+      ),
+    GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
     SucceededDeleteAccount: () => ({ model }),
     FailedDeleteAccount: ({ visit, failure }) =>
-      forThisVisit(model, visit, () => failDeletion(model, failure)),
+      forThisVisit(model, visit, () =>
+        confirmationFolds.whileSubmitting(model, () => failDeletion(model, failure)),
+      ),
   });
 
-const maybeRejectionAfterClose = (model: Model): Option.Option<string> =>
-  isDialogVisible(model.dialog) ? Option.none() : maybeRejectedMessage(model.deletion);
+const maybeFailureTextAfterClose = (model: Model): Option.Option<string> =>
+  confirmationFolds.isVisible(model) ? Option.none() : model.maybeFailureText;
 
 const confirmFooterView = (model: Model, h: HtmlBuilder<Message>): Html =>
   dialogFooterView(
@@ -135,7 +138,7 @@ const confirmFooterView = (model: Model, h: HtmlBuilder<Message>): Html =>
           type: "button",
           look: "outlineInline",
           submission: Submission.Idle(),
-          isBlocked: isDeleting(model),
+          isBlocked: isSubmitting(model),
           onClick: Message.ClickedCancelDeletion(),
         },
         h,
@@ -145,7 +148,7 @@ const confirmFooterView = (model: Model, h: HtmlBuilder<Message>): Html =>
           label: "退会を確定する",
           type: "button",
           look: "destructive",
-          submission: model.deletion,
+          submission: submissionWhile(isSubmitting(model)),
           isBlocked: false,
           onClick: Message.ClickedConfirmDeletion(),
         },
@@ -174,7 +177,7 @@ export const view = Submodel.defineView<Model, Message>((model, h) =>
                 [h.Class("mt-1 text-sm text-muted-foreground")],
                 ["すべてのデータが削除され、復元できません。"],
               ),
-              ...Option.match(maybeRejectionAfterClose(model), {
+              ...Option.match(maybeFailureTextAfterClose(model), {
                 onNone: () => [],
                 onSome: (failureMessage) => [
                   h.p(
@@ -197,14 +200,12 @@ export const view = Submodel.defineView<Model, Message>((model, h) =>
             },
             h,
           ),
-          dialogView(
-            model.dialog,
-            toDialogMessage,
+          confirmationFolds.view(
+            model,
             {
               title: "退会の確認",
               description: "本当にアカウントを削除しますか? この操作は取り消せません。",
               body: [confirmFooterView(model, h)],
-              isClosingBlocked: isDeleting(model),
             },
             h,
           ),

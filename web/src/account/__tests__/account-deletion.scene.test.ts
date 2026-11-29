@@ -18,7 +18,7 @@ describe("退会の確認の dialog", () => {
       { update, view },
       given(opened),
       Mount.resolve(Dialog.AcquireResources, Dialog.Message.SucceededAcquireResources()),
-      Command.resolveAll(...pendingDialogTransitionResolvers(opened.dialog)),
+      Command.resolveAll(...pendingDialogTransitionResolvers(opened.confirmation.dialog)),
       click(role("button", { name: "退会を確定する" })),
       Command.resolve(
         DeleteAccount,

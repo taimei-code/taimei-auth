@@ -4,31 +4,25 @@ import { identity, Option } from "effect";
 import {
   Dialog,
   type DialogMessage,
-  type DialogModel,
-  dialogFoldsOf,
   hasHeldReportIn,
   releaseDialogsIn,
   ReportingDialog,
+  type ReportingDialogModel,
   reportingDialogFoldsOf,
 } from "../ui/dialog-view";
 
-type Holder = Readonly<{ dialog: DialogModel }>;
+type Holder = Readonly<{ dialog: ReportingDialogModel<string> }>;
 
-const folds = dialogFoldsOf<Holder, DialogMessage>({
-  toParentMessage: identity,
-  isClosingBlocked: () => false,
-});
-
-const closed = (id: string): Holder => ({ dialog: Dialog.init({ id }) });
+const closed = (id: string): Holder => ({ dialog: ReportingDialog.init({ id }) });
 
 const reportingFolds = reportingDialogFoldsOf<string>()({
   toParentMessage: identity<DialogMessage>,
   isClosingBlocked: () => false,
 });
 
-const opened = (id: string): Holder => folds.open(closed(id)).model;
+const opened = (id: string): Holder => reportingFolds.open(closed(id)).model;
 
-const closing = (id: string): Holder => folds.close(opened(id)).model;
+const closing = (id: string): Holder => reportingFolds.close(opened(id)).model;
 
 const releasedDialogIds = (discarded: unknown) =>
   releaseDialogsIn(discarded).map(({ name, args }) => ({ name, args }));
