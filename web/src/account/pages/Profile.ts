@@ -229,7 +229,7 @@ const submitProfileForm = (model: Model): UpdateReturn =>
           },
   );
 
-const finishSave = (model: Model, visit: number, tone: typeof NoticeTone.Type, text: string) =>
+const finishSave = (model: Model, visit: number, tone: NoticeTone, text: string) =>
   forThisVisit(model, visit, () =>
     withPresent(model, (present) =>
       Submission.guards.Submitting(present.save)
