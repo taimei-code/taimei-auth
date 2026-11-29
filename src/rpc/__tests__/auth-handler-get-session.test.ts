@@ -10,6 +10,7 @@ import {
   authFailing,
   type Membership,
   membershipRepoFailing,
+  membershipRepoFailingOnMembers,
   membershipRepoLayer,
   authLayer as sharedAuthLayer,
   userRepoLayer,
@@ -85,7 +86,7 @@ const okOf = async (lastUsedCompanyId: string | null, memberships: Layer.Layer<M
     "ok",
   );
 
-const failsIfMembersAreRead = () => membershipRepoFailing(new Error("must not be read"));
+const failsIfMembersAreRead = () => membershipRepoFailingOnMembers(new Error("must not be read"));
 
 const reasonOf = async (auth: Layer.Layer<AuthApi>, users: UserRow[]) =>
   outcomeOf(await runGetSession(auth, users, failsIfMembersAreRead()), "error").reason;

@@ -832,7 +832,7 @@ describe("account routes migration snapshot", () => {
           const db = yield* TestDb;
           const actor = yield* db.seedUser("del-nm");
           const deleted = yield* db.seedCompany("del-nm-deleted");
-          yield* db.markCompanyDeleted(deleted, { deletedAt: false });
+          yield* db.markCompanyDeleted(deleted);
           const active = yield* db.seedCompany("del-nm-active");
           const app = buildTestApp(actor);
           const unknown = yield* invoke(
@@ -1035,6 +1035,38 @@ describe("account routes migration snapshot", () => {
           expect(actual.body).toEqual({ ok: true, company_id: co, reused: true });
         }),
       ));
+
+    test.each([
+      "ACCEPTED",
+      "REVOKED",
+    ] as const)("既所属 member が %s の invitation を再 accept → 200 reused で、invitation の状態と所属は変わらない", (status) =>
+      run(
+        Effect.gen(function* () {
+          const db = yield* TestDb;
+          const owner = yield* db.seedUser(`m01-${status}-owner`);
+          const co = yield* db.seedCompany(`m01-${status}`);
+          yield* db.seedMembership(owner.id, co, "OWNER");
+          const invitee = yield* db.seedUser(`m01-${status}-invitee`);
+          yield* db.seedMembership(invitee.id, co, "MEMBER");
+          const inv = yield* db.seedInvitation({
+            companyId: co,
+            email: invitee.email,
+            role: "MEMBER",
+            invitedByUserId: owner.id,
+            status,
+          });
+          const app = buildTestApp(invitee);
+          const actual = yield* invoke(app, "POST", "/api/account/accept-invitation", {
+            invitation_token: inv.token,
+          });
+          expect(actual.status).toBe(200);
+          expect(actual.body).toEqual({ ok: true, company_id: co, reused: true });
+          expect((yield* db.readInvitation(inv.id))?.status).toBe(status);
+          expect(
+            (yield* db.readMemberships(invitee.id)).filter((m) => m.companyId === co),
+          ).toHaveLength(1);
+        }),
+      ));
   });
 
   describe("accept 経路の副作用は変わらない", () => {
@@ -1078,7 +1110,7 @@ describe("GET /api/account/memberships の ACTIVE filter (redirect loop の 2 �
         const actor = yield* db.seedUser("mem-deleted-only");
         const co = yield* db.seedCompany("mem-deleted-only");
         yield* db.seedMembership(actor.id, co, "OWNER");
-        yield* db.markCompanyDeleted(co, { deletedAt: false });
+        yield* db.markCompanyDeleted(co);
 
         const actual = yield* invoke(buildTestApp(actor), "GET", "/api/account/memberships");
 
@@ -1184,7 +1216,7 @@ describe("GET /api/account/memberships の current_company_id", () => {
       }),
     ));
 
-  test("保存された current 事業所が所属していない事業所でも、先頭の所属へ置き換えない", () =>
+  test("保存された current 事業所が所属していない事業所の時は、一覧に無い値を返さず、先頭の所属へも置き換えない", () =>
     run(
       Effect.gen(function* () {
         const db = yield* TestDb;
@@ -1199,7 +1231,7 @@ describe("GET /api/account/memberships の current_company_id", () => {
         const body = actual.body as MembershipsBody;
         expect(actual.status).toBe(200);
         expect(body.memberships).toHaveLength(1);
-        expect(body.current_company_id).toBe(stale);
+        expect(body.current_company_id).toBeNull();
       }),
     ));
 });

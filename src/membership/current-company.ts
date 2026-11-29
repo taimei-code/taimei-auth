@@ -1,31 +1,37 @@
 import { Effect } from "effect";
-import type { UserRow } from "@/db/repositories/user";
 import type { DbTx } from "@/db/transaction";
+import type { Actor } from "../account/actor-contract";
 import { UserRepo } from "../account/ports";
 import { appendAuditInTx } from "../audit/append";
 import { Forbidden } from "../failures";
 import { Transaction } from "../transaction";
 import { MembershipRepo } from "./ports";
 
-type UserWithCurrentCompany = Pick<UserRow, "id" | "lastUsedCompanyId">;
-
 export const activeMembershipsOf = (userId: string) =>
   MembershipRepo.use((repo) => repo.findActiveMembershipsByUserId(userId));
 
-export const currentRoleOf = Effect.fnUntraced(function* (user: UserWithCurrentCompany) {
-  const companyId = user.lastUsedCompanyId;
-  if (!companyId) return undefined;
-  const membership = yield* MembershipRepo.use((repo) => repo.findMembership(user.id, companyId));
-  return membership?.role;
+type CurrentCompanyOwner = Pick<Actor, "id" | "lastUsedCompanyId">;
+
+export const currentCompanyOf = Effect.fnUntraced(function* (owner: CurrentCompanyOwner) {
+  const companyId = owner.lastUsedCompanyId;
+  if (companyId === null) return undefined;
+  return yield* MembershipRepo.use((repo) => repo.findCurrentCompanyOfUser(owner.id, companyId));
 });
 
-export const currentCompanyMembersOf = Effect.fnUntraced(function* (user: UserWithCurrentCompany) {
-  const companyId = user.lastUsedCompanyId;
-  if (!companyId) return undefined;
-  const members = yield* MembershipRepo.use((repo) => repo.findMembersByCompanyId(companyId));
-  const caller = members.find((m) => m.userId === user.id);
-  return caller && { companyId, callerRole: caller.role, members };
+export const currentCompanyMembersOf = Effect.fnUntraced(function* (owner: CurrentCompanyOwner) {
+  const companyId = owner.lastUsedCompanyId;
+  if (companyId === null) return undefined;
+  const members = yield* MembershipRepo.use((repo) =>
+    repo.findCurrentCompanyMembers(owner.id, companyId),
+  );
+  const caller = members.find((m) => m.userId === owner.id);
+  return caller ? { current: { companyId, role: caller.role }, members } : undefined;
 });
+
+export const currentCompanyIdAmong = (
+  actor: Pick<Actor, "lastUsedCompanyId">,
+  memberships: readonly { readonly companyId: string }[],
+) => memberships.find((m) => m.companyId === actor.lastUsedCompanyId)?.companyId ?? null;
 
 export const switchCurrentCompany = Effect.fnUntraced(function* (target: {
   userId: string;

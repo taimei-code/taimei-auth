@@ -2,7 +2,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import type { ConnectRouter, ServiceImpl } from "@connectrpc/connect";
 import { buildSessionCookieHeader } from "@taimei-code/auth-client";
 import { Effect } from "effect";
-import type { Role } from "@/db/repositories/membership";
+import type { CurrentCompany } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
 import { UserRepo } from "../account/ports";
 import type { Session } from "../auth";
@@ -21,7 +21,7 @@ import {
   VerifySessionOkSchema,
   VerifySessionResponseSchema,
 } from "../gen/auth/v1/auth_pb";
-import { currentCompanyMembersOf, currentRoleOf } from "../membership/current-company";
+import { currentCompanyMembersOf, currentCompanyOf } from "../membership/current-company";
 import { captureCause, type SentryService } from "../sentry";
 import { checkSession } from "../session-check";
 import { toProtoCompanyMember, toProtoRole, toProtoSession, toProtoUser } from "./mappers";
@@ -67,11 +67,11 @@ const verifySessionUser = Effect.fnUntraced(function* (
 const sessionSeenByConsumer = (
   user: UserRow,
   session: Session["session"],
-  role: Role | undefined,
+  current: CurrentCompany | undefined,
 ) => ({
-  user: create(UserSchema, toProtoUser(user)),
+  user: create(UserSchema, toProtoUser(user, current)),
   session: create(SessionSchema, toProtoSession(session)),
-  currentRole: role ? toProtoRole(role) : undefined,
+  currentRole: current ? toProtoRole(current.role) : undefined,
 });
 
 export const verifySessionProgram = Effect.fnUntraced(function* (req: { sessionToken: string }) {
@@ -81,12 +81,12 @@ export const verifySessionProgram = Effect.fnUntraced(function* (req: { sessionT
   }
   const { user, session } = check;
 
-  const role = yield* currentRoleOf(user);
+  const current = yield* currentCompanyOf(user);
 
   return create(VerifySessionResponseSchema, {
     outcome: {
       case: "ok",
-      value: create(VerifySessionOkSchema, sessionSeenByConsumer(user, session, role)),
+      value: create(VerifySessionOkSchema, sessionSeenByConsumer(user, session, current)),
     },
   });
 });
@@ -109,10 +109,10 @@ export const listCurrentCompanyMembersProgram = Effect.fnUntraced(function* (req
     return listMembersError(check.reason);
   }
 
-  const current = yield* currentCompanyMembersOf(check.user);
+  const seen = yield* currentCompanyMembersOf(check.user);
   return listMembersOk(
-    current
-      ? { companyId: current.companyId, members: current.members.map(toProtoCompanyMember) }
+    seen
+      ? { companyId: seen.current.companyId, members: seen.members.map(toProtoCompanyMember) }
       : {},
   );
 });
@@ -128,14 +128,14 @@ export const getSessionProgram = Effect.fnUntraced(function* (req: { sessionToke
     return getSessionError(check.reason);
   }
   const { user, session } = check;
-  const current = yield* currentCompanyMembersOf(user);
+  const seen = yield* currentCompanyMembersOf(user);
 
   return create(GetSessionResponseSchema, {
     outcome: {
       case: "ok",
       value: create(GetSessionOkSchema, {
-        ...sessionSeenByConsumer(user, session, current?.callerRole),
-        members: current ? current.members.map(toProtoCompanyMember) : [],
+        ...sessionSeenByConsumer(user, session, seen?.current),
+        members: seen ? seen.members.map(toProtoCompanyMember) : [],
       }),
     },
   });

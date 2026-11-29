@@ -90,6 +90,24 @@ describe("switchCurrentCompany", () => {
       }),
     ));
 
+  test("切り替え先の事業所が DELETED なら、所属があっても forbidden で、現在の事業所も audit も変えない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const co1 = yield* db.seedCompany("deleted-target-a");
+        const co2 = yield* db.seedCompany("deleted-target-b");
+        const u = yield* db.seedUser("deleted-target", { lastUsedCompanyId: co1 });
+        yield* db.seedMembership(u.id, co1, "OWNER");
+        yield* db.seedMembership(u.id, co2, "MEMBER");
+        yield* db.markCompanyDeleted(co2);
+
+        const e = yield* Effect.flip(switchCurrentCompany({ userId: u.id, companyId: co2 }));
+        expectFailure(e, Forbidden);
+        expect((yield* db.readUser(u.id))?.lastUsedCompanyId).toBe(co1);
+        expect((yield* auditRowsFor(u.id, "company_switched")).length).toBe(0);
+      }),
+    ));
+
   test("現在の事業所が無い利用者の切り替えは、from_company_id を null にして audit を残す", () =>
     run(
       Effect.gen(function* () {

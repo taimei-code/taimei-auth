@@ -7,7 +7,12 @@ import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
 import type { Session } from "../../auth";
 import { authLayer } from "../../membership/__tests__/test-layers";
-import { getSessionProgram, listCurrentCompanyMembersProgram } from "../auth-handler";
+import { Role as ProtoRole } from "../../gen/auth/v1/auth_pb";
+import {
+  getSessionProgram,
+  listCurrentCompanyMembersProgram,
+  verifySessionProgram,
+} from "../auth-handler";
 
 const P = "get-session-";
 const { run, cleanup } = dbTest(P);
@@ -48,6 +53,100 @@ describe("GetSession の一覧", () => {
 
         expect(got.outcome.value.members).toHaveLength(3);
         expect(got.outcome.value.members).toEqual(listed.outcome.value.members);
+      }),
+    ));
+});
+
+const signedInAs = (userId: string) =>
+  authLayer(
+    () =>
+      ({
+        user: { id: userId },
+        session: { id: `${P}s-${userId}`, expiresAt: new Date("2030-01-01") },
+      }) as unknown as Session,
+  );
+
+const seenByConsumer = (userId: string) =>
+  Effect.gen(function* () {
+    const verified = yield* verifySessionProgram({ sessionToken: "db" });
+    const got = yield* getSessionProgram({ sessionToken: "db" });
+    if (verified.outcome.case !== "ok" || got.outcome.case !== "ok") throw new Error("not ok");
+    return {
+      verifySession: {
+        companyId: verified.outcome.value.user?.defaultCompanyId,
+        role: verified.outcome.value.currentRole,
+      },
+      getSession: {
+        companyId: got.outcome.value.user?.defaultCompanyId,
+        role: got.outcome.value.currentRole,
+        memberCount: got.outcome.value.members.length,
+      },
+    };
+  }).pipe(Effect.provide(signedInAs(userId)));
+
+const NOTHING_SEEN = { companyId: undefined, role: undefined };
+
+describe("現在の事業所と role は、両方を返すか両方を返さないか", () => {
+  beforeEach(cleanup);
+  afterAll(cleanup);
+
+  test("現在の事業所に所属する user には、VerifySession も GetSession も事業所と role の両方を返す", () =>
+    run(
+      Effect.gen(function* () {
+        const caller = yield* seedCompanyWithThreeMembers;
+        const { companyId } = yield* TestDb.use((db) => db.readUser(caller.id)).pipe(
+          Effect.map((row) => ({ companyId: row?.lastUsedCompanyId ?? undefined })),
+        );
+
+        const seen = yield* seenByConsumer(caller.id);
+
+        expect(seen.verifySession).toEqual({ companyId, role: ProtoRole.ADMIN });
+        expect(seen.getSession).toEqual({ companyId, role: ProtoRole.ADMIN, memberCount: 3 });
+      }),
+    ));
+
+  test("現在の事業所が無い user には、どちらも返さず、メンバーも空にする", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const user = yield* db.seedUser("none");
+
+        const seen = yield* seenByConsumer(user.id);
+
+        expect(seen.verifySession).toEqual(NOTHING_SEEN);
+        expect(seen.getSession).toEqual({ ...NOTHING_SEEN, memberCount: 0 });
+      }),
+    ));
+
+  test("現在の事業所が所属の無い事業所を指す user には、どちらも返さず、メンバーも空にする", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const elsewhere = yield* db.seedCompany("elsewhere");
+        const owned = yield* db.seedCompany("owned");
+        const user = yield* db.seedUser("stale", { lastUsedCompanyId: elsewhere });
+        yield* db.seedMembership(user.id, owned, "OWNER");
+
+        const seen = yield* seenByConsumer(user.id);
+
+        expect(seen.verifySession).toEqual(NOTHING_SEEN);
+        expect(seen.getSession).toEqual({ ...NOTHING_SEEN, memberCount: 0 });
+      }),
+    ));
+
+  test("現在の事業所が削除済みの事業所を指す user には、所属の記録が残っていても、どちらも返さない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const deleted = yield* db.seedCompany("deleted");
+        const user = yield* db.seedUser("deleted", { lastUsedCompanyId: deleted });
+        yield* db.seedMembership(user.id, deleted, "OWNER");
+        yield* db.markCompanyDeleted(deleted);
+
+        const seen = yield* seenByConsumer(user.id);
+
+        expect(seen.verifySession).toEqual(NOTHING_SEEN);
+        expect(seen.getSession).toEqual({ ...NOTHING_SEEN, memberCount: 0 });
       }),
     ));
 });
