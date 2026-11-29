@@ -383,16 +383,13 @@ describe("パスキーの認証の応答の検証", () => {
     matchesChallenge: (challenge: string) => boolean,
   ): Promise<AuthenticationOutcome> =>
     run(
-      verifyAuthentication({ response }).pipe(
-        Effect.flatMap((verified) =>
-          PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(response.id)).pipe(
-            Effect.map(
-              (row): AuthenticationOutcome => ({
-                accepted: { userId: verified.userId, counter: row?.counter ?? Number.NaN },
-              }),
-            ),
-          ),
-        ),
+      Effect.zipWith(
+        verifyAuthentication({ response }),
+        PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(response.id)),
+        (verified, row): AuthenticationOutcome => ({
+          accepted: { userId: verified.userId, counter: row?.counter ?? Number.NaN },
+        }),
+      ).pipe(
         Effect.catch((failure) => Effect.succeed<AuthenticationOutcome>(rejection(failure))),
         Effect.provide(flagsOn),
         Effect.provideService(TtlStore, storeHolding(matchesChallenge, "/account")),

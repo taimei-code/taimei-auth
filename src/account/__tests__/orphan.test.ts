@@ -103,15 +103,13 @@ describe("deleteAccountIfOrphaned", () => {
         const both = { session: true, index: true };
 
         const { deleted, insideTx } = yield* inTx((tx) =>
-          Effect.all([
-            deleteAccountIfOrphaned(orphanId, tx, "sweep"),
-            deleteAccountIfOrphaned(keptId, tx, "sweep"),
-          ]).pipe(
-            Effect.flatMap((deleted) =>
-              storedSessionOf(orphanId, orphanSession.token).pipe(
-                Effect.map((insideTx) => ({ deleted, insideTx })),
-              ),
-            ),
+          Effect.zipWith(
+            Effect.all([
+              deleteAccountIfOrphaned(orphanId, tx, "sweep"),
+              deleteAccountIfOrphaned(keptId, tx, "sweep"),
+            ]),
+            storedSessionOf(orphanId, orphanSession.token),
+            (deleted, insideTx) => ({ deleted, insideTx }),
           ),
         );
 

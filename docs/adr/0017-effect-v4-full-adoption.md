@@ -147,6 +147,13 @@ Effect を走らせてよい file、時刻と ID の取り方、TTL store の dr
 
 2026-10-29 に 4.0.0 → 4.0.6 を 1 PR で上げた (#363)。4.0.2 から `HttpApiSchemaError` は入力の decode 失敗のときに `[ErrorReporter.ignore]` を true にするので、`ErrorReporter` はその失敗を報告しない。そのため SPA の API の code にあった同じ判定を消した。4.0.2 から `effect/ErrorReporter` が `@stability unstable` になったので、この module を `tsconfig.json` の `allowedUnstableApis` に足した。@effect/tsgo を 0.48.1 から 0.56.0 に上げると既定で有効になる `schemaClassMissingBrand` は止めた。失敗の class は `Schema.TaggedError` だけで、`_tag` の literal ですでに区別できるためである。worker の bundle (`wrangler versions upload --dry-run`) は Total 7091.66 KiB → 7176.79 KiB、gzip 1277.35 KiB → 1296.84 KiB だった。
 
+2026-11-29 に 4.1.2 → 4.1.5 を、@effect/tsgo 0.56.0 → 0.73.2 とともに 1 PR で上げた (#641)。API 差によるコードの修正は要らなかった。effect の言語サービス (tsgo) が勧める書き方を守るために、tsgo の suggestion を `tsc` の終了コードに効かせた (`tsconfig.json` の `ignoreEffectSuggestionsInTscExitCode: false`)。0.73.2 の suggestion 5 件は勧めのとおりに直した。suggestion を出すのは、tsgo が既定で有効にしている規則だけである。既定で止まっている規則は、有効にすると suggestion が約 6000 件出て、この ADR の決定 (`Data.TaggedError`、`db/` の Promise の境界、`console.*` の運用契約) とぶつかるものがあるので有効にしない。4.1.5 に上げると `bun install` が `@foldkit/vite-plugin` の入れ子に `@effect/platform-node-shared@4.1.2` を残すので、その行を lockfile から消して 4.1.5 に寄せた。worker の bundle は Total 6407.01 KiB → 6434.65 KiB、gzip 1153.32 KiB → 1159.46 KiB だった。
+
+`tsconfig.json` の `allowedUnstableApis` が許す unstable な module の理由は「SPA の API 契約」節と 4.0.6 の段落に、`schemaClassMissingBrand` を止める理由は 4.0.6 の段落にある。ほかに止めている規則の理由は次のとおりである。
+
+- `lazyEffect`: runtime や配列を呼んだ時点で読むために、Layer と Effect を関数で返すから
+- test の file の `missingEffectContext` と `missingEffectError`: `@ts-expect-error` で型エラーを確かめる行に、tsc の型エラーと重ねて出るから
+
 ## ADR-0012 を次の点で補う
 
 - Transport に adapter が加わり (Decision の境界表 2 行目)、失敗の変換点はその 3 つに閉じる。`membership/guard/respond.ts` (`guardErrorResponse` / `reasonToGuardError`) は廃止する。(2026-10-11 再改訂) SPA の API の失敗は HttpApi が変換する (「SPA の API 契約」節)

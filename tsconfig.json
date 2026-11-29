@@ -18,17 +18,14 @@
     "plugins": [
       {
         "name": "@effect/language-service",
-        // unstable と承知で採用した module (docs/adr/0017-effect-v4-full-adoption.md)
+        "ignoreEffectSuggestionsInTscExitCode": false,
         "allowedUnstableApis": ["effect/http-api", "effect/http", "effect/ErrorReporter"],
         "diagnosticSeverity": {
-          // runtime や配列を呼んだ時点で読むため、Layer・Effect を関数で返す
           "lazyEffect": "off",
-          // 止める理由は docs/adr/0017-effect-v4-full-adoption.md「Stable 移行手順」
           "schemaClassMissingBrand": "off"
         },
         "overrides": [
           {
-            // @ts-expect-error で型エラーを確かめる行に、tsc の型エラーと重ねて出る
             "include": ["**/*.test.ts"],
             "options": {
               "diagnosticSeverity": {

@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 
@@ -229,6 +239,50 @@ export function effectTsgo(): string {
     effectTsgoExecutable = resolved;
   }
   return effectTsgoExecutable;
+}
+
+export const TYPECHECK_TIMEOUT_MS = 60_000;
+
+export function typecheckFixture({
+  prefix,
+  fileName,
+  source,
+}: {
+  prefix: string;
+  fileName: string;
+  source: string;
+}): { exitCode: number | null; output: string } {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  try {
+    symlinkSync(join(REPO_ROOT, "node_modules"), join(directory, "node_modules"));
+    mkdirSync(join(directory, "out"));
+    const fixture = join(directory, fileName);
+    writeFileSync(fixture, source);
+    writeFileSync(
+      join(directory, "tsconfig.json"),
+      JSON.stringify({
+        extends: join(REPO_ROOT, "tsconfig.json"),
+        compilerOptions: {
+          composite: false,
+          noEmit: true,
+          rootDir: "/",
+          tsBuildInfoFile: join(directory, "out/fixture.tsbuildinfo"),
+        },
+        include: [fixture],
+        exclude: [],
+      }),
+    );
+    const result = spawnSync(effectTsgo(), ["--noEmit", "-p", join(directory, "tsconfig.json")], {
+      encoding: "utf8",
+      timeout: TYPECHECK_TIMEOUT_MS,
+    });
+    if (result.error !== undefined) {
+      throw result.error;
+    }
+    return { exitCode: result.status, output: `${result.stdout}${result.stderr}` };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 export function readPackageJson(): {

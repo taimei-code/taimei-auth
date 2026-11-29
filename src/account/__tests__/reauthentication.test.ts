@@ -44,7 +44,7 @@ describe("再認証の時間窓", () => {
         const user = yield* TestDb.use((db) => db.seedUser("boundary-out"));
 
         const failure = yield* requireAt(user.id, TEN_MINUTES_MS + 1).pipe(
-          Effect.flatMap((exit) => exit),
+          Effect.flatten,
           Effect.flip,
         );
 

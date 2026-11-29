@@ -1,48 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Reauthenticated } from "../account/reauthentication-contract";
 import { MfaChangeBudget, MfaGroup } from "../mfa/mfa-contract";
 import { PasskeyManagementBudget } from "../passkey/passkey-contract";
 import { spaEndpointTable } from "../spa-contract-table";
-import { effectTsgo, REPO_ROOT } from "./config-invariant-helpers";
-
-const TYPECHECK_TIMEOUT_MS = 60_000;
-
-const probeDirectories: string[] = [];
-
-afterAll(() => {
-  for (const directory of probeDirectories) rmSync(directory, { recursive: true, force: true });
-});
-
-const typecheckFixture = (source: string) => {
-  const directory = mkdtempSync(join(tmpdir(), "reauthentication-budget-order-"));
-  probeDirectories.push(directory);
-  symlinkSync(join(REPO_ROOT, "node_modules"), join(directory, "node_modules"));
-  mkdirSync(join(directory, "out"));
-  const fixture = join(directory, "fixture.ts");
-  writeFileSync(fixture, source);
-  writeFileSync(
-    join(directory, "tsconfig.json"),
-    JSON.stringify({
-      extends: join(REPO_ROOT, "tsconfig.json"),
-      compilerOptions: {
-        composite: false,
-        noEmit: true,
-        rootDir: "/",
-        tsBuildInfoFile: join(directory, "out/fixture.tsbuildinfo"),
-      },
-      include: [fixture],
-      exclude: [],
-    }),
-  );
-  const result = spawnSync(effectTsgo(), ["--noEmit", "-p", join(directory, "tsconfig.json")], {
-    encoding: "utf8",
-  });
-  return { exitCode: result.status, output: `${result.stdout}${result.stderr}` };
-};
+import { REPO_ROOT, TYPECHECK_TIMEOUT_MS, typecheckFixture } from "./config-invariant-helpers";
 
 const contract = (path: string) => join(REPO_ROOT, path);
 
@@ -115,7 +77,11 @@ describe("再認証を求める endpoint は、session ごとの試行枠を数�
     test(
       name,
       () => {
-        const result = typecheckFixture(`${IMPORTS}${declaration}`);
+        const result = typecheckFixture({
+          prefix: "reauthentication-budget-order-",
+          fileName: "fixture.ts",
+          source: `${IMPORTS}${declaration}`,
+        });
 
         if (passes) {
           expect(result).toEqual({ exitCode: 0, output: "" });

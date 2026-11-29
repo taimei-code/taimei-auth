@@ -34,12 +34,13 @@ export const CopyText = Command.define("CopyText", {
   args: { text: CopiedText },
   messages: [Message.SucceededCopyText, Message.FailedCopyText],
   execute: ({ text }) =>
-    Effect.tryPromise(() => navigator.clipboard.writeText(Redacted.value(text))).pipe(
-      Effect.as(Message.SucceededCopyText),
-      Effect.catchTag("UnknownError", () => Effect.succeed(Message.FailedCopyText)),
-      Effect.flatMap((toMessage) =>
-        Effect.map(Clock.currentTimeMillis, (shownAt) => toMessage({ shownAt })),
+    Effect.zipWith(
+      Effect.tryPromise(() => navigator.clipboard.writeText(Redacted.value(text))).pipe(
+        Effect.as(Message.SucceededCopyText),
+        Effect.catchTag("UnknownError", () => Effect.succeed(Message.FailedCopyText)),
       ),
+      Clock.currentTimeMillis,
+      (toMessage, shownAt) => toMessage({ shownAt }),
     ),
 });
 

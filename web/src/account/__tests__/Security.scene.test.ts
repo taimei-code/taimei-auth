@@ -637,6 +637,21 @@ describe("MFA の有効化の dialog のコピーの結果の表示", () => {
     hides(result.justAfter, COPIED);
   });
 
+  test("コピーに失敗してから 3 秒たつ直前は「コピーできませんでした」が出ていて、3 秒たった直後は出ていない", async () => {
+    clipboardWrites = () => Promise.reject(new Error("denied"));
+    const result = await runWithTestClock(
+      Effect.gen(function* () {
+        const failed = yield* copy(yield* openScanStep());
+        const justBefore = yield* advance(failed, 2999);
+        const justAfter = yield* advance(justBefore, 2);
+        return { justBefore: justBefore.model, justAfter: justAfter.model };
+      }),
+    );
+    clipboardWrites = () => Promise.resolve();
+    shows(result.justBefore, NOT_COPIED);
+    hides(result.justAfter, NOT_COPIED);
+  });
+
   test("2 回コピーすると、1 回目から 3 秒たっても出ていて、2 回目から 3 秒たつと消える", async () => {
     clipboardWrites = () => Promise.resolve();
     const result = await runWithTestClock(
