@@ -37,7 +37,10 @@ const RAW_FORM_ELEMENT = "taimei(no-raw-form-element)";
 const DIALOG_VISIBLE = "taimei(dialog-visible-only-by-is-dialog-visible)";
 const DIALOG_TRANSITION_STATE = "taimei(dialog-transition-state-only-in-dialog-view)";
 const DIALOG_HELD_REPORT = "taimei(dialog-held-report-only-in-dialog-view)";
+const CONFIRMATION_PHASE = "taimei(confirmation-phase-only-in-confirmation-dialog)";
+const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
+const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
 const EXTERNAL_FONT = "taimei(no-external-font-host)";
 const FORM_VIEW = "taimei(form-only-in-form-view)";
 const CHILD_MESSAGE_IN_ROOT = "foldkit(no-child-message-construction-in-root)";
@@ -121,6 +124,34 @@ const CASES: readonly Case[] = [
     expectedRules: [DIALOG_HELD_REPORT],
   },
   {
+    name: "確認の dialog の外は、確認の dialog の状態を直接読めない",
+    path: "web/src/company/confirmation-phase-probe.ts",
+    source:
+      "export const target = (model: { confirmation: { phase: unknown } }) => model.confirmation.phase;",
+    expectedRules: [CONFIRMATION_PHASE],
+  },
+  {
+    name: "確認の dialog の file は、確認の dialog の状態を読める",
+    path: "web/src/shared/ui/confirmation-dialog.ts",
+    source:
+      "export const target = (model: { confirmation: { phase: unknown } }) => model.confirmation.phase;",
+    expectedRules: [],
+  },
+  {
+    name: "確認の dialog は、報告を開いたまま置く低水準の fold を使えない",
+    path: "web/src/company/low-level-dialog-folds-probe.ts",
+    source:
+      'import { reportingDialogFoldsOf } from "../shared/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
+    expectedRules: [LOW_LEVEL_DIALOG_FOLDS],
+  },
+  {
+    name: "MFA の有効化は、報告を開いたまま置く低水準の fold を使える",
+    path: "web/src/mfa/mfa-enrollment.ts",
+    source:
+      'import { reportingDialogFoldsOf } from "../shared/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
+    expectedRules: [],
+  },
+  {
     name: "画面は h.form で form を書けない。novalidate と送信の時の誤りの表示が抜ける",
     path: "web/src/company/form-probe.ts",
     source:
@@ -180,6 +211,20 @@ const CASES: readonly Case[] = [
     path: "web/src/company/request-number-init-probe.ts",
     source: "export const init = (visit: number) => ({ visit, requestNumber: 0 });",
     expectedRules: [PAGE_REQUEST],
+  },
+  {
+    name: "読み直し中の件数を直接読んで、読み直し中かどうかを別の式で決められない",
+    path: "web/src/company/pages/refresh-pending-probe.ts",
+    source:
+      "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
+    expectedRules: [REFRESH_PENDING_COUNT],
+  },
+  {
+    name: "読み直し中の件数は account/current-company.ts で読める",
+    path: "web/src/account/current-company.ts",
+    source:
+      "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
+    expectedRules: [],
   },
   {
     name: "要求の番号を文字列の key で読めない",
@@ -1557,6 +1602,42 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "招待の状態の文字列は src/invitation/policy.ts だけ: web/src/invitation に書くと lint が止める",
+    path: "web/src/invitation/Probe644.ts",
+    source: 'export const pending = (status: string) => status === "PENDING";',
+    expectedRules: ["taimei(invitation-status-only-in-invitation-policy)"],
+  },
+  {
+    name: "招待の状態の文字列は src/invitation/policy.ts だけ: src/invitation/policy.ts では lint が止めない",
+    path: "src/invitation/policy.ts",
+    source: 'export const pending = (status: string) => status === "PENDING";',
+    expectedRules: [],
+  },
+  {
+    name: "招待の token の key は sign-in-params.ts と accept-path.ts だけ: src/handlers に書くと lint が止める",
+    path: "src/handlers/Probe650.ts",
+    source: 'export const token = (url: URL) => url.searchParams.get("invitation_token");',
+    expectedRules: ["taimei(invitation-token-key-only-in-sign-in-params-and-accept-path)"],
+  },
+  {
+    name: "招待の token の key は sign-in-params.ts と accept-path.ts だけ: web/src に書くと lint が止める",
+    path: "web/src/auth/Probe650.ts",
+    source: 'export const token = (url: URL) => url.searchParams.get("invitation_token");',
+    expectedRules: ["taimei(invitation-token-key-only-in-sign-in-params-and-accept-path)"],
+  },
+  {
+    name: "招待の token の key は sign-in-params.ts と accept-path.ts だけ: src/invitation/accept-path.ts では lint が止めない",
+    path: "src/invitation/accept-path.ts",
+    source: 'export const token = (url: URL) => url.searchParams.get("invitation_token");',
+    expectedRules: [],
+  },
+  {
+    name: "招待の token の key は sign-in-params.ts と accept-path.ts だけ: src/sign-in-params.ts では lint が止めない",
+    path: "src/sign-in-params.ts",
+    source: 'export const token = (url: URL) => url.searchParams.get("invitation_token");',
+    expectedRules: [],
+  },
+  {
     name: "membership 行の増減と role 変更は apply-change だけ: src/company に書くと lint が止める",
     path: "src/company/Probe048.ts",
     source: "export const r = (repo: { insertMembership(): void }) => repo.insertMembership();",
@@ -1566,6 +1647,32 @@ const CASES: readonly Case[] = [
     name: "membership 行の増減と role 変更は apply-change だけ: src/membership では lint が止めない",
     path: "src/membership/apply-change.ts",
     source: "export const r = (repo: { insertMembership(): void }) => repo.insertMembership();",
+    expectedRules: [],
+  },
+  {
+    name: "company を結ぶ時は activeCompanyOfMembership を渡す: 渡さない結合は lint が止める",
+    path: "db/repositories/Probe646a.ts",
+    source:
+      "export const r = (q: { innerJoin(a: unknown, b: unknown): void }, company: unknown, on: unknown) => q.innerJoin(company, on);",
+    expectedRules: ["taimei(company-join-only-with-active-company)"],
+  },
+  {
+    name: "company を結ぶ時は activeCompanyOfMembership を渡す: 渡す結合は lint が止めない",
+    path: "db/repositories/Probe646b.ts",
+    source:
+      "export const r = (q: { innerJoin(a: unknown, b: unknown): void }, company: unknown, activeCompanyOfMembership: unknown) => q.innerJoin(company, activeCompanyOfMembership);",
+    expectedRules: [],
+  },
+  {
+    name: "事業所の状態の文字列は active-company と policy だけ: src/company の別の file に書くと lint が止める",
+    path: "src/company/Probe646c.ts",
+    source: 'export const isActive = (status: string) => status === "ACTIVE";',
+    expectedRules: ["taimei(company-activation-status-only-in-active-company)"],
+  },
+  {
+    name: "事業所の状態の文字列は active-company と policy だけ: src/company/policy.ts では lint が止めない",
+    path: "src/company/policy.ts",
+    source: 'export const isActive = (status: string) => status === "ACTIVE";',
     expectedRules: [],
   },
   {
@@ -1580,6 +1687,27 @@ const CASES: readonly Case[] = [
     path: "src/membership/current-company.ts",
     source:
       "export const r = (repo: { updateUserLastUsedCompany(): void }) => repo.updateUserLastUsedCompany();",
+    expectedRules: [],
+  },
+  {
+    name: "user 行の lastUsedCompanyId は列を読む file だけ: src/rpc に書くと lint が止める",
+    path: "src/rpc/Probe652.ts",
+    source:
+      "export const r = (row: { lastUsedCompanyId: string | null }) => row.lastUsedCompanyId;",
+    expectedRules: ["taimei(last-used-company-column-only-in-listed-files)"],
+  },
+  {
+    name: "user 行の lastUsedCompanyId は列を読む file だけ: src/handlers に書くと lint が止める",
+    path: "src/handlers/Probe652.ts",
+    source:
+      "export const r = (row: { lastUsedCompanyId: string | null }) => row.lastUsedCompanyId;",
+    expectedRules: ["taimei(last-used-company-column-only-in-listed-files)"],
+  },
+  {
+    name: "user 行の lastUsedCompanyId は列を読む file だけ: src/membership/current-company.ts では lint が止めない",
+    path: "src/membership/current-company.ts",
+    source:
+      "export const r = (row: { lastUsedCompanyId: string | null }) => row.lastUsedCompanyId;",
     expectedRules: [],
   },
   {
@@ -1856,13 +1984,31 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "AUTH_SERVICE_KEY の読み手は service-key.ts と testing/server.ts だけ: src/handlers に書くと lint が止める",
+    name: "AUTH_SERVICE_KEY の読み手は service-key.ts だけ: testing/server.ts に書くと lint が止める",
+    path: "testing/server.ts",
+    source: "export const key = process.env.AUTH_SERVICE_KEY;",
+    expectedRules: ["taimei(service-key-env-only-in-service-key)"],
+  },
+  {
+    name: "Service Key の設定の誤りの状態は service-key.ts だけが書く: testing/server.ts に書くと lint が止める",
+    path: "testing/server.ts",
+    source: 'export const bad = (keys: { _tag: string }) => keys._tag === "PreviousOnly";',
+    expectedRules: ["taimei(service-key-misconfigured-states-only-in-service-key)"],
+  },
+  {
+    name: "Service Key の設定の誤りの状態は service-key.ts だけが書く: src/service-key.ts では lint が止めない",
+    path: "src/service-key.ts",
+    source: 'export const bad = (keys: { _tag: string }) => keys._tag === "PreviousOnly";',
+    expectedRules: [],
+  },
+  {
+    name: "AUTH_SERVICE_KEY の読み手は service-key.ts だけ: src/handlers に書くと lint が止める",
     path: "src/handlers/Probe081.ts",
     source: "export const key = process.env.AUTH_SERVICE_KEY;",
     expectedRules: ["taimei(service-key-env-only-in-service-key)"],
   },
   {
-    name: "AUTH_SERVICE_KEY の読み手は service-key.ts と testing/server.ts だけ: src では lint が止めない",
+    name: "AUTH_SERVICE_KEY の読み手は service-key.ts だけ: src/service-key.ts では lint が止めない",
     path: "src/service-key.ts",
     source: "export const key = process.env.AUTH_SERVICE_KEY;",
     expectedRules: [],
@@ -1931,14 +2077,14 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "kill switch の env を読むのは一次認証の after-hook だけ: src/mfa に書くと lint が止める",
-    path: "src/mfa/Probe088.ts",
+    name: "kill switch の env を読むのは kill-switch.ts だけ: src/auth-plugins に書くと lint が止める",
+    path: "src/auth-plugins/primary-auth.ts",
     source: "export const on = process.env.MFA_CHALLENGE_ENABLED;",
-    expectedRules: ["taimei(mfa-kill-switch-env-only-in-primary-auth)"],
+    expectedRules: ["taimei(mfa-kill-switch-env-only-in-kill-switch)"],
   },
   {
-    name: "kill switch の env を読むのは一次認証の after-hook だけ: src/auth-plugins では lint が止めない",
-    path: "src/auth-plugins/primary-auth.ts",
+    name: "kill switch の env を読むのは kill-switch.ts だけ: src/mfa/kill-switch.ts では lint が止めない",
+    path: "src/mfa/kill-switch.ts",
     source: "export const on = process.env.MFA_CHALLENGE_ENABLED;",
     expectedRules: [],
   },
@@ -1960,6 +2106,12 @@ const CASES: readonly Case[] = [
     path: "src/mfa/totp/ports.ts",
     source:
       'import type { MfaTotpRow } from "@/db/repositories/mfa-totp"; export type R = MfaTotpRow;',
+    expectedRules: [],
+  },
+  {
+    name: "secret を返す findMfaTotp を使う code は決まった file だけ: src/mfa/totp/wiring.ts では lint が止めない",
+    path: "src/mfa/totp/wiring.ts",
+    source: 'export const r = findMfaTotp("u");',
     expectedRules: [],
   },
   {

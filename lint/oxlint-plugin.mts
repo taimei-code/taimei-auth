@@ -626,6 +626,24 @@ const inFoldkitFiles = (create: (context: RuleContext, report: Report) => Visito
   },
 });
 
+const COMPANY_JOINS = new Set(["innerJoin", "leftJoin", "rightJoin", "fullJoin"]);
+
+const isIdentifierNamed = (node: AstNode | undefined, name: string) =>
+  node?.type === "Identifier" && node.name === name;
+
+const reportCompanyJoinWithoutActiveCompany = (report: Report): Visitors => ({
+  CallExpression: (node) => {
+    const [table, condition] = node.arguments ?? [];
+    if (
+      COMPANY_JOINS.has(calleeNameOf(node.callee) ?? "") &&
+      isIdentifierNamed(table, "company") &&
+      !isIdentifierNamed(condition, "activeCompanyOfMembership")
+    ) {
+      report(node);
+    }
+  },
+});
+
 const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
 const ROWS: readonly Row[] = [
@@ -1249,6 +1267,40 @@ const ROWS: readonly Row[] = [
     message: "membership 行の増減と role の変更は src/membership/apply-change.ts だけが呼ぶ",
   },
   {
+    name: "invitation-status-only-in-invitation-policy",
+    within: ["src/**", "web/src/**", "management/**"],
+    allowedIn: ["src/invitation/policy.ts"],
+    matchers: [{ kind: "literal", pattern: /^(PENDING|ACCEPTED|REVOKED)$/ }],
+    message:
+      "招待の状態 (PENDING・ACCEPTED・REVOKED) の文字列を書くのは src/invitation/policy.ts だけ (「受諾できる」の判定を isAcceptableAt に集める。SQL 側の acceptableAt との向きは policy.test.ts が揃える)",
+  },
+  {
+    name: "invitation-token-key-only-in-sign-in-params-and-accept-path",
+    within: ["src/**", "web/src/**"],
+    allowedIn: ["src/sign-in-params.ts", "src/invitation/accept-path.ts"],
+    matchers: [{ kind: "literal", pattern: /invitation_token/ }],
+    message:
+      "招待の token を query から読むのは src/sign-in-params.ts と src/invitation/accept-path.ts だけ。通常のログインの値は SignInPurpose で絞り、メールの callback からは invitationTokenOf で読む",
+  },
+  {
+    name: "company-join-only-with-active-company",
+    within: ["db/repositories/**"],
+    matchers: [{ kind: "custom", visitors: reportCompanyJoinWithoutActiveCompany }],
+    message:
+      "membership から company を結ぶ時は、ON 条件に db/active-company.ts の activeCompanyOfMembership を渡す (使える事業所への所属の絞り込みを 1 つの定義にする。ADR-0010 の二重の安全弁)",
+  },
+  {
+    name: "company-activation-status-only-in-active-company",
+    within: ["src/**", "db/**", "web/src/**", "management/**", "testing/**"],
+    allowedIn: ["db/schema.ts", "db/enums.ts", "db/active-company.ts", "src/company/policy.ts"],
+    matchers: [
+      { kind: "literal", pattern: /^(ACTIVE|DELETED)$/ },
+      { kind: "literal", pattern: /activation_status/ },
+    ],
+    message:
+      "事業所の状態 (ACTIVE・DELETED・activation_status) の文字列を書くのは db/active-company.ts (SQL) と src/company/policy.ts (TypeScript) だけ (使える事業所への所属の判定を 1 つの定義にする。2 つの向きは policy.test.ts が揃える)",
+  },
+  {
     name: "last-used-company-write-only-in-current-company",
     within: ["src/**"],
     allowedIn: ["src/membership/current-company.ts"],
@@ -1260,6 +1312,22 @@ const ROWS: readonly Row[] = [
       },
     ],
     message: "現在の事業所の書き込みは src/membership/current-company.ts だけが呼ぶ",
+  },
+  {
+    name: "last-used-company-column-only-in-listed-files",
+    within: ["src/**", "testing/**", "management/**"],
+    allowedIn: [
+      "src/membership/current-company.ts",
+      "src/membership/guard/core.ts",
+      "src/account/actor-contract.ts",
+      "src/feature-flags.ts",
+      "src/auth.ts",
+      "testing/chosen-account.ts",
+      "testing/create-signed-in-user.ts",
+    ],
+    matchers: [{ kind: "identifier", names: ["lastUsedCompanyId"] }],
+    message:
+      "user 行の lastUsedCompanyId を読めるのは、現在の事業所の書き込みと Actor を作る file だけ。現在の事業所と role は currentCompanyOf の組で受け取る (組が無い所属の無い事業所を、事業所として返さないため)",
   },
   {
     name: "settle-cause-only-in-adapters",
@@ -1547,7 +1615,7 @@ const ROWS: readonly Row[] = [
   {
     name: "service-key-env-only-in-service-key",
     within: ["src/**", "testing/**"],
-    allowedIn: ["src/service-key.ts", "testing/server.ts"],
+    allowedIn: ["src/service-key.ts"],
     matchers: [
       {
         kind: "member",
@@ -1555,7 +1623,15 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "AUTH_SERVICE_KEY を読むのは service-key.ts と Bun の入口の boot guard (testing/server.ts) だけ",
+      "AUTH_SERVICE_KEY を読むのは service-key.ts の serviceKeysFromEnv だけ (Bun の入口 testing/server.ts も同じ述語 isMisconfigured を呼ぶ)",
+  },
+  {
+    name: "service-key-misconfigured-states-only-in-service-key",
+    within: ["src/**", "testing/**"],
+    allowedIn: ["src/service-key.ts"],
+    matchers: [{ kind: "literal", pattern: /^(Unset|PreviousOnly)$/ }],
+    message:
+      "Service Key の設定の誤り (Unset・PreviousOnly) の状態を書くのは src/service-key.ts だけ (呼び出し側は述語 isMisconfigured を呼ぶ)",
   },
   {
     name: "service-key-compare-only-in-timing-safe-equal",
@@ -1622,6 +1698,7 @@ const ROWS: readonly Row[] = [
     within: ["src/auth-plugins/**"],
     allowedMatches: {
       "src/auth-plugins/mfa-challenge.ts": [
+        "../mfa/kill-switch",
         "../mfa/totp/challenge-required",
         "../mfa/totp/login-challenge",
       ],
@@ -1632,15 +1709,15 @@ const ROWS: readonly Row[] = [
       "ログインの経路 (auth-plugins) が import してよい mfa の module は、決まった file の決まった 3 つだけ",
   },
   {
-    name: "mfa-kill-switch-env-only-in-primary-auth",
+    name: "mfa-kill-switch-env-only-in-kill-switch",
     within: ["src/**", "web/src/**"],
-    allowedIn: ["src/auth-plugins/primary-auth.ts"],
+    allowedIn: ["src/mfa/kill-switch.ts"],
     matchers: [
       { kind: "identifier", names: ["MFA_CHALLENGE_ENABLED"] },
       { kind: "literal", pattern: /MFA_CHALLENGE_ENABLED/ },
     ],
     message:
-      "MFA の kill switch の env を読むのは一次認証の after-hook (primary-auth.ts) だけ (program は引数で受ける)",
+      "MFA の kill switch の env を読むのは kill-switch.ts の mfaChallengeSwitchFromEnv だけ (program は parse した状態を引数で受ける)",
   },
   {
     name: "no-hand-written-cookie-attribute",
@@ -1684,6 +1761,7 @@ const ROWS: readonly Row[] = [
       "src/mfa/totp/activate-mfa.ts",
       "src/mfa/totp/enroll-mfa.ts",
       "src/mfa/totp/verify-code.ts",
+      "src/mfa/totp/wiring.ts",
     ],
     matchers: [{ kind: "identifier", names: ["findMfaTotp"] }],
     message: "secret を返す findMfaTotp を使う code は決まった file だけ",
@@ -1694,7 +1772,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["src/mfa/policy.ts"],
     matchers: [{ kind: "identifier", names: ["verifiedAt"] }],
     message:
-      "MFA の verifiedAt を読む本番の code は src/mfa/policy.ts だけ (有効かの判定を 1 つの述語に集める)",
+      "MFA の verifiedAt を読む本番の code は src/mfa/policy.ts だけ (登録状態を 3 状態の値に parse する所を 1 つにする。呼び出し側は parseMfaRegistrationState の値を読む)",
   },
   {
     name: "session-issued-at-only-in-reauthentication",
@@ -1815,7 +1893,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "MFA の有効の述語 (src/mfa/policy.ts) は何も import しない (verified_at を直接比べる第 2 の判定の経路を生やさない)",
+      "MFA 登録状態を parse する src/mfa/policy.ts は何も import しない (verified_at を直接比べる第 2 の parse の経路を生やさない)",
   },
   {
     name: "no-hono-in-guard",
@@ -2384,6 +2462,22 @@ const ROWS: readonly Row[] = [
       "dialog が閉じた後に出す報告は shared/ui/dialog-view.ts の reportingDialogFoldsOf の closeThen と reportAfterClose で置く (置いた報告を、ほかの file が直接読まない)",
   },
   {
+    name: "confirmation-phase-only-in-confirmation-dialog",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/confirmation-dialog.ts"],
+    matchers: [{ kind: "member", paths: [".confirmation.phase"] }],
+    message:
+      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+  },
+  {
+    name: "low-level-dialog-folds-only-in-enrollment",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/dialog-view.ts", "web/src/mfa/mfa-enrollment.ts"],
+    matchers: [{ kind: "identifier", names: ["reportingDialogFoldsOf", "ReportingDialog"] }],
+    message:
+      "確認の dialog は shared/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/mfa-enrollment.ts) だけが使う",
+  },
+  {
     name: "no-external-font-host",
     within: ["web/**", "testing/**", "src/email/**"],
     matchers: [{ kind: "literal", pattern: /fonts\.(googleapis|gstatic)\.com/ }],
@@ -2418,6 +2512,14 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "member", paths: ["h.form"], callOnly: true }],
     message:
       "form は shared/ui/form-view.ts の formView で書く。novalidate で browser の検証を止め、送信の処理が誤りを示して最初の誤りの欄へ focus を移し、必須の印の説明を form の先頭に出す",
+  },
+  {
+    name: "refresh-pending-count-only-in-current-company",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/account/current-company.ts"],
+    matchers: [{ kind: "member", paths: [".pendingRefreshCount"] }],
+    message:
+      "現在の事業所の読み直し中かどうかは account/current-company.ts の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
   },
   {
     name: "page-request-only-in-page-request",
