@@ -17,6 +17,11 @@ import * as SignInOrSignUp from "../../auth/pages/SignInOrSignUp";
 import * as SignUpCompany from "../../company/pages/SignUpCompany";
 import * as MfaChallenge from "../../mfa/pages/MfaChallenge";
 import { PasskeySignIn } from "../../passkey/passkey-sign-in";
+import { NOTHING_RELEASED } from "@core/feature-flag-contract";
+import {
+  LoadReleasedFeatures,
+  Message as ReleasedFeaturesMessage,
+} from "../../shared/released-features";
 import {
   init,
   Message,
@@ -45,7 +50,9 @@ const urlOf = (href: string): Url =>
 const modelAt = (path: string): Model => init(urlOf(`${ORIGIN}${path}`)).model;
 
 const commandNamesAt = (path: string) =>
-  (init(urlOf(`${ORIGIN}${path}`)).commands ?? []).map((command) => command.name);
+  (init(urlOf(`${ORIGIN}${path}`)).commands ?? [])
+    .map((command) => command.name)
+    .filter((name) => name !== LoadReleasedFeatures.name);
 
 const signInOrSignUpOf = (current: Model): SignInOrSignUp.Model => {
   if (current.screen._tag !== "SignInOrSignUp") {
@@ -53,6 +60,38 @@ const signInOrSignUpOf = (current: Model): SignInOrSignUp.Model => {
   }
   return current.screen.model;
 };
+
+describe("公開中の機能の読み込み", () => {
+  test.each([
+    "/auth",
+    "/auth/mfa",
+    "/auth/no-such-page",
+  ])("%s を開くと、公開中の機能を 1 回読み、読むまでは何も公開していない", (path) => {
+    const init_ = init(urlOf(`${ORIGIN}${path}`));
+
+    expect([
+      (init_.commands ?? []).filter((command) => command.name === LoadReleasedFeatures.name).length,
+      init_.model.releasedFeatures,
+    ]).toEqual([1, NOTHING_RELEASED]);
+  });
+
+  test("公開中の機能を読み終えると、読んだ値を持つ", () => {
+    story(
+      update,
+      given(modelAt("/auth")),
+      message(
+        Message.GotReleasedFeaturesMessage({
+          message: ReleasedFeaturesMessage.CompletedLoadReleasedFeatures({
+            releasedFeatures: NOTHING_RELEASED,
+          }),
+        }),
+      ),
+      model((current) => {
+        expect(current.releasedFeatures).toEqual(NOTHING_RELEASED);
+      }),
+    );
+  });
+});
 
 describe("共通ログイン画面と共通サインアップ画面への入り方", () => {
   test.each([

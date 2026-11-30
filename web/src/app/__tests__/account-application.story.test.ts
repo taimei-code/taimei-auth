@@ -22,6 +22,11 @@ import {
   update,
   view,
 } from "../account/main";
+import { NOTHING_RELEASED } from "@core/feature-flag-contract";
+import {
+  LoadReleasedFeatures,
+  Message as ReleasedFeaturesMessage,
+} from "../../shared/released-features";
 import { maybePageOf } from "./account-page";
 import * as AccountDeletion from "../../account/account-deletion";
 import { currentOf, NO_COMPANY } from "../../account/__tests__/company-memberships";
@@ -95,8 +100,13 @@ describe("アカウント管理画面の入口の確認", () => {
     );
   });
 
-  test("開くと事業状態を 1 回だけ読む", () => {
-    expect(opened().commands).toMatchObject([{ name: LoadCompanyState.name }]);
+  test("開くと公開中の機能と事業状態を 1 回ずつ読み、公開中の機能を読むまでは何も公開していない", () => {
+    const opened_ = opened();
+
+    expect([opened_.commands, opened_.model.releasedFeatures]).toMatchObject([
+      [{ name: LoadReleasedFeatures.name }, { name: LoadCompanyState.name }],
+      NOTHING_RELEASED,
+    ]);
   });
 
   test("Unauthorized なら今の URL を戻り先にしてログイン画面へ移る", () => {
@@ -264,6 +274,28 @@ describe("現在の事業所の切り替え", () => {
       update(selected.model, currentCompanyMessage(CurrentCompany.Message.SucceededSwitchCompany()))
         .commands,
     ).toMatchObject([{ name: CurrentCompany.RefreshCompanyState.name }]);
+  });
+
+  test("読み直しで現在の事業所が変わると公開中の機能を読み直し、変わらなければ読み直さない", () => {
+    const refreshedTo = (companyId: string) =>
+      update(
+        update(ready(), currentCompanyMessage(CurrentCompany.Message.SucceededSwitchCompany()))
+          .model,
+        currentCompanyMessage(
+          CurrentCompany.Message.SucceededRefreshCompanyState({
+            refreshNumber: 1,
+            state: stateWithCurrent(companyId),
+            maybeDoneText: Option.none(),
+          }),
+        ),
+      ).commands ?? [];
+    const reloads = (commands: ReadonlyArray<{ readonly name: string }>) =>
+      commands.filter((command) => command.name === LoadReleasedFeatures.name).length;
+
+    expect([
+      reloads(refreshedTo(COMPANY_B.companyId)),
+      reloads(refreshedTo(COMPANY_A.companyId)),
+    ]).toEqual([1, 0]);
   });
 
   test("今の事業所を選んでも切り替えを送らない", () => {
@@ -495,6 +527,12 @@ describe("page から頼まれる事業所の操作", () => {
           maybeDoneText: Option.some("「事業所A」を削除しました。"),
         }),
       ),
+      Command.resolve(
+        LoadReleasedFeatures,
+        ReleasedFeaturesMessage.CompletedLoadReleasedFeatures({
+          releasedFeatures: NOTHING_RELEASED,
+        }),
+      ),
       model((next) => {
         expect(next.toast.entries.map((entry) => entry.payload.text)).toEqual([
           "「事業所A」を削除しました。",
@@ -567,6 +605,12 @@ describe("page から頼まれる事業所の操作", () => {
           refreshNumber: 1,
           state: stateWithCurrent(COMPANY_B.companyId),
           maybeDoneText: Option.none(),
+        }),
+      ),
+      Command.resolve(
+        LoadReleasedFeatures,
+        ReleasedFeaturesMessage.CompletedLoadReleasedFeatures({
+          releasedFeatures: NOTHING_RELEASED,
         }),
       ),
       model((next) => {

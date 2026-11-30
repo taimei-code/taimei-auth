@@ -7,6 +7,11 @@ import { replaceUrl, UrlRequest } from "foldkit/navigation";
 import { modifyFields } from "foldkit/struct";
 import { Url } from "foldkit/url";
 
+import {
+  NOTHING_RELEASED,
+  ReleasedFeatures as ReleasedFeaturesSchema,
+} from "@core/feature-flag-contract";
+
 import { REAUTHENTICATION_SERVICE, type SignInPurpose } from "@core/sign-in-params";
 
 import * as AuthError from "../../auth/pages/AuthError";
@@ -15,6 +20,7 @@ import * as SignUpCompany from "../../company/pages/SignUpCompany";
 import * as AcceptInvitation from "../../invitation/pages/AcceptInvitation";
 import * as MfaChallenge from "../../mfa/pages/MfaChallenge";
 import { accountSignInUrlFrom } from "../../shared/leave-spa";
+import * as ReleasedFeatures from "../../shared/released-features";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
 import * as DocumentNavigation from "../document-navigation";
 import { documentTitleOf, ERROR_PAGE_NAME } from "../document-title";
@@ -42,6 +48,7 @@ export const Model = Schema.Struct({
   origin: Schema.String,
   pageVisit: Schema.Int,
   screen: AuthScreen,
+  releasedFeatures: ReleasedFeaturesSchema,
 });
 export type Model = typeof Model.Type;
 
@@ -50,6 +57,7 @@ export const Message = defineMessageUnion({
   ClickedLink: { request: UrlRequest },
   ChangedUrl: { url: Url },
   CompletedRedirectToInvalidRedirectUrlError: {},
+  GotReleasedFeaturesMessage: { message: ReleasedFeatures.Message },
   GotSignInOrSignUpMessage: { message: SignInOrSignUp.Message },
   GotSignUpCompanyMessage: { message: SignUpCompany.Message },
   GotAcceptInvitationMessage: { message: AcceptInvitation.Message },
@@ -71,6 +79,11 @@ export const RedirectToInvalidRedirectUrlError = Command.define(
     ),
   },
 );
+
+const loadReleasedFeatures = () =>
+  Command.mapMessage(ReleasedFeatures.LoadReleasedFeatures(), (message) =>
+    Message.GotReleasedFeaturesMessage({ message }),
+  );
 
 const leaveTo =
   ({ redirectUrl }: Readonly<{ redirectUrl: string }>): Update.Step<Model, Message> =>
@@ -226,8 +239,13 @@ export const init = (url: Url): UpdateReturn => {
   const origin = DocumentNavigation.originOf(url);
   const entered = enterScreen(urlToAuthRoute(url), { origin, visit: FIRST_PAGE_VISIT });
   return {
-    model: { origin, pageVisit: FIRST_PAGE_VISIT, screen: entered.screen },
-    commands: entered.commands,
+    model: {
+      origin,
+      pageVisit: FIRST_PAGE_VISIT,
+      screen: entered.screen,
+      releasedFeatures: NOTHING_RELEASED,
+    },
+    commands: [loadReleasedFeatures(), ...(entered.commands ?? [])],
   };
 };
 
@@ -303,6 +321,9 @@ export const update = (model: Model, message: Message) =>
       return Equal.equals(model.screen.route, route) ? { model } : enterRoute(model, route);
     },
     CompletedRedirectToInvalidRedirectUrlError: () => ({ model }),
+    GotReleasedFeaturesMessage: ({ message: { releasedFeatures } }) => ({
+      model: modifyFields(model, { releasedFeatures: () => releasedFeatures }),
+    }),
     GotSignInOrSignUpMessage: ({ message: pageMessage }) => foldSignInOrSignUp(model, pageMessage),
     GotSignUpCompanyMessage: ({ message: pageMessage }) => foldSignUpCompany(model, pageMessage),
     GotAcceptInvitationMessage: ({ message: pageMessage }) =>
@@ -310,8 +331,8 @@ export const update = (model: Model, message: Message) =>
     GotMfaChallengeMessage: ({ message: pageMessage }) => foldMfaChallenge(model, pageMessage),
   });
 
-const pageView = (screen: AuthScreen, h: HtmlBuilder<Message>) =>
-  AuthScreen.match(screen, {
+const pageView = (model: Model, h: HtmlBuilder<Message>) =>
+  AuthScreen.match(model.screen, {
     SignInOrSignUp: ({ model: pageModel }) =>
       h.submodel({
         slotId: "sign-in-or-sign-up",
@@ -359,5 +380,5 @@ const PAGE_NAME_BY_ROUTE: Record<AuthRoute["_tag"], string> = {
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: documentTitleOf(PAGE_NAME_BY_ROUTE[model.screen.route._tag]),
-  body: pageView(model.screen, h),
+  body: pageView(model, h),
 });
