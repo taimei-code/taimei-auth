@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-19)。判断主体は maintainer。仕様の正本は taimei-code/taimei-auth#504 (親: #483、撤去: #505)。最初に使う flag はパスキーの公開である。
+Accepted (2026-11-19)。判断主体は maintainer。仕様の正本は taimei-code/taimei-auth#504 (親: #483、撤去: #505)。最初に使った flag はパスキーの公開で、全体に公開した後に取り除いた (#505)。2026-11-30 の時点で、登録された flag は無い。
 
 関連: ADR-0011 (Workers への移行と $0 の運用)、ADR-0021 (本番の code は環境を知らない)、ADR-0022 (staging と IaC)、ADR-0029 (パスキー)、GLOSSARY.md の **フィーチャーフラグ**。
 
@@ -15,7 +15,7 @@ Cloudflare Flagship (2026-11 時点で open beta、料金は未公表) は、Wor
 ## Decision
 
 1. **フィーチャーフラグは Flagship に置く**。app と Worker の binding は alchemy で作る (本番と staging、`infra/alchemy.run.ts`)。flag とルールは dashboard で作り、alchemy では宣言しない。宣言すると、dashboard での切り替えが IaC の drift になる。変更の記録は Flagship の changelog に任せる
-2. **評価は server の 1 か所に集める**。Flagship の binding に触れるのは `src/feature-flags.ts` だけで、そこが port `FeatureFlags` の実装と、機能の code が呼ぶ `enabled(flag, actor)` を持つ。機能の code は flag の名前と、ログインした user なら actor を渡し、真偽を受け取る (Ruby の Flipper の `enabled?` と同じ形)。flag の名前は、使う機能の file で `FeatureFlagRegistry` に型として登録する。flag を足しても `src/feature-flags.ts` は変えず、登録していない名前は型検査で落ちる。本番以外の flag の一覧 (`testing/feature-flag-catalog.ts`) にも同じ flag と評価の対象を足し、足し忘れと取り違えは型検査で落ちる。登録の値には評価の対象を書く (`"everyone"` は actor を渡さない flag、`"companies"` は現在の事業所で決まる flag)。`enabled` を呼ぶ時に、`"everyone"` の flag に actor を渡すか、`"companies"` の flag に actor を渡さないと、型検査で落ちる。パスキーは actor を渡さない flag `passkey` の 1 つで、登録とログインを一緒に公開し、一緒に止める。ログイン前は actor を渡せないので、ログイン画面の入口とログインは全体に出すしかない。事業所ごとに絞れるのは登録だけになり、一部の事業所で先に試す役に立たないからである。判定は `src/passkey/availability.ts` にあり、WebAuthn の challenge を発行する関数と応答を検証する関数 (`src/passkey/webauthn.ts`) の先頭で呼ぶ。off なら challenge を発行も検証もせずに拒む。画面は flag を評価せず、server が返す判断に従う。consumer app (auth-client、RPC) には評価の結果を渡さない。これらの禁止は `lint/oxlint-plugin.mts` の表が止める
+2. **評価は server の 1 か所に集める**。Flagship の binding に触れるのは `src/feature-flags.ts` だけで、そこが port `FeatureFlags` の実装と、機能の code が呼ぶ `enabled(flag, actor)` を持つ。機能の code は flag の名前と、ログインした user なら actor を渡し、真偽を受け取る (Ruby の Flipper の `enabled?` と同じ形)。flag の名前は、使う機能の file で `FeatureFlagRegistry` に型として登録する。flag を足しても `src/feature-flags.ts` は変えず、登録していない名前は型検査で落ちる。本番以外の flag の一覧 (`testing/feature-flag-catalog.ts`) にも同じ flag と評価の対象を足し、足し忘れと取り違えは型検査で落ちる。登録の値には評価の対象を書く (`"everyone"` は actor を渡さない flag、`"companies"` は現在の事業所で決まる flag)。`enabled` を呼ぶ時に、`"everyone"` の flag に actor を渡すか、`"companies"` の flag に actor を渡さないと、型検査で落ちる。画面は flag を評価せず、server が返す判断に従う。consumer app (auth-client、RPC) には評価の結果を渡さない。これらの禁止は `lint/oxlint-plugin.mts` の表が止める。(2026-11-30 改訂、#505。それまではパスキーを actor を渡さない flag `passkey` で登録とログインを一緒に公開し、一緒に止めていた。ログイン前は actor を渡せず、事業所ごとに絞れるのが登録だけになり、一部の事業所で先に試す役に立たないので、事業所の flag にしなかった。判定は WebAuthn の challenge を発行する関数と応答を検証する関数の先頭にあり、off なら challenge を発行も検証もせずに拒んでいた)
 3. **評価に失敗したら off にする**。binding の呼び出しの失敗、2 秒の timeout、`FLAG_NOT_FOUND` 以外の結果の `errorCode` (型が違う、など) は、warning の log を出して off にする。flag が無い (`FLAG_NOT_FOUND`) のは失敗ではなく未公開として扱い、warning を出さずに off にする。flag は deploy の後に dashboard で作るので、作るまでの間は正常でも `FLAG_NOT_FOUND` が続き、本物の失敗の warning が埋もれる。code の側の名前の書き間違いは型検査で落ちる。dashboard の側の key の書き間違いと flag の削除も `FLAG_NOT_FOUND` になり、warning は出ない。これらは flag を作った後に、公開した機能が画面に出ることを確かめて見つける (`docs/runbook/production.md` の「フィーチャーフラグ」)。呼び出し側の既定の値は常に `false` を渡す。(2026-11-26 改訂、#609。それまでは flag が無い時も warning を出していた)
 4. **flag の既定の値は常に off にし、ルールは 2 つの形に限る**。「事業所のリスト (`companyId`) → on」と「全体公開 (条件の無いルール) → on」で、両方を使う時は事業所のリストを先に置く。条件の無いルールはすべての評価に当たる。actor を渡す評価は `companyId` を渡し、渡さない評価は何も渡さないので、actor の無い評価が on になるのは全体公開の時だけである (Flipper の「全体 on」と「actor ごとの on」の区別)。既定の値を on にすると、無効にしても on のまま止まらない
 5. **事業所は現在の事業所だけで決める**。所属先すべては見ない。現在の事業所が無い user は `companyId` を渡さず、事業所のルールに当たらない
@@ -34,9 +34,9 @@ Cloudflare Flagship (2026-11 時点で open beta、料金は未公表) は、Wor
 
 ## Consequences
 
-- 評価 1 回の遅延 (5〜12 ms、外れ値で約 140 ms) が、パスキーの登録、ログイン、一覧の要求と、共通ログイン画面がパスキーの入口を出すかを尋ねる要求に足される。1 要求で 1 回にまとめる
+- 評価 1 回の遅延 (5〜12 ms、外れ値で約 140 ms) が、flag を評価する要求に足される。1 要求で 1 回にまとめる。2026-11-30 の時点で flag を評価する要求は無い (#505)
 - deploy の後、dashboard で flag を作るまでは `FLAG_NOT_FOUND` で off になり、warning は出さない (Decision 3。2026-11-26 改訂、#609)。手順は `docs/runbook/production.md` の「フィーチャーフラグ」にある
 - deploy と drift の token に Flagship の権限が要る
 - dashboard の切り替えから反映まで、最大で約 30 秒の食い違いを許す
 - Decision 6 の本番以外の実装を使う taimei-auth 自身の e2e は、試験 API で切り替える (Decision 6。2026-11-27 改訂、#598)。開発環境は開発者ホームの link から開く Local Explorer で切り替える (2026-11-26 改訂、#594、#596)。試験の環境は切り替えられない (Decision 6。2026-11-27 改訂、#612)。staging と本番は dashboard で切り替える (手順は `docs/runbook/production.md` の「フィーチャーフラグ」。#546)
-- フィーチャーフラグは期間限定で、全体に公開して落ち着いたら取り除く (#505)。仕組み (app、binding、評価を集めた `src/feature-flags.ts`、本番以外の実装、lint の行) は残し、ほかに使う flag が無い時に仕組みごと消すかは、その時に決める
+- フィーチャーフラグは期間限定で、全体に公開して落ち着いたら取り除く (#505)。仕組み (app、binding、評価を集めた `src/feature-flags.ts`、本番以外の実装、lint の行) は残す。(2026-11-30 改訂、#505) パスキーの flag を取り除いた時に、ほかに使う flag は無かったが、仕組みは残した。仕組みごと消すと、alchemy が Flagship の app を消し、本番の deploy を 0% で出して確かめる間と rollback の時に、前の version の binding が消えた app を指すためである。flag が 0 本の間は、本番以外の flag の一覧から回す試験は 0 件で走り、flag の型の登録を確かめる試験は置けない。次の flag を足す時に、評価の対象どおりに `enabled` を呼ぶことと、一覧が登録を漏らさないことを型で確かめる試験を足す。仕組みごと消すかは maintainer が決める

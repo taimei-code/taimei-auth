@@ -108,12 +108,12 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
 ### 最初の 1 回
 
 1. Environment `production` の `CLOUDFLARE_API_TOKEN` に Flagship Edit の権限を足す (無いと deploy の alchemy が app を作れずに止まる)
-2. 権限を足した後に、app と binding を定義に足した PR を merge し、Deploy で app と binding を出す。flag を作るまでは flag が無いので off になり、パスキーの登録とログインは止まる (一覧と削除は使える)。この間、Workers の log に warning は出ない (ADR-0030 の Decision 3)
+2. 権限を足した後に、app と binding を定義に足した PR を merge し、Deploy で app と binding を出す。flag を作るまでは flag が無いので、flag で公開する機能は off になる。この間、Workers の log に warning は出ない (ADR-0030 の Decision 3)
 3. 下の「flag を作る」で flag を作る。有効にしても機能が出ない時は、dashboard の flag の key が code の名前と同じかを確かめる (key が違っても warning は出ない。ADR-0030 の Decision 3)
 
 ### flag を作る
 
-1. app `taimei-auth` に、型が boolean の flag を作る。key は code が評価に使う名前と同じにする。パスキーの key は `passkey` である
+1. app `taimei-auth` に、型が boolean の flag を作る。key は code が評価に使う名前と同じにする
 2. Variants は `on` (true) と `off` (false) の 2 つにし、Default を `off` にする (理由は ADR-0030 の Decision 4)
 3. ルールは次の 2 つから選ぶ。属性の名前は code が渡す名前と同じにする
 
@@ -122,20 +122,28 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
 | 1 | `companyId` が事業所の id のリストのどれか | on | 事業所ごとに公開する。actor を渡して評価する flag だけに当たる | Targeting Rules に足す |
 | 2 | 条件なし | on | 全体に公開する。ログイン前のように事業所を渡さない評価が on になるのは、このルールがある時だけ | Targeting Rules には属性の無いルールを足せない (「Attribute cannot be empty」で保存できない)。「When no rules match, serve」を percentage にし、`on` を 100、`off` を 0 にする。Targeting Rules のどれにも当たらなかった評価に当たるので、ルール 1 の後に評価される |
 
-4. パスキーは actor を渡さずに評価するので、ルール 2 だけを作る
+4. actor を渡さずに評価する flag にはルール 2 だけを作る
 5. 公開するまでは flag を無効のままにする
 
 ### 全体に公開する
 
-- flag を有効にする。パスキーは、全員が登録とログインをできるようになる
+- flag を有効にする
 - 反映まで最大で約 30 秒かかる
-- 共通ログイン画面に「パスキーでログイン」が出ることと、flag の Analytics の Evaluation reason に `TARGETING_MATCH` が増え、値が `on` であることを確かめる。Analytics の集計は数分遅れる
+- 公開した機能が画面に出ることと、flag の Analytics の Evaluation reason に `TARGETING_MATCH` が増え、値が `on` であることを確かめる。Analytics の集計は数分遅れる
 
 ### 全体を止める
 
-- flag を無効にする。パスキーは、全員のパスキーでのログインと登録が止まる。一覧と削除、発行済みの session は残る
+- flag を無効にする
 - 無効にした flag は Default (`off`) を返し、Analytics の Evaluation reason は `DISABLED` になる
 - 戻す時は flag を有効にする。ルールはそのまま残る
+
+### flag を取り除く
+
+前提: 本番の flag が全体に公開されて落ち着いている。
+
+1. flag を読む code を消した PR を merge し、Deploy の後に新しい version を 100% にする
+2. 本番と staging で、flag を無効にしても機能が使えることを確かめる
+3. 前の version へ戻す必要が無くなってから、本番と staging の dashboard で flag を消す。flag を消した後に前の version へ戻すか、新しい version が 100% になる前に消すと、前の version は flag が無い (`FLAG_NOT_FOUND`) ので機能を off にする (ADR-0030 の Decision 3)
 
 ## 日々の変更
 

@@ -122,7 +122,7 @@ Durable Object の追加・改名・削除も 0% では出せないので、3 �
 
 ## 9. フィーチャーフラグ
 
-app (`taimei-auth-staging`) と binding は alchemy が作る。flag とルールは staging のアカウントの dashboard で作る。作り方、全体公開、全体を止める手順は、本番の runbook の「[フィーチャーフラグ](./production.md#フィーチャーフラグ)」と同じである。
+app (`taimei-auth-staging`) と binding は alchemy が作る。flag とルールは staging のアカウントの dashboard で作る。作り方、全体公開、全体を止める手順、取り除く手順は、本番の runbook の「[フィーチャーフラグ](./production.md#フィーチャーフラグ)」と同じである。
 
 - 載せない理由: dashboard で切り替えるため (ADR-0030)
 

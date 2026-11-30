@@ -118,7 +118,7 @@
   6. 手順 3 の browser で `http://localhost:3100/dev-home?service_name=accounts&redirect_url=http%3A%2F%2Flocalhost%3A3100%2Faccount%3Fa%3D1%26b%3D2` を開いて `dev-admin@example.com` を選び、戻った開発者ホームの「アプリケーションに戻る」を押す。次に `http://localhost:3100/dev-home?service_name=accounts&redirect_url=https://evil.example/` を開く
   7. 手順 3 の browser で `http://localhost:3100/auth/?service_name=accounts&redirect_url=http://localhost:3100/account`、`http://localhost:3100/dev-home` を順に開き、`qa logs taimei-auth` を流す
   8. 後片付け: `qa down -v`
-- **期待結果**: 手順 2 は 0 で終わる。手順 3 の `/auth/` と `/auth/signup` は本番と同じ共通ログイン画面と共通サインアップ画面 (メールの入力欄。サインアップは名前の欄も) を出し、利用者の一覧と「本番以外の環境」の帯を出さない。開発者ホームは開発用アカウントの一覧を出す。`dev-owner@example.com` を選ぶと、同じ query の開発者ホームに戻って「… でログインしました」とその利用者を出し、「アプリケーションに戻る」を押すと、`/account` に移ってその利用者でログインした状態になる。手順 4 はログインしたまま `/account` を表示する。手順 5 は branch の image が healthy になり、開発者ホームの一覧に開発用アカウントが出る。手順 6 の開発者ホームは上端に「本番以外の環境」の帯、ログイン中の利用者の名前とメール、利用者の一覧 (候補が 8 人を超えた時は「利用者を絞り込む」欄も)、戻り先の URL と「アプリケーションに戻る」を出し、一覧で `dev-admin@example.com` を押すと、同じ query の開発者ホームに戻って「… でログインしました」と `dev-admin@example.com` を出し、「アプリケーションに戻る」を押すと、`/account?a=1&b=2` (query が `&` で 2 つに分かれたまま) に移って `dev-admin@example.com` でログインした状態になる。許可されない `redirect_url` を付けた開発者ホームを開くと `/auth/error?reason=invalid_redirect_url` に移る。手順 7 の共通ログイン画面に「パスキーでログイン」が出ない (フィーチャーフラグが未公開)。開発者ホームに「フィーチャーフラグ」の link が出ない。log に `feature-flags:` を含む warning が出ない
+- **期待結果**: 手順 2 は 0 で終わる。手順 3 の `/auth/` と `/auth/signup` は本番と同じ共通ログイン画面と共通サインアップ画面 (メールの入力欄。サインアップは名前の欄も) を出し、利用者の一覧と「本番以外の環境」の帯を出さない。開発者ホームは開発用アカウントの一覧を出す。`dev-owner@example.com` を選ぶと、同じ query の開発者ホームに戻って「… でログインしました」とその利用者を出し、「アプリケーションに戻る」を押すと、`/account` に移ってその利用者でログインした状態になる。手順 4 はログインしたまま `/account` を表示する。手順 5 は branch の image が healthy になり、開発者ホームの一覧に開発用アカウントが出る。手順 6 の開発者ホームは上端に「本番以外の環境」の帯、ログイン中の利用者の名前とメール、利用者の一覧 (候補が 8 人を超えた時は「利用者を絞り込む」欄も)、戻り先の URL と「アプリケーションに戻る」を出し、一覧で `dev-admin@example.com` を押すと、同じ query の開発者ホームに戻って「… でログインしました」と `dev-admin@example.com` を出し、「アプリケーションに戻る」を押すと、`/account?a=1&b=2` (query が `&` で 2 つに分かれたまま) に移って `dev-admin@example.com` でログインした状態になる。許可されない `redirect_url` を付けた開発者ホームを開くと `/auth/error?reason=invalid_redirect_url` に移る。手順 7 の共通ログイン画面に「パスキーでログイン」が出る (Chrome はパスキーに対応する)。開発者ホームに「フィーチャーフラグ」の link が出ない。log に `feature-flags:` を含む warning が出ない
 
 ## QA-MR-10: 事業所作成直後の `/account` 即表示 (Hyperdrive query cache 非再発)
 
@@ -148,7 +148,7 @@
 
 - **契機**: パスキーの登録、ログイン、削除の server の処理か、パスキーの画面 (共通ログイン画面の入口、`/account/security` のパスキーの欄) を触る PR。staging は main からしか deploy しないので、この項目は merge の前には行えない
 - **契機の path**: `src/passkey/**`、`src/handlers/passkey-http-api.ts`、`web/src/passkey/**`、`web/src/auth/pages/SignInOrSignUp.ts`
-- **前提**: staging (`https://taimei-auth-staging.taimei-staging.workers.dev`) で、フィーチャーフラグ `passkey` を全体に公開している (`docs/runbook/staging.md` の「9. フィーチャーフラグ」)。登録、ログイン、削除の流れは `e2e/passkey-*.e2e.ts` が browser の virtual authenticator で自動化済みで、ここで見るのは実機の OS と browser が WebAuthn の呼び出しにどう応えるかである
+- **前提**: staging (`https://taimei-auth-staging.taimei-staging.workers.dev`) で行う。登録、ログイン、削除の流れは `e2e/passkey-*.e2e.ts` が browser の virtual authenticator で自動化済みで、ここで見るのは実機の OS と browser が WebAuthn の呼び出しにどう応えるかである
 - **機材**: Mac の Touch ID (Chrome と Safari)、iPhone (Safari)、Mac の Chrome に入れた 1Password の拡張は必須。1Password の拡張は browser の WebAuthn の API を自前の実装に差し替え、仕様と違う形の応答を返すことがある (#555)。Windows Hello と Android は機材がある時だけ行う
 - **手順**: 1〜4 は機材ごとに、MFA を有効にしていない user と有効にした user を 1 人ずつ用意して行う
   1. 多要素認証 (MFA) を有効にしていない user でログインし、`/account/security` でパスキーを登録する
@@ -156,36 +156,36 @@
   3. `/account/security` で 1 のパスキーを削除し、ログアウトして 2 をもう一度行う
   4. 多要素認証 (MFA) を有効にした user で 1〜2 を行う
   5. パスキーに対応していない browser (例: Firefox の `about:config` で `security.webauth.webauthn` を `false` にしたもの) で、`/login` から開いた共通ログイン画面と `/account/security` を開く
-- **期待結果**: 1 で一覧に、同梱の表 (`src/passkey/passkey-providers.ts`) で aaguid から引いた提供元の名前が出る (表に無い提供元は「パスキー」)。2 で `/account` に移る。3 で削除したパスキーではログインできず、共通ログイン画面に失敗の文言が出て、そのまま Magic Link を送れる。4 でログインは MFA チャレンジの画面 (`/auth/mfa`) を経ずに `/account` へ移る。5 で共通ログイン画面に Magic Link の入力欄が出て「パスキーでログイン」は出ず、`/account/security` にも登録の入口が出ない。FAIL の時は本番のフラグ `passkey` を止める (`docs/runbook/production.md` の「フィーチャーフラグ」)
+- **期待結果**: 1 で一覧に、同梱の表 (`src/passkey/passkey-providers.ts`) で aaguid から引いた提供元の名前が出る (表に無い提供元は「パスキー」)。2 で `/account` に移る。3 で削除したパスキーではログインできず、共通ログイン画面に失敗の文言が出て、そのまま Magic Link を送れる。4 でログインは MFA チャレンジの画面 (`/auth/mfa`) を経ずに `/account` へ移る。5 で共通ログイン画面に Magic Link の入力欄が出て「パスキーでログイン」は出ず、`/account/security` にも登録の入口が出ない。FAIL の時は本番の新しい version を 100% にせず、直す PR を出す
 
 ## QA-MR-13: 開発環境のフィーチャーフラグを Local Explorer で切り替え、worker の読み直し、再起動、image の作り直しの後も残る
 
 - **契機**: 開発環境の compose の起動、開発環境の入口、本番以外の wrangler の設定、フィーチャーフラグの評価を変える PR
 - **契機の path**: `docker-compose.yml`、`Dockerfile`、`scripts/wrangler-dev.sh`、`testing/dev-worker.ts`、`testing/wrangler.jsonc`、`testing/non-production-routes.ts`、`testing/non-production-worker.ts`、`src/feature-flags.ts`
-- **前提**: 開発環境がフィーチャーフラグを wrangler の手元の置き場 (`wrangler dev` が手元に持つ flag の保存先) で評価することは ADR-0030 の Decision 6 にある。`bun test` は workerd の中の手元の置き場に届かないので、ここで compose ごと見る。`docker compose up --build --watch` で開発環境を起動しておく。手元の置き場に `passkey` が残っていれば、手順 2 の画面の「Row actions」の「Delete」で消しておく。`docker compose down -v` は使わない (開発環境の DB も消える。同じ Decision 6)
+- **前提**: 開発環境がフィーチャーフラグを wrangler の手元の置き場 (`wrangler dev` が手元に持つ flag の保存先) で評価することは ADR-0030 の Decision 6 にある。`bun test` は workerd の中の手元の置き場に届かないので、ここで compose ごと見る。`docker compose up --build --watch` で開発環境を起動しておく。flag は機能に使っていない見本の key `qa-example` で作る。手元の置き場に `qa-example` が残っていれば、手順 2 の画面の「Row actions」の「Delete」で消しておく。`docker compose down -v` は使わない (開発環境の DB も消える。同じ Decision 6)
 - **手順**:
-  1. `http://auth.taimei-code.localhost:3100/login` を開き、続けて `http://auth.taimei-code.localhost:3100/dev-home` を開く
-  2. 1 の開発者ホームの「フィーチャーフラグ」の link を押して Local Explorer の Flagship の画面 (`http://localhost:3100/cdn-cgi/local/explorer/flagship/FLAGS`) を開き、「Create flag」で Key に `passkey` を入れ、Default は off のまま、「Add rule」の後に「Remove condition」で条件の無いルール (Serve は `on`) にして作る。1 の共通ログイン画面を開き直す
-  3. 2 の画面の `passkey` の「Row actions」で「Disable」を押し、共通ログイン画面を開き直す。続けて「Enable」を押し、もう一度開き直す
-  4. もう一度「Disable」を押し、`src/` の file を 1 つ保存し直し、worker が読み直された後に共通ログイン画面を開き直す
-  5. `docker compose restart auth-service` の後に、共通ログイン画面と 2 の画面を開き直す
-  6. `package.json` の末尾に空行を 1 つ足して保存し、watch が image を作り直して `docker compose ps auth-service` の CREATED が新しくなった後に、共通ログイン画面と 2 の画面を開き直す。足した空行を消して保存し直し、watch がもう一度 image を作り直し終えるのを待つ
-  7. `docker compose down` の後に `docker compose up --build --watch` で起動し直し、共通ログイン画面と 2 の画面を開き直す
-  8. 後片付け: 2 の画面で `passkey` を「Delete」で消す
-- **期待結果**: 1 の共通ログイン画面に「パスキーでログイン」が出ず、開発者ホームに「フィーチャーフラグ」の link が出る。2 で link を押すと Local Explorer の Flagship の画面が開き、URL は手順 2 の URL と同じである。2 の後の共通ログイン画面に「パスキーでログイン」が出る。3 の Disable の後は出ず、Enable の後は出る。4〜7 の共通ログイン画面に「パスキーでログイン」が出ず、5〜7 の画面で `passkey` は Disabled のまま残る。`docker compose logs auth-service` に、フィーチャーフラグの評価に失敗した warning が出ていない
+  1. `http://auth.taimei-code.localhost:3100/dev-home` を開く
+  2. 1 の開発者ホームの「フィーチャーフラグ」の link を押して Local Explorer の Flagship の画面 (`http://localhost:3100/cdn-cgi/local/explorer/flagship/FLAGS`) を開き、「Create flag」で Key に `qa-example` を入れ、Default は off のまま、「Add rule」の後に「Remove condition」で条件の無いルール (Serve は `on`) にして作る
+  3. 2 の画面の `qa-example` の「Row actions」で「Disable」を押す
+  4. `src/` の file を 1 つ保存し直し、worker が読み直された後に 2 の画面を開き直す
+  5. `docker compose restart auth-service` の後に、2 の画面を開き直す
+  6. `package.json` の末尾に空行を 1 つ足して保存し、watch が image を作り直して `docker compose ps auth-service` の CREATED が新しくなった後に、2 の画面を開き直す。足した空行を消して保存し直し、watch がもう一度 image を作り直し終えるのを待つ
+  7. `docker compose down` の後に `docker compose up --build --watch` で起動し直し、2 の画面を開き直す
+  8. 後片付け: 2 の画面で `qa-example` を「Delete」で消す
+- **期待結果**: 1 の開発者ホームに「フィーチャーフラグ」の link が出る。2 で link を押すと Local Explorer の Flagship の画面が開き、URL は手順 2 の URL と同じである。2 の後の画面に `qa-example` が出る。4〜7 の画面で `qa-example` は Disabled のまま残る。flag を読む機能が無い間は、worker が手元の置き場の flag で評価することはこの手順では見ない。次に flag を足す PR が、その flag で画面が変わることを見る手順をここに戻す
 
-## QA-MR-14: 実物の consumer (taimei) を開発環境につなぎ、開発環境のログインとフィーチャーフラグが consumer から見える
+## QA-MR-14: 実物の consumer (taimei) を開発環境につなぎ、開発環境のログインが consumer から見える
 
 - **契機**: 開発環境の compose、SDK の compose の上書きの file、service key の file、開発環境の固定の値の file、試験用の image の中継を変える PR
 - **契機の path**: `docker-compose.yml`、`packages/auth-client/testing/compose.development.yml`、`packages/auth-client/testing/service-key.env`、`packages/auth-client/testing/development-environment.env`、`testing/dev-environment-relay.ts`
-- **前提**: 中継の起動と応答は `scripts/testing-image-smoke.sh` が確かめる。このケースは、実物の consumer の compose と開発環境を組み合わせた時の、browser のログイン、フィーチャーフラグ、失敗の止まり方を見る。macOS で行う (Linux の host は範囲の外)。taimei の repo を手元に置き、その `bun install` で入る SDK が上書きの file を含む版である。taimei の image を build するので、taimei の `NPM_TOKEN` が有効である。taimei の compose と開発環境の compose は、どちらも `down -v` を使わない (taimei の DB は 2 つの場面で同じものを使い続け、手順 7 がそれを見る)。起動は開発環境が先、taimei が後で、落とす時は taimei が先である。以下、「開発環境」は本 repo の compose、「つなぐ方」は taimei の `bun run up:auth-dev`、「つながない方」は taimei の `docker compose up --build --watch` を指す
+- **前提**: 中継の起動と応答は `scripts/testing-image-smoke.sh` が確かめる。このケースは、実物の consumer の compose と開発環境を組み合わせた時の、browser のログインと失敗の止まり方を見る。macOS で行う (Linux の host は範囲の外)。taimei の repo を手元に置き、その `bun install` で入る SDK が上書きの file を含む版である。taimei の image を build するので、taimei の `NPM_TOKEN` が有効である。taimei の compose と開発環境の compose は、どちらも `down -v` を使わない (taimei の DB は 2 つの場面で同じものを使い続け、手順 7 がそれを見る)。起動は開発環境が先、taimei が後で、落とす時は taimei が先である。以下、「開発環境」は本 repo の compose、「つなぐ方」は taimei の `bun run up:auth-dev`、「つながない方」は taimei の `docker compose up --build --watch` を指す
 - **手順**:
   1. 本 repo で `docker compose up --build --watch` で開発環境を起動し、taimei の repo でつなぐ方を起動する。`http://app.taimei-code.localhost:3001/dev-home` を開いて `dev-owner@example.com` を選び、`http://app.taimei-code.localhost:3001/dashboard/teams` でチームを 1 つ作る
-  2. ログインしていない別の browser (Chrome の別の profile など) で `http://app.taimei-code.localhost:3001/auth` を開く。手順 1 の開発者ホームの「フィーチャーフラグ」の link から Local Explorer を開き、`passkey` が残っていれば「Row actions」の「Delete」で消して、共通ログイン画面を開き直す。`passkey` を QA-MR-13 の手順 2 のとおりに作り、共通ログイン画面を開き直す。続けて `passkey` を「Disable」にして開き直し、「Enable」に戻す
+  2. ログインしていない別の browser (Chrome の別の profile など) で `http://app.taimei-code.localhost:3001/auth` を開く
   3. taimei の `src/` の file を 1 つ保存し直し、watch が taimei の app を読み直した後に、手順 1 のチームの一覧と手順 2 の共通ログイン画面を開き直す。保存し直した変更は戻す
   4. taimei の compose を落とし (`docker compose -f docker-compose.yml -f ./node_modules/@taimei-code/auth-client/testing/compose.development.yml -f docker-compose.auth-dev.yml down`)、開発環境を動かしたまま、つながない方を起動する。止まったら `docker compose down` で落とす
   5. 本 repo で `docker compose stop auth-service` の後に、つなぐ方を起動し、止まったら taimei の repo で `docker compose -f docker-compose.yml -f ./node_modules/@taimei-code/auth-client/testing/compose.development.yml -f docker-compose.auth-dev.yml logs taimei-auth` を見て、手順 4 と同じ command で落とす
   6. 本 repo で `docker compose down` の後に、つなぐ方を起動する
   7. 開発環境を落としたまま、つながない方を起動し、`http://app.taimei-code.localhost:3001/dev-home` で `dev-owner@example.com` を選び直して (場面ごとに auth が違い、前の場面の session は使えない)、チームの一覧を開き、チームを 1 つ作る。taimei を落とし、開発環境を起動してからつなぐ方を起動し、同じく開発者ホームで `dev-owner@example.com` を選び直して、チームの一覧を開く
-  8. 後片付け: 手順 1 と 7 で作ったチームを「チームを削除」で消し、taimei を手順 4 と同じ command で落とす。Local Explorer の `passkey` は、手順 2 の前の状態に戻す
-- **期待結果**: 手順 1 の開発者ホームは auth ホスト (`http://auth.taimei-code.localhost:3100`) に開き、「フィーチャーフラグ」の link を出す (試験用の image は出さないので、開発環境が応えていることが分かる)。選んだ利用者で taimei のチームの一覧に入り、チームを作れる。手順 2 の共通ログイン画面は、`passkey` が無い時は「パスキーでログイン」を出さず、作った後に「パスキーでログイン」を出し、Disable の後は出さない。手順 3 は watch が app を読み直してもログインしたままで、共通ログイン画面は Local Explorer の状態のとおりである。手順 4 は `port is already allocated` で止まり、taimei の DB と試験用の image の DB の container が起動したまま残る。手順 5 は約 1 分で `container taimei-taimei-auth-1 is unhealthy` で止まり、`taimei-auth` の log に `開発環境 (auth-service:3100) に届かない` が出る。手順 6 は数秒で `network taimei-network declared as external, but could not be found` で止まる (中継の container は作られず、log は出ない)。手順 7 は、つながない方の開発者ホームが「フィーチャーフラグ」の link を出さず、どちらの場面のチームの一覧にも、手順 1 と 7 で作ったチームが両方出る
+  8. 後片付け: 手順 1 と 7 で作ったチームを「チームを削除」で消し、taimei を手順 4 と同じ command で落とす
+- **期待結果**: 手順 1 の開発者ホームは auth ホスト (`http://auth.taimei-code.localhost:3100`) に開き、「フィーチャーフラグ」の link を出す (試験用の image は出さないので、開発環境が応えていることが分かる)。選んだ利用者で taimei のチームの一覧に入り、チームを作れる。手順 2 で開発環境の auth ホストの共通ログイン画面が開く。手順 3 は watch が app を読み直してもログインしたままで、共通ログイン画面も開く。手順 4 は `port is already allocated` で止まり、taimei の DB と試験用の image の DB の container が起動したまま残る。手順 5 は約 1 分で `container taimei-taimei-auth-1 is unhealthy` で止まり、`taimei-auth` の log に `開発環境 (auth-service:3100) に届かない` が出る。手順 6 は数秒で `network taimei-network declared as external, but could not be found` で止まる (中継の container は作られず、log は出ない)。手順 7 は、つながない方の開発者ホームが「フィーチャーフラグ」の link を出さず、どちらの場面のチームの一覧にも、手順 1 と 7 で作ったチームが両方出る
