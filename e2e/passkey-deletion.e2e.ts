@@ -6,9 +6,7 @@ import {
   confirmationDialog,
   confirmDeletionButton,
   confirmDeletionOf,
-  featureFlags,
   type ListedPasskey,
-  mfaRow,
   openConfirmationOf,
   openSecurityListing,
   PASSKEY_EMAIL,
@@ -16,11 +14,9 @@ import {
   passkeyRow,
   registerPasskeyButton,
   reseedFixture,
-  securityRows,
   signInWithMagicLink,
 } from "./helpers";
 
-const PASSKEY = "passkey";
 const FAILURE_NOTICE = /失敗|できません|見つかりません|上限/;
 const DELETION_URL = endpointPattern("passkey.delete");
 
@@ -42,8 +38,6 @@ const OLDER_ITEM_TEXT = "登録日 2026/03/04";
 const NEWER_ITEM_TEXT = "登録日 2026/07/08";
 
 test.use({ timezoneId: "Asia/Tokyo", locale: "ja-JP" });
-
-test.afterEach(({ request }) => featureFlags(request).on(PASSKEY));
 
 const sentDeletionPaths = (page: Page): string[] => {
   const paths: string[] = [];
@@ -169,18 +163,4 @@ test("最後の 1 本を削除すると、パスキーが無いことを述べ�
   await confirmDeletionOf(page, passkeyItems(page));
 
   await expect(passkeyRow(page)).toContainText("登録したパスキーはありません");
-});
-
-test("パスキーの登録が止まっている時に最後の 1 本を削除すると、セキュリティの画面の一覧は MFA の行だけになる", async ({
-  page,
-}) => {
-  await openSecurityWithRegisteredPasskey(page);
-  await featureFlags(page.request).off(PASSKEY);
-  await page.reload();
-  await expect(passkeyItems(page)).toHaveCount(1);
-
-  await confirmDeletionOf(page, passkeyItems(page));
-
-  await expect(securityRows(page)).toHaveCount(1);
-  await expect(mfaRow(page)).toBeVisible();
 });

@@ -1206,7 +1206,7 @@ const CASES: readonly Case[] = [
     name: "パスキーのログインの API は passkey-sign-in.ts だけ: web/src/auth に書くと lint が止める",
     path: "web/src/auth/PasskeySignInProbe.ts",
     source:
-      "export const f = (client: { passkeySignInEntry: { availability(): void } }) => client.passkeySignInEntry.availability();",
+      "export const f = (client: { passkeySignIn: { verify(): void } }) => client.passkeySignIn.verify();",
     expectedRules: ["taimei(passkey-sign-in-only-in-passkey-sign-in)"],
   },
   {
@@ -1220,7 +1220,7 @@ const CASES: readonly Case[] = [
     name: "パスキーのログインの API は passkey-sign-in.ts だけ: web/src/passkey/passkey-sign-in.ts では lint が止めない",
     path: "web/src/passkey/passkey-sign-in.ts",
     source:
-      "export const f = (client: { passkeySignInEntry: { availability(): void } }) => client.passkeySignInEntry.availability();",
+      "export const f = (client: { passkeySignIn: { verify(): void } }) => client.passkeySignIn.verify();",
     expectedRules: [],
   },
   {

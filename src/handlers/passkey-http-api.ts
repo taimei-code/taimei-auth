@@ -4,7 +4,7 @@ import { CurrentActor } from "../account/actor-contract";
 import { deleteOwnedPasskey } from "../passkey/delete-passkey";
 import { listOwnedPasskeys } from "../passkey/list-passkeys";
 import { issueRegistrationOptions, registerPasskey } from "../passkey/register-passkey";
-import { passkeySignInAvailability, signInWithPasskey } from "../passkey/sign-in-with-passkey";
+import { signInWithPasskey } from "../passkey/sign-in-with-passkey";
 import { authenticationOptions } from "../passkey/webauthn";
 import { SpaApi } from "../spa-contract";
 import { dieOnBoundary, forwardSetCookies, headersOf } from "./request-http-api";
@@ -21,7 +21,6 @@ export const PasskeyHandlers = HttpApiBuilder.group(SpaApi, "passkey", (handlers
             passkey.lastUsedAt === null ? null : DateTime.fromDateUnsafe(passkey.lastUsedAt),
           provider_name: passkey.providerName,
         })),
-        can_register: owned.canRegister,
       };
     }, dieOnBoundary),
     registrationOptions: Effect.fnUntraced(function* () {
@@ -48,11 +47,4 @@ export const PasskeySignInHandlers = HttpApiBuilder.group(SpaApi, "passkeySignIn
       return { redirect_url: signedIn.redirectUrl };
     }, dieOnBoundary),
   }),
-);
-
-export const PasskeySignInEntryHandlers = HttpApiBuilder.group(
-  SpaApi,
-  "passkeySignInEntry",
-  (handlers) =>
-    handlers.handle("availability", () => passkeySignInAvailability().pipe(dieOnBoundary)),
 );

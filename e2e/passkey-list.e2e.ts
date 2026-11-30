@@ -22,9 +22,7 @@ const listedPasskey: ListedPasskey = {
 test.use({ timezoneId: "Asia/Tokyo", locale: "ja-JP" });
 
 const openSecurityWithUnreadable = async (page: Page, passkeys: ReadonlyArray<unknown>) => {
-  await routeEndpoint(page, "passkey.list", (route) =>
-    route.fulfill({ json: { passkeys, can_register: true } }),
-  );
+  await routeEndpoint(page, "passkey.list", (route) => route.fulfill({ json: { passkeys } }));
   await signInWithMagicLink(page, PASSKEY_EMAIL);
   await page.goto("/account/security");
 };

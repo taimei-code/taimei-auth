@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Effect, Layer } from "effect";
+import { fakeFlagship } from "../../../testing/feature-flags";
 import { auditRowsFor, dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import {
@@ -201,6 +202,18 @@ describe("パスキーのログイン", () => {
     expect(outcome.status).toBe(200);
     expect(outcome.body).toEqual({ redirect_url: TRUSTED_REDIRECT });
     expect(sessionCookiesOf(outcome)).toHaveLength(1);
+    expect(await sessionUserOf(outcome)).toBe(user.id);
+  });
+
+  test("Flagship の評価に失敗してどの flag も未公開になる時も、保存したパスキーで options の challenge に署名した応答を送るとログインでき、その user の session cookie が発行される", async () => {
+    const user = await createUser("unflagged");
+    const credential = await savedCredentialOf(user);
+    const flags = fakeFlagship();
+    flags.breakBinding();
+
+    const outcome = await signInWith(buildAppWith(flags.layer), credential, TRUSTED_REDIRECT);
+
+    expect(outcome.status).toBe(200);
     expect(await sessionUserOf(outcome)).toBe(user.id);
   });
 

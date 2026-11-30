@@ -3,7 +3,7 @@ import { defineTaggedUnion } from "foldkit/schema";
 
 import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
 import type { SpaHttpClient } from "../shared/spa-http-client";
-import { getPasskey, isPasskeySupported, PasskeyAssertion } from "./webauthn";
+import { getPasskey, PasskeyAssertion } from "./webauthn";
 
 type SpaClient = SpaHttpClient["Service"];
 
@@ -16,12 +16,6 @@ export type PasskeySignIn = typeof PasskeySignIn.Type;
 
 export const PASSKEY_SIGN_IN_FAILED_MESSAGE =
   "パスキーでログインできませんでした。もう一度試すか、Magic Link か GitHub でログインしてください。";
-
-export const loadPasskeySignInEntry = (client: SpaClient): Effect.Effect<boolean> =>
-  Effect.all([client.passkeySignInEntry.availability(), isPasskeySupported]).pipe(
-    Effect.map(([{ available }, browserSupported]) => available && browserSupported),
-    messageOnFailure({ failure: UndistinguishedFailure, asUnexpected: [], toMessage: () => false }),
-  );
 
 export const signInWithPasskey = (
   client: SpaClient,

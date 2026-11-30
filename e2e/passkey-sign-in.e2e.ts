@@ -1,31 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
+  ACCOUNT_SESSIONS_URL,
+  accountsSignInUrl,
   addVirtualAuthenticator,
-  BASE_URL,
   confirmDeletionOf,
   enableMfaViaApi,
-  featureFlags,
   PASSKEY_EMAIL,
   passkeyItems,
+  passkeySignInButton,
   registerPasskeyButton,
   reseedFixture,
   sentLinkAfter,
   signInWithMagicLink,
 } from "./helpers";
-
-const PASSKEY = "passkey";
-const REDIRECT_URL = `${BASE_URL}/account/sessions`;
-
-const signInUrl = (path: "/auth/" | "/auth/signup" = "/auth/") => {
-  const url = new URL(path, BASE_URL);
-  url.searchParams.set("service_name", "accounts");
-  url.searchParams.set("redirect_url", REDIRECT_URL);
-  return url.toString();
-};
-
-const passkeySignInButton = (page: Page) =>
-  page.getByRole("button", { name: "パスキーでログイン" });
 
 const countSettledGets = () => {
   const credentials = navigator.credentials;
@@ -42,10 +30,6 @@ const settledGets = (page: Page): Promise<number> =>
   page.evaluate(
     () => (window as unknown as { __settledGets: { settled: number } }).__settledGets.settled,
   );
-
-const removeWebAuthn = () => {
-  Reflect.deleteProperty(window, "PublicKeyCredential");
-};
 
 const registerPasskey = async (page: Page) => {
   await signInWithMagicLink(page, PASSKEY_EMAIL);
@@ -72,36 +56,25 @@ const registerDeleteAndSignOut = async (page: Page) => {
 };
 
 const failureTextAfterPasskeySignIn = async (page: Page) => {
-  await page.goto(signInUrl());
+  await page.goto(accountsSignInUrl());
   await passkeySignInButton(page).click();
   const alert = page.getByRole("alert");
   await expect(alert).toBeVisible();
   return alert.innerText();
 };
 
-const openAfterLoadSettled = async (page: Page, url: string) => {
-  await page.goto(url);
-  await expect(page.getByRole("button", { name: /GitHub/ })).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-};
-
 test.beforeEach(() => reseedFixture("passkey"));
-
-test.afterEach(({ request }) => featureFlags(request).on(PASSKEY));
 
 test("パスキーを登録した user は、共通ログイン画面でメールアドレスを入れずにパスキーでログインし、受けた redirect_url へ移る", async ({
   page,
 }) => {
   await addVirtualAuthenticator(page);
   await registerPasskeyAndSignOut(page);
-  await page.goto(signInUrl());
+  await page.goto(accountsSignInUrl());
 
   await passkeySignInButton(page).click();
 
-  await expect(page).toHaveURL(REDIRECT_URL);
+  await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
 });
 
 test("MFA を有効にした user は、パスキーでログインすると MFA チャレンジの画面を開かずに redirect_url へ移る", async ({
@@ -114,7 +87,7 @@ test("MFA を有効にした user は、パスキーでログインすると MFA
   await registerPasskeyButton(page).click();
   await expect(passkeyItems(page)).toHaveCount(1);
   await page.context().clearCookies();
-  await page.goto(signInUrl());
+  await page.goto(accountsSignInUrl());
   const visited: string[] = [];
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
@@ -122,44 +95,11 @@ test("MFA を有効にした user は、パスキーでログインすると MFA
 
   await passkeySignInButton(page).click();
 
-  await expect(page).toHaveURL(REDIRECT_URL);
+  await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
   await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
   await page.waitForLoadState("networkidle");
-  expect(new URL(page.url()).pathname).toBe(new URL(REDIRECT_URL).pathname);
+  expect(new URL(page.url()).pathname).toBe(new URL(ACCOUNT_SESSIONS_URL).pathname);
   expect(visited.filter((path) => path.startsWith("/auth/mfa"))).toEqual([]);
-});
-
-test("共通サインアップ画面には、フラグが全体 on でパスキーに対応した browser でも、パスキーの入口が出ない", async ({
-  page,
-}) => {
-  await addVirtualAuthenticator(page);
-  await featureFlags(page.request).on(PASSKEY);
-
-  await openAfterLoadSettled(page, signInUrl("/auth/signup"));
-
-  expect(await passkeySignInButton(page).count()).toBe(0);
-});
-
-test("PublicKeyCredential の無い browser では、フラグが全体 on でも、共通ログイン画面にパスキーの入口が出ない", async ({
-  page,
-}) => {
-  await page.addInitScript(removeWebAuthn);
-  await featureFlags(page.request).on(PASSKEY);
-
-  await openAfterLoadSettled(page, signInUrl());
-
-  expect(await passkeySignInButton(page).count()).toBe(0);
-});
-
-test("フラグが全体 off の時は、パスキーに対応した browser でも、共通ログイン画面にパスキーの入口が出ない", async ({
-  page,
-}) => {
-  await addVirtualAuthenticator(page);
-  await featureFlags(page.request).off(PASSKEY);
-
-  await openAfterLoadSettled(page, signInUrl());
-
-  expect(await passkeySignInButton(page).count()).toBe(0);
 });
 
 test("削除済みのパスキーでログインしようとすると、共通ログイン画面にとどまり、失敗の文言が出る", async ({
@@ -214,7 +154,7 @@ test("browser の確認の dialog を取り消すと、誤りは出ず、続け�
   await page.addInitScript(countSettledGets);
   const authenticator = await addVirtualAuthenticator(page);
   await registerPasskeyAndSignOut(page);
-  await page.goto(signInUrl());
+  await page.goto(accountsSignInUrl());
   await authenticator.refuseUser();
 
   await passkeySignInButton(page).click();
@@ -226,5 +166,5 @@ test("browser の確認の dialog を取り消すと、誤りは出ず、続け�
 
   await authenticator.verifyUser();
   await passkeySignInButton(page).click();
-  await expect(page).toHaveURL(REDIRECT_URL);
+  await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
 });

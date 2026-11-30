@@ -28,13 +28,7 @@ const listedBy = (list: Effect.Effect<PasskeyListResponse, RateLimited>) =>
   Effect.runPromise(loadPasskeyList({ list: () => list } as never));
 
 describe("一覧を読む", () => {
-  test("0 本で登録できない時は、行を出さない状態になる", async () => {
-    expect((await listedBy(Effect.succeed({ passkeys: [], can_register: false })))._tag).toBe(
-      "Hidden",
-    );
-  });
-
-  test("1 本以上なら、登録できなくても一覧を出す状態になる", async () => {
+  test("1 本以上なら、一覧を出す状態になる", async () => {
     const list = await listedBy(
       Effect.succeed({
         passkeys: [
@@ -45,15 +39,14 @@ describe("一覧を読む", () => {
             provider_name: null,
           },
         ],
-        can_register: false,
       }),
     );
     expect(list).toMatchObject({ _tag: "Shown", registrable: false });
   });
 
-  test("WebAuthn の無い browser では、server が登録できると言っても登録の操作を出さない状態になる", async () => {
+  test("WebAuthn の無い browser では、0 本でも一覧を出し、登録の操作を出さない状態になる", async () => {
     Reflect.deleteProperty(globalThis, "PublicKeyCredential");
-    expect(await listedBy(Effect.succeed({ passkeys: [], can_register: true }))).toMatchObject({
+    expect(await listedBy(Effect.succeed({ passkeys: [] }))).toMatchObject({
       _tag: "Shown",
       registrable: false,
     });

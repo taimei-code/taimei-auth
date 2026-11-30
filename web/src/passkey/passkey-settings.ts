@@ -58,17 +58,15 @@ export const PasskeyList = defineTaggedUnion({
 export type PasskeyList = typeof PasskeyList.Type;
 
 const passkeyListOf = (wire: PasskeyListResponse, browserSupported: boolean): PasskeyList =>
-  Array.isReadonlyArrayEmpty(wire.passkeys) && !wire.can_register
-    ? PasskeyList.Hidden()
-    : PasskeyList.Shown({
-        passkeys: wire.passkeys.map((passkey) => ({
-          id: passkey.id,
-          createdAt: passkey.created_at,
-          maybeLastUsedAt: Option.fromNullishOr(passkey.last_used_at),
-          providerName: passkey.provider_name ?? UNKNOWN_PROVIDER_NAME,
-        })),
-        registrable: wire.can_register && browserSupported,
-      });
+  PasskeyList.Shown({
+    passkeys: wire.passkeys.map((passkey) => ({
+      id: passkey.id,
+      createdAt: passkey.created_at,
+      maybeLastUsedAt: Option.fromNullishOr(passkey.last_used_at),
+      providerName: passkey.provider_name ?? UNKNOWN_PROVIDER_NAME,
+    })),
+    registrable: browserSupported,
+  });
 
 export const loadPasskeyList = (passkeyApi: PasskeyApi) =>
   Effect.all([passkeyApi.list(), isPasskeySupported]).pipe(
@@ -110,7 +108,6 @@ const RegistrationFailure = contractFailure([
   "RateLimited",
   "PasskeyRejected",
   "PasskeyAlreadyRegistered",
-  "PasskeyRegistrationUnavailable",
   "PasskeyLimitReached",
   "Unauthorized",
   "ReauthenticationRequired",
