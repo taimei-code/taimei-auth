@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { DEV_HOME_PATH } from "@taimei-code/auth-client/testing";
+import { DEV_HOME_PATH, TESTING_PATH } from "@taimei-code/auth-client/testing";
 import { requireLocalDatabase } from "../../db/testing/local-database";
 import { prepareNonProductionTables } from "../../db/testing/non-production-tables";
 import { buildApp } from "../../src/app";
@@ -89,5 +89,30 @@ describe("手元の置き場の app を渡さない入口の開発者ホーム�
     const home = devHomePropsOf(await (await app()(DEV_HOME_PATH)).text());
 
     expect(home.featureFlagsHref).toBeNull();
+  });
+});
+
+describe("本番以外の入口のフィーチャーフラグの試験 API と診断", () => {
+  test("偽物の Flagship を渡す E2E の入口は、flag を既定に戻す要求に 200 を返す", async () => {
+    const res = await e2eEntryApp()(`${TESTING_PATH}/feature-flags/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+
+    expect(res.status).toBe(200);
+  });
+
+  test("手元の置き場の app を渡す開発環境の入口は、診断で任意の key を問うと 200 と、入口の評価の結果を返す (試験の runtime の Flagship の偽物は、切り替えていない key を全体 on と評価する)", async () => {
+    const request = appWith(
+      mountNonProductionRoutes({
+        recordsEmailTo: recordingEmail.recordsEmailTo,
+        localFlagStoreApp: FEATURE_FLAGS_BINDING,
+      }),
+    );
+
+    const res = await request(`${TESTING_PATH}/feature-flags/qa-example`);
+
+    expect([res.status, await res.text()]).toEqual([200, JSON.stringify({ on: true })]);
   });
 });

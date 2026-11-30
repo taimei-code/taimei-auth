@@ -19,6 +19,7 @@ import { AccountHandlers } from "./account-http-api";
 import { AttemptBudgetsLive } from "./attempt-budget-http-api";
 import { parseClientFacingError, settleCause } from "./client-facing-error";
 import { CompanyHandlers } from "./company-http-api";
+import { FeatureGateLive, ReleasedFeaturesHandlers } from "./feature-flag-http-api";
 import { InvitationHandlers } from "./invitation-http-api";
 import { MembershipHandlers } from "./membership-http-api";
 import { MfaChallengeHandlers, MfaHandlers } from "./mfa-http-api";
@@ -110,8 +111,9 @@ const makeSpaApiHandler = (services: Layer.Layer<AppServices>) =>
         MfaChallengeHandlers,
         PasskeyHandlers,
         PasskeySignInHandlers,
+        ReleasedFeaturesHandlers,
       ]),
-      Layer.provide([AuthenticatedLive, AttemptBudgetsLive, ReauthenticatedLive]),
+      Layer.provide([AuthenticatedLive, AttemptBudgetsLive, ReauthenticatedLive, FeatureGateLive]),
       HttpRouter.provideRequest(services),
       Layer.provide(services),
       Layer.provide(ErrorReporter.layer([sentryReporter])),

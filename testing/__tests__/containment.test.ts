@@ -25,6 +25,7 @@ describe("本番以外の route の POST は、auth ホストの Origin を確�
     expect(routesNotCheckingOrigin.sort()).toEqual([
       `POST ${TESTING_PATH}/current-company`,
       `POST ${TESTING_PATH}/feature-flags`,
+      `POST ${TESTING_PATH}/feature-flags/reset`,
       `POST ${TESTING_PATH}/login-links`,
       `POST ${TESTING_PATH}/signed-in-users`,
     ]);

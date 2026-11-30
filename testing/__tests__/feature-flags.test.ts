@@ -3,15 +3,20 @@ import { TESTING_PATH } from "@taimei-code/auth-client/testing";
 import { Effect, Record } from "effect";
 import { FeatureFlags, type FlagContext } from "../../src/feature-flags";
 import { buildApp } from "../../src/app";
-import { FEATURE_FLAG_CATALOG } from "../feature-flag-catalog";
-import { type FakeFlagship, fakeFlagship } from "../feature-flags";
+import {
+  TEST_FLAG_REGISTRY,
+  UNREGISTERED_FLAG,
+} from "../../src/__tests__/test-feature-flag-registry";
+import { type FakeFlagship as FakeFlagshipOf, fakeFlagshipWith } from "../feature-flags";
 import { featureFlagRoutes } from "../routes";
 
 const CONTEXTS: readonly FlagContext[] = [{}, { companyId: "listed" }, { companyId: "other" }];
 
-const REGISTERED_FLAGS = Record.keys(FEATURE_FLAG_CATALOG);
+type FakeFlagship = FakeFlagshipOf<typeof TEST_FLAG_REGISTRY>;
 
-const UNREGISTERED_FLAG = "pass-key";
+const fakeFlagship = (): FakeFlagship => fakeFlagshipWith(TEST_FLAG_REGISTRY);
+
+const REGISTERED_FLAGS = Record.keys(TEST_FLAG_REGISTRY);
 
 const evaluations = (flags: FakeFlagship, flag: string) =>
   Effect.runPromise(
@@ -62,6 +67,17 @@ describe.each(
     await fakeFlagship().off(flag);
 
     expect(await evaluations(fakeFlagship(), flag)).toEqual([true, true, true]);
+  });
+
+  test("既定に戻すと、全体 off と事業所だけ on の切り替えと flag を無くしたことが消え、全員 on と評価する", async () => {
+    const flags = fakeFlagship();
+    await flags.onlyFor(flag, ["listed"]);
+    flags.remove(flag);
+    await flags.off(flag);
+
+    flags.reset();
+
+    expect(await evaluations(flags, flag)).toEqual([true, true, true]);
   });
 
   test("待たずに続けて全体 off と事業所だけ on を送ると、後に送った事業所だけ on で評価する", async () => {
@@ -188,5 +204,26 @@ describe("試験 API でフィーチャーフラグを切り替えると、serve
       malformed.map(() => 400),
       before,
     ]);
+  });
+});
+
+describe("試験 API で flag を既定に戻すと、切り替えが消える", () => {
+  test("一覧のどのフラグも全体 off にした後に既定に戻す要求を送ると、200 を返して全員 on と評価する", async () => {
+    const flags = fakeFlagship();
+    const app = buildApp({
+      mountStatic: (honoApp) => honoApp.route("/", featureFlagRoutes(flags)),
+    });
+    for (const flag of REGISTERED_FLAGS) await flags.off(flag);
+
+    const res = await app.request(`${TESTING_PATH}/feature-flags/reset`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+
+    expect([
+      res.status,
+      await Promise.all(REGISTERED_FLAGS.map((flag) => evaluations(flags, flag))),
+    ]).toEqual([200, REGISTERED_FLAGS.map(() => [true, true, true])]);
   });
 });

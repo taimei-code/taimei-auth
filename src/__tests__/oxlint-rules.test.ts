@@ -81,14 +81,58 @@ const CASES: readonly Case[] = [
     name: "フィーチャーフラグの port を機能ごとの判定の file の外で使えない",
     path: "src/passkey/FeatureFlagsProbe.ts",
     source: 'import { FeatureFlags } from "../feature-flags";\nexport const port = FeatureFlags;',
-    expectedRules: ["taimei(feature-flags-port-only-in-flag-decisions)"],
+    expectedRules: [
+      "taimei(no-flag-evaluation-outside-mechanism)",
+      "taimei(feature-flags-port-only-in-flag-decisions)",
+    ],
   },
   {
-    name: "機能の code は、enabled に flag の名前を渡して評価できる",
-    path: "src/company/availability.ts",
+    name: "endpoint を守る middleware と annotation を gate の外で付けられない",
+    path: "src/passkey/FeatureGateProbe.ts",
     source:
-      'import { enabled } from "../feature-flags";\nexport const open = () => enabled("example");',
+      'import { FeatureGate, GatedBy } from "../feature-flag-contract";\nexport const parts = [FeatureGate, GatedBy];',
+    expectedRules: ["taimei(feature-gate-only-through-gate)"],
+  },
+  {
+    name: "contract は gate に flag の名前を渡して endpoint を守れる",
+    path: "src/passkey/passkey-contract-probe.ts",
+    source: 'import { gate } from "../feature-flag-contract";\nexport const guard = gate;',
     expectedRules: [],
+  },
+  {
+    name: "RPC は公開中の機能と flag の宣言を import できない",
+    path: "src/rpc/FlagContractProbe.ts",
+    source:
+      'import { ReleasedFeaturesGroup } from "../feature-flag-contract";\nexport const group = ReleasedFeaturesGroup;',
+    expectedRules: ["taimei(no-flag-contract-in-consumer-paths)"],
+  },
+  {
+    name: "機能の use-case は flag の評価の module を import できない",
+    path: "src/passkey/FlagEvaluationProbe.ts",
+    source:
+      'import { releasedFeatures } from "../feature-flags";\nexport const released = releasedFeatures;',
+    expectedRules: ["taimei(no-flag-evaluation-outside-mechanism)"],
+  },
+  {
+    name: "公開中の機能を返す handler だけが評価の module を import できる",
+    path: "src/handlers/feature-flag-http-api.ts",
+    source:
+      'import { releasedFeatures } from "../feature-flags";\nexport const released = releasedFeatures;',
+    expectedRules: [],
+  },
+  {
+    name: "root は読んだ公開中の機能を model の field に持てる",
+    path: "web/src/app/auth/ReleasedFeaturesFieldProbe.ts",
+    source:
+      "export const features = (model: { releasedFeatures: { readonly sample?: boolean } }) => model.releasedFeatures;",
+    expectedRules: [],
+  },
+  {
+    name: "画面は公開中の機能の API を shared/released-features.ts の外から呼べない",
+    path: "web/src/account/pages/ReleasedFeaturesProbe.ts",
+    source:
+      "export const load = (client: { releasedFeatures: { get: () => unknown } }) => client.releasedFeatures.get();",
+    expectedRules: ["taimei(released-features-only-in-shared)"],
   },
   {
     name: "e2e の spec はフィーチャーフラグの試験 API を直接呼べない",
@@ -97,10 +141,11 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(feature-flag-switch-only-in-helpers)"],
   },
   {
-    name: "handler は機能のフィーチャーフラグの判定を import できない",
+    name: "handler は flag の評価と registry を import できない",
     path: "src/handlers/OtherFlagDecisionProbe.ts",
-    source: 'import { open } from "../company/availability";\nexport const decided = open;',
-    expectedRules: ["taimei(no-flag-decision-in-handlers-rpc-web)"],
+    source:
+      'import { FEATURE_FLAG_REGISTRY } from "../feature-flag-registry";\nexport const decided = FEATURE_FLAG_REGISTRY;',
+    expectedRules: ["taimei(no-flag-evaluation-outside-mechanism)"],
   },
   {
     name: "page は dialog を描くかどうかを dialog.isOpen で決められない",

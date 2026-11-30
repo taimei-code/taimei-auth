@@ -3,14 +3,21 @@ import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type APIRequestContext, expect, type Locator, type Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { TESTING_PATH } from "@taimei-code/auth-client/testing";
 import {
   TOTP_DIGITS,
   TOTP_PERIOD_SECONDS,
   TOTP_WINDOW_STEPS,
 } from "../src/mfa/totp/totp-parameters";
-import type { SwitchableFeatureFlag } from "../testing/feature-flag-catalog";
+import type { FlagOf } from "../src/feature-flag-contract";
+import type { FEATURE_FLAG_REGISTRY } from "../src/feature-flag-registry";
 import { sentLinkIn } from "../testing/local-delivery-log";
 import { SIGN_IN_LANDING_PATH } from "../web/src/shared/landing-paths";
 import { routeEndpoint } from "./contract-mock";
@@ -50,18 +57,31 @@ export const addVirtualAuthenticator = async (
   };
 };
 
-export const featureFlags = (request: APIRequestContext) => {
+type FeatureFlag = FlagOf<typeof FEATURE_FLAG_REGISTRY>;
+
+const FEATURE_FLAGS_PATH = `${TESTING_PATH}/feature-flags`;
+
+const featureFlagSwitchesOf = (request: APIRequestContext) => {
   const send = async (data: { flag: string; state: string; companyIds?: readonly string[] }) => {
-    const response = await request.post(`${TESTING_PATH}/feature-flags`, { data });
+    const response = await request.post(FEATURE_FLAGS_PATH, { data });
     expect(response.status()).toBe(200);
   };
   return {
-    on: (flag: SwitchableFeatureFlag) => send({ flag, state: "on" }),
-    off: (flag: SwitchableFeatureFlag) => send({ flag, state: "off" }),
-    onlyFor: (flag: SwitchableFeatureFlag, companyIds: readonly string[]) =>
+    on: (flag: FeatureFlag) => send({ flag, state: "on" }),
+    off: (flag: FeatureFlag) => send({ flag, state: "off" }),
+    onlyFor: (flag: FeatureFlag, companyIds: readonly string[]) =>
       send({ flag, state: "onlyFor", companyIds }),
   };
 };
+
+export type FeatureFlagSwitches = ReturnType<typeof featureFlagSwitchesOf>;
+
+export const test = base.extend<{ featureFlags: FeatureFlagSwitches }>({
+  featureFlags: async ({ request }, use) => {
+    await use(featureFlagSwitchesOf(request));
+    expect((await request.post(`${FEATURE_FLAGS_PATH}/reset`, { data: {} })).status()).toBe(200);
+  },
+});
 
 export const mfaRow = (page: Page) =>
   page.getByRole("main").getByRole("listitem").filter({ hasText: "多要素認証 (MFA)" });

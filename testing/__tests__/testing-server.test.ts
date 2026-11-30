@@ -410,4 +410,19 @@ describe("試験用の entry は、フィーチャーフラグを切り替える
     expect(() => devHomePropsOf(featureFlagsPage)).toThrow(PAGE_PROPS_NOT_IN_PAGE);
     expect(switchStatus).toBe(404);
   }, 15_000);
+  test("flag を既定に戻す POST は 404 で、flag の評価の診断の GET は、載せていない path の GET と同じ status を返す", async () => {
+    const { reset, diagnosis, unmounted } = await withTestingServer(async (baseUrl) => ({
+      reset: (
+        await fetch(`${baseUrl}${TESTING_PATH}/feature-flags/reset`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        })
+      ).status,
+      diagnosis: (await fetch(`${baseUrl}${TESTING_PATH}/feature-flags/qa-example`)).status,
+      unmounted: (await fetch(`${baseUrl}${TESTING_PATH}/no-such-route`)).status,
+    }));
+
+    expect([reset, diagnosis]).toEqual([404, unmounted]);
+  }, 15_000);
 });

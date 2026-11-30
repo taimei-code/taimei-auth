@@ -94,6 +94,7 @@ describe("失敗の宣言", () => {
       AlreadyOwner: 400,
       EmailMismatch: 403,
       ExpiredOrUsed: 410,
+      FeatureUnavailable: 403,
       Forbidden: 403,
       InvalidArgument: 400,
       NotFound: 404,

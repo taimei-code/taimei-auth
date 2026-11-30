@@ -1,6 +1,7 @@
 import { HttpApi } from "effect/http-api";
 import { AccountGroup } from "./account/account-contract";
 import { CompanyGroup } from "./company/company-contract";
+import { ReleasedFeaturesGroup } from "./feature-flag-contract";
 import { InvitationGroup } from "./invitation/invitation-contract";
 import { MembershipGroup } from "./membership/membership-contract";
 import { MfaChallengeGroup, MfaGroup } from "./mfa/mfa-contract";
@@ -14,4 +15,5 @@ export class SpaApi extends HttpApi.make("spa")
   .add(MfaGroup)
   .add(MfaChallengeGroup)
   .add(PasskeyGroup)
-  .add(PasskeySignInGroup) {}
+  .add(PasskeySignInGroup)
+  .add(ReleasedFeaturesGroup) {}

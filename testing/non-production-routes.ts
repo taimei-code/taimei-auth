@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { devHomeRoutes, type LocalFlagStoreApp } from "./dev-home";
 import { e2eLoginLinkRoutes, e2eLoginLinksEnabled } from "./e2e-login-links";
 import type { FakeFlagship } from "./feature-flags";
-import { featureFlagRoutes, testingApiRoutes } from "./routes";
+import { featureFlagEvaluationRoutes, featureFlagRoutes, testingApiRoutes } from "./routes";
 import type { NonProductionEmail } from "./sent-links";
 
 export const nonProductionRoutes = ({
@@ -19,6 +19,7 @@ export const nonProductionRoutes = ({
   devHomeRoutes({ recordsEmailTo, localFlagStoreApp }),
   ...(e2eLoginLinks ? [e2eLoginLinkRoutes()] : []),
   ...(featureFlags ? [featureFlagRoutes(featureFlags)] : []),
+  ...(localFlagStoreApp ? [featureFlagEvaluationRoutes()] : []),
 ];
 
 export const mountNonProductionRoutes =

@@ -1,6 +1,7 @@
+import type { FlagOf, FlagRegistry } from "../src/feature-flag-contract";
+import { FEATURE_FLAG_REGISTRY } from "../src/feature-flag-registry";
 import { FEATURE_FLAGS_BINDING, flagshipFeatureFlags } from "../src/feature-flags";
-import type { SwitchableFeatureFlag } from "./feature-flag-catalog";
-import type { FeatureFlagSwitchRequest } from "./testing-contract";
+import { featureFlagSwitchRequestOf } from "./testing-contract";
 
 type FlagRules = {
   readonly enabled: boolean;
@@ -14,7 +15,9 @@ const ruleMatches = (rules: FlagRules, context: Record<string, unknown>): boolea
   (typeof context.companyId === "string" && rules.companyIds.includes(context.companyId)) ||
   rules.everyone;
 
-export const fakeFlagship = () => {
+export const fakeFlagshipWith = <R extends FlagRegistry>(registry: R) => {
+  type Flag = FlagOf<R>;
+  const switchRequest = featureFlagSwitchRequestOf(registry);
   const rulesByFlag = new Map<string, FlagRules>();
   const removed = new Set<string>();
   let bindingFails = false;
@@ -41,10 +44,9 @@ export const fakeFlagship = () => {
     },
   };
 
-  const on = (flag: SwitchableFeatureFlag): Promise<void> => switchTo(flag, RELEASED);
-  const off = (flag: SwitchableFeatureFlag): Promise<void> =>
-    switchTo(flag, { ...RELEASED, enabled: false });
-  const onlyFor = (flag: SwitchableFeatureFlag, companyIds: readonly string[]): Promise<void> =>
+  const on = (flag: Flag): Promise<void> => switchTo(flag, RELEASED);
+  const off = (flag: Flag): Promise<void> => switchTo(flag, { ...RELEASED, enabled: false });
+  const onlyFor = (flag: Flag, companyIds: readonly string[]): Promise<void> =>
     switchTo(flag, { enabled: true, everyone: false, companyIds });
 
   return {
@@ -52,17 +54,26 @@ export const fakeFlagship = () => {
     on,
     off,
     onlyFor,
-    switchFlag: (request: typeof FeatureFlagSwitchRequest.Type): Promise<void> =>
+    switchRequest,
+    switchFlag: (request: typeof switchRequest.Type): Promise<void> =>
       request.state === "onlyFor"
         ? onlyFor(request.flag, request.companyIds)
         : { on, off }[request.state](request.flag),
-    remove: (flag: SwitchableFeatureFlag): void => {
+    remove: (flag: Flag): void => {
       removed.add(flag);
     },
     breakBinding: (): void => {
       bindingFails = true;
     },
+    reset: (): void => {
+      rulesByFlag.clear();
+      removed.clear();
+    },
   };
 };
 
-export type FakeFlagship = ReturnType<typeof fakeFlagship>;
+export type FakeFlagship<R extends FlagRegistry = typeof FEATURE_FLAG_REGISTRY> = ReturnType<
+  typeof fakeFlagshipWith<R>
+>;
+
+export const fakeFlagship = (): FakeFlagship => fakeFlagshipWith(FEATURE_FLAG_REGISTRY);
