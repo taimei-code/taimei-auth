@@ -268,6 +268,152 @@ describe("試験 API で作る利用者と事業所", () => {
     ));
 });
 
+describe("試験 API で既存の事業所に利用者を入れる", () => {
+  beforeEach(cleanup);
+  afterAll(cleanup);
+
+  const ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
+  const MISSING_COMPANY_ID = `${P}missing-company`;
+
+  const existingCompany = Effect.gen(function* () {
+    const owner = yield* createSignedInUser({
+      companies: [{ role: "OWNER" }],
+      returnTo: RETURN_TO,
+    });
+    const [companyId] = owner.companyIds;
+    if (companyId === undefined) throw new Error("no company was created");
+    return companyId;
+  });
+
+  const membershipsOf = (companyId: string) =>
+    TestDb.use((db) => db.readMembershipsOfCompany(companyId)).pipe(
+      Effect.map((rows) => rows.map((m) => `${m.userId}:${m.role}`).sort()),
+    );
+
+  test("既存の事業所の識別子と role を指定すると、作った利用者はその事業所にその role で所属する", () =>
+    run(
+      Effect.gen(function* () {
+        for (const role of ROLES) {
+          const companyId = yield* existingCompany;
+          const colleague = yield* createSignedInUser({
+            companies: [{ companyId, role }],
+            returnTo: RETURN_TO,
+          });
+          expect(colleague.companyIds).toEqual([companyId]);
+          const memberships = yield* TestDb.use((db) => db.readMemberships(colleague.userId));
+          expect(memberships.map((m) => [m.companyId, m.role])).toEqual([[companyId, role]]);
+        }
+      }),
+    ));
+
+  test("既存の事業所に入れた後、その事業所の所属は元の所属に作った利用者 1 人を足したもので、OWNER は 1 人以上いる", () =>
+    run(
+      Effect.gen(function* () {
+        for (const role of ROLES) {
+          const companyId = yield* existingCompany;
+          const before = yield* membershipsOf(companyId);
+          const colleague = yield* createSignedInUser({
+            companies: [{ companyId, role }],
+            returnTo: RETURN_TO,
+          });
+          const after = yield* membershipsOf(companyId);
+          expect(after).toEqual([...before, `${colleague.userId}:${role}`].sort());
+          expect(after.filter((m) => m.endsWith(":OWNER")).length).toBeGreaterThanOrEqual(1);
+        }
+      }),
+    ));
+
+  test("新しい事業所と既存の事業所を 1 回の呼び出しで混ぜると、指定の順に所属し、応答の key は今と同じ", () =>
+    run(
+      Effect.gen(function* () {
+        const companyId = yield* existingCompany;
+        const signedIn = yield* createSignedInUser({
+          companies: [{ role: "OWNER" }, { companyId, role: "MEMBER" }, { role: "ADMIN" }],
+          returnTo: RETURN_TO,
+        });
+        expect(Object.keys(signedIn).sort()).toEqual(["companyIds", "email", "loginUrl", "userId"]);
+        const [created, joined, invited] = signedIn.companyIds;
+        expect(joined).toBe(companyId);
+        expect(new Set([created, joined, invited]).size).toBe(3);
+        const roleOf = new Map(
+          (yield* TestDb.use((db) => db.readMemberships(signedIn.userId))).map((m) => [
+            m.companyId,
+            m.role,
+          ]),
+        );
+        expect(signedIn.companyIds.map((id) => roleOf.get(id))).toEqual([
+          "OWNER",
+          "MEMBER",
+          "ADMIN",
+        ]);
+      }),
+    ));
+
+  test("最初の要素が既存の事業所なら、その事業所が現在の事業所になる", () =>
+    run(
+      Effect.gen(function* () {
+        const companyId = yield* existingCompany;
+        const signedIn = yield* createSignedInUser({
+          companies: [{ companyId, role: "MEMBER" }, { role: "OWNER" }],
+          returnTo: RETURN_TO,
+        });
+        expect((yield* TestDb.use((db) => db.readUser(signedIn.userId)))?.lastUsedCompanyId).toBe(
+          companyId,
+        );
+      }),
+    ));
+
+  test("OWNER が複数いる既存の事業所では、最も早く所属した OWNER が招待した記録を残す", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const first = yield* createSignedInUser({
+          companies: [{ role: "OWNER" }],
+          returnTo: RETURN_TO,
+        });
+        const [companyId] = first.companyIds;
+        if (companyId === undefined) throw new Error("no company was created");
+        const second = yield* createSignedInUser({
+          companies: [{ companyId, role: "OWNER" }],
+          returnTo: RETURN_TO,
+        });
+        yield* createSignedInUser({
+          companies: [{ companyId, role: "MEMBER" }],
+          returnTo: RETURN_TO,
+        });
+
+        expect((yield* db.readAuditRows(first.userId, "invitation_sent")).length).toBe(2);
+        expect(yield* db.readAuditRows(second.userId, "invitation_sent")).toEqual([]);
+      }),
+    ));
+
+  test("存在しない事業所の識別子を指定すると、試験 API は失敗を返し、SDK の client は例外を投げる", async () => {
+    const request = {
+      companies: [{ companyId: MISSING_COMPANY_ID, role: "ADMIN" as const }],
+      returnTo: RETURN_TO,
+    };
+    expect((await postToTestingApi("/signed-in-users", JSON.stringify(request))).ok).toBe(false);
+    await expect(testing.createSignedInUser(request)).rejects.toThrow(
+      "taimei-auth testing /signed-in-users failed with",
+    );
+  });
+
+  test("削除済みの事業所の識別子を指定すると、試験 API は失敗を返す", () =>
+    run(
+      Effect.gen(function* () {
+        const companyId = yield* existingCompany;
+        yield* TestDb.use((db) => db.markCompanyDeleted(companyId));
+        const response = yield* Effect.promise(() =>
+          postToTestingApi(
+            "/signed-in-users",
+            JSON.stringify({ companies: [{ companyId, role: "ADMIN" }], returnTo: RETURN_TO }),
+          ),
+        );
+        expect(response.ok).toBe(false);
+      }),
+    ));
+});
+
 describe("試験 API で試験の利用者の現在の事業所を切り替える", () => {
   test("SDK の setCurrentCompany で切り替えると、VerifySession と GetSession がその事業所と role を現在の事業所として見せ、切り替えを audit に残す", () =>
     run(
@@ -372,6 +518,84 @@ describe("試験 API が受け付けない request", () => {
           postToTestingApi(
             "/signed-in-users",
             JSON.stringify({ companies: [], returnTo: UNTRUSTED_RETURN_TO }),
+          ),
+        );
+        expect(response.status).toBe(400);
+        expect((yield* db.readUserIdsByEmailPrefix("test-user-")).length).toBe(before);
+      }),
+    ));
+
+  test("1 つの所属の要素に新しい事業所の名前と既存の事業所の識別子の両方があれば 400 を返し、利用者を作らない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const before = (yield* db.readUserIdsByEmailPrefix("test-user-")).length;
+        const response = yield* Effect.promise(() =>
+          postToTestingApi(
+            "/signed-in-users",
+            JSON.stringify({
+              companies: [{ name: "Acme", companyId: "cmp_any", role: "ADMIN" }],
+              returnTo: RETURN_TO,
+            }),
+          ),
+        );
+        expect(response.status).toBe(400);
+        expect((yield* db.readUserIdsByEmailPrefix("test-user-")).length).toBe(before);
+      }),
+    ));
+
+  test("存在しない事業所か削除済みの事業所の識別子があれば、前の要素が新しい事業所でも 404 を返し、利用者も事業所も作らない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const owner = yield* createSignedInUser({
+          companies: [{ role: "OWNER" }],
+          returnTo: RETURN_TO,
+        });
+        const [deletedCompanyId] = owner.companyIds;
+        if (deletedCompanyId === undefined) throw new Error("no company was created");
+        yield* db.markCompanyDeleted(deletedCompanyId);
+
+        for (const companyId of [`${P}missing-company`, deletedCompanyId]) {
+          const usersBefore = (yield* db.readUserIdsByEmailPrefix("test-user-")).length;
+          const companiesBefore = (yield* db.readCompanyIdsByName("Test Company")).length;
+          const response = yield* Effect.promise(() =>
+            postToTestingApi(
+              "/signed-in-users",
+              JSON.stringify({
+                companies: [{ role: "OWNER" }, { companyId, role: "ADMIN" }],
+                returnTo: RETURN_TO,
+              }),
+            ),
+          );
+          expect(response.status).toBe(404);
+          expect((yield* db.readUserIdsByEmailPrefix("test-user-")).length).toBe(usersBefore);
+          expect((yield* db.readCompanyIdsByName("Test Company")).length).toBe(companiesBefore);
+        }
+      }),
+    ));
+
+  test("同じ既存の事業所を 1 回の呼び出しで 2 度指定すると 400 を返し、利用者を作らない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const owner = yield* createSignedInUser({
+          companies: [{ role: "OWNER" }],
+          returnTo: RETURN_TO,
+        });
+        const [companyId] = owner.companyIds;
+        if (companyId === undefined) throw new Error("no company was created");
+        const before = (yield* db.readUserIdsByEmailPrefix("test-user-")).length;
+        const response = yield* Effect.promise(() =>
+          postToTestingApi(
+            "/signed-in-users",
+            JSON.stringify({
+              companies: [
+                { companyId, role: "ADMIN" },
+                { companyId, role: "MEMBER" },
+              ],
+              returnTo: RETURN_TO,
+            }),
           ),
         );
         expect(response.status).toBe(400);

@@ -151,6 +151,7 @@
     "taimei/app-env-only-in-outside-production-check": "error",
     "taimei/no-io-resource-import-in-runtime": "error",
     "taimei/current-company-write-only-in-testing-use-cases": "error",
+    "taimei/membership-only-through-use-cases-in-testing": "error",
     "taimei/no-policy-or-transaction-in-transport": "error",
     "taimei/no-audit-in-transport": "error",
     "taimei/db-import-only-in-db": "error",

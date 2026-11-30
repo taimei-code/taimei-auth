@@ -12,7 +12,10 @@ export const buildDevHomeUrl = (opts: BuildDevHomeUrlOptions): string =>
 
 export type SignedInUserRequest = {
   name?: string;
-  companies: readonly { name?: string; role: Role }[];
+  companies: readonly (
+    | { name?: string; role: Role; companyId?: never }
+    | { companyId: string; role: Role; name?: never }
+  )[];
   returnTo: string;
 };
 

@@ -40,6 +40,17 @@ test("server が decode する request の型と返す response の型は、SDK 
   ]).toEqual([true, true, true, true]);
 });
 
+// @ts-expect-error
+const companyBothNewAndExisting: Sdk.SignedInUserRequest["companies"][number] = {
+  role: "ADMIN",
+  name: "Acme",
+  companyId: "cmp_any",
+};
+
+test("SDK の型は、1 つの所属の要素に新しい事業所の名前と既存の事業所の識別子を並べて書けない (typecheck で検査する)", () => {
+  expect(companyBothNewAndExisting.role).toBe("ADMIN");
+});
+
 const switchableFlagsAreRegisteredFlags: Same<
   Schema.Schema.Type<
     ReturnType<typeof featureFlagSwitchRequestOf<typeof TEST_FLAG_REGISTRY>>

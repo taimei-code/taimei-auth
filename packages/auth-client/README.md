@@ -240,7 +240,13 @@ await page.goto(signedIn.loginUrl);
 await testing.setCurrentCompany({ userId: signedIn.userId, companyId: signedIn.companyIds[1] });
 ```
 
-- `createSignedInUser` は、利用者と、`companies` の順に事業所と所属を作る。最初の事業所が現在の事業所になる。`OWNER` 以外の role の事業所には、別の利用者が `OWNER` として入る。
+- `createSignedInUser` は、利用者と、`companies` の順に所属を作る。最初の要素の事業所が現在の事業所になる。
+- `companies` の要素は新しい事業所 `{ name?, role }` か既存の事業所 `{ companyId, role }` のどちらかで、1 回の呼び出しで混ぜて書ける。1 つの要素に `name` と `companyId` を並べて書けない。
+- 新しい事業所を作る時、`OWNER` 以外の role なら、別の利用者が `OWNER` として入る。
+- 既存の事業所に入れる時は、別の利用者を `OWNER` として足さない。`role` に `OWNER` を渡すと、作った利用者がもう 1 人の `OWNER` として入る。同じ事業所の同僚は先に作った利用者の `companyIds` を `companyId` に渡して作る。
+- 既存の事業所には、その事業所で最も早く所属した `OWNER` が招待し、作った利用者が受諾する。その `OWNER` の招待の送信と、作った利用者の受諾が、その事業所の招待の記録と、taimei-auth が利用者の操作を追記だけで残す履歴に残る。招待は事業所ごとに 1 時間あたりの上限 (既定で 50 件) を使い、超えると 500 になる。
+- 存在しない事業所か削除済みの事業所を渡すと 404、同じ `companyId` を 2 度書くと 400 になり、どちらも利用者を作らない。
+- `companyId` の要素が働く auth ホストの版は、`CHANGELOG.md` の 6.5.0 にある。
 - 戻り値の `loginUrl` を browser で開くと、session cookie が付いて `returnTo` へ移る。一度だけ使える。
 - `returnTo` の origin は `TAIMEI_AUTH_URL` か `TAIMEI_AUTH_CONSUMER_ORIGINS` に含める。含まないと 400 になる。
 - `returnTo` に招待の URL を渡さない。招待のメールが送られてログイン URL を返せず、500 になる。
