@@ -14,10 +14,28 @@ const TrustedReturnTo = Schema.String.check(
 export const SignedInUserRequest = Schema.Struct({
   name: Schema.optional(CompanyNameSchema),
   companies: Schema.Array(
-    Schema.Struct({
-      name: Schema.optional(CompanyNameSchema),
-      role: RoleSchema,
-    }),
+    Schema.Union([
+      Schema.Struct({
+        name: Schema.optional(CompanyNameSchema),
+        role: RoleSchema,
+        companyId: Schema.optionalKey(Schema.Never),
+      }),
+      Schema.Struct({
+        companyId: Schema.String,
+        role: RoleSchema,
+        name: Schema.optionalKey(Schema.Never),
+      }),
+    ]),
+  ).check(
+    Schema.makeFilter(
+      (companies) => {
+        const existing = companies.flatMap((company) =>
+          company.companyId === undefined ? [] : [company.companyId],
+        );
+        return new Set(existing).size === existing.length;
+      },
+      { expected: "each existing company at most once" },
+    ),
   ),
   returnTo: TrustedReturnTo,
 });

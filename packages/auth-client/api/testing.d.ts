@@ -6,10 +6,15 @@ export type BuildDevHomeUrlOptions = ReturnToServiceOptions;
 export declare const buildDevHomeUrl: (opts: BuildDevHomeUrlOptions) => string;
 export type SignedInUserRequest = {
     name?: string;
-    companies: readonly {
+    companies: readonly ({
         name?: string;
         role: Role;
-    }[];
+        companyId?: never;
+    } | {
+        companyId: string;
+        role: Role;
+        name?: never;
+    })[];
     returnTo: string;
 };
 export type SignedInUser = {
