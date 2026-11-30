@@ -52,7 +52,7 @@ type ListedPasskey = typeof ListedPasskey.Type;
 
 export const PasskeyList = defineTaggedUnion({
   Failed: {},
-  Hidden: {},
+  Loading: {},
   Shown: { passkeys: Schema.Array(ListedPasskey), registrable: Schema.Boolean },
 });
 export type PasskeyList = typeof PasskeyList.Type;
@@ -410,10 +410,7 @@ const deletionDialogView = (model: Model, h: HtmlBuilder<Message>): Html =>
 export const view = Submodel.defineView<Model, Message, Readonly<{ list: PasskeyList }>>(
   (model, { list }, h) =>
     PasskeyList.match(list, {
-      Hidden: () =>
-        confirmationFolds.isVisible(model)
-          ? passkeyRowView([deletionDialogView(model, h)], [], h)
-          : null,
+      Loading: () => null,
       Failed: () =>
         passkeyRowView([alertTextView(LIST_UNAVAILABLE, h), deletionDialogView(model, h)], [], h),
       Shown: ({ passkeys, registrable }) => {

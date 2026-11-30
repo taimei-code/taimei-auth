@@ -40,7 +40,7 @@ const disabled = (): Model =>
   update(
     init(VISIT).model,
     Message.SucceededLoadSecuritySettings({
-      passkeyList: { _tag: "Hidden" },
+      passkeyList: { _tag: "Loading" },
       visit: VISIT,
       refreshNumber: 0,
       mfa: { _tag: "Disabled" },
@@ -172,7 +172,7 @@ describe("MFA の有効化", () => {
       given(closed.model),
       message(
         Message.SucceededLoadSecuritySettings({
-          passkeyList: { _tag: "Hidden" },
+          passkeyList: { _tag: "Loading" },
           visit: VISIT,
           refreshNumber: 1,
           mfa: { _tag: "Enabled", recoveryCodesRemaining: 2 },
@@ -262,7 +262,7 @@ describe("MFA の無効化", () => {
     const enabled = update(
       disabled(),
       Message.SucceededLoadSecuritySettings({
-        passkeyList: { _tag: "Hidden" },
+        passkeyList: { _tag: "Loading" },
         visit: VISIT,
         refreshNumber: 0,
         mfa: { _tag: "Enabled", recoveryCodesRemaining: 10 },
@@ -283,7 +283,7 @@ describe("MFA の無効化", () => {
     const stale = update(
       reloaded,
       Message.SucceededLoadSecuritySettings({
-        passkeyList: { _tag: "Hidden" },
+        passkeyList: { _tag: "Loading" },
         visit: VISIT,
         refreshNumber: 0,
         mfa: { _tag: "Enabled", recoveryCodesRemaining: 10 },
@@ -600,7 +600,7 @@ describe("登録と状態の取得の失敗", () => {
       given(init(VISIT).model),
       message(
         Message.SucceededLoadSecuritySettings({
-          passkeyList: { _tag: "Hidden" },
+          passkeyList: { _tag: "Loading" },
           visit: VISIT - 1,
           refreshNumber: 0,
           mfa: { _tag: "Disabled" },

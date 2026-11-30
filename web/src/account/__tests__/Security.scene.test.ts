@@ -1,18 +1,7 @@
 import { afterAll, beforeAll, describe, expect as expectBun, test } from "bun:test";
 import { DateTime, Effect, Fiber, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  all,
-  click,
-  Command,
-  expect,
-  expectAll,
-  given,
-  Mount,
-  role,
-  scene,
-  text,
-} from "foldkit/scene";
+import { click, Command, expect, given, Mount, role, scene, text } from "foldkit/scene";
 
 import * as CopyResult from "../../mfa/copy-result";
 import * as MfaEnrollment from "../../mfa/mfa-enrollment";
@@ -35,8 +24,10 @@ const succeededLoad = (mfa: Model["mfa"], passkeyList: Model["passkeyList"]): Me
     maybeTexts: Option.none(),
   });
 
-const loaded = (mfa: Model["mfa"], passkeyList: Model["passkeyList"] = { _tag: "Hidden" }): Model =>
-  update(init(1).model, succeededLoad(mfa, passkeyList)).model;
+const loaded = (
+  mfa: Model["mfa"],
+  passkeyList: Model["passkeyList"] = { _tag: "Loading" },
+): Model => update(init(1).model, succeededLoad(mfa, passkeyList)).model;
 
 describe("セキュリティの画面", () => {
   test("「有効にする」を押すと MFA の有効化の dialog を開き、登録の応答を待つ間は読み込み中を出す", () => {
@@ -104,15 +95,6 @@ describe("セキュリティの画面", () => {
       maybeLastUsedAt: Option.some(DateTime.makeUnsafe("2026-05-06T03:00:00.000Z")),
       providerName: "パスキー",
     };
-
-    test("登録できない 0 本の時は行を出さず、一覧は MFA の行だけになる", () => {
-      scene(
-        { update, view },
-        given(loaded({ _tag: "Disabled" }, { _tag: "Hidden" })),
-        expect(text("パスキー", { exact: true })).toBeAbsent(),
-        expectAll(all.role("listitem")).toHaveCount(1),
-      );
-    });
 
     test("登録できる 0 本の時は、無いことと「登録する」を出す", () => {
       scene(
@@ -320,22 +302,6 @@ describe("パスキーの削除", () => {
       ).toExist(),
       expect(role("button", { name: "キャンセル" })).toExist(),
       expect(role("button", { name: "削除する" })).toExist(),
-    );
-  });
-
-  test("確認の dialog が見えている間に一覧が行を出さない状態になっても、dialog を描き続ける", () => {
-    const rowHidden = update(
-      confirming({ _tag: "Disabled" }),
-      succeededLoad({ _tag: "Disabled" }, { _tag: "Hidden" }),
-    ).model;
-    scene(
-      { update, view },
-      given(rowHidden),
-      Mount.resolve(Dialog.AcquireResources, Dialog.Message.SucceededAcquireResources()),
-      Command.resolveAll(
-        ...pendingDialogTransitionResolvers(rowHidden.passkeySettings.confirmation.dialog),
-      ),
-      expect(DELETION_TITLE).toExist(),
     );
   });
 });
