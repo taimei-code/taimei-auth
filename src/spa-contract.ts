@@ -4,11 +4,7 @@ import { CompanyGroup } from "./company/company-contract";
 import { InvitationGroup } from "./invitation/invitation-contract";
 import { MembershipGroup } from "./membership/membership-contract";
 import { MfaChallengeGroup, MfaGroup } from "./mfa/mfa-contract";
-import {
-  PasskeyGroup,
-  PasskeySignInEntryGroup,
-  PasskeySignInGroup,
-} from "./passkey/passkey-contract";
+import { PasskeyGroup, PasskeySignInGroup } from "./passkey/passkey-contract";
 
 export class SpaApi extends HttpApi.make("spa")
   .add(AccountGroup)
@@ -18,5 +14,4 @@ export class SpaApi extends HttpApi.make("spa")
   .add(MfaGroup)
   .add(MfaChallengeGroup)
   .add(PasskeyGroup)
-  .add(PasskeySignInGroup)
-  .add(PasskeySignInEntryGroup) {}
+  .add(PasskeySignInGroup) {}

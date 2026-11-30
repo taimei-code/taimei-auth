@@ -7,14 +7,12 @@ import {
   type SignedInUser,
   TESTING_PATH,
 } from "@taimei-code/auth-client/testing";
-import { Record } from "effect";
 import { deleteCompaniesByNames, deleteUsersByIds } from "../../db/testing/cleanup";
 import { DEV_ACCOUNTS } from "../../db/testing/dev-accounts";
 import { readUserIdsByEmails } from "../../db/testing/read";
 import { buildApp } from "../../src/app";
 import { getTrustedOrigins } from "../../src/env";
 import { DEV_HOME_SIGN_IN_PATH } from "../dev-home";
-import { FEATURE_FLAG_CATALOG } from "../feature-flag-catalog";
 import { REDIRECT_HOSTS_NOT_SWAPPED_IN_SERVER } from "../non-production-redirect-hosts-check";
 import { nonProductionRoutes } from "../non-production-routes";
 import { recordingEmail } from "../sent-links";
@@ -23,7 +21,7 @@ import { OUTSIDE_PRODUCTION_ONLY_MESSAGE } from "../serve-only-outside-productio
 import { AUTH_HOST_ORIGIN } from "./origins";
 import { devHomePropsOf, PAGE_PROPS_NOT_IN_PAGE } from "./page-props-of";
 
-const [REGISTERED_FLAG] = Record.keys(FEATURE_FLAG_CATALOG);
+const UNREGISTERED_FLAG = "pass-key";
 
 const TESTING_ENTRY = join(import.meta.dir, "../server.ts");
 
@@ -108,7 +106,6 @@ const withTestingServer = async <A>(
   env: Record<string, string> = {},
 ): Promise<A> => (await withTestingServerLog(run, env)).result;
 
-const PASSKEY_AVAILABILITY_PATH = "/api/passkey/sign-in/availability";
 const DEV_HOME_FEATURE_FLAGS_PATH = `${DEV_HOME_PATH}/feature-flags`;
 
 describe("試験用の entry は本番以外の APP_ENV の時だけ起動する", () => {
@@ -377,17 +374,7 @@ describe("本番の worker と同じ app", () => {
   });
 });
 
-describe("試験用の entry は、フィーチャーフラグをすべて未公開として評価し、切り替える口を持たない", () => {
-  test("パスキーの公開を尋ねる endpoint は、未公開と答える", async () => {
-    const { status, body } = await withTestingServer(async (baseUrl) => {
-      const response = await fetch(`${baseUrl}${PASSKEY_AVAILABILITY_PATH}`);
-      return { status: response.status, body: await response.json() };
-    });
-
-    expect(status).toBe(200);
-    expect(body).toEqual({ available: false });
-  }, 15_000);
-
+describe("試験用の entry は、フィーチャーフラグを切り替える口を持たない", () => {
   test("試験 API の切り替えの POST は 404", async () => {
     const status = await withTestingServer(
       async (baseUrl) =>
@@ -395,7 +382,7 @@ describe("試験用の entry は、フィーチャーフラグをすべて未公
           await fetch(`${baseUrl}${TESTING_PATH}/feature-flags`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ flag: REGISTERED_FLAG, state: "on" }),
+            body: JSON.stringify({ flag: UNREGISTERED_FLAG, state: "on" }),
           })
         ).status,
     );
@@ -412,7 +399,7 @@ describe("試験用の entry は、フィーチャーフラグをすべて未公
           await fetch(`${baseUrl}${DEV_HOME_FEATURE_FLAGS_PATH}`, {
             method: "POST",
             headers: { origin: AUTH_HOST_ORIGIN },
-            body: new URLSearchParams({ flag: REGISTERED_FLAG, state: "on" }),
+            body: new URLSearchParams({ flag: UNREGISTERED_FLAG, state: "on" }),
             redirect: "manual",
           })
         ).status,
@@ -422,14 +409,5 @@ describe("試験用の entry は、フィーチャーフラグをすべて未公
     expect(devHomePropsOf(devHome).featureFlagsHref).toBeNull();
     expect(() => devHomePropsOf(featureFlagsPage)).toThrow(PAGE_PROPS_NOT_IN_PAGE);
     expect(switchStatus).toBe(404);
-  }, 15_000);
-
-  test("パスキーの公開を尋ねても、log に flag の評価の warning が出ない", async () => {
-    const { result: status, log } = await withTestingServerLog(
-      async (baseUrl) => (await fetch(`${baseUrl}${PASSKEY_AVAILABILITY_PATH}`)).status,
-    );
-
-    expect(status).toBe(200);
-    expect(log).not.toContain("feature-flags:");
   }, 15_000);
 });

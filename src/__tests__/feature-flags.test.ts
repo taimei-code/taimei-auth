@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer, Logger } from "effect";
 import {
-  enabled,
   FEATURE_FLAGS_BINDING,
   FeatureFlags,
   type FlagContext,
-  type FlagsEvaluatedFor,
   flagContextOf,
   flagshipFeatureFlags,
 } from "../feature-flags";
@@ -84,15 +82,5 @@ describe("Flagship での評価", () => {
   test("FLAG_NOT_FOUND 以外の errorCode が返ると、off にして warning を出す", async () => {
     const { env } = bindingAnswering(async () => ({ value: true, errorCode: "TYPE_MISMATCH" }));
     expect(await evaluate(env)).toEqual({ value: false, warnings: 1 });
-  });
-});
-
-describe("機能の code は、フラグの評価の対象どおりに enabled を呼ぶ", () => {
-  test("ログイン前にも評価するフラグに actor を渡すと、型検査で落ちる", () => {
-    const evaluateWithActor = (flag: FlagsEvaluatedFor<"everyone">) =>
-      // @ts-expect-error
-      enabled(flag, { lastUsedCompanyId: "c1" });
-
-    expect(evaluateWithActor).toBeFunction();
   });
 });

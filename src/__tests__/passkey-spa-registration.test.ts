@@ -147,7 +147,6 @@ const PASSKEY_TAGS = {
   RateLimited: true,
   PasskeyRejected: true,
   PasskeyAlreadyRegistered: true,
-  PasskeyRegistrationUnavailable: true,
   PasskeyLimitReached: true,
   NotFound: true,
 } as const satisfies Record<keyof typeof PASSKEY_FAILURE_MESSAGES, true>;

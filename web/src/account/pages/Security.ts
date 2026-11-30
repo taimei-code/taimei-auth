@@ -133,7 +133,7 @@ export const init = (visit: number): Update.Return<Model, Message, SpaHttpClient
     refreshNumber: 0,
     enrollment: MfaEnrollment.init(visit),
     disabling: MfaDisabling.init(visit),
-    passkeyList: PasskeySettings.PasskeyList.Hidden(),
+    passkeyList: PasskeySettings.PasskeyList.Loading(),
     passkeySettings: PasskeySettings.init(visit),
   },
   commands: [LoadSecuritySettings({ visit, refreshNumber: 0, maybeTexts: Option.none() })],

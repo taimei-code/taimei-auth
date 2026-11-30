@@ -3,20 +3,18 @@ import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
   addVirtualAuthenticator,
   agePastReauthenticationWindow,
+  openSecurity,
   BASE_URL,
-  featureFlags,
-  mfaRow,
   PASSKEY_EMAIL,
   passkeyItems,
   passkeyRow,
   registerPasskeyButton as registerButton,
+  removeWebAuthn,
   reseedFixture,
-  securityRows,
   signInAgainReturningToSecurity,
   signInWithMagicLink,
 } from "./helpers";
 
-const PASSKEY = "passkey";
 const RETRY_PROMPT = /もう一度|やり直/;
 const BROWSER_CEREMONY_TIMEOUT_MS = 2_000;
 
@@ -65,10 +63,6 @@ const countSettledCreations = () => {
     });
 };
 
-const removeWebAuthn = () => {
-  Reflect.deleteProperty(window, "PublicKeyCredential");
-};
-
 const settledCreations = (page: Page): Promise<number> =>
   page.evaluate(
     () =>
@@ -97,15 +91,7 @@ const shortenBrowserCeremony = (page: Page) =>
     });
   });
 
-const openSecurity = async (page: Page) => {
-  await signInWithMagicLink(page, PASSKEY_EMAIL);
-  await page.goto("/account/security");
-  await expect(passkeyRow(page)).toBeVisible();
-};
-
 test.beforeEach(() => reseedFixture("passkey"));
-
-test.afterEach(({ request }) => featureFlags(request).on(PASSKEY));
 
 test("生体か PIN の確認ありの仮想の authenticator で登録すると、一覧に未使用のパスキーが 1 行増える", async ({
   page,
@@ -135,19 +121,6 @@ test("確認を拒んで取り消すと、一覧は変わらず、誤りも出�
   await authenticator.verifyUser();
   await registerButton(page).click();
   await expect(passkeyRow(page).getByRole("listitem")).toHaveCount(1);
-});
-
-test("登録の後でフラグを off にすると、一覧は出るが「登録する」は出ない", async ({ page }) => {
-  await addVirtualAuthenticator(page);
-  await openSecurity(page);
-  await registerButton(page).click();
-  await expect(passkeyRow(page).getByRole("listitem")).toHaveCount(1);
-
-  await featureFlags(page.request).off(PASSKEY);
-  await page.reload();
-
-  await expect(passkeyRow(page).getByRole("listitem")).toHaveCount(1);
-  expect(await registerButton(page).count()).toBe(0);
 });
 
 test("セキュリティの画面に「実装予定」も英字の Passkey も無く、「パスキー」の行が出る", async ({
@@ -245,7 +218,7 @@ test("登録の API が時間切れで拒んだ時は、browser の作成が時�
 
 const openSecurityListingUsedPasskey = async (page: Page) => {
   await routeEndpoint(page, "passkey.list", (route) =>
-    route.fulfill({ json: { passkeys: [USED_PASSKEY], can_register: true } }),
+    route.fulfill({ json: { passkeys: [USED_PASSKEY] } }),
   );
   await signInWithMagicLink(page, PASSKEY_EMAIL);
   await page.goto("/account/security");
@@ -270,25 +243,6 @@ test("MFA が有効な user にも、一覧とパスキーの行の登録の操�
   await openSecurityListingUsedPasskey(page);
 
   await expect(registerButton(page)).toBeEnabled();
-});
-
-test("パスキーが 0 本で登録できない時は、MFA の応答が一覧より後でも、セキュリティの画面の一覧が MFA の行だけになる", async ({
-  page,
-}) => {
-  const passkeyListServed = Promise.withResolvers<void>();
-  await routeEndpoint(page, "passkey.list", async (route) => {
-    await route.fulfill({ json: { passkeys: [], can_register: false } });
-    passkeyListServed.resolve();
-  });
-  await routeEndpoint(page, "mfa.status", async (route) => {
-    await passkeyListServed.promise;
-    await route.fallback();
-  });
-  await signInWithMagicLink(page, PASSKEY_EMAIL);
-  await page.goto("/account/security");
-  await expect(mfaRow(page)).toBeVisible();
-
-  await expect(securityRows(page)).toHaveCount(1);
 });
 
 test("登録で再認証が要ると入口へ移り、ログインし直すとセキュリティの画面へ戻って、そのまま登録できる", async ({

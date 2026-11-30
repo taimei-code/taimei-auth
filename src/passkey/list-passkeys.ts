@@ -1,17 +1,10 @@
 import { Effect } from "effect";
 import type { Actor } from "../account/actor-contract";
-import { passkeyReleased } from "./availability";
 import { passkeyProviderNameOf } from "./passkey-providers";
 import { PasskeyRepo } from "./ports";
 
 export const listOwnedPasskeys = Effect.fnUntraced(function* (actor: Pick<Actor, "id">) {
-  const { rows, canRegister } = yield* Effect.all(
-    {
-      rows: PasskeyRepo.use((repo) => repo.listPasskeys(actor.id)),
-      canRegister: passkeyReleased(),
-    },
-    { concurrency: "unbounded" },
-  );
+  const rows = yield* PasskeyRepo.use((repo) => repo.listPasskeys(actor.id));
   return {
     passkeys: rows.map(({ id, createdAt, lastUsedAt, aaguid }) => ({
       id,
@@ -19,6 +12,5 @@ export const listOwnedPasskeys = Effect.fnUntraced(function* (actor: Pick<Actor,
       lastUsedAt,
       providerName: passkeyProviderNameOf(aaguid),
     })),
-    canRegister,
   };
 });

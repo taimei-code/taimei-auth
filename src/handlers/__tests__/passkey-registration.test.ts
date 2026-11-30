@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { auditRowsFor, dbTest, partial } from "../../__tests__/live-runner";
+import { fakeFlagship } from "../../../testing/feature-flags";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import {
   PAST_REAUTHENTICATION_WINDOW_MS,
@@ -282,6 +283,20 @@ describe("パスキーの登録の API を、保存した行と challenge の寿
       existing: (await postJson(session.app, "/api/account/mfa/enroll", headers, "")).status,
     };
   };
+
+  test("Flagship の評価に失敗してどの flag も未公開になる時も、ログイン済みの user が options の challenge で署名した登録を送ると成功し、一覧に出る", async () => {
+    const owner = await createUser("unflagged");
+    const flags = fakeFlagship();
+    flags.breakBinding();
+    const session = signedInSession(owner, { layer: flags.layer });
+
+    const signed = signedRegistrationFor(challengeOf(await requestRegistrationOptions(session)));
+    const outcome = await sendRegistration(session, signed.response);
+
+    expect(outcome.status).toBe(200);
+    expect(await savedCredentialIdsOf(owner)).toEqual([signed.made.id]);
+    expect(await listedPasskeyIds(session)).toHaveLength(1);
+  });
 
   test("MFA を有効にしていない user が options の challenge で署名した応答を送ると、送った credential の行が 1 つだけ増えて一覧に出る", async () => {
     const owner = await createUser("owner");

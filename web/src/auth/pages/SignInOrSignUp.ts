@@ -11,11 +11,11 @@ import { TAIMEI_SERVICES } from "@core/services";
 import { SignInPurpose } from "@core/sign-in-params";
 
 import {
-  loadPasskeySignInEntry,
   PASSKEY_SIGN_IN_FAILED_MESSAGE,
   PasskeySignIn,
   signInWithPasskey,
 } from "../../passkey/passkey-sign-in";
+import { isPasskeySupported } from "../../passkey/webauthn";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission, submissionWhile } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
@@ -263,7 +263,7 @@ export const LoadPasskeyEntry = Command.define("LoadPasskeyEntry", {
   messages: [Message.CompletedLoadPasskeyEntry],
   execute: ({ visit }) =>
     Effect.gen(function* () {
-      const isShown = yield* loadPasskeySignInEntry(yield* SpaHttpClient);
+      const isShown = yield* isPasskeySupported;
       return Message.CompletedLoadPasskeyEntry({ visit, isShown });
     }),
 });

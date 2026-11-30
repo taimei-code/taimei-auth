@@ -48,12 +48,6 @@ test("パスキーが 9 本ある時は、「登録する」を押せる", async
   await expect(registerPasskeyButton(page)).toBeEnabled();
 });
 
-test("登録が止まっている時は、パスキーが 10 本あっても「登録する」が出ない", async ({ page }) => {
-  await openSecurityListing(page, passkeys(10), { canRegister: false });
-
-  expect(await registerPasskeyButton(page).count()).toBe(0);
-});
-
 test("MFA が有効な user も、パスキーが 10 本ある時は「登録する」を押せず、不要なパスキーの削除を促す文言が出る", async ({
   page,
 }) => {

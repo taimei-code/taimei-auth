@@ -52,23 +52,21 @@ type ListedPasskey = typeof ListedPasskey.Type;
 
 export const PasskeyList = defineTaggedUnion({
   Failed: {},
-  Hidden: {},
+  Loading: {},
   Shown: { passkeys: Schema.Array(ListedPasskey), registrable: Schema.Boolean },
 });
 export type PasskeyList = typeof PasskeyList.Type;
 
 const passkeyListOf = (wire: PasskeyListResponse, browserSupported: boolean): PasskeyList =>
-  Array.isReadonlyArrayEmpty(wire.passkeys) && !wire.can_register
-    ? PasskeyList.Hidden()
-    : PasskeyList.Shown({
-        passkeys: wire.passkeys.map((passkey) => ({
-          id: passkey.id,
-          createdAt: passkey.created_at,
-          maybeLastUsedAt: Option.fromNullishOr(passkey.last_used_at),
-          providerName: passkey.provider_name ?? UNKNOWN_PROVIDER_NAME,
-        })),
-        registrable: wire.can_register && browserSupported,
-      });
+  PasskeyList.Shown({
+    passkeys: wire.passkeys.map((passkey) => ({
+      id: passkey.id,
+      createdAt: passkey.created_at,
+      maybeLastUsedAt: Option.fromNullishOr(passkey.last_used_at),
+      providerName: passkey.provider_name ?? UNKNOWN_PROVIDER_NAME,
+    })),
+    registrable: browserSupported,
+  });
 
 export const loadPasskeyList = (passkeyApi: PasskeyApi) =>
   Effect.all([passkeyApi.list(), isPasskeySupported]).pipe(
@@ -110,7 +108,6 @@ const RegistrationFailure = contractFailure([
   "RateLimited",
   "PasskeyRejected",
   "PasskeyAlreadyRegistered",
-  "PasskeyRegistrationUnavailable",
   "PasskeyLimitReached",
   "Unauthorized",
   "ReauthenticationRequired",
@@ -413,10 +410,7 @@ const deletionDialogView = (model: Model, h: HtmlBuilder<Message>): Html =>
 export const view = Submodel.defineView<Model, Message, Readonly<{ list: PasskeyList }>>(
   (model, { list }, h) =>
     PasskeyList.match(list, {
-      Hidden: () =>
-        confirmationFolds.isVisible(model)
-          ? passkeyRowView([deletionDialogView(model, h)], [], h)
-          : null,
+      Loading: () => null,
       Failed: () =>
         passkeyRowView([alertTextView(LIST_UNAVAILABLE, h), deletionDialogView(model, h)], [], h),
       Shown: ({ passkeys, registrable }) => {

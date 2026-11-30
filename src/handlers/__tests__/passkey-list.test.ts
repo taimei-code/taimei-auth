@@ -61,7 +61,6 @@ describe("パスキーの一覧の API の応答", () => {
           provider_name: null,
         },
       ],
-      can_register: true,
     });
   });
 

@@ -51,7 +51,7 @@ const clientWith = (mfaEnabled: boolean) => ({
       Effect.succeed({ current_company_id: COMPANY.company_id, memberships: [COMPANY] }),
   },
   passkey: {
-    list: () => Effect.succeed({ passkeys: [], can_register: false }),
+    list: () => Effect.succeed({ passkeys: [] }),
   },
   mfa: {
     status: () =>

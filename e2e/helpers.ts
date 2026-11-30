@@ -50,13 +50,6 @@ export const addVirtualAuthenticator = async (
   };
 };
 
-export const passkeySignInEntryShown = async (request: APIRequestContext) =>
-  (
-    (await (await request.get("/api/passkey/sign-in/availability")).json()) as {
-      available: boolean;
-    }
-  ).available;
-
 export const featureFlags = (request: APIRequestContext) => {
   const send = async (data: { flag: string; state: string; companyIds?: readonly string[] }) => {
     const response = await request.post(`${TESTING_PATH}/feature-flags`, { data });
@@ -82,6 +75,28 @@ export const passkeyItems = (page: Page) => passkeyRow(page).getByRole("listitem
 
 export const registerPasskeyButton = (page: Page) =>
   passkeyRow(page).getByRole("button", { name: "登録する" });
+
+export const passkeySignInButton = (page: Page) =>
+  page.getByRole("button", { name: "パスキーでログイン" });
+
+export const ACCOUNT_SESSIONS_URL = `${BASE_URL}/account/sessions`;
+
+export const accountsSignInUrl = (path: "/auth/" | "/auth/signup" = "/auth/") => {
+  const url = new URL(path, BASE_URL);
+  url.searchParams.set("service_name", "accounts");
+  url.searchParams.set("redirect_url", ACCOUNT_SESSIONS_URL);
+  return url.toString();
+};
+
+export const removeWebAuthn = () => {
+  Reflect.deleteProperty(window, "PublicKeyCredential");
+};
+
+export const openSecurity = async (page: Page) => {
+  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  await page.goto("/account/security");
+  await expect(passkeyRow(page)).toBeVisible();
+};
 
 export const companySwitcher = (page: Page) =>
   page.getByRole("combobox", { name: "事業所を切り替え" });
@@ -197,14 +212,10 @@ export type ListedPasskey = {
   provider_name: string | null;
 };
 
-export const openSecurityListing = async (
-  page: Page,
-  passkeys: ReadonlyArray<ListedPasskey>,
-  { canRegister = true }: { canRegister?: boolean } = {},
-) => {
+export const openSecurityListing = async (page: Page, passkeys: ReadonlyArray<ListedPasskey>) => {
   const listed = { passkeys };
   await routeEndpoint(page, "passkey.list", (route) =>
-    route.fulfill({ json: { passkeys: listed.passkeys, can_register: canRegister } }),
+    route.fulfill({ json: { passkeys: listed.passkeys } }),
   );
   await signInWithMagicLink(page, PASSKEY_EMAIL);
   await page.goto("/account/security");
