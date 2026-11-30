@@ -873,6 +873,14 @@ const ROWS: readonly Row[] = [
       "パスキーのログインの API を呼び、ログインの結果を決めるのは passkey/passkey-sign-in.ts だけ (失敗は理由を区別しない 1 種類にする。画面は返った PasskeySignIn を match する)",
   },
   {
+    name: "released-features-only-in-shared",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/released-features.ts"],
+    matchers: [{ kind: "member", paths: [".releasedFeatures.get"] }],
+    message:
+      "公開中の機能の API を呼ぶのは shared/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
+  },
+  {
     name: "leave-spa-only-in-leave-spa",
     within: ["web/src/**"],
     allowedIn: ["web/src/shared/leave-spa.ts"],
@@ -1501,6 +1509,7 @@ const ROWS: readonly Row[] = [
         "effect(Reauthenticated)",
         "effectContext(getRuntime().contextEffect)",
       ],
+      "src/feature-flags.ts": ["effect(FeatureGate)", "effect(CompanyFeatureGate)"],
       "src/handlers/attempt-budget-http-api.ts": [
         "effect(ChallengeVerifyBudget)",
         "effect(ChallengeStateBudget)",
@@ -1848,20 +1857,49 @@ const ROWS: readonly Row[] = [
     allowedIn: ["src/feature-flags.ts", "src/runtime.ts", "src/boot.ts", "src/worker.ts"],
     matchers: [{ kind: "identifier", names: ["FeatureFlags"] }],
     message:
-      "フィーチャーフラグは src/feature-flags.ts の enabled(flag, actor) で評価する。port を直接呼ぶと、現在の事業所以外の値や、FeatureFlagRegistry に登録していない flag の名前を渡せてしまう。flag の名前は使う機能の file で FeatureFlagRegistry に登録する (ADR-0030)",
+      "フィーチャーフラグの port で評価するのは src/feature-flags.ts だけ。endpoint は contract の宣言で gate(flag) を付けて守り、画面には公開中の機能の応答で渡す。port を直接呼ぶと、機能の中に判断と wire が散り、flag を取り除く時に型が消す箇所を示さない (ADR-0030)",
   },
   {
-    name: "no-flag-decision-in-handlers-rpc-web",
-    within: ["src/handlers/**", "src/rpc/**", "web/src/**", "packages/auth-client/src/**"],
+    name: "feature-gate-only-through-gate",
+    within: ["src/**"],
+    allowedIn: ["src/feature-flag-contract.ts", "src/feature-flags.ts"],
+    matchers: [{ kind: "identifier", names: ["FeatureGate", "CompanyFeatureGate", "GatedBy"] }],
+    message:
+      "endpoint を flag で守るのは src/feature-flag-contract.ts の gate(flag) だけ。middleware と、守る flag の名前の annotation を別々に付けると、片方だけの endpoint が要求の時に落ちる (ADR-0030)",
+  },
+  {
+    name: "no-flag-evaluation-outside-mechanism",
+    within: ["src/**", "web/src/**", "packages/auth-client/src/**"],
+    allowedIn: [
+      "src/feature-flags.ts",
+      "src/feature-flag-contract.ts",
+      "src/handlers/feature-flag-http-api.ts",
+      "src/runtime.ts",
+      "src/boot.ts",
+      "src/worker.ts",
+    ],
     matchers: [
       {
         kind: "importTarget",
-        target: /^src\/(feature-flags|[^/]+\/availability)(\.ts)?$/,
+        target: /^src\/(feature-flags|feature-flag-registry)(\.ts)?$/,
         includesTypeImports: true,
       },
     ],
     message:
-      "handler、RPC、画面はフィーチャーフラグを参照しない。handler は use-case が返す判断を写すだけにし、RPC と auth-client には評価の結果を渡さない。画面は server が返す判断に従う (ADR-0030)",
+      "機能の code、handler、RPC、画面はフィーチャーフラグを評価しない。endpoint は contract の宣言で gate(flag) を付けて守り、画面は公開中の機能の応答に従う。評価して応答にするのは src/handlers/feature-flag-http-api.ts だけ (ADR-0030)",
+  },
+  {
+    name: "no-flag-contract-in-consumer-paths",
+    within: ["src/rpc/**", "packages/auth-client/src/**"],
+    matchers: [
+      {
+        kind: "importTarget",
+        target: /^src\/feature-flag-contract(\.ts)?$/,
+        includesTypeImports: true,
+      },
+    ],
+    message:
+      "RPC と auth-client は consumer に届くので、フィーチャーフラグの宣言も公開中の機能も扱わない (ADR-0030 の Decision 2)",
   },
   {
     name: "listed-import-only-in-management",
@@ -2319,7 +2357,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["e2e/helpers.ts"],
     matchers: [{ kind: "literal", pattern: /\/feature-flags/ }],
     message:
-      "フィーチャーフラグは helpers.ts の featureFlags(request) の on・off・onlyFor で切り替える (試験 API の body の形を spec ごとに書かない)",
+      "フィーチャーフラグは helpers.ts の test の fixture featureFlags の on・off・onlyFor で切り替える (試験 API の body の形を spec ごとに書かず、fixture が test の後に既定へ戻す)",
   },
   {
     name: "login-links-only-in-helpers",
@@ -2700,6 +2738,7 @@ const ROWS: readonly Row[] = [
   {
     name: "no-effect-subpath-in-server-tests",
     within: SERVER_RUNTIME_DIRS.map((dir) => `${dir}/**/__tests__/**`),
+    allowedIn: ["src/__tests__/feature-gate.test.ts"],
     includesTestFiles: true,
     matchers: [importOrTypeImport(/^effect\//)],
     message: EFFECT_FROM_ROOT_MESSAGE,

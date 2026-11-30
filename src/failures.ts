@@ -35,3 +35,9 @@ export class ServiceKeyMisconfigured extends failure<ServiceKeyMisconfigured>()(
   {},
   503,
 ) {}
+
+export class FeatureUnavailable extends failure<FeatureUnavailable>()(
+  "FeatureUnavailable",
+  {},
+  403,
+) {}

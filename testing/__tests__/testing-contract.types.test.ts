@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import type * as Sdk from "@taimei-code/auth-client/testing";
 import type { Effect, Schema } from "effect";
-import type { FeatureFlag } from "../../src/feature-flags";
+import type { TEST_FLAG_REGISTRY } from "../../src/__tests__/test-feature-flag-registry";
 import type { createSignedInUser } from "../create-signed-in-user";
 import type { setCurrentCompany } from "../set-current-company";
 import type {
-  FeatureFlagSwitchRequest,
+  featureFlagSwitchRequestOf,
   SetCurrentCompanyRequest,
   SignedInUserRequest,
 } from "../testing-contract";
@@ -41,8 +41,10 @@ test("server が decode する request の型と返す response の型は、SDK 
 });
 
 const switchableFlagsAreRegisteredFlags: Same<
-  Schema.Schema.Type<typeof FeatureFlagSwitchRequest>["flag"],
-  FeatureFlag
+  Schema.Schema.Type<
+    ReturnType<typeof featureFlagSwitchRequestOf<typeof TEST_FLAG_REGISTRY>>
+  >["flag"],
+  keyof typeof TEST_FLAG_REGISTRY
 > = true;
 
 test("試験 API の切り替えが受けるフラグの名前の型は、登録したフラグの型と同じ (typecheck で検査する)", () => {

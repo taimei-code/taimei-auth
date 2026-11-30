@@ -7,6 +7,11 @@ import { UrlRequest } from "foldkit/navigation";
 import { defineTaggedUnion } from "foldkit/schema";
 import { modifyFields } from "foldkit/struct";
 import { Url } from "foldkit/url";
+
+import {
+  NOTHING_RELEASED,
+  ReleasedFeatures as ReleasedFeaturesSchema,
+} from "@core/feature-flag-contract";
 import {
   Building2,
   type IconNode,
@@ -30,6 +35,7 @@ import * as CompanySettings from "../../company/pages/CompanySettings";
 import * as Members from "../../membership/pages/Members";
 import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
 import { leaveSpaToCompanySignup } from "../../shared/leave-spa";
+import * as ReleasedFeatures from "../../shared/released-features";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission } from "../../shared/submission";
@@ -84,6 +90,7 @@ export const Model = Schema.Struct({
   entry: Entry,
   signOut: Submission,
   toast: NoticeToast.Model,
+  releasedFeatures: ReleasedFeaturesSchema,
 });
 export type Model = typeof Model.Type;
 
@@ -95,6 +102,7 @@ export const Message = defineMessageUnion({
   ChangedUrl: { url: Url },
   SucceededLoadCompanyState: { state: CurrentCompany.CompanyMemberships },
   FailedLoadCompanyState: { failure: LoadCompanyStateFailure },
+  GotReleasedFeaturesMessage: { message: ReleasedFeatures.Message },
   ClickedSignOut: {},
   SucceededSignOut: {},
   FailedSignOut: {},
@@ -129,6 +137,11 @@ export const LoadCompanyState = Command.define("LoadCompanyState", {
     }),
   ),
 });
+
+const loadReleasedFeatures = () =>
+  Command.mapMessage(ReleasedFeatures.LoadReleasedFeatures(), (message) =>
+    Message.GotReleasedFeaturesMessage({ message }),
+  );
 
 export const LeaveToCompanySignup = Command.define("LeaveToCompanySignup", {
   messages: [Message.CompletedLeaveToCompanySignup],
@@ -295,8 +308,9 @@ export const init = (url: Url): UpdateReturn => ({
     entry: Entry.Checking({ route: urlToAccountRoute(url) }),
     signOut: Submission.Idle(),
     toast: NoticeToast.init({ id: TOAST_ID }),
+    releasedFeatures: NOTHING_RELEASED,
   },
-  commands: [LoadCompanyState()],
+  commands: [loadReleasedFeatures(), LoadCompanyState()],
 });
 
 const becomeReady = (model: Model, state: CurrentCompany.CompanyMemberships): UpdateReturn =>
@@ -370,6 +384,11 @@ const reenterCompanyPage: Step = (model) =>
         : { model },
   });
 
+const reloadReleasedFeatures: Step = (model) => ({
+  model,
+  commands: [loadReleasedFeatures()],
+});
+
 const currentCompanyChild = {
   read: (model: Model) => Option.map(readyOf(model), ({ currentCompany }) => currentCompany),
   write: (model: Model, nextCurrentCompany: CurrentCompany.Model): Model =>
@@ -386,7 +405,7 @@ const currentCompanyChild = {
     RequiredSignIn: () => leaveToSignIn,
     RefreshedCompanyState: ({ maybeDoneText }) => notifyDone(maybeDoneText),
     ChangedCurrentMembership: ({ maybeDoneText }) =>
-      Update.combine([notifyDone(maybeDoneText), reenterCompanyPage]),
+      Update.combine([notifyDone(maybeDoneText), reenterCompanyPage, reloadReleasedFeatures]),
   }),
 };
 
@@ -501,6 +520,9 @@ const foldConnections = Update.foldChild({
 const updateByMessage = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     GotDocumentNavigationMessage: () => ({ model }),
+    GotReleasedFeaturesMessage: ({ message: { releasedFeatures } }) => ({
+      model: modifyFields(model, { releasedFeatures: () => releasedFeatures }),
+    }),
     ClickedLink: ({ request }) => ({
       model,
       commands: [

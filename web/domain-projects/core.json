@@ -9,6 +9,8 @@
     "../../src/company/org-code.ts",
     "../../src/failure.ts",
     "../../src/failures.ts",
+    "../../src/feature-flag-contract.ts",
+    "../../src/feature-flag-registry.ts",
     "../../src/invitation/accept-path.ts",
     "../../src/invitation/errors.ts",
     "../../src/invitation/invitation-contract.ts",

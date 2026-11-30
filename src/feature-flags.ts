@@ -1,17 +1,15 @@
-import { Context, Effect, Layer } from "effect";
-import type { Actor } from "./account/actor-contract";
+import { Context, Effect, Layer, Record } from "effect";
+import { type Actor, CurrentActor } from "./account/actor-contract";
+import {
+  CompanyFeatureGate,
+  FeatureGate,
+  type FlagOf,
+  type FlagRegistry,
+  GatedBy,
+} from "./feature-flag-contract";
+import { FeatureUnavailable } from "./failures";
 
 export const FEATURE_FLAGS_BINDING = "FLAGS";
-
-export type FlagAudience = "everyone" | "companies";
-
-export interface FeatureFlagRegistry {}
-
-export type FeatureFlag = Extract<keyof FeatureFlagRegistry, string>;
-
-export type FlagsEvaluatedFor<Audience extends FlagAudience> = {
-  [F in FeatureFlag]: FeatureFlagRegistry[F] extends Audience ? F : never;
-}[FeatureFlag];
 
 export type FlagActor = Pick<Actor, "lastUsedCompanyId">;
 
@@ -26,15 +24,6 @@ export class FeatureFlags extends Context.Service<
   FeatureFlags,
   { readonly isOn: (flag: string, context: FlagContext) => Effect.Effect<boolean> }
 >()("taimei/FeatureFlags") {}
-
-export const enabled: {
-  (flag: FlagsEvaluatedFor<"everyone">): Effect.Effect<boolean, never, FeatureFlags>;
-  (
-    flag: FlagsEvaluatedFor<"companies">,
-    actor: FlagActor,
-  ): Effect.Effect<boolean, never, FeatureFlags>;
-} = (flag: FeatureFlag, actor?: FlagActor) =>
-  FeatureFlags.use((flags) => flags.isOn(flag, flagContextOf(actor)));
 
 export type FeatureFlagsEnv = { readonly [FEATURE_FLAGS_BINDING]: Flagship };
 
@@ -75,3 +64,66 @@ export const flagshipFeatureFlags = (env: {
 
 export const featureFlagsAllOff = (): Layer.Layer<FeatureFlags> =>
   Layer.succeed(FeatureFlags, { isOn: () => Effect.succeed(false) });
+
+const contextFor = (
+  registry: FlagRegistry,
+  flag: string,
+  actor: FlagActor | undefined,
+): FlagContext => (registry[flag] === "companies" ? flagContextOf(actor) : {});
+
+export const releasedFeatures = <R extends FlagRegistry>(
+  registry: R,
+  actor: FlagActor | undefined,
+) =>
+  FeatureFlags.use((flags) =>
+    Effect.all(
+      Record.map(registry, (_, flag) => flags.isOn(flag, contextFor(registry, flag, actor))),
+      { concurrency: "unbounded" },
+    ),
+  ) as Effect.Effect<Record<FlagOf<R>, boolean>, never, FeatureFlags>;
+
+type GatedEndpoint = {
+  readonly endpoint: {
+    readonly identifier: string;
+    readonly annotations: Context.Context<never>;
+  };
+  readonly group: { readonly identifier: string };
+};
+
+const gatedBy = (isOn: (flag: string) => Effect.Effect<boolean>) =>
+  Effect.fnUntraced(function* <A, E, R>(
+    httpEffect: Effect.Effect<A, E, R>,
+    { endpoint, group }: GatedEndpoint,
+  ) {
+    const flag = Context.getOrUndefined(endpoint.annotations, GatedBy);
+    if (flag === undefined) {
+      return yield* Effect.die(
+        new Error(`flag の無い gate: ${group.identifier}.${endpoint.identifier}`),
+      );
+    }
+    if (!(yield* isOn(flag))) return yield* new FeatureUnavailable();
+    return yield* httpEffect;
+  });
+
+export const featureGateLayer: Layer.Layer<FeatureGate | CompanyFeatureGate, never, FeatureFlags> =
+  Layer.mergeAll(
+    Layer.effect(
+      FeatureGate,
+      FeatureFlags.use((flags) =>
+        Effect.succeed(FeatureGate.of(gatedBy((flag) => flags.isOn(flag, {})))),
+      ),
+    ),
+    Layer.effect(
+      CompanyFeatureGate,
+      FeatureFlags.use((flags) =>
+        Effect.succeed(
+          CompanyFeatureGate.of((httpEffect, options) =>
+            Effect.gen(function* () {
+              const context = flagContextOf(yield* CurrentActor);
+              return yield* gatedBy((flag) => flags.isOn(flag, context))(httpEffect, options);
+            }),
+          ),
+        ),
+      ),
+    ),
+  );

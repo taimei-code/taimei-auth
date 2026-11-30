@@ -171,8 +171,9 @@
   5. `docker compose restart auth-service` の後に、2 の画面を開き直す
   6. `package.json` の末尾に空行を 1 つ足して保存し、watch が image を作り直して `docker compose ps auth-service` の CREATED が新しくなった後に、2 の画面を開き直す。足した空行を消して保存し直し、watch がもう一度 image を作り直し終えるのを待つ
   7. `docker compose down` の後に `docker compose up --build --watch` で起動し直し、2 の画面を開き直す
-  8. 後片付け: 2 の画面で `qa-example` を「Delete」で消す
-- **期待結果**: 1 の開発者ホームに「フィーチャーフラグ」の link が出る。2 で link を押すと Local Explorer の Flagship の画面が開き、URL は手順 2 の URL と同じである。2 の後の画面に `qa-example` が出る。4〜7 の画面で `qa-example` は Disabled のまま残る。flag を読む機能が無い間は、worker が手元の置き場の flag で評価することはこの手順では見ない。次に flag を足す PR が、その flag で画面が変わることを見る手順をここに戻す
+  8. `http://auth.taimei-code.localhost:3100/testing/v1/feature-flags/qa-example` を開く。2 の画面で `qa-example` の「Row actions」で「Enable」を押し、同じ URL を開き直す
+  9. 後片付け: 2 の画面で `qa-example` を「Delete」で消し、8 の URL を開き直す
+- **期待結果**: 1 の開発者ホームに「フィーチャーフラグ」の link が出る。2 で link を押すと Local Explorer の Flagship の画面が開き、URL は手順 2 の URL と同じである。2 の後の画面に `qa-example` が出る。4〜7 の画面で `qa-example` は Disabled のまま残る。8 の診断の応答は Disabled の時に `{"on":false}`、Enable の後に `{"on":true}` になる。9 で消した後は `{"on":false}` になる (flag が無い時も未公開。ADR-0030 の Decision 3)
 
 ## QA-MR-14: 実物の consumer (taimei) を開発環境につなぎ、開発環境のログインが consumer から見える
 

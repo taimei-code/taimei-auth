@@ -2,7 +2,7 @@ import { Record, Schema } from "effect";
 import { CompanyNameSchema } from "../src/company/company-contract";
 import { getTrustedOrigins } from "../src/env";
 import { RoleSchema } from "../src/membership/membership-contract";
-import { FEATURE_FLAG_CATALOG } from "./feature-flag-catalog";
+import type { FlagAudience, FlagOf, FlagRegistry } from "../src/feature-flag-contract";
 
 const TrustedReturnTo = Schema.String.check(
   Schema.makeFilter(
@@ -36,19 +36,26 @@ export const SessionAgeRequest = Schema.Struct({
   ),
 });
 
-const RegisteredFeatureFlag = Schema.Literals(Record.keys(FEATURE_FLAG_CATALOG));
-
-export const FeatureFlagSwitchRequest = Schema.Union([
-  Schema.Struct({ flag: RegisteredFeatureFlag, state: Schema.Literal("on") }),
-  Schema.Struct({ flag: RegisteredFeatureFlag, state: Schema.Literal("off") }),
-  Schema.Struct({
-    flag: RegisteredFeatureFlag,
-    state: Schema.Literal("onlyFor"),
-    companyIds: Schema.Array(Schema.String),
-  }),
-]);
+export const featureFlagSwitchRequestOf = <R extends FlagRegistry>(registry: R) => {
+  const flag = Schema.Literals(Record.keys(registry as Record<FlagOf<R>, FlagAudience>));
+  return Schema.Union([
+    Schema.Struct({ flag, state: Schema.Literal("on") }),
+    Schema.Struct({ flag, state: Schema.Literal("off") }),
+    Schema.Struct({
+      flag,
+      state: Schema.Literal("onlyFor"),
+      companyIds: Schema.Array(Schema.String),
+    }),
+  ]);
+};
 
 export const SetCurrentCompanyRequest = Schema.Struct({
   userId: Schema.String,
   companyId: Schema.String,
 });
+
+export const FeatureFlagEvaluationQuery = Schema.Struct({
+  companyId: Schema.optional(Schema.String),
+});
+
+export const FeatureFlagResetRequest = Schema.Struct({});

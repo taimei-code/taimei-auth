@@ -4,15 +4,19 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Record } from "effect";
-import { FEATURE_FLAG_CATALOG } from "../feature-flag-catalog";
+import { FEATURE_FLAG_REGISTRY } from "../../src/feature-flag-registry";
+import {
+  TEST_FLAG_REGISTRY,
+  UNREGISTERED_FLAG,
+} from "../../src/__tests__/test-feature-flag-registry";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 
-const UNREGISTERED_FLAG = "pass-key";
-
 const TYPECHECK_TIMEOUT_MS = 30_000;
 
-const REGISTERED_FLAGS = Record.keys(FEATURE_FLAG_CATALOG);
+const REGISTERED_FLAGS = Record.keys(TEST_FLAG_REGISTRY);
+
+const PRODUCTION_FLAGS: readonly string[] = Record.keys(FEATURE_FLAG_REGISTRY);
 
 const switches = (receiver: string, flag: string) => {
   const name = JSON.stringify(flag);
@@ -30,10 +34,14 @@ const fakeSwitches = (flag: string) => [
 
 const helperSwitches = (flag: string) => switches("helper", flag);
 
+const gates = (flag: string) => [`gate(${JSON.stringify(flag)});`];
+
 const PROBED_CALLS = [
   ...fakeSwitches(UNREGISTERED_FLAG),
   ...helperSwitches(UNREGISTERED_FLAG),
-  ...REGISTERED_FLAGS.flatMap((flag) => [...fakeSwitches(flag), ...helperSwitches(flag)]),
+  ...gates(UNREGISTERED_FLAG),
+  ...REGISTERED_FLAGS.flatMap((flag) => [...fakeSwitches(flag), ...gates(flag)]),
+  ...PRODUCTION_FLAGS.flatMap(helperSwitches),
 ];
 
 const probeDirectories: string[] = [];
@@ -47,13 +55,14 @@ const typecheckProbedCalls = () => {
   probeDirectories.push(probeDirectory);
   symlinkSync(join(REPO_ROOT, "node_modules"), join(probeDirectory, "node_modules"));
   const header = [
-    `import type { APIRequestContext } from "@playwright/test";`,
-    `import { featureFlags } from ${JSON.stringify(join(REPO_ROOT, "e2e/helpers"))};`,
-    `import { fakeFlagship } from ${JSON.stringify(join(REPO_ROOT, "testing/feature-flags"))};`,
-    `declare const request: APIRequestContext;`,
+    `import type { FeatureFlagSwitches } from ${JSON.stringify(join(REPO_ROOT, "e2e/helpers"))};`,
+    `import { featureGatesOf } from ${JSON.stringify(join(REPO_ROOT, "src/feature-flag-contract"))};`,
+    `import { TEST_FLAG_REGISTRY } from ${JSON.stringify(join(REPO_ROOT, "src/__tests__/test-feature-flag-registry"))};`,
+    `import { fakeFlagshipWith } from ${JSON.stringify(join(REPO_ROOT, "testing/feature-flags"))};`,
+    `declare const helper: FeatureFlagSwitches;`,
+    `const gate = featureGatesOf(TEST_FLAG_REGISTRY);`,
     `export const switchEveryFlag = () => {`,
-    `  const fake = fakeFlagship();`,
-    `  const helper = featureFlags(request);`,
+    `  const fake = fakeFlagshipWith(TEST_FLAG_REGISTRY);`,
   ];
   writeFileSync(
     join(probeDirectory, "fixture.ts"),
@@ -98,24 +107,33 @@ const errorCodesByCall = (calls: readonly string[]) => {
   return calls.map((call) => [call, codesByCall.get(call)]);
 };
 
-describe("テストでフィーチャーフラグを切り替える関数は、一覧に登録した名前だけを受ける", () => {
+describe("フィーチャーフラグの名前を受ける関数は、registry に登録した名前だけを受ける", () => {
   test("偽物の全体 on、全体 off、事業所だけ on、flag を無くす関数に、登録していない名前を渡すと、呼び出しごとに型検査で落ちる", () => {
     const calls = fakeSwitches(UNREGISTERED_FLAG);
 
     expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, ["TS2345"]]));
   }, 60_000);
 
-  test("E2E の helper の全体 on、全体 off、事業所だけ on に、登録していない名前を渡すと、呼び出しごとに型検査で落ちる", () => {
+  test("E2E の fixture の全体 on、全体 off、事業所だけ on に、本番の registry に無い名前を渡すと、呼び出しごとに型検査で落ちる", () => {
     const calls = helperSwitches(UNREGISTERED_FLAG);
 
     expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, ["TS2345"]]));
   }, 60_000);
 
-  test("一覧にあるどの名前も、偽物の切り替えの関数と E2E の helper に渡すと、型検査を通る", () => {
-    const calls = REGISTERED_FLAGS.flatMap((flag) => [
-      ...fakeSwitches(flag),
-      ...helperSwitches(flag),
-    ]);
+  test("endpoint を守る宣言に、登録していない名前を渡すと型検査で落ちる", () => {
+    const calls = gates(UNREGISTERED_FLAG);
+
+    expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, ["TS2769"]]));
+  }, 60_000);
+
+  test("registry にあるどの名前も、偽物の切り替えの関数と endpoint を守る宣言に渡すと、型検査を通る", () => {
+    const calls = REGISTERED_FLAGS.flatMap((flag) => [...fakeSwitches(flag), ...gates(flag)]);
+
+    expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, []]));
+  }, 60_000);
+
+  test("本番の registry にあるどの名前も、E2E の fixture の切り替えに渡すと型検査を通る", () => {
+    const calls = PRODUCTION_FLAGS.flatMap(helperSwitches);
 
     expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, []]));
   }, 60_000);
