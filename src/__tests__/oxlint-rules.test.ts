@@ -2518,6 +2518,27 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "試験の module は所属を直接書かない: testing で招待の受諾を通さずに所属を足すと lint が止める",
+    path: "testing/Probe653.ts",
+    source:
+      'export const r = applyJoin(t, { id: "m", userId: "u", companyId: "c", role: "OWNER" });',
+    expectedRules: ["taimei(membership-only-through-use-cases-in-testing)"],
+  },
+  {
+    name: "試験の module は所属を直接書かない: testing で repository の insertMembership を呼ぶと lint が止める",
+    path: "testing/create-signed-in-user.ts",
+    source:
+      'export const r = memberships.insertMembership({ id: "m", userId: "u", companyId: "c", role: "ADMIN" });',
+    expectedRules: ["taimei(membership-only-through-use-cases-in-testing)"],
+  },
+  {
+    name: "試験の module は所属を直接書かない: src の use-case では lint が止めない",
+    path: "src/invitation/Probe654.ts",
+    source:
+      'export const r = applyJoin(t, { id: "m", userId: "u", companyId: "c", role: "OWNER" });',
+    expectedRules: [],
+  },
+  {
     name: "directive 以外のコメント: src/membership に書くと lint が止める",
     path: "src/membership/Probe114.ts",
     source: "export const a = 1; // trailing",

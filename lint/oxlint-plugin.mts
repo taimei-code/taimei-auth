@@ -2137,13 +2137,23 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "identifier",
-        names: ["applyJoin", "applyRemoval", "applyCompanyRemoval", "switchCurrentCompany"],
+        names: ["applyRemoval", "applyCompanyRemoval", "switchCurrentCompany"],
         callOnly: true,
       },
       { kind: "member", paths: [".updateUserLastUsedCompany"], callOnly: true },
     ],
     message:
       "試験の module で現在の事業所を書き換えるのは、試験の利用者を作る use-case と現在の事業所を切り替える use-case だけ (ADR-0020)",
+  },
+  {
+    name: "membership-only-through-use-cases-in-testing",
+    within: ["testing/**"],
+    matchers: [
+      { kind: "identifier", names: ["applyJoin"], callOnly: true },
+      { kind: "member", paths: [".insertMembership"], callOnly: true },
+    ],
+    message:
+      "試験の module は所属を直接書かない。所属は事業所の作成か、その事業所の OWNER の招待と受諾の use-case で作る (既存の事業所に入れる時も別の OWNER を足さず、不変条件の検査を通すため。ADR-0020 の Decision 4)",
   },
   {
     name: "db-import-only-in-db",
