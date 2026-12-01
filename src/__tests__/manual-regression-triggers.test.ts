@@ -8,8 +8,9 @@ const MANUAL_REGRESSION = "docs/qa/manual-regression.md";
 const TRIGGER_PATHS_LINE = /^- \*\*契機の path\*\*: (.+)$/m;
 const NON_PRODUCTION_PATHS = [
   ...NON_PRODUCTION_DIRS,
-  "packages/auth-client/testing",
-  "packages/auth-client/src/testing.ts",
+  "packages/auth-client-non-production/src",
+  "packages/auth-client-non-production/*.yml",
+  "packages/auth-client-non-production/*.env",
 ];
 
 type Case = { readonly id: string; readonly globs: readonly string[]; readonly body: string };

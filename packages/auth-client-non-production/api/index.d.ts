@@ -1,8 +1,11 @@
-import type { Role } from "./types.js";
-import { type ReturnToServiceOptions } from "./url-builder.js";
+import type { Role } from "@taimei-code/auth-client";
 export declare const TESTING_PATH = "/testing/v1";
 export declare const DEV_HOME_PATH = "/dev-home";
-export type BuildDevHomeUrlOptions = ReturnToServiceOptions;
+export type BuildDevHomeUrlOptions = {
+    authBaseUrl: string;
+    service: string;
+    returnTo: string;
+};
 export declare const buildDevHomeUrl: (opts: BuildDevHomeUrlOptions) => string;
 export type SignedInUserRequest = {
     name?: string;
@@ -33,4 +36,4 @@ export declare const createTestingClient: (authBaseUrl: string) => {
         ok: true;
     }>;
 };
-//# sourceMappingURL=testing.d.ts.map
+//# sourceMappingURL=index.d.ts.map

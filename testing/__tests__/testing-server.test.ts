@@ -6,7 +6,7 @@ import {
   DEV_HOME_PATH,
   type SignedInUser,
   TESTING_PATH,
-} from "@taimei-code/auth-client/testing";
+} from "@taimei-code/auth-client-non-production";
 import { deleteCompaniesByNames, deleteUsersByIds } from "../../db/testing/cleanup";
 import { DEV_ACCOUNTS } from "../../db/testing/dev-accounts";
 import { readUserIdsByEmails } from "../../db/testing/read";

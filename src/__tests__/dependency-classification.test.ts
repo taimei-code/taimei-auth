@@ -45,8 +45,6 @@ const ALLOWED_DEV_DEPENDENCIES: Record<string, string> = {
   "@types/qrcode": "type-only: 型定義のみ (runtime 実体なし)",
   "@better-auth/utils":
     "test-only-runtime: src/mfa/__tests__/helpers.ts と e2e から runtime import するが ship される server コードからは import しない",
-  "@taimei-code/auth-client-non-production":
-    "test-only-runtime: 本番以外の package の配布物を src/__tests__ が import して確かめる。ship される server コードからは import しない",
   "@playwright/test":
     "test-only-runtime: e2e runner。ship される server コードからは import しない",
 };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TESTING_PATH } from "@taimei-code/auth-client/testing";
+import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import { requireAuthHostOrigin } from "../auth-host-origin";
 import { fakeFlagship } from "../feature-flags";
 import { nonProductionRoutes } from "../non-production-routes";

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 image="${1:?usage: testing-image-smoke.sh <image> [compose template]}"
-template=$(realpath "${2:-packages/auth-client/testing/compose.template.yml}")
+template=$(realpath "${2:-packages/auth-client-non-production/compose.template.yml}")
 development_overlay="$(dirname "$template")/compose.development.yml"
 port=3100
 relay_port=3198
@@ -120,9 +120,9 @@ expect_rpc_status() {
     -H 'Content-Type: application/json' -H "X-Service-Key: $2" -d '{"email":"nobody@example.com"}')
   [ "$status" = "$3" ] || { echo "$4 の service key を送った RPC が $3 でなく $status を返す" >&2; exit 1; }
 }
-expect_rpc_status "$TAIMEI_AUTH_URL" "$service_key" 200 "SDK の file"
+expect_rpc_status "$TAIMEI_AUTH_URL" "$service_key" 200 "本番以外の package の file"
 expect_rpc_status "$TAIMEI_AUTH_URL" "$TAIMEI_AUTH_SERVICE_KEY" 401 TAIMEI_AUTH_SERVICE_KEY
-echo "ok: SDK の file の service key の RPC は 200、TAIMEI_AUTH_SERVICE_KEY の値の RPC は 401"
+echo "ok: 本番以外の package の file の service key の RPC は 200、TAIMEI_AUTH_SERVICE_KEY の値の RPC は 401"
 
 wait_until 60 relay_is_healthy || fail_relay "宛先が起動しても、中継が healthy にならない"
 [ "$(relay_state StartedAt)" = "$relay_started_at" ] || fail_relay "中継の container が起動し直された"
@@ -143,7 +143,7 @@ echo "ok: 宛先が後から起動すると、中継は起動し直さずに hea
 # shellcheck disable=SC2016
 compose exec -T -e TAIMEI_AUTH_URL="http://localhost:$port" taimei-auth bun -e '
 import { buildSessionCookieHeader, extractSessionTokenFromCookieHeader } from "@taimei-code/auth-client/cookie";
-import { createTestingClient, DEV_HOME_PATH } from "@taimei-code/auth-client/testing";
+import { createTestingClient, DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
 const authUrl = process.env.TAIMEI_AUTH_URL;
 const user = await createTestingClient(authUrl).createSignedInUser({
   companies: [{ role: "OWNER" }],

@@ -1,4 +1,4 @@
-import { TESTING_PATH } from "@taimei-code/auth-client/testing";
+import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect } from "effect";
 import { Hono } from "hono";
 import { runRoute } from "../src/handlers/run-route";

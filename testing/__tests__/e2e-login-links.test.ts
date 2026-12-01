@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { TESTING_PATH } from "@taimei-code/auth-client/testing";
+import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect } from "effect";
 import { buildApp } from "../../src/app";
 import { getTrustedOrigins } from "../../src/env";

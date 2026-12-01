@@ -1,4 +1,4 @@
-import { createTestingClient, DEV_HOME_PATH } from "@taimei-code/auth-client/testing";
+import { createTestingClient, DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
 import { expect, type Page, test } from "@playwright/test";
 import { routeOutsideContract } from "./contract-mock";
 import { BASE_URL } from "./helpers";

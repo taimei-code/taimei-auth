@@ -4,7 +4,6 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -13,13 +12,19 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { AUTH_SECRET_MIN_LENGTH } from "../auth-secret";
-import { REPO_ROOT, readEnvFile } from "./config-invariant-helpers";
+import {
+  indexOfStepRunning,
+  REPO_ROOT,
+  readEnvFile,
+  readWorkflow,
+} from "./config-invariant-helpers";
+import { repoFiles } from "./source-scan";
 import { TEST_AUTH_SECRET, TEST_MFA_TOTP_ENCRYPTION_KEYS } from "./test-env";
 
 const GENERATE_FRAGMENT_SCRIPT = join(REPO_ROOT, "scripts/generate-testing-fragment.sh");
-const SDK_DIR = join(REPO_ROOT, "packages/auth-client");
-const TEMPLATE_PATH = "packages/auth-client/testing/compose.template.yml";
-const FRAGMENT_PATH = "packages/auth-client/testing/compose.yml";
+const NON_PRODUCTION_DIR = join(REPO_ROOT, "packages/auth-client-non-production");
+const TEMPLATE_PATH = "packages/auth-client-non-production/compose.template.yml";
+const FRAGMENT_PATH = "packages/auth-client-non-production/compose.yml";
 const PLACEHOLDER = "__TAIMEI_AUTH_TESTING_IMAGE__";
 const IMAGE_WITH_DIGEST = `ghcr.io/taimei-code/taimei-auth-testing@sha256:${"a".repeat(64)}`;
 const EXPECTED_IMAGE_FORM = "expected ghcr.io/taimei-code/taimei-auth-testing@sha256:<digest>";
@@ -54,24 +59,21 @@ afterEach(() => {
 const packageDirWithFragment = (fragment: string | undefined) => {
   const dir = mkdtempSync(join(tmpdir(), "auth-client-package-"));
   packageDirs.push(dir);
-  copyFileSync(join(SDK_DIR, "package.json"), join(dir, "package.json"));
+  copyFileSync(join(NON_PRODUCTION_DIR, "package.json"), join(dir, "package.json"));
   if (fragment !== undefined) {
-    mkdirSync(join(dir, "testing"));
-    writeFileSync(join(dir, "testing/compose.yml"), fragment);
+    writeFileSync(join(dir, "compose.yml"), fragment);
   }
   return dir;
 };
 
-const notNodeModules = (source: string) => basename(source) !== "node_modules";
-
-const sdkPackageDir = () => {
+const nonProductionPackageDir = () => {
   const dir = mkdtempSync(join(tmpdir(), "auth-client-package-"));
   packageDirs.push(dir);
-  cpSync(SDK_DIR, dir, {
+  cpSync(NON_PRODUCTION_DIR, dir, {
     recursive: true,
     filter: (source) => basename(source) !== "node_modules",
   });
-  writeFileSync(join(dir, "testing/compose.yml"), generateFragment(IMAGE_WITH_DIGEST).stdout);
+  writeFileSync(join(dir, "compose.yml"), generateFragment(IMAGE_WITH_DIGEST).stdout);
   return dir;
 };
 
@@ -146,7 +148,7 @@ describe("digest の無い断片は publish しない", () => {
   });
 });
 
-describe("断片は git で管理せず、SDK の package に入れる", () => {
+describe("断片は git で管理せず、本番以外の package に入れる", () => {
   test("生成した断片は git の対象外で、template は git の対象", () => {
     expect(run(["git", "check-ignore", "-q", FRAGMENT_PATH]).exitCode).toBe(0);
     expect(run(["git", "check-ignore", "-q", TEMPLATE_PATH]).exitCode).toBe(1);
@@ -178,57 +180,72 @@ describe("consumer が書く設定は TAIMEI_AUTH_* だけで、DB は断片の�
   });
 });
 
-const SERVICE_KEY_FILE = "testing/service-key.env";
+const SERVICE_KEY_FILE = "service-key.env";
 
-describe("consumer と共有する service key は、SDK に同梱する 1 つの file に置く", () => {
+describe("consumer と共有する service key は、本番以外の package に同梱する 1 つの file に置く", () => {
   test("service key の file は git に無視されない", () => {
-    expect(run(["git", "check-ignore", "-q", SERVICE_KEY_FILE], SDK_DIR).exitCode).toBe(1);
+    expect(run(["git", "check-ignore", "-q", SERVICE_KEY_FILE], NON_PRODUCTION_DIR).exitCode).toBe(
+      1,
+    );
   });
 
   test("service key の file は AUTH_SERVICE_KEY=<値> の 1 行だけを持ち、値は compose の env_file と wrangler の env-file の quote と展開に触れない文字だけでできている", () => {
-    expect(readFileSync(join(SDK_DIR, SERVICE_KEY_FILE), "utf8")).toMatch(
+    expect(readFileSync(join(NON_PRODUCTION_DIR, SERVICE_KEY_FILE), "utf8")).toMatch(
       /^AUTH_SERVICE_KEY=[A-Za-z0-9._-]+\n$/,
     );
   });
 
-  test("断片は AUTH_SERVICE_KEY を変数にも environment にも持たない (consumer の変数を求めず、environment の値は env_file の SDK の file の値に勝つため)", () => {
+  test("断片は AUTH_SERVICE_KEY を変数にも environment にも持たない (consumer の変数を求めず、environment の値は env_file の本番以外の package の file の値に勝つため)", () => {
     expect(template()).not.toContain("AUTH_SERVICE_KEY");
   });
 
-  test("開発環境の compose と断片は、service key を同じ SDK の file から読む (相対の env_file は、その compose の file の dir から解決される)", () => {
+  test("開発環境の compose と断片は、service key を同じ本番以外の package の file から読む (相対の env_file は、その compose の file の dir から解決される)", () => {
     const lastEnvFile = (composePath: string, service: string) => {
       const envFile = [composeService(composePath, service).env_file ?? []].flat().at(-1) ?? "";
       return resolve(REPO_ROOT, dirname(composePath), envFile);
     };
 
-    expect(lastEnvFile(TEMPLATE_PATH, "taimei-auth")).toBe(join(SDK_DIR, SERVICE_KEY_FILE));
-    expect(lastEnvFile("docker-compose.yml", "auth-service")).toBe(join(SDK_DIR, SERVICE_KEY_FILE));
+    expect(lastEnvFile(TEMPLATE_PATH, "taimei-auth")).toBe(
+      join(NON_PRODUCTION_DIR, SERVICE_KEY_FILE),
+    );
+    expect(lastEnvFile("docker-compose.yml", "auth-service")).toBe(
+      join(NON_PRODUCTION_DIR, SERVICE_KEY_FILE),
+    );
   });
 });
 
-describe("SDK の testing/ に置いた file は、package.json の files に書き足さなくても package に入る", () => {
-  test("testing/ に file を足すと、files を変えなくても npm pack の一覧に入り、template は入らない (npm は files の ! の行を除外として扱う)", () => {
-    const dir = sdkPackageDir();
-    writeFileSync(join(dir, "testing/added-file.env"), "ADDED=1\n");
+describe("本番以外の package は、package.json の files に名前を書いた file だけを配る (手元に残った .env などを publish しない)", () => {
+  test("root に置いた files に名前の無い yml と env の file は、.env を含めて npm pack の一覧に入らず、template も入らない", () => {
+    const dir = nonProductionPackageDir();
+    for (const name of [".env", "local.env", "docker-compose.override.yml"]) {
+      writeFileSync(join(dir, name), "LOCAL=1\n");
+    }
 
     const paths = packedPaths(dir);
 
-    expect(paths).toContain("testing/added-file.env");
-    expect(paths).not.toContain(TEMPLATE_PATH.slice("packages/auth-client/".length));
+    expect(
+      paths.filter((path) =>
+        [".env", "local.env", "docker-compose.override.yml", basename(TEMPLATE_PATH)].includes(
+          path,
+        ),
+      ),
+    ).toEqual([]);
   });
 
-  test("npm pack の一覧は、今 package に入っている file をすべて含み、dist と testing/ の外に足した覚えのない file を含まない", () => {
-    const paths = packedPaths(sdkPackageDir());
-    const committedTestingFiles = readdirSync(join(SDK_DIR, "testing"))
-      .filter((name) => name !== basename(TEMPLATE_PATH))
-      .map((name) => `testing/${name}`);
+  test("npm pack の一覧は、dist と、git の対象の root の yml と env の file (template を除く) と、生成した断片と、CHANGELOG.md、README.md、package.json だけである (files に書き忘れた file は一覧に無いので落ちる)", () => {
+    const paths = packedPaths(nonProductionPackageDir());
+    const committedFiles = repoFiles(
+      "packages/auth-client-non-production/*.yml",
+      "packages/auth-client-non-production/*.env",
+    )
+      .map((file) => basename(file))
+      .filter((name) => name !== basename(TEMPLATE_PATH));
 
-    expect(paths).toEqual(
-      expect.arrayContaining(["dist/index.js", "testing/compose.yml", ...committedTestingFiles]),
+    expect(committedFiles.length).toBeGreaterThanOrEqual(3);
+    expect(paths).toContain("dist/index.js");
+    expect(paths.filter((path) => !path.startsWith("dist/")).sort()).toEqual(
+      ["CHANGELOG.md", "README.md", "compose.yml", "package.json", ...committedFiles].sort(),
     );
-    expect(
-      paths.filter((path) => !path.startsWith("dist/") && !path.startsWith("testing/")).sort(),
-    ).toEqual(["CHANGELOG.md", "README.md", "package.json"]);
   });
 });
 
@@ -342,8 +359,8 @@ describe("断片は repo の試験の値を使う", () => {
   });
 });
 
-const DEVELOPMENT_OVERLAY_FILE = "testing/compose.development.yml";
-const DEVELOPMENT_OVERLAY_PATH = `packages/auth-client/${DEVELOPMENT_OVERLAY_FILE}`;
+const DEVELOPMENT_OVERLAY_FILE = "compose.development.yml";
+const DEVELOPMENT_OVERLAY_PATH = `packages/auth-client-non-production/${DEVELOPMENT_OVERLAY_FILE}`;
 
 type ComposeNetworks = string[] | Record<string, unknown>;
 type DevelopmentOverlay = {
@@ -361,9 +378,11 @@ const developmentOverlay = () => Bun.YAML.parse(developmentOverlayText()) as Dev
 const networkKeys = (networks: ComposeNetworks | undefined) =>
   Array.isArray(networks) ? networks : Object.keys(networks ?? {});
 
-describe("consumer は SDK の上書きの file を 2 つ目の -f で足し、taimei-auth を開発環境への中継に差し替える", () => {
+describe("consumer は本番以外の package の上書きの file を 2 つ目の -f で足し、taimei-auth を開発環境への中継に差し替える", () => {
   test("上書きの file は git の対象である", () => {
-    expect(run(["git", "check-ignore", "-q", DEVELOPMENT_OVERLAY_FILE], SDK_DIR).exitCode).toBe(1);
+    expect(
+      run(["git", "check-ignore", "-q", DEVELOPMENT_OVERLAY_FILE], NON_PRODUCTION_DIR).exitCode,
+    ).toBe(1);
   });
 
   test("上書きの file は、consumer の compose が足した ports と depends_on を !reset で消し、command を !override で置き換える (tag の無い値は consumer の値と merge され、残る)", () => {
@@ -419,17 +438,17 @@ describe("consumer は SDK の上書きの file を 2 つ目の -f で足し、t
   });
 });
 
-const DEVELOPMENT_ENVIRONMENT_FILE = "testing/development-environment.env";
+const DEVELOPMENT_ENVIRONMENT_FILE = "development-environment.env";
 
-describe("開発環境の固定の値は SDK の 1 つの file に置き、開発環境の compose と consumer の app が同じ file から読む", () => {
+describe("開発環境の固定の値は本番以外の package の 1 つの file に置き、開発環境の compose と consumer の app が同じ file から読む", () => {
   test("固定の値の file は git の対象である (consumer は node_modules の中の file を読む)", () => {
-    expect(run(["git", "check-ignore", "-q", DEVELOPMENT_ENVIRONMENT_FILE], SDK_DIR).exitCode).toBe(
-      1,
-    );
+    expect(
+      run(["git", "check-ignore", "-q", DEVELOPMENT_ENVIRONMENT_FILE], NON_PRODUCTION_DIR).exitCode,
+    ).toBe(1);
   });
 
   test("file は値を変数の参照なしで直に書き、信頼する origin の一覧は同じ file の consumer の origin と auth の住所を並べたものと等しい (Compose は env_file の中の変数の参照を file の前の行より先に shell と .env から埋めるので、参照すると開発者の手元の値で一覧だけが変わる)", () => {
-    const variables = readEnvFile(join(SDK_DIR, DEVELOPMENT_ENVIRONMENT_FILE));
+    const variables = readEnvFile(join(NON_PRODUCTION_DIR, DEVELOPMENT_ENVIRONMENT_FILE));
 
     expect(Object.keys(variables)).toEqual([
       "AUTH_SERVICE_URL",
@@ -444,7 +463,7 @@ describe("開発環境の固定の値は SDK の 1 つの file に置き、開�
   });
 
   test("auth の住所と consumer の origin は path の無い origin で、どちらも cookie の domain の subdomain である (auth と consumer が subdomain をまたいで cookie を共有するため)", () => {
-    const variables = readEnvFile(join(SDK_DIR, DEVELOPMENT_ENVIRONMENT_FILE));
+    const variables = readEnvFile(join(NON_PRODUCTION_DIR, DEVELOPMENT_ENVIRONMENT_FILE));
 
     for (const origin of [variables.AUTH_SERVICE_URL, variables.AUTH_CONSUMER_ORIGIN]) {
       const url = new URL(origin ?? "");
@@ -472,61 +491,59 @@ describe("arm64 の host の docker も、断片のとおりに試験用の imag
   });
 });
 
-const NON_PRODUCTION_DIR = join(REPO_ROOT, "packages/auth-client-non-production");
-
-const treeWithNonProductionPackage = (fragment: string | undefined) => {
-  const root = mkdtempSync(join(tmpdir(), "auth-client-non-production-"));
-  packageDirs.push(root);
-  cpSync(SDK_DIR, join(root, "packages/auth-client"), { recursive: true, filter: notNodeModules });
-  rmSync(join(root, "packages/auth-client/testing/compose.yml"), { force: true });
-  if (fragment !== undefined) {
-    writeFileSync(join(root, "packages/auth-client/testing/compose.yml"), fragment);
-  }
-  cpSync(NON_PRODUCTION_DIR, join(root, "packages/auth-client-non-production"), {
-    recursive: true,
-    filter: (source) =>
-      notNodeModules(source) &&
-      basename(source) !== "dist" &&
-      !(dirname(source) === NON_PRODUCTION_DIR && /\.(yml|env)$/.test(source)),
-  });
-  symlinkSync(join(REPO_ROOT, "node_modules"), join(root, "node_modules"));
-  return {
-    sdkDir: join(root, "packages/auth-client"),
-    nonProductionDir: join(root, "packages/auth-client-non-production"),
-  };
+const fragmentPathOfPublishWorkflow = () => {
+  const steps =
+    readWorkflow<{ jobs: { publish?: { steps?: { run?: string }[] } } }>("publish-auth-client.yml")
+      .jobs.publish?.steps ?? [];
+  const generation = steps[indexOfStepRunning(steps, "generate-testing-fragment.sh")];
+  return /> (\S+)\s*$/.exec(generation?.run ?? "")?.[1] ?? "";
 };
 
-describe("本番以外の package は、SDK と同じ断片、service key、開発環境につなぐ上書きと env を配る", () => {
-  test("publish の準備をした本番以外の package の npm pack の一覧は、SDK の npm pack の一覧の testing/ の file を、それぞれ同じ中身で含む", () => {
-    const { sdkDir, nonProductionDir } = treeWithNonProductionPackage(
-      generateFragment(IMAGE_WITH_DIGEST).stdout,
-    );
+const PUBLISHED_PACKAGES = ["packages/auth-client", "packages/auth-client-non-production"];
+
+const publishTreeWithFragment = (fragmentOf: (templateText: string) => string | undefined) => {
+  const root = mkdtempSync(join(tmpdir(), "auth-client-publish-"));
+  packageDirs.push(root);
+  const files = repoFiles(...PUBLISHED_PACKAGES);
+  for (const file of files) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    copyFileSync(join(REPO_ROOT, file), join(root, file));
+  }
+  const templateFile = files.find((file) => basename(file) === "compose.template.yml") ?? "";
+  const fragment = fragmentOf(readFileSync(join(REPO_ROOT, templateFile), "utf8"));
+  if (fragment !== undefined) {
+    writeFileSync(join(root, fragmentPathOfPublishWorkflow()), fragment);
+  }
+  symlinkSync(join(REPO_ROOT, "node_modules"), join(root, "node_modules"));
+  return join(root, "packages/auth-client-non-production");
+};
+
+describe("publish の workflow が生成した断片を、本番以外の package が配る", () => {
+  test("publish の workflow が生成する断片を置いて publish の準備をすると、本番以外の package の npm pack の一覧は断片、上書き、service key と固定の値の file を含み、template を含まない", () => {
+    const fragment = generateFragment(IMAGE_WITH_DIGEST).stdout;
+    const nonProductionDir = publishTreeWithFragment(() => fragment);
+
     expect(run(["bun", "run", "prepublishOnly"], nonProductionDir).exitCode).toBe(0);
+    const paths = packedPaths(nonProductionDir);
 
-    const sdkTestingFiles = packedPaths(sdkDir)
-      .filter((path) => path.startsWith("testing/"))
-      .map((path) => path.slice("testing/".length));
-    const nonProductionPaths = packedPaths(nonProductionDir);
-
-    expect(sdkTestingFiles.length).toBeGreaterThanOrEqual(4);
-    expect(nonProductionPaths).toEqual(expect.arrayContaining(sdkTestingFiles));
-    for (const file of sdkTestingFiles) {
-      expect(readFileSync(join(nonProductionDir, file), "utf8")).toBe(
-        readFileSync(join(sdkDir, "testing", file), "utf8"),
-      );
-    }
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "compose.yml",
+        "compose.development.yml",
+        "service-key.env",
+        "development-environment.env",
+      ]),
+    );
+    expect(paths.filter((path) => path.endsWith("compose.template.yml"))).toEqual([]);
+    expect(readFileSync(join(nonProductionDir, "compose.yml"), "utf8")).toBe(fragment);
   });
 
   test.each([
-    ["SDK に断片が無い", undefined],
-    ["SDK の断片が template のまま", template()],
-  ])("%s と、本番以外の package の publish の前の検査は 0 以外で終わる", (_, fragment) => {
-    const { nonProductionDir } = treeWithNonProductionPackage(fragment);
-    const { scripts } = JSON.parse(
-      readFileSync(join(nonProductionDir, "package.json"), "utf8"),
-    ) as { scripts?: Record<string, string> };
+    ["断片が無い", () => undefined],
+    ["断片が template のまま", (templateText: string) => templateText],
+  ])("%s と、本番以外の package の publish の前の検査は 0 以外で終わる", (_, fragmentOf) => {
+    const nonProductionDir = publishTreeWithFragment(fragmentOf);
 
-    expect(scripts?.prepublishOnly).toBeDefined();
     expect(run(["bun", "run", "prepublishOnly"], nonProductionDir).exitCode).not.toBe(0);
   });
 });

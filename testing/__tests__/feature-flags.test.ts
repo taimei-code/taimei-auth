@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { TESTING_PATH } from "@taimei-code/auth-client/testing";
+import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect, Record } from "effect";
 import { FeatureFlags, type FlagContext } from "../../src/feature-flags";
 import { buildApp } from "../../src/app";

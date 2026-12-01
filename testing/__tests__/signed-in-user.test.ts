@@ -4,7 +4,7 @@ import {
   createTestingClient,
   type SignedInUserRequest,
   TESTING_PATH,
-} from "@taimei-code/auth-client/testing";
+} from "@taimei-code/auth-client-non-production";
 import { Effect } from "effect";
 import { buildApp } from "../../src/app";
 import { companySeenByConsumer } from "../../src/__tests__/consumer-company-view";
@@ -79,7 +79,7 @@ describe("試験 API で作る利用者と事業所", () => {
   beforeEach(cleanup);
   afterAll(cleanup);
 
-  test("SDK の testing の subpath は試験 API の path の接頭辞を出す", () => {
+  test("本番以外の package は試験 API の path の接頭辞を出す", () => {
     expect(TESTING_PATH).toBe("/testing/v1");
   });
 

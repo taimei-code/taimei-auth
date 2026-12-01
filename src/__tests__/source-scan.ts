@@ -127,7 +127,7 @@ export const repoFiles = (...pathspecs: string[]): string[] =>
     },
   )
     .split("\n")
-    .filter(Boolean);
+    .filter((file) => file !== "" && existsSync(join(REPO_ROOT, file)));
 
 type FileFilter = Pick<ScanOptions, "tests">;
 

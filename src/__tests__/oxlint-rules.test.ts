@@ -21,8 +21,8 @@ const DB_IMPORT = "taimei(db-import-only-in-db)";
 const SCRIPTS_IMPORT = "taimei(scripts-import-only-node-builtins)";
 const DB_VALUE_IMPORT_IN_TEST = "taimei(db-value-import-only-in-db-in-tests)";
 const SDK_IMPORT = "taimei(sdk-import-only-peer-dependencies)";
+const NON_PRODUCTION_PACKAGE_IMPORT = "taimei(non-production-package-imports-sdk-only-as-types)";
 const RESTRICTED_GLOBAL = "eslint(no-restricted-globals)";
-const MISSING_EXTENSION = "import(extensions)";
 const TEMPLATE_PLACEHOLDER_IN_STRING = "eslint(no-template-curly-in-string)";
 const EVAL = "eslint(no-eval)";
 const LOOSE_EQUALITY = "eslint(eqeqeq)";
@@ -635,27 +635,28 @@ const CASES: readonly Case[] = [
     expectedRules: [SDK_IMPORT],
   },
   {
-    name: "SDK の testing.ts は拡張子の無い相対 import を書けない",
-    path: "packages/auth-client/src/testing.ts",
-    source: 'import "./types";',
-    expectedRules: [MISSING_EXTENSION],
+    name: "本番以外の package は SDK を値で import できない",
+    path: "packages/auth-client-non-production/src/index.ts",
+    source:
+      'import { buildMembersUrl } from "@taimei-code/auth-client"; export const f = buildMembersUrl;',
+    expectedRules: [NON_PRODUCTION_PACKAGE_IMPORT],
   },
   {
-    name: "SDK の testing.ts は拡張子の無い相対 path から型を import できない",
-    path: "packages/auth-client/src/testing.ts",
-    source: 'import type { Types } from "./types"; export type { Types };',
-    expectedRules: [MISSING_EXTENSION],
+    name: "本番以外の package は SDK を動的な import() で読めない",
+    path: "packages/auth-client-non-production/src/index.ts",
+    source: 'export const load = () => import("@taimei-code/auth-client");',
+    expectedRules: [NON_PRODUCTION_PACKAGE_IMPORT],
   },
   {
-    name: "SDK の testing.ts は拡張子の無い相対 path から型を re-export できない",
-    path: "packages/auth-client/src/testing.ts",
-    source: 'export type { Types } from "./types";',
-    expectedRules: [MISSING_EXTENSION],
+    name: "本番以外の package は SDK から型を import できる",
+    path: "packages/auth-client-non-production/src/index.ts",
+    source: 'import type { Role } from "@taimei-code/auth-client"; export type R = Role;',
+    expectedRules: [],
   },
   {
-    name: "SDK の testing.ts 以外は拡張子の無い相対 import を書ける",
-    path: "packages/auth-client/src/index.ts",
-    source: 'import "./types";',
+    name: "本番以外の package は自分の file を相対 import できる",
+    path: "packages/auth-client-non-production/src/index.ts",
+    source: 'export { X } from "./x.js";',
     expectedRules: [],
   },
   {

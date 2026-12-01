@@ -1869,7 +1869,12 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-flag-evaluation-outside-mechanism",
-    within: ["src/**", "web/src/**", "packages/auth-client/src/**"],
+    within: [
+      "src/**",
+      "web/src/**",
+      "packages/auth-client/src/**",
+      "packages/auth-client-non-production/src/**",
+    ],
     allowedIn: [
       "src/feature-flags.ts",
       "src/feature-flag-contract.ts",
@@ -1890,7 +1895,11 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-flag-contract-in-consumer-paths",
-    within: ["src/rpc/**", "packages/auth-client/src/**"],
+    within: [
+      "src/rpc/**",
+      "packages/auth-client/src/**",
+      "packages/auth-client-non-production/src/**",
+    ],
     matchers: [
       {
         kind: "importTarget",
@@ -2638,6 +2647,23 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "SDK が import できる外部 package は packages/auth-client/package.json の peerDependencies だけ (型の import も .d.ts に出る)。consumer の framework (Next.js・React・Node) と transport に依存させない (ADR-0028)",
+  },
+  {
+    name: "non-production-package-imports-sdk-only-as-types",
+    within: ["packages/auth-client-non-production/src/**"],
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report) =>
+          importVisitors(
+            (source) => (source.startsWith(".") ? undefined : source),
+            "valueOnly",
+            report,
+          ),
+      },
+    ],
+    message:
+      "本番以外の package は外部 package を値で import しない。SDK は import type で型だけを取る。consumer の e2e はこの package を Node で読み、SDK の root は Node で読めない (ADR-0028)",
   },
   {
     name: "no-effect-die-in-web",

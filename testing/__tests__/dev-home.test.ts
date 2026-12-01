@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEV_HOME_PATH } from "@taimei-code/auth-client/testing";
+import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect } from "effect";
 import { addBrowserAccount, DEV_ACCOUNTS } from "../../db/testing/dev-accounts";
 import { requireLocalDatabase } from "../../db/testing/local-database";
