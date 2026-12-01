@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.6.0 — 2026-11-30
+
+試験の環境の compose の断片が、session cookie の署名の鍵 `TAIMEI_AUTH_SECRET` を求めなくなった。consumer は taimei-auth の内部の値を書かずに試験の環境を起動できる。
+
+### Features
+
+- `TAIMEI_AUTH_SECRET` を任意にした。渡さない時と渡す時の値は、README の「試験の環境」の「起動」の変数の表にある
+
+### Breaking changes
+
+なし。今 `TAIMEI_AUTH_SECRET` を渡している consumer は、そのまま同じ値で動く。渡すのをやめると署名の鍵が変わるので、volume に残った session は無効になり、試験の利用者はログインし直す。利用者・事業所・所属は残る
+
 ## 6.5.0 — 2026-11-30
 
 試験 API の利用者の作成で、既存の事業所に role を指定して利用者を入れられるようにした。同じ事業所の同僚を試験の中で明示して作れる。

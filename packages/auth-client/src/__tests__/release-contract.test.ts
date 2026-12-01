@@ -123,6 +123,17 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
     expect(readPackageFile("CHANGELOG.md")).toMatch(/^## 6\.5\.0 /m);
   });
 
+  test("README の試験の環境の変数の表は、TAIMEI_AUTH_SECRET を任意と示す (consumer は secret を渡さずに試験の環境を起動できる)", () => {
+    const section = /^### 起動$[\s\S]*?(?=^### )/m.exec(readPackageFile("README.md"))?.[0] ?? "";
+
+    expect(section).toMatch(/^\| `TAIMEI_AUTH_SECRET` \| 任意/m);
+  });
+
+  test("SDK の版は 6.6.0 以降で、CHANGELOG に 6.6.0 の見出しがある", () => {
+    expect(Bun.semver.order(packageJson.version, "6.6.0")).toBeGreaterThanOrEqual(0);
+    expect(readPackageFile("CHANGELOG.md")).toMatch(/^## 6\.6\.0 /m);
+  });
+
   test("README の code の中に名前の無い export は、地の文に出ても漏れとして報告される", () => {
     expect(
       exportsMissingFrom("`createAuthClient(options)` と NEW_EXPORT", [
