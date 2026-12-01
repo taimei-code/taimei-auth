@@ -1,0 +1,35 @@
+{
+  "name": "@taimei-code/auth-client-non-production",
+  "version": "6.7.0",
+  "description": "taimei-auth を本番以外 (試験の環境、開発環境、開発者ホーム、試験 API) で使うための道具",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "compose.yml",
+    "compose.development.yml",
+    "service-key.env",
+    "development-environment.env",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "copy:sdk-testing-files": "cp ../auth-client/testing/compose.yml ../auth-client/testing/compose.development.yml ../auth-client/testing/service-key.env ../auth-client/testing/development-environment.env .",
+    "prepublishOnly": "bun run --cwd ../auth-client check:testing-fragment && bun run copy:sdk-testing-files && bun run build"
+  },
+  "peerDependencies": {
+    "@taimei-code/auth-client": "6.7.0"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

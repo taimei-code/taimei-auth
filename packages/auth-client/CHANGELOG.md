@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.7.0 — 2026-12-01
+
+本番以外のもの (`/testing` の export と `testing/` の file) を、新しい package `@taimei-code/auth-client-non-production` でも同じ版で配る。SDK は consumer の本番のコードが使うものだけを配る形に向かい、次の major で `/testing` と `testing/` を消す。
+
+### Features
+
+- `@taimei-code/auth-client-non-production` 6.7.0 を、この版と同時に出す。SDK を同じ版に固定した peerDependency で宣言する
+- README の「試験の環境」の章を、本番以外の package の README に移した。この README には、本番以外の package を指す節だけを残した
+
+### Breaking changes
+
+なし。`/testing` の export と `testing/` の file は、この版でも今までどおり配る
+
+### 移行
+
+devDependencies に `@taimei-code/auth-client-non-production` をこの package と同じ版で足し、import と file の path の `@taimei-code/auth-client/testing` を `@taimei-code/auth-client-non-production` に置き換える。版のそろえ方は、本番以外の package の README の「導入」にある
+
 ## 6.6.0 — 2026-11-30
 
 試験の環境の compose の断片が、session cookie の署名の鍵 `TAIMEI_AUTH_SECRET` を求めなくなった。consumer は taimei-auth の内部の値を書かずに試験の環境を起動できる。

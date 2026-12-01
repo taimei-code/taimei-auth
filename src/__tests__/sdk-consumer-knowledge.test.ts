@@ -8,9 +8,9 @@ const CONSUMER_KNOWLEDGE = [/\btaimei\b(?!-)/, /app\.taimei-code\./, /callbackUr
 const mentionsConsumer = (line: string) => CONSUMER_KNOWLEDGE.some((pattern) => pattern.test(line));
 
 describe("auth-client は taimei-auth の決めごとだけを持ち、consumer の知識を持たない", () => {
-  test("SDK の code・試験・文書に、consumer の名前・host・path が出てこない (開発環境の固定の値の file は除く。開発環境が信頼する consumer の origin は consumer が合わせる値で、file の中身は testing-fragment.test.ts が固定する)", () => {
+  test("SDK と本番以外の package の code・試験・文書に、consumer の名前・host・path が出てこない (開発環境の固定の値の file は除く。開発環境が信頼する consumer の origin は consumer が合わせる値で、file の中身は testing-fragment.test.ts が固定する)", () => {
     const files = repoFiles(
-      "packages/auth-client",
+      "packages",
       ":!packages/auth-client/src/gen",
       ":!packages/auth-client/testing/development-environment.env",
     );

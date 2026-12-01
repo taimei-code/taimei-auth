@@ -5,6 +5,7 @@ import {
 } from "../../src/__tests__/config-invariant-helpers";
 
 type WorkflowStep = { run?: string };
+type PublishStep = WorkflowStep & { if?: string; "working-directory"?: string };
 type Workflow = {
   on: Record<string, unknown>;
   jobs: Record<string, { if?: string; steps: WorkflowStep[] }>;
@@ -42,5 +43,32 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
     expect(smoke).toBeGreaterThanOrEqual(0);
     expect(smoke).toBeLessThan(indexOfStepRunning(steps, "docker push"));
     expect(smoke).toBeLessThan(indexOfStepRunning(steps, "npm publish"));
+  });
+
+  test("publish は、smoke と SDK の npm publish の後、release の tag の前に、本番以外の package を npm publish する (2 つを同じ版で同時に出す)", () => {
+    const steps: PublishStep[] = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
+    const publishIn = (dir: string) =>
+      steps.findIndex(
+        (step) => step["working-directory"] === dir && (step.run ?? "").includes("npm publish"),
+      );
+    const sdk = publishIn("packages/auth-client");
+    const nonProduction = publishIn("packages/auth-client-non-production");
+
+    expect(sdk).toBeGreaterThan(indexOfStepRunning(steps, SMOKE));
+    expect(nonProduction).toBeGreaterThan(sdk);
+    expect(nonProduction).toBeLessThan(indexOfStepRunning(steps, "git tag"));
+    expect(steps[nonProduction]?.if).toBe(steps[sdk]?.if);
+  });
+
+  test("publish は、本番以外の package の写し、断片の検査、build を SDK の npm publish の前に済ませる (SDK の後に失敗しうるのを registry への送信だけにする)", () => {
+    const steps: PublishStep[] = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
+    const prepare = steps.findIndex(
+      (step) =>
+        step["working-directory"] === "packages/auth-client-non-production" &&
+        (step.run ?? "").includes("prepublishOnly"),
+    );
+
+    expect(prepare).toBeGreaterThan(indexOfStepRunning(steps, "generate-testing-fragment.sh"));
+    expect(prepare).toBeLessThan(indexOfStepRunning(steps, "npm publish"));
   });
 });

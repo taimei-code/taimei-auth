@@ -90,10 +90,22 @@ jobs:
         if: steps.ver.outputs.published == 'false'
         run: bash scripts/generate-testing-fragment.sh "${{ steps.image.outputs.image_with_digest }}" > packages/auth-client/testing/compose.yml
 
+      - name: Prepare auth-client-non-production before publishing the SDK
+        if: steps.ver.outputs.published == 'false'
+        working-directory: packages/auth-client-non-production
+        run: bun run prepublishOnly
+
       # bun publish でなく npm publish (認証が setup-node の生成する .npmrc と NODE_AUTH_TOKEN に依存する)
       - name: Publish to GitHub Packages
         if: steps.ver.outputs.published == 'false'
         working-directory: packages/auth-client
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish auth-client-non-production to GitHub Packages
+        if: steps.ver.outputs.published == 'false'
+        working-directory: packages/auth-client-non-production
         run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
