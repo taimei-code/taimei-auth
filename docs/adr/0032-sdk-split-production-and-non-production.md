@@ -28,5 +28,5 @@ ADR-0020 は consumer の試験の環境 (compose の断片と、digest で固�
 ## Consequences
 
 - consumer は 2 つの package を入れ、版を揃える。consumer が片方だけを上げると、試験の環境と本番の client が違う版で動きうる (consumer 側の試験で止める)
-- publish の workflow は SDK の後に本番以外の package を出す。本番以外の package の写し、断片の検査、build は SDK の publish の前に済ませるので、SDK の後に失敗しうるのは registry への送信だけである。2 つ目の publish だけが失敗すると、release の tag が無いので、再実行は SDK の publish で止まる。その時は publish 済みの SDK の tarball の断片を使って本番以外の package を手で publish し (断片を作り直すと digest が変わる)、tag `auth-client-v<版>` を手で打つ
+- publish の workflow は SDK の後に本番以外の package を出す。本番以外の package の断片の検査と build は SDK の publish の前に済ませるので、SDK の後に失敗しうるのは registry への送信だけである。2 つ目の publish だけが失敗すると、release の tag が無いので、再実行は SDK の publish で止まる。その時は push 済みの testing image (tag `auth-client-v<版>`) の digest で断片を作り直して本番以外の package を手で publish し、tag `auth-client-v<版>` を手で打つ (2026-12-01 改訂: 7.0.0 で断片が SDK から本番以外の package に移るまでは、publish 済みの SDK の tarball の断片を使った)
 - 本番以外の使い方の説明は、6.7.0 から本番以外の package の README だけが持ち、SDK の README はそこを指す。SDK の `/testing` が残る expand の間も、説明を 2 か所に置かない
