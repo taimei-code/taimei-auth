@@ -4,6 +4,8 @@
 
 Accepted (2026-10-19)。判断主体は maintainer。実装は taimei-code/taimei-auth#285 の sub-issue に分けて入れる。この ADR は ADR-0014 の前提のうち「consumer は taimei-auth の Dockerfile を build する」を置き換える (ADR-0014 の Status に書いた)。
 
+(2026-12-01 追記) Decision 1 と Decision 8 のうち、断片と上書きの file を配る package (SDK) は [ADR-0032](./0032-sdk-split-production-and-non-production.md) が置き換えた。本番以外のものは `@taimei-code/auth-client-non-production` で配り、SDK の major で SDK から消す。これに伴い、Decision 2 と Consequences の「consumer が固定する版は SDK の 1 か所」は、SDK と本番以外の package を同じ版で固定する 2 か所になる。
+
 関連: ADR-0014 (Docker の stage と既定 target)、GLOSSARY.md の **試験 API**。
 
 ## Context
