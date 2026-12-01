@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signInThroughMagicLinkForm, signInWithMagicLink } from "./helpers";
+import { buildCompanySignupUrl } from "@taimei-code/auth-client";
+import { BASE_URL, signInThroughMagicLinkForm, signInWithMagicLink } from "./helpers";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 
 const signUpUntilCompanyForm = async (page: Page): Promise<void> => {
@@ -39,6 +40,20 @@ test("新規 user の sign-up は事業所登録に誘導され、作成後に /
   await submitCompanyForm(page);
 
   await expectAccountReached(page);
+});
+
+test("新規 user が許可された redirect_url 付きの事業所登録で事業所を作ると、redirect_url へ移る", async ({
+  page,
+}) => {
+  const redirectUrl = `${BASE_URL}/health`;
+  await signUpUntilCompanyForm(page);
+  await page.goto(
+    buildCompanySignupUrl({ authBaseUrl: BASE_URL, service: "taimei", returnTo: redirectUrl }),
+  );
+
+  await submitCompanyForm(page);
+
+  await expect(page).toHaveURL(redirectUrl);
 });
 
 test("使用済み magic link の再クリックでは session を得られない", async ({ page, context }) => {
