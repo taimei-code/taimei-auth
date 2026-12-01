@@ -7,6 +7,7 @@
 ### Features
 
 - `@taimei-code/auth-client-non-production` 6.7.0 を、この版と同時に出す。SDK を同じ版に固定した peerDependency で宣言する
+- README の「試験の環境」の章を、本番以外の package の README に移した。この README には、本番以外の package を指す節だけを残した
 
 ### Breaking changes
 

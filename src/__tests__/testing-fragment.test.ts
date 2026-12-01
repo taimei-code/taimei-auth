@@ -310,7 +310,7 @@ describe("consumer は断片の変数を include の env_file で渡し、secret
   });
 });
 
-describe("SDK の README の変数の表は、断片が consumer に求める変数と、その必須と任意を写す", () => {
+describe("本番以外の package の README の変数の表は、断片が consumer に求める変数と、その必須と任意を写す", () => {
   test("表の変数は断片が参照する変数と同じで、断片が値を求める変数だけを必須と書く", () => {
     const referenced = [...template().matchAll(/\$\{(TAIMEI_AUTH_[A-Z_]+)(:?\?)?/g)];
     const requiredByFragment = Object.fromEntries(
@@ -321,9 +321,10 @@ describe("SDK の README の変数の表は、断片が consumer に求める変
     );
     const readmeRows = Object.fromEntries(
       [
-        ...readFileSync(join(SDK_DIR, "README.md"), "utf8").matchAll(
-          /^\| `(TAIMEI_AUTH_[A-Z_]+)` \| (必須|任意)。/gm,
-        ),
+        ...readFileSync(
+          join(REPO_ROOT, "packages/auth-client-non-production/README.md"),
+          "utf8",
+        ).matchAll(/^\| `(TAIMEI_AUTH_[A-Z_]+)` \| (必須|任意)。/gm),
       ].map(([, name, requirement]) => [name, requirement === "必須"]),
     );
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
 import { REPO_ROOT } from "./config-invariant-helpers";
 
 const SDK_NAME = "@taimei-code/auth-client";
@@ -107,5 +108,50 @@ describe("SDK を本番と本番以外に分けた判断は、ADR-0020 を置き
       .map((file) => `ADR-${file.slice(0, 4)}`);
 
     expect(replacing.filter((id) => statusOf(adr0020).includes(id))).not.toEqual([]);
+  });
+});
+
+const nonProductionReadme = () =>
+  readFileSync(join(REPO_ROOT, "packages/auth-client-non-production/README.md"), "utf8");
+const sectionOf = (readme: string, heading: string) =>
+  new RegExp(`^### ${heading}$[\\s\\S]*?(?=^##)`, "m").exec(readme)?.[0] ?? "";
+
+describe("本番以外の package の README は、試験の環境と開発環境につなぐ方法を consumer に示す", () => {
+  test("試験の環境の変数の表は TAIMEI_AUTH_SERVICE_KEY を持たず、service key を読む file を示す", () => {
+    const readme = nonProductionReadme();
+
+    expect(readme).not.toMatch(/^\| `TAIMEI_AUTH_SERVICE_KEY` \|/m);
+    expect(readme).toContain("`service-key.env`");
+  });
+
+  test("試験の環境の変数の表は、TAIMEI_AUTH_SECRET を任意と示す (consumer は secret を渡さずに試験の環境を起動できる)", () => {
+    expect(sectionOf(nonProductionReadme(), "起動")).toMatch(/^\| `TAIMEI_AUTH_SECRET` \| 任意/m);
+  });
+
+  test("arm64 の host の説明は、DOCKER_DEFAULT_PLATFORM が要るかどうかを示す (consumer は README で、arm64 の host の起動に足す設定を知る)", () => {
+    expect(nonProductionReadme()).toMatch(/^- .*arm64.*DOCKER_DEFAULT_PLATFORM/m);
+  });
+
+  test("開発環境につなぐ節は、上書きの file の path と、それが要る Docker Compose の版の下限を示す", () => {
+    const section = sectionOf(nonProductionReadme(), "開発環境につなぐ");
+
+    expect(section).toContain("auth-client-non-production/compose.development.yml");
+    expect(section).toMatch(/Docker Compose 2\.24/);
+  });
+
+  test("開発環境につなぐ節は、固定の値の file と、その変数名と、TypeScript から file を読む関数を示す (consumer は README で、値を読む方法を知る)", () => {
+    const section = sectionOf(nonProductionReadme(), "開発環境につなぐ");
+    const variables = parseEnv(
+      readFileSync(
+        join(REPO_ROOT, "packages/auth-client/testing/development-environment.env"),
+        "utf8",
+      ),
+    );
+
+    expect(section).toContain("auth-client-non-production/development-environment.env");
+    expect(section).toContain("parseEnv");
+    for (const name of Object.keys(variables)) {
+      expect(section).toContain(`\`${name}\``);
+    }
   });
 });
