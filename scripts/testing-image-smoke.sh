@@ -49,8 +49,7 @@ export TAIMEI_AUTH_URL="http://localhost:$port"
 export TAIMEI_AUTH_HOSTNAME=localhost
 export TAIMEI_AUTH_COOKIE_DOMAIN=
 export TAIMEI_AUTH_CONSUMER_ORIGINS=http://localhost:3000
-TAIMEI_AUTH_SECRET="$(openssl rand -hex 32)"
-export TAIMEI_AUTH_SECRET
+unset TAIMEI_AUTH_SECRET
 export TAIMEI_AUTH_SERVICE_KEY=testing-image-smoke-ignored-service-key
 export TAIMEI_AUTH_APP_NAME=testing-image-smoke
 export TAIMEI_AUTH_PORT="$port"

@@ -128,7 +128,7 @@ include:
 | `TAIMEI_AUTH_HOSTNAME` | 必須。上の URL の host 名。compose の network で auth ホストに付く名前になる |
 | `TAIMEI_AUTH_COOKIE_DOMAIN` | 必須。session cookie の domain (例 `example.localhost`)。localhost で動かす時は空にする |
 | `TAIMEI_AUTH_CONSUMER_ORIGINS` | 必須。consumer の origin。複数なら `,` でつなぐ |
-| `TAIMEI_AUTH_SECRET` | 必須。試験の環境だけで使う 32 文字以上の値 |
+| `TAIMEI_AUTH_SECRET` | 任意。session cookie の署名の鍵。渡さなければ、この package の既定値を使う。既定値は package に入って配られるので、試験の環境の外で使わない。渡す時は 32 文字以上にする |
 | `TAIMEI_AUTH_APP_NAME` | 必須。メールなどに出す service の表示名 |
 | `TAIMEI_AUTH_PORT` | 任意。auth ホストが container の中で待ち受ける port (既定 3100) |
 

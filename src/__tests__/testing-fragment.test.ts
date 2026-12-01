@@ -11,8 +11,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { AUTH_SECRET_MIN_LENGTH } from "../auth-secret";
 import { REPO_ROOT, readEnvFile } from "./config-invariant-helpers";
-import { TEST_MFA_TOTP_ENCRYPTION_KEYS } from "./test-env";
+import { TEST_AUTH_SECRET, TEST_MFA_TOTP_ENCRYPTION_KEYS } from "./test-env";
 
 const GENERATE_FRAGMENT_SCRIPT = join(REPO_ROOT, "scripts/generate-testing-fragment.sh");
 const SDK_DIR = join(REPO_ROOT, "packages/auth-client");
@@ -228,9 +229,112 @@ describe("SDK の testing/ に置いた file は、package.json の files に書
   });
 });
 
+const CONSUMER_VARIABLES = {
+  TAIMEI_AUTH_URL: "http://auth.example.localhost:3100",
+  TAIMEI_AUTH_HOSTNAME: "auth.example.localhost",
+  TAIMEI_AUTH_COOKIE_DOMAIN: "example.localhost",
+  TAIMEI_AUTH_CONSUMER_ORIGINS: "http://app.example.localhost:3000",
+  TAIMEI_AUTH_APP_NAME: "example",
+};
+
+const resolveConsumerCompose = (variables: Record<string, string>) => {
+  const dir = mkdtempSync(join(tmpdir(), "auth-client-consumer-"));
+  packageDirs.push(dir);
+  writeFileSync(
+    join(dir, "taimei-auth.env"),
+    Object.entries(variables)
+      .map(([name, value]) => `${name}=${value}\n`)
+      .join(""),
+  );
+  writeFileSync(
+    join(dir, "compose.yml"),
+    `include:\n  - path: ${JSON.stringify(join(REPO_ROOT, TEMPLATE_PATH))}\n    env_file: ./taimei-auth.env\n`,
+  );
+  const spawned = Bun.spawnSync(
+    ["docker", "compose", "-f", join(dir, "compose.yml"), "config", "--format", "json"],
+    {
+      cwd: dir,
+      env: Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) => !name.startsWith("TAIMEI_AUTH_") && !name.startsWith("COMPOSE_"),
+        ),
+      ),
+    },
+  );
+  const result = {
+    exitCode: spawned.exitCode,
+    stdout: spawned.stdout.toString(),
+    stderr: spawned.stderr.toString(),
+  };
+  return {
+    exitCode: result.exitCode,
+    stderr: result.stderr,
+    authSecret:
+      result.exitCode === 0
+        ? (
+            JSON.parse(result.stdout) as {
+              services: { "taimei-auth": { environment: { AUTH_SECRET?: string } } };
+            }
+          ).services["taimei-auth"].environment.AUTH_SECRET
+        : undefined,
+  };
+};
+
+describe("consumer は断片の変数を include の env_file で渡し、secret は渡さなくてよい", () => {
+  test("secret を渡さずに断片を include すると、compose の設定は解け、auth ホストの secret は起動の下限の長さを満たす", () => {
+    const resolved = resolveConsumerCompose(CONSUMER_VARIABLES);
+
+    expect(resolved).toMatchObject({ exitCode: 0 });
+    expect(resolved.authSecret?.length ?? 0).toBeGreaterThanOrEqual(AUTH_SECRET_MIN_LENGTH);
+  });
+
+  test("secret を渡すと、auth ホストの secret はその値になる", () => {
+    const secret = "consumer-chosen-secret-for-the-testing-environment";
+    const resolved = resolveConsumerCompose({ ...CONSUMER_VARIABLES, TAIMEI_AUTH_SECRET: secret });
+
+    expect(resolved).toMatchObject({ exitCode: 0, authSecret: secret });
+  });
+
+  test.each(
+    Object.keys(CONSUMER_VARIABLES),
+  )("secret 以外の必須の変数 %s を渡さないと、compose の設定は解けず、その変数の名前を出す", (name) => {
+    const resolved = resolveConsumerCompose(
+      Object.fromEntries(Object.entries(CONSUMER_VARIABLES).filter(([key]) => key !== name)),
+    );
+
+    expect(resolved.exitCode).not.toBe(0);
+    expect(resolved.stderr).toContain(name);
+  });
+});
+
+describe("SDK の README の変数の表は、断片が consumer に求める変数と、その必須と任意を写す", () => {
+  test("表の変数は断片が参照する変数と同じで、断片が値を求める変数だけを必須と書く", () => {
+    const referenced = [...template().matchAll(/\$\{(TAIMEI_AUTH_[A-Z_]+)(:?\?)?/g)];
+    const requiredByFragment = Object.fromEntries(
+      referenced.map(([, name]) => [
+        name,
+        referenced.some(([, other, guard]) => other === name && guard !== undefined),
+      ]),
+    );
+    const readmeRows = Object.fromEntries(
+      [
+        ...readFileSync(join(SDK_DIR, "README.md"), "utf8").matchAll(
+          /^\| `(TAIMEI_AUTH_[A-Z_]+)` \| (必須|任意)。/gm,
+        ),
+      ].map(([, name, requirement]) => [name, requirement === "必須"]),
+    );
+
+    expect(readmeRows).toEqual(requiredByFragment);
+  });
+});
+
 describe("断片は repo の試験の値を使う", () => {
   test("断片の MFA の暗号鍵は、repo の試験の鍵と同じ値である", () => {
     expect(template()).toContain(`MFA_TOTP_ENCRYPTION_KEYS: ${TEST_MFA_TOTP_ENCRYPTION_KEYS}\n`);
+  });
+
+  test("consumer が secret を渡さない時の断片の secret は、repo の試験の secret と同じ値である", () => {
+    expect(template()).toContain(`AUTH_SECRET: \${TAIMEI_AUTH_SECRET:-${TEST_AUTH_SECRET}}\n`);
   });
 });
 
