@@ -7,4 +7,4 @@ if [[ ! "$image" =~ ^ghcr\.io/taimei-code/taimei-auth-testing@sha256:[0-9a-f]{64
   exit 1
 fi
 
-sed "s|__TAIMEI_AUTH_TESTING_IMAGE__|$image|" "$(dirname "$0")/../packages/auth-client/testing/compose.template.yml"
+sed "s|__TAIMEI_AUTH_TESTING_IMAGE__|$image|" "$(dirname "$0")/../packages/auth-client-non-production/compose.template.yml"

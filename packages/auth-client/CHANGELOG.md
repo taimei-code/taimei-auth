@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.0.0 — 2026-12-01
+
+本番以外のもの (`/testing` の export と `testing/` の file) を SDK から消した。SDK は consumer の本番のコードが使うものだけを配る。本番以外のものは同じ版の `@taimei-code/auth-client-non-production` が配る。
+
+### Breaking changes
+
+- `@taimei-code/auth-client/testing` (`createTestingClient`、`buildDevHomeUrl`、`DEV_HOME_PATH`、`TESTING_PATH`) を消した
+- `testing/` の file (`compose.yml`、`compose.development.yml`、`service-key.env`、`development-environment.env`) を package に入れなくなった
+
+### 移行
+
+6.7.0 の「移行」がまだなら、先に済ませる。済んでいれば、この package と `@taimei-code/auth-client-non-production` を同じ 7.0.0 に上げる
+
 ## 6.7.0 — 2026-12-01
 
 本番以外のもの (`/testing` の export と `testing/` の file) を、新しい package `@taimei-code/auth-client-non-production` でも同じ版で配る。SDK は consumer の本番のコードが使うものだけを配る形に向かい、次の major で `/testing` と `testing/` を消す。

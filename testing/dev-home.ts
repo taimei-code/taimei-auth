@@ -1,4 +1,4 @@
-import { DEV_HOME_PATH } from "@taimei-code/auth-client/testing";
+import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect, Option, Schema } from "effect";
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";

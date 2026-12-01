@@ -12,9 +12,8 @@ COPY packages/auth-client-non-production/package.json ./packages/auth-client-non
 
 FROM manifests AS deps
 RUN --mount=type=cache,target=/root/.bun/install/cache,sharing=shared bun install --frozen-lockfile --ignore-scripts
-# packages の COPY は install の後 (前に置くと source の編集が install layer を無効にする)。handler が SDK の dist を解決するためここで build する
 COPY packages ./packages
-RUN cd packages/auth-client && bun run build
+RUN bun run build:packages
 
 # src を COPY するのは web/vite.config.ts の "@core" alias が ../src を指すため。db/enums.ts は src の契約が読む。testing/redirect-hosts.ts は web/non-production/vite.config.ts の alias が redirect 先の allowlist を差し替える先
 FROM deps AS web-build

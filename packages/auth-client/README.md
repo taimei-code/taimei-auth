@@ -106,7 +106,7 @@ taimei-auth が変えた時に SDK の版上げで届くよう、次の値を co
 
 ## 本番以外 (試験の環境、開発環境、開発者ホーム、試験 API)
 
-試験の環境の compose の断片、開発環境につなぐ上書き、開発者ホームの URL、試験 API の client は、本番以外の package `@taimei-code/auth-client-non-production` が配る。使い方はその package の README にある。6.x の間はこの package も同じものを `/testing` (`createTestingClient`、`buildDevHomeUrl`、`DEV_HOME_PATH`、`TESTING_PATH`) と `testing/` で配り、次の major で消す。移る手順は `CHANGELOG.md` の 6.7.0 の「移行」にある。6.6.0 以前の `CHANGELOG.md` が指す README の「試験の環境」の節も、本番以外の package の README に移した。
+試験の環境の compose の断片、開発環境につなぐ上書き、開発者ホームの URL、試験 API の client は、本番以外の package `@taimei-code/auth-client-non-production` が配る。使い方はその package の README にある。6.x から移る手順は `CHANGELOG.md` の 7.0.0 の「移行」にある。
 
 ## 版上げ
 

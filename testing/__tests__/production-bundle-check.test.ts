@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { TESTING_PATH } from "@taimei-code/auth-client/testing";
+import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import {
   NON_PRODUCTION_ENTRY_NAME,
   NON_PRODUCTION_SCRIPT_FILE,

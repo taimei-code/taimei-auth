@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type * as Sdk from "@taimei-code/auth-client/testing";
+import type * as Sdk from "@taimei-code/auth-client-non-production";
 import type { Effect, Schema } from "effect";
 import type { TEST_FLAG_REGISTRY } from "../../src/__tests__/test-feature-flag-registry";
 import type { createSignedInUser } from "../create-signed-in-user";

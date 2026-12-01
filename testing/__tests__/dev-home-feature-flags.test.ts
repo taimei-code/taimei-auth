@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { DEV_HOME_PATH, TESTING_PATH } from "@taimei-code/auth-client/testing";
+import { DEV_HOME_PATH, TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import { requireLocalDatabase } from "../../db/testing/local-database";
 import { prepareNonProductionTables } from "../../db/testing/non-production-tables";
 import { buildApp } from "../../src/app";

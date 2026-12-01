@@ -23,7 +23,7 @@
     "web/dist/**",
     "drizzle/**",
     "worker-configuration.d.ts",
-    "packages/auth-client/api/**"
+    "packages/*/api/**"
   ],
   "rules": {
     "no-unused-vars": [
@@ -201,6 +201,7 @@
     "taimei/no-fixme-in-e2e": "error",
     "taimei/no-build-env-in-runtime-selection": "error",
     "taimei/sdk-import-only-peer-dependencies": "error",
+    "taimei/non-production-package-imports-sdk-only-as-types": "error",
     "taimei/no-react-outside-web": "error",
     "taimei/no-process-cwd-in-e2e": "error",
     "taimei/spa-transport-failure-only-in-contract-failure": "error",
@@ -345,19 +346,6 @@
       "files": ["web/src/app/*/entry.ts", "web/non-production/main.ts"],
       "rules": {
         "foldkit/no-impure-call-at-decision-time": "off"
-      }
-    },
-    {
-      "files": ["packages/auth-client/src/testing.ts"],
-      "rules": {
-        "import/extensions": [
-          "error",
-          "always",
-          {
-            "ignorePackages": true,
-            "checkTypeImports": true
-          }
-        ]
       }
     },
     {

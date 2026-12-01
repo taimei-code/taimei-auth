@@ -60,7 +60,7 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
     expect(steps[nonProduction]?.if).toBe(steps[sdk]?.if);
   });
 
-  test("publish は、本番以外の package の写し、断片の検査、build を SDK の npm publish の前に済ませる (SDK の後に失敗しうるのを registry への送信だけにする)", () => {
+  test("publish は、本番以外の package の断片の検査と build を SDK の npm publish の前に済ませる (SDK の後に失敗しうるのを registry への送信だけにする)", () => {
     const steps: PublishStep[] = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
     const prepare = steps.findIndex(
       (step) =>

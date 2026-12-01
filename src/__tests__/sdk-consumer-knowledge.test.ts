@@ -12,7 +12,7 @@ describe("auth-client は taimei-auth の決めごとだけを持ち、consumer 
     const files = repoFiles(
       "packages",
       ":!packages/auth-client/src/gen",
-      ":!packages/auth-client/testing/development-environment.env",
+      ":!packages/auth-client-non-production/development-environment.env",
     );
     expect(files.length).toBeGreaterThan(10);
 

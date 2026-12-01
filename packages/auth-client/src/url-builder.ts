@@ -14,7 +14,7 @@ export type ReturnToServiceOptions = Pick<
 const authHostUrl = (authBaseUrl: string, path: string): URL =>
   new URL(`${authBaseUrl.replace(/\/$/, "")}${path}`);
 
-export const authHostUrlReturningToService = (opts: ReturnToServiceOptions, path: string): URL => {
+const authHostUrlReturningToService = (opts: ReturnToServiceOptions, path: string): URL => {
   const url = authHostUrl(opts.authBaseUrl, path);
   url.searchParams.set("service_name", opts.service);
   url.searchParams.set("redirect_url", opts.returnTo);

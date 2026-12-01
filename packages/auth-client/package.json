@@ -1,6 +1,6 @@
 {
   "name": "@taimei-code/auth-client",
-  "version": "6.7.0",
+  "version": "7.0.0",
   "description": "taimei-auth 認証サービスのクライアント SDK",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -23,23 +23,16 @@
     "./cookie": {
       "types": "./dist/cookie.d.ts",
       "default": "./dist/cookie.js"
-    },
-    "./testing": {
-      "types": "./dist/testing.d.ts",
-      "default": "./dist/testing.js"
     }
   },
   "files": [
     "dist",
-    "testing",
-    "!testing/compose.template.yml",
     "CHANGELOG.md"
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json --outDir dist --declaration --declarationMap",
     "api": "bun run build && rm -rf api && mkdir api && cp dist/*.d.ts api/",
-    "check:testing-fragment": "grep -q 'taimei-auth-testing@sha256:' testing/compose.yml",
-    "prepublishOnly": "bun run check:testing-fragment && bun run build"
+    "prepublishOnly": "bun run build"
   },
   "peerDependencies": {
     "@bufbuild/protobuf": "^2.0.0",

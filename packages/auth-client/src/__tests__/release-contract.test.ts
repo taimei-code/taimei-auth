@@ -95,16 +95,6 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
     expect(readPackageFile("CHANGELOG.md")).toMatch(/^## 6\.6\.0 /m);
   });
 
-  test("SDK の exports は ./testing を残し、その実行時の export は今の consumer が使う試験 API の client と開発者ホームの URL である", async () => {
-    expect(Object.keys(packageJson.exports)).toContain("./testing");
-    expect((await runtimeExportsOf("./testing")).sort()).toEqual([
-      "DEV_HOME_PATH",
-      "TESTING_PATH",
-      "buildDevHomeUrl",
-      "createTestingClient",
-    ]);
-  });
-
   test("6.7.0 の CHANGELOG は、本番以外の package へ移る手順を持つ (README と本番以外の package の CHANGELOG がこの節を参照する)", () => {
     const section =
       /^## 6\.7\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
@@ -128,5 +118,51 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
         "NEW_EXPORT",
       ]),
     ).toEqual(["NEW_EXPORT"]);
+  });
+});
+
+const packedPaths = (): string[] => {
+  const result = Bun.spawnSync(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], {
+    cwd: PACKAGE_ROOT,
+  });
+  expect(result.exitCode).toBe(0);
+  return (JSON.parse(result.stdout.toString()) as [{ files: { path: string }[] }])[0].files.map(
+    ({ path }) => path,
+  );
+};
+
+describe("SDK は consumer の本番のコードが使うものだけを配る", () => {
+  test("SDK は consumer の本番のコードが使うものだけを配るので、exports は本番の subpath (., ./server, ./guard, ./cookie) だけである", () => {
+    expect(Object.keys(packageJson.exports)).toEqual([".", "./server", "./guard", "./cookie"]);
+  });
+
+  test("SDK は consumer の本番のコードが使うものだけを配るので、npm pack の一覧は build の出力 (dist/) と CHANGELOG.md、README.md、package.json だけで、compose と env の file を含まない", () => {
+    const paths = packedPaths();
+
+    expect(paths).toContain("dist/index.js");
+    expect(
+      paths.filter(
+        (path) =>
+          !path.startsWith("dist/") &&
+          !["CHANGELOG.md", "README.md", "package.json"].includes(path),
+      ),
+    ).toEqual([]);
+  });
+
+  test("README は /testing の export と testing/ の file に触れず、本番以外の package を指す (本番以外の使い方は本番以外の package の README だけが持つ)", () => {
+    const readme = readPackageFile("README.md");
+
+    expect(readme).toContain("@taimei-code/auth-client-non-production");
+    expect(readme).not.toContain("/testing");
+    expect(readme).not.toContain("testing/");
+  });
+
+  test("7.0.0 の CHANGELOG は、本番以外のものを消した Breaking changes と、本番以外の package へ移る移行の節を持つ", () => {
+    const section =
+      /^## 7\.0\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+
+    expect(section).toMatch(/^### Breaking changes$/m);
+    expect(section).toMatch(/^### 移行$/m);
+    expect(section).toContain("@taimei-code/auth-client-non-production");
   });
 });

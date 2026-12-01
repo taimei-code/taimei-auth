@@ -53,10 +53,9 @@ jobs:
         if: steps.ver.outputs.published == 'false'
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Build auth-client
+      - name: Build auth-client and auth-client-non-production
         if: steps.ver.outputs.published == 'false'
-        working-directory: packages/auth-client
-        run: bun run build
+        run: bun run build:packages
 
       - name: Build the testing image with the SDK version
         if: steps.ver.outputs.published == 'false'
@@ -88,7 +87,7 @@ jobs:
 
       - name: Generate the testing compose fragment after the image build
         if: steps.ver.outputs.published == 'false'
-        run: bash scripts/generate-testing-fragment.sh "${{ steps.image.outputs.image_with_digest }}" > packages/auth-client/testing/compose.yml
+        run: bash scripts/generate-testing-fragment.sh "${{ steps.image.outputs.image_with_digest }}" > packages/auth-client-non-production/compose.yml
 
       - name: Prepare auth-client-non-production before publishing the SDK
         if: steps.ver.outputs.published == 'false'
