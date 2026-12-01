@@ -5,10 +5,10 @@ COPY certs/ /opt/certs/
 ENV NODE_EXTRA_CA_CERTS=/opt/certs/palo-root.pem
 EXPOSE 3100
 
-# workspace package を packages/ に増やしたら package.json の COPY をここに 1 行足す (glob では COPY できない)
 FROM base AS manifests
 COPY package.json bun.lock ./
 COPY packages/auth-client/package.json ./packages/auth-client/package.json
+COPY packages/auth-client-non-production/package.json ./packages/auth-client-non-production/package.json
 
 FROM manifests AS deps
 RUN --mount=type=cache,target=/root/.bun/install/cache,sharing=shared bun install --frozen-lockfile --ignore-scripts

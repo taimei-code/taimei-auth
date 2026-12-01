@@ -134,6 +134,24 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
     expect(readPackageFile("CHANGELOG.md")).toMatch(/^## 6\.6\.0 /m);
   });
 
+  test("SDK の exports は ./testing を残し、その実行時の export は今の consumer が使う試験 API の client と開発者ホームの URL である", async () => {
+    expect(Object.keys(packageJson.exports)).toContain("./testing");
+    expect((await runtimeExportsOf("./testing")).sort()).toEqual([
+      "DEV_HOME_PATH",
+      "TESTING_PATH",
+      "buildDevHomeUrl",
+      "createTestingClient",
+    ]);
+  });
+
+  test("6.7.0 の CHANGELOG は、本番以外の package へ移る手順を持つ (README と本番以外の package の CHANGELOG がこの節を参照する)", () => {
+    const section =
+      /^## 6\.7\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+
+    expect(section).toMatch(/^### 移行$/m);
+    expect(section).toContain("@taimei-code/auth-client-non-production");
+  });
+
   test("README の code の中に名前の無い export は、地の文に出ても漏れとして報告される", () => {
     expect(
       exportsMissingFrom("`createAuthClient(options)` と NEW_EXPORT", [

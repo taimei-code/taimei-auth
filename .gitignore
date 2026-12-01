@@ -15,3 +15,5 @@ certs/*.pem
 
 *.tsbuildinfo
 packages/auth-client/testing/compose.yml
+packages/auth-client-non-production/*.yml
+packages/auth-client-non-production/*.env

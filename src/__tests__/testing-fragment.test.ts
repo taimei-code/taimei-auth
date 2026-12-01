@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,6 +61,8 @@ const packageDirWithFragment = (fragment: string | undefined) => {
   }
   return dir;
 };
+
+const notNodeModules = (source: string) => basename(source) !== "node_modules";
 
 const sdkPackageDir = () => {
   const dir = mkdtempSync(join(tmpdir(), "auth-client-package-"));
@@ -465,5 +468,64 @@ describe("arm64 の host の docker も、断片のとおりに試験用の imag
         ? relay.platform
         : composeService(TEMPLATE_PATH, "taimei-auth").platform,
     ).toBe(TESTING_IMAGE_PLATFORM);
+  });
+});
+
+const NON_PRODUCTION_DIR = join(REPO_ROOT, "packages/auth-client-non-production");
+
+const treeWithNonProductionPackage = (fragment: string | undefined) => {
+  const root = mkdtempSync(join(tmpdir(), "auth-client-non-production-"));
+  packageDirs.push(root);
+  cpSync(SDK_DIR, join(root, "packages/auth-client"), { recursive: true, filter: notNodeModules });
+  rmSync(join(root, "packages/auth-client/testing/compose.yml"), { force: true });
+  if (fragment !== undefined) {
+    writeFileSync(join(root, "packages/auth-client/testing/compose.yml"), fragment);
+  }
+  cpSync(NON_PRODUCTION_DIR, join(root, "packages/auth-client-non-production"), {
+    recursive: true,
+    filter: (source) =>
+      notNodeModules(source) &&
+      basename(source) !== "dist" &&
+      !(dirname(source) === NON_PRODUCTION_DIR && /\.(yml|env)$/.test(source)),
+  });
+  symlinkSync(join(REPO_ROOT, "node_modules"), join(root, "node_modules"));
+  return {
+    sdkDir: join(root, "packages/auth-client"),
+    nonProductionDir: join(root, "packages/auth-client-non-production"),
+  };
+};
+
+describe("本番以外の package は、SDK と同じ断片、service key、開発環境につなぐ上書きと env を配る", () => {
+  test("publish の準備をした本番以外の package の npm pack の一覧は、SDK の npm pack の一覧の testing/ の file を、それぞれ同じ中身で含む", () => {
+    const { sdkDir, nonProductionDir } = treeWithNonProductionPackage(
+      generateFragment(IMAGE_WITH_DIGEST).stdout,
+    );
+    expect(run(["bun", "run", "prepublishOnly"], nonProductionDir).exitCode).toBe(0);
+
+    const sdkTestingFiles = packedPaths(sdkDir)
+      .filter((path) => path.startsWith("testing/"))
+      .map((path) => path.slice("testing/".length));
+    const nonProductionPaths = packedPaths(nonProductionDir);
+
+    expect(sdkTestingFiles.length).toBeGreaterThanOrEqual(4);
+    expect(nonProductionPaths).toEqual(expect.arrayContaining(sdkTestingFiles));
+    for (const file of sdkTestingFiles) {
+      expect(readFileSync(join(nonProductionDir, file), "utf8")).toBe(
+        readFileSync(join(sdkDir, "testing", file), "utf8"),
+      );
+    }
+  });
+
+  test.each([
+    ["SDK に断片が無い", undefined],
+    ["SDK の断片が template のまま", template()],
+  ])("%s と、本番以外の package の publish の前の検査は 0 以外で終わる", (_, fragment) => {
+    const { nonProductionDir } = treeWithNonProductionPackage(fragment);
+    const { scripts } = JSON.parse(
+      readFileSync(join(nonProductionDir, "package.json"), "utf8"),
+    ) as { scripts?: Record<string, string> };
+
+    expect(scripts?.prepublishOnly).toBeDefined();
+    expect(run(["bun", "run", "prepublishOnly"], nonProductionDir).exitCode).not.toBe(0);
   });
 });
