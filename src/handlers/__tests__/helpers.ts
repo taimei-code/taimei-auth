@@ -237,12 +237,43 @@ export const signedInSession = (
   cookie,
 });
 
-export const listedPasskeyIds = async (session: SignedInSession): Promise<string[]> => {
+const listPasskeys = async (
+  session: SignedInSession,
+): Promise<{ readonly status: number; readonly ids: string[] | null }> => {
   const response = await session.app.request("/api/account/passkeys", {
     headers: { ...JSON_HEADERS, cookie: session.cookie },
   });
+  if (response.status !== 200) return { status: response.status, ids: null };
   const body = (await response.json()) as { passkeys: Array<{ id: string }> };
-  return body.passkeys.map(({ id }) => id);
+  return { status: response.status, ids: body.passkeys.map(({ id }) => id) };
+};
+
+export const listedPasskeyIds = async (session: SignedInSession): Promise<string[]> => {
+  const { status, ids } = await listPasskeys(session);
+  if (ids === null) throw new Error(`パスキーの一覧を読めなかった: ${status}`);
+  return ids;
+};
+
+export const passkeyDeletionPath = (passkeyId: string) =>
+  `/api/account/passkeys/${encodeURIComponent(passkeyId)}/delete`;
+
+export const postPasskeyDeletion = (
+  session: SignedInSession,
+  passkeyId: string,
+  headers: Record<string, string> = {},
+) =>
+  postJson(
+    session.app,
+    passkeyDeletionPath(passkeyId),
+    { ...sameOriginHeaders(session.cookie), ...headers },
+    "{}",
+  );
+
+export const deleteMissingPasskeys = async (session: SignedInSession, n: number) => {
+  const statuses: number[] = [];
+  for (let i = 0; i < n; i++)
+    statuses.push((await postPasskeyDeletion(session, crypto.randomUUID())).status);
+  return statuses;
 };
 
 export const challengeOf = (outcome: Outcome): string => {

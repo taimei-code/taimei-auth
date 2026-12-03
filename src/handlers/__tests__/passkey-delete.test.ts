@@ -23,6 +23,9 @@ import {
   defectDuringPasskeyMail,
   liveApp,
   listedPasskeyIds,
+  passkeyDeletionPath,
+  postPasskeyDeletion,
+  deleteMissingPasskeys,
   type Outcome,
   outcomeOf,
   postJson,
@@ -39,9 +42,6 @@ import {
 const ATTEMPTS_PER_MINUTE = 10;
 const RATE_LIMITED = { status: 429, body: { _tag: "RateLimited" } };
 const CALLBACK = "https://app.example.com/dashboard";
-
-const deletionPath = (passkeyId: string) =>
-  `/api/account/passkeys/${encodeURIComponent(passkeyId)}/delete`;
 
 describe("パスキーの削除の API", () => {
   const { run, cleanup } = dbTest("passkey-delete-test-");
@@ -72,27 +72,12 @@ describe("パスキーの削除の API", () => {
     session: SignedInSession,
     passkeyId: string,
     headers: Record<string, string> = {},
-  ): Promise<Outcome> =>
-    outcomeOf(
-      await postJson(
-        session.app,
-        deletionPath(passkeyId),
-        { ...sameOriginHeaders(session.cookie), ...headers },
-        "{}",
-      ),
-    );
+  ): Promise<Outcome> => outcomeOf(await postPasskeyDeletion(session, passkeyId, headers));
 
   const deletedAuditsOf = async (user: { readonly id: string }) =>
     (await run(auditRowsFor(user.id, "passkey_deleted"))).map((row) => row.payload);
 
   const failingAudit = auditFailingLayer(new Error("audit store unavailable"));
-
-  const deleteMissingTimes = async (session: SignedInSession, n: number) => {
-    const statuses: number[] = [];
-    for (let i = 0; i < n; i++)
-      statuses.push((await sendDeletion(session, missingPasskeyId())).status);
-    return statuses;
-  };
 
   const signIn = async (user: { readonly id: string; readonly email: string }) => {
     const login = await run(loginWithMagicLink({ email: user.email, callbackURL: CALLBACK }));
@@ -172,7 +157,7 @@ describe("パスキーの削除の API", () => {
     const owner = await createUser("owner");
     const session = signedInSession(owner);
 
-    const statuses = await deleteMissingTimes(session, ATTEMPTS_PER_MINUTE);
+    const statuses = await deleteMissingPasskeys(session, ATTEMPTS_PER_MINUTE);
     const eleventh = await sendDeletion(session, missingPasskeyId());
 
     expect(statuses.filter((status) => status === RATE_LIMITED.status)).toEqual([]);
@@ -204,7 +189,7 @@ describe("パスキーの削除の API", () => {
   test("同じ session で試行枠を超えた後も、同じ user の別の session からはパスキーを削除できる", async () => {
     const owner = await createUser("owner");
     const passkey = await storePasskey(owner);
-    await deleteMissingTimes(signedInSession(owner), ATTEMPTS_PER_MINUTE + 1);
+    await deleteMissingPasskeys(signedInSession(owner), ATTEMPTS_PER_MINUTE + 1);
 
     const outcome = await sendDeletion(signedInSession(owner), passkey);
 
@@ -217,7 +202,7 @@ describe("パスキーの削除の API", () => {
     const session = signedInSession(owner);
     const start = Date.now();
     setSystemTime(start);
-    await deleteMissingTimes(session, ATTEMPTS_PER_MINUTE + 1);
+    await deleteMissingPasskeys(session, ATTEMPTS_PER_MINUTE + 1);
     expect((await sendDeletion(session, passkey)).status).toBe(RATE_LIMITED.status);
 
     setSystemTime(start + 61_000);
@@ -241,7 +226,7 @@ describe("パスキーの削除の API", () => {
     const owner = await createUser("owner");
     const passkey = await storePasskey(owner);
 
-    const ours = await postWithoutSession(deletionPath(passkey));
+    const ours = await postWithoutSession(passkeyDeletionPath(passkey));
     const existing = await postWithoutSession("/api/account/mfa/enroll");
 
     expect(statusAndBody(ours)).toEqual(statusAndBody(existing));
@@ -254,7 +239,7 @@ describe("パスキーの削除の API", () => {
     const passkey = await storePasskey(owner);
     const session = signedInSession(owner);
 
-    const ours = await postCrossSite(session, deletionPath(passkey));
+    const ours = await postCrossSite(session, passkeyDeletionPath(passkey));
     const existing = await postCrossSite(session, "/api/account/mfa/enroll");
 
     expect(ours).toBe(existing);
