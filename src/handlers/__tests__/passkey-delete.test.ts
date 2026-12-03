@@ -23,6 +23,7 @@ import {
   defectDuringPasskeyMail,
   liveApp,
   listedPasskeyIds,
+  listPasskeys,
   passkeyDeletionPath,
   postPasskeyDeletion,
   deleteMissingPasskeys,
@@ -162,6 +163,23 @@ describe("パスキーの削除の API", () => {
 
     expect(statuses.filter((status) => status === RATE_LIMITED.status)).toEqual([]);
     expect(statusAndBody(eleventh)).toEqual(RATE_LIMITED);
+  });
+
+  test("パスキーを 10 本持つ user が、同じ session で 1 分の内に、削除してから一覧を読むことを 10 回続けると、どの削除と一覧も成功し、最後の一覧は空になる", async () => {
+    const owner = await createUser("owner");
+    const passkeys: string[] = [];
+    for (let i = 0; i < ATTEMPTS_PER_MINUTE; i++) passkeys.push(await storePasskey(owner));
+    const session = signedInSession(owner);
+    setSystemTime(Date.now());
+
+    const lists = [];
+    for (const passkey of passkeys) {
+      expect((await sendDeletion(session, passkey)).status).toBe(200);
+      lists.push(await listPasskeys(session));
+    }
+
+    expect(lists.map(({ status }) => status).filter((status) => status !== 200)).toEqual([]);
+    expect(lists.at(-1)?.ids).toEqual([]);
   });
 
   test("同じ session の cookie を、そのまま、percent-encode、前後を引用符で囲んだ表記で順に送っても、合わせて 10 回目までは試行枠の失敗にならず、11 回目は表記によらず試行枠を超えた時と同じ失敗になる", async () => {

@@ -237,7 +237,7 @@ export const signedInSession = (
   cookie,
 });
 
-const listPasskeys = async (
+export const listPasskeys = async (
   session: SignedInSession,
 ): Promise<{ readonly status: number; readonly ids: string[] | null }> => {
   const response = await session.app.request("/api/account/passkeys", {

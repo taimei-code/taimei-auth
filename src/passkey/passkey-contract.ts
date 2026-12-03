@@ -106,32 +106,23 @@ export class PasskeyGroup extends HttpApiGroup.make("passkey")
     HttpApiEndpoint.post("registrationOptions", "/api/account/passkeys/registration-options", {
       success: RegistrationOptions,
       error: [PasskeyLimitReached],
-    }).middleware(Reauthenticated),
+    })
+      .middleware(Reauthenticated)
+      .middleware(PasskeyChangeBudget),
     HttpApiEndpoint.post("register", "/api/account/passkeys", {
       payload: RegistrationResponse,
       success: Ok,
       error: [PasskeyRejected, PasskeyAlreadyRegistered, PasskeyLimitReached],
-    }).middleware(Reauthenticated),
+    })
+      .middleware(Reauthenticated)
+      .middleware(PasskeyChangeBudget),
     HttpApiEndpoint.post("delete", "/api/account/passkeys/:passkeyId/delete", {
       params: { passkeyId: Schema.String },
       success: Ok,
       error: [NotFound],
-    }),
+    }).middleware(PasskeyChangeBudget),
   )
-  .middleware(PasskeyChangeBudget)
   .middleware(Authenticated) {}
-
-type PasskeyEndpoint = HttpApiGroup.Endpoints<typeof PasskeyGroup>;
-
-export type PasskeyEndpointsLackingSessionBudget = [PasskeyEndpoint] extends [never]
-  ? "パスキーの群に endpoint が無い"
-  : PasskeyEndpoint extends infer Endpoint
-    ? Endpoint extends unknown
-      ? [PasskeyChangeBudget | Authenticated] extends [HttpApiEndpoint.Middleware<Endpoint>]
-        ? never
-        : Endpoint
-      : never
-    : never;
 
 const REDIRECT_URL_MAX_LENGTH = 2048;
 

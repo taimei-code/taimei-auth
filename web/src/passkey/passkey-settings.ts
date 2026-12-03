@@ -73,7 +73,7 @@ export const loadPasskeyList = (passkeyApi: PasskeyApi) =>
     Effect.map(([wire, browserSupported]) => passkeyListOf(wire, browserSupported)),
     messageOnFailure({
       failure: UndistinguishedFailure,
-      asUnexpected: ["RateLimited"],
+      asUnexpected: [],
       toMessage: () => PasskeyList.Failed(),
     }),
   );

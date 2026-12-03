@@ -34,6 +34,7 @@ import {
   expectReauthenticationRequired,
   freshSessionCookie,
   inBackgroundScope,
+  deleteMissingPasskeys,
   listedPasskeyIds,
   type Outcome,
   postJson,
@@ -489,10 +490,10 @@ describe("パスキーの登録の API を、保存した行と challenge の寿
     expect(statusAndBody(exceeded)).toEqual(RATE_LIMITED);
   });
 
-  test("同じ session で一覧を 10 回読んだ後は、options も試行枠を超えた失敗になる", async () => {
+  test("同じ session で削除の要求を 10 回送った後は、options も試行枠を超えた失敗になる", async () => {
     const owner = await createUser("owner");
     const session = signedInSession(owner);
-    for (let i = 0; i < ATTEMPTS_PER_MINUTE; i++) await listedPasskeyIds(session);
+    await deleteMissingPasskeys(session, ATTEMPTS_PER_MINUTE);
 
     const outcome = await requestRegistrationOptions(session);
 
@@ -964,10 +965,10 @@ describe("パスキーの登録は、発行から 10 分以内の session にだ
     ]);
   });
 
-  test("一覧で試行枠を使い切った古い session の options は試行枠の失敗になり、再認証による拒否の audit event を残さない", async () => {
+  test("削除で試行枠を使い切った古い session の options は試行枠の失敗になり、再認証による拒否の audit event を残さない", async () => {
     const owner = await createUser("reauth-budget");
     const session = await agedSession(owner, PAST_REAUTHENTICATION_WINDOW_MS);
-    for (let i = 0; i < ATTEMPTS_PER_MINUTE; i++) await listedPasskeyIds(session);
+    await deleteMissingPasskeys(session, ATTEMPTS_PER_MINUTE);
 
     const outcome = await requestRegistrationOptions(session);
 
@@ -975,11 +976,11 @@ describe("パスキーの登録は、発行から 10 分以内の session にだ
     expect(await reauthenticationRejectionsOf(owner)).toEqual([]);
   });
 
-  test("一覧で試行枠を使い切った古い session の登録は試行枠の失敗になり、再認証による拒否の audit event を残さない", async () => {
+  test("削除で試行枠を使い切った古い session の登録は試行枠の失敗になり、再認証による拒否の audit event を残さない", async () => {
     const owner = await createUser("reauth-budget-register");
     const challenge = challengeOf(await requestRegistrationOptions(signedInSession(owner)));
     const session = await agedSession(owner, PAST_REAUTHENTICATION_WINDOW_MS);
-    for (let i = 0; i < ATTEMPTS_PER_MINUTE; i++) await listedPasskeyIds(session);
+    await deleteMissingPasskeys(session, ATTEMPTS_PER_MINUTE);
 
     const outcome = await sendRegistration(session, signedRegistrationFor(challenge).response);
 
