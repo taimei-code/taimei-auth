@@ -1514,7 +1514,7 @@ const ROWS: readonly Row[] = [
         "effect(ChallengeVerifyBudget)",
         "effect(ChallengeStateBudget)",
         "effect(MfaChangeBudget)",
-        "effect(PasskeyManagementBudget)",
+        "effect(PasskeyChangeBudget)",
         "effect(PasskeySignInBudget)",
       ],
     },

@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { dbTest, partial } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
-import { ttlStoreWithoutCounting } from "../../__tests__/test-ttl-store";
 import { Effect, Layer } from "effect";
 import { CLIENT_IP_HEADER } from "../../client-ip";
 import { signedIn, signedOut } from "../../membership/__tests__/test-layers";
@@ -11,9 +10,8 @@ import { JSON_HEADERS } from "../client-facing-error";
 import {
   buildAppWith,
   freshSessionCookie,
-  postJson,
+  postPasskeyDeletion,
   restoreKvStoreAfterEach,
-  sameOriginHeaders,
   type SignedInSession,
   signedInSession,
 } from "./helpers";
@@ -167,13 +165,11 @@ describe("パスキーの一覧の API の応答", () => {
 });
 
 const ATTEMPTS_PER_MINUTE = 10;
-const RATE_LIMITED = { status: 429, body: { _tag: "RateLimited" } };
 
-describe("パスキーの一覧の API の応答を、保存したパスキーと session ごとの試行枠から確かめる", () => {
+describe("パスキーの一覧の API の応答を、保存したパスキーから確かめる", () => {
   const { run, cleanup } = dbTest("passkey-list-test-");
   restoreKvStoreAfterEach();
   afterEach(async () => {
-    setSystemTime();
     await cleanup();
   });
 
@@ -309,45 +305,16 @@ describe("パスキーの一覧の API の応答を、保存したパスキー�
     expect(secrets.filter((secret) => outcome.bodyText.includes(secret))).toEqual([]);
   });
 
-  test("同じ session で 10 回目までは読め、11 回目は既存の API が試行枠を超えた時と同じ失敗になる", async () => {
+  test("同じ session で一覧を 11 回読んでも、どれも成功し、その後のパスキーの削除も試行枠の失敗にならない (読むだけの API は試行枠を数えない)", async () => {
     const owner = await createUser("owner");
+    const passkey = await storePasskey(owner.id);
     const session = signedInSession(owner);
 
-    const statuses = await readTimes(ATTEMPTS_PER_MINUTE, session);
-    const eleventh = await read(session);
+    const statuses = await readTimes(ATTEMPTS_PER_MINUTE + 1, session);
+    const deletion = await postPasskeyDeletion(session, passkey.id);
 
     expect(statuses.filter((status) => status !== 200)).toEqual([]);
-    expect({ status: eleventh.status, body: JSON.parse(eleventh.bodyText) }).toEqual(RATE_LIMITED);
-  });
-
-  test("同じ session で試行枠を超えた後も、同じ user の別の session からは一覧を読める", async () => {
-    const owner = await createUser("owner");
-    await readTimes(ATTEMPTS_PER_MINUTE + 1, signedInSession(owner));
-
-    const outcome = await read(signedInSession(owner));
-
-    expect(outcome.status).toBe(200);
-  });
-
-  test("同じ session で試行枠を超えた後、1 分を過ぎると同じ session で再び一覧を読める", async () => {
-    const owner = await createUser("owner");
-    const session = signedInSession(owner);
-    const start = Date.now();
-    setSystemTime(start);
-    await readTimes(ATTEMPTS_PER_MINUTE + 1, session);
-    expect((await read(session)).status).toBe(RATE_LIMITED.status);
-
-    setSystemTime(start + 61_000);
-
-    expect((await read(session)).status).toBe(200);
-  });
-
-  test("TTL store で回数を数えられない時も、一覧を読める", async () => {
-    const owner = await createUser("owner");
-
-    const outcome = await read(signedInSession(owner, { layer: ttlStoreWithoutCounting }));
-
-    expect(outcome.status).toBe(200);
+    expect(deletion.status).toBe(200);
   });
 
   test("cross-site の form の要求で一覧を読むと、既存のログイン済みの GET と同じく CSRF の検査で止まらずに成功する", async () => {
@@ -363,21 +330,5 @@ describe("パスキーの一覧の API の応答を、保存したパスキー�
 
     expect(ours).toBe(200);
     expect(ours).toBe(existing);
-  });
-
-  test("同じ session で一覧を 10 回読んだ後も、MFA の有効化の開始は試行枠の失敗にならない", async () => {
-    const owner = await createUser("owner");
-    const session = signedInSession(owner);
-    await readTimes(ATTEMPTS_PER_MINUTE, session);
-
-    const enrollment = await postJson(
-      session.app,
-      "/api/account/mfa/enroll",
-      sameOriginHeaders(session.cookie),
-      "{}",
-    );
-
-    expect(enrollment.status).not.toBe(429);
-    expect(enrollment.status).toBeLessThan(500);
   });
 });

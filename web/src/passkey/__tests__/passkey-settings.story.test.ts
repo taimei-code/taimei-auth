@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { DateTime, Effect, Option } from "effect";
+import { Data, DateTime, Effect, Option } from "effect";
 
-import { RateLimited } from "@core/failures";
 import type { PasskeyListResponse } from "@core/passkey/passkey-contract";
 import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/dialog-resolvers";
 import {
@@ -24,7 +23,9 @@ const registering = (): Model => clicked().model;
 
 const CURRENT = { visit: VISIT, requestNumber: 1 };
 
-const listedBy = (list: Effect.Effect<PasskeyListResponse, RateLimited>) =>
+class HttpClientError extends Data.TaggedError("HttpClientError") {}
+
+const listedBy = (list: Effect.Effect<PasskeyListResponse, HttpClientError>) =>
   Effect.runPromise(loadPasskeyList({ list: () => list } as never));
 
 describe("一覧を読む", () => {
@@ -52,8 +53,8 @@ describe("一覧を読む", () => {
     });
   });
 
-  test("試行枠を超えて読めない時は、取得できなかった状態になり、画面全体を失敗にしない", async () => {
-    expect((await listedBy(Effect.fail(new RateLimited())))._tag).toBe("Failed");
+  test("通信に失敗して読めない時は、取得できなかった状態になり、画面全体を失敗にしない", async () => {
+    expect((await listedBy(Effect.fail(new HttpClientError())))._tag).toBe("Failed");
   });
 });
 

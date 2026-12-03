@@ -117,7 +117,7 @@ test.each([
   [ATTEMPT_BUDGETS.mfaChangePerSession, "ip:203.0.113.1", "rate-limit:mfa-attempt:ip:203.0.113.1"],
   [ATTEMPT_BUDGETS.mfaChangePerSession, "session:abc", "rate-limit:mfa-attempt:session:abc"],
   [
-    ATTEMPT_BUDGETS.passkeyManagementPerSession,
+    ATTEMPT_BUDGETS.passkeyChangePerSession,
     "session:abc",
     "rate-limit:passkey-management:session:abc",
   ],

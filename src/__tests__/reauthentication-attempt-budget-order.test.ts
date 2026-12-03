@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Reauthenticated } from "../account/reauthentication-contract";
 import { MfaChangeBudget, MfaGroup } from "../mfa/mfa-contract";
-import { PasskeyManagementBudget } from "../passkey/passkey-contract";
+import { PasskeyChangeBudget } from "../passkey/passkey-contract";
 import { spaEndpointTable } from "../spa-contract-table";
 import { REPO_ROOT, TYPECHECK_TIMEOUT_MS, typecheckFixture } from "./config-invariant-helpers";
 
@@ -13,7 +13,7 @@ import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { Authenticated } from "${contract("src/account/actor-contract")}";
 import { Reauthenticated } from "${contract("src/account/reauthentication-contract")}";
 import { MfaChangeBudget, MfaGroup } from "${contract("src/mfa/mfa-contract")}";
-import { PasskeyGroup, PasskeyManagementBudget } from "${contract("src/passkey/passkey-contract")}";
+import { PasskeyGroup, PasskeyChangeBudget } from "${contract("src/passkey/passkey-contract")}";
 `;
 
 const requiresNothingOutside = (group: string) =>
@@ -27,7 +27,7 @@ ${requiresNothingOutside("Probed")}`;
 
 const BUDGETS = [
   { budgetName: "MFA の変更の試行枠", budget: "MfaChangeBudget" },
-  { budgetName: "パスキーの管理の試行枠", budget: "PasskeyManagementBudget" },
+  { budgetName: "パスキーの変更の試行枠", budget: "PasskeyChangeBudget" },
 ];
 
 const DECLARATIONS: ReadonlyArray<{
@@ -62,7 +62,7 @@ const DECLARATIONS: ReadonlyArray<{
   },
   {
     name: "再認証を endpoint に、試行枠を群に付けた並びは、型検査を通る",
-    declaration: probedGroup(["Reauthenticated"], ["PasskeyManagementBudget", "Authenticated"]),
+    declaration: probedGroup(["Reauthenticated"], ["PasskeyChangeBudget", "Authenticated"]),
     passes: true,
   },
   {
@@ -95,7 +95,59 @@ describe("再認証を求める endpoint は、session ごとの試行枠を数�
   }
 });
 
-const SESSION_BUDGET_KEYS: readonly string[] = [MfaChangeBudget.key, PasskeyManagementBudget.key];
+const SESSION_MIDDLEWARE_PROBES = BUDGETS.flatMap(({ budgetName, budget }) => [
+  {
+    name: `${budgetName}を欠く POST の endpoint を足した群は、型検査が落ちる`,
+    budget,
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.post("act", "/act")).middleware(Authenticated)`,
+  },
+  {
+    name: `群の middleware で GET の endpoint にも${budgetName}を付けた群は、型検査が落ちる (読むだけの endpoint は試行枠を数えない)`,
+    budget,
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.get("read", "/read")).add(HttpApiEndpoint.post("act", "/act")).middleware(${budget}).middleware(Authenticated)`,
+  },
+  {
+    name: `${budgetName}を持つ POST の endpoint だけの群がログインを求めないと、型検査が落ちる`,
+    budget,
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.post("act", "/act").middleware(${budget}))`,
+  },
+  {
+    name: `endpoint の無い群は、${budgetName}で検査すると型検査が落ちる`,
+    budget,
+    group: `HttpApiGroup.make("probed")`,
+  },
+]).concat([
+  {
+    name: "GET の endpoint にほかの群の session ごとの試行枠を付けた群は、型検査が落ちる",
+    budget: "PasskeyChangeBudget",
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.get("read", "/read").middleware(MfaChangeBudget)).add(HttpApiEndpoint.post("act", "/act").middleware(PasskeyChangeBudget)).middleware(Authenticated)`,
+  },
+]);
+
+describe("ログインを求める群は、GET 以外の endpoint だけが session ごとの試行枠を持たなければ型検査で落ちる", () => {
+  for (const { name, budget, group } of SESSION_MIDDLEWARE_PROBES) {
+    test(
+      name,
+      () => {
+        const result = typecheckFixture({
+          prefix: "session-middleware-guard-",
+          fileName: "fixture.ts",
+          source: `${IMPORTS}
+import type { EndpointsBreakingSessionMiddleware } from "${contract("src/account/reauthentication-contract")}";
+class Probed extends ${group} {}
+export const complete: [EndpointsBreakingSessionMiddleware<typeof Probed, ${budget}>] extends [never] ? true : false = true;
+`,
+        });
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("TS2322");
+      },
+      TYPECHECK_TIMEOUT_MS,
+    );
+  }
+});
+
+const SESSION_BUDGET_KEYS: readonly string[] = [MfaChangeBudget.key, PasskeyChangeBudget.key];
 
 const keysInAddedOrder = (middleware: ReadonlySet<{ key: string }>): string[] =>
   [...middleware].map(({ key }) => key);
