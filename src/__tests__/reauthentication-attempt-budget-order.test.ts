@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Reauthenticated } from "../account/reauthentication-contract";
 import { MfaChangeBudget, MfaGroup } from "../mfa/mfa-contract";
-import { PasskeyManagementBudget } from "../passkey/passkey-contract";
+import { PasskeyChangeBudget } from "../passkey/passkey-contract";
 import { spaEndpointTable } from "../spa-contract-table";
 import { REPO_ROOT, TYPECHECK_TIMEOUT_MS, typecheckFixture } from "./config-invariant-helpers";
 
@@ -13,7 +13,7 @@ import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { Authenticated } from "${contract("src/account/actor-contract")}";
 import { Reauthenticated } from "${contract("src/account/reauthentication-contract")}";
 import { MfaChangeBudget, MfaGroup } from "${contract("src/mfa/mfa-contract")}";
-import { PasskeyGroup, PasskeyManagementBudget } from "${contract("src/passkey/passkey-contract")}";
+import { PasskeyGroup, PasskeyChangeBudget } from "${contract("src/passkey/passkey-contract")}";
 `;
 
 const requiresNothingOutside = (group: string) =>
@@ -27,7 +27,7 @@ ${requiresNothingOutside("Probed")}`;
 
 const BUDGETS = [
   { budgetName: "MFA の変更の試行枠", budget: "MfaChangeBudget" },
-  { budgetName: "パスキーの管理の試行枠", budget: "PasskeyManagementBudget" },
+  { budgetName: "パスキーの変更の試行枠", budget: "PasskeyChangeBudget" },
 ];
 
 const DECLARATIONS: ReadonlyArray<{
@@ -62,7 +62,7 @@ const DECLARATIONS: ReadonlyArray<{
   },
   {
     name: "再認証を endpoint に、試行枠を群に付けた並びは、型検査を通る",
-    declaration: probedGroup(["Reauthenticated"], ["PasskeyManagementBudget", "Authenticated"]),
+    declaration: probedGroup(["Reauthenticated"], ["PasskeyChangeBudget", "Authenticated"]),
     passes: true,
   },
   {
@@ -95,7 +95,7 @@ describe("再認証を求める endpoint は、session ごとの試行枠を数�
   }
 });
 
-const SESSION_BUDGET_KEYS: readonly string[] = [MfaChangeBudget.key, PasskeyManagementBudget.key];
+const SESSION_BUDGET_KEYS: readonly string[] = [MfaChangeBudget.key, PasskeyChangeBudget.key];
 
 const keysInAddedOrder = (middleware: ReadonlySet<{ key: string }>): string[] =>
   [...middleware].map(({ key }) => key);

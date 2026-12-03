@@ -8,7 +8,7 @@ import {
   spendAttemptBudgetOrRateLimited,
 } from "../attempt-budget";
 import { ChallengeStateBudget, ChallengeVerifyBudget, MfaChangeBudget } from "../mfa/mfa-contract";
-import { PasskeyManagementBudget, PasskeySignInBudget } from "../passkey/passkey-contract";
+import { PasskeyChangeBudget, PasskeySignInBudget } from "../passkey/passkey-contract";
 import { getClientContext } from "../request-context";
 import type { SentryService } from "../sentry";
 import type { TtlStore } from "../ttl-store-service";
@@ -52,10 +52,7 @@ export const AttemptBudgetsLive = Layer.mergeAll(
     perIpBudget(ATTEMPT_BUDGETS.mfaChallengeStatePerIp, (ip) => ip),
   ),
   Layer.effect(MfaChangeBudget, perSessionBudget(ATTEMPT_BUDGETS.mfaChangePerSession)),
-  Layer.effect(
-    PasskeyManagementBudget,
-    perSessionBudget(ATTEMPT_BUDGETS.passkeyManagementPerSession),
-  ),
+  Layer.effect(PasskeyChangeBudget, perSessionBudget(ATTEMPT_BUDGETS.passkeyChangePerSession)),
   Layer.effect(
     PasskeySignInBudget,
     perIpBudget(ATTEMPT_BUDGETS.passkeySignInPerIp, (ip, endpoint) => `${endpoint}:${ip}`),

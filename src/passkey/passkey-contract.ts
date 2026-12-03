@@ -95,10 +95,10 @@ export const AuthenticationResponse = Schema.Struct({
 });
 export type AuthenticationResponse = typeof AuthenticationResponse.Type;
 
-export class PasskeyManagementBudget extends HttpApiMiddleware.Service<
-  PasskeyManagementBudget,
+export class PasskeyChangeBudget extends HttpApiMiddleware.Service<
+  PasskeyChangeBudget,
   { requires: CurrentSession; provides: WithinSessionAttemptBudget }
->()("taimei/PasskeyManagementBudget", { error: RateLimited }) {}
+>()("taimei/PasskeyChangeBudget", { error: RateLimited }) {}
 
 export class PasskeyGroup extends HttpApiGroup.make("passkey")
   .add(
@@ -118,7 +118,7 @@ export class PasskeyGroup extends HttpApiGroup.make("passkey")
       error: [NotFound],
     }),
   )
-  .middleware(PasskeyManagementBudget)
+  .middleware(PasskeyChangeBudget)
   .middleware(Authenticated) {}
 
 type PasskeyEndpoint = HttpApiGroup.Endpoints<typeof PasskeyGroup>;
@@ -127,7 +127,7 @@ export type PasskeyEndpointsLackingSessionBudget = [PasskeyEndpoint] extends [ne
   ? "パスキーの群に endpoint が無い"
   : PasskeyEndpoint extends infer Endpoint
     ? Endpoint extends unknown
-      ? [PasskeyManagementBudget | Authenticated] extends [HttpApiEndpoint.Middleware<Endpoint>]
+      ? [PasskeyChangeBudget | Authenticated] extends [HttpApiEndpoint.Middleware<Endpoint>]
         ? never
         : Endpoint
       : never
