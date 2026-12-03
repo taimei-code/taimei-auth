@@ -3,7 +3,7 @@ import { Context } from "effect";
 import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { HttpApiMiddleware } from "effect/http-api";
 import { ReauthenticationRequired } from "../failures";
-import type { CurrentActor, CurrentSession } from "./actor-contract";
+import type { Authenticated, CurrentActor, CurrentSession } from "./actor-contract";
 
 export class WithinSessionAttemptBudget extends Context.Service<WithinSessionAttemptBudget, true>()(
   "taimei/WithinSessionAttemptBudget",
@@ -54,3 +54,20 @@ export type EndpointsBreakingReauthentication<Groups> =
       keyof typeof REAUTHENTICATED_OPERATIONS,
       Groups extends unknown ? EndpointKeysOf<Groups> : never
     >;
+
+export type EndpointsBreakingSessionMiddleware<Group, Budget> =
+  HttpApiGroup.Endpoints<Group> extends infer Endpoint
+    ? [Endpoint] extends [never]
+      ? `${HttpApiGroup.Identifier<Group>} の群に endpoint が無い`
+      : Endpoint extends unknown
+        ? [Authenticated] extends [HttpApiEndpoint.Middleware<Endpoint>]
+          ? Endpoint extends { readonly method: "GET" }
+            ? [WithinSessionAttemptBudget] extends [HttpApiEndpoint.MiddlewareProvides<Endpoint>]
+              ? EndpointKey<Group, Endpoint>
+              : never
+            : [Budget] extends [HttpApiEndpoint.Middleware<Endpoint>]
+              ? never
+              : EndpointKey<Group, Endpoint>
+          : EndpointKey<Group, Endpoint>
+        : never
+    : never;

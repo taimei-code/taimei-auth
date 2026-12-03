@@ -78,20 +78,6 @@ export class MfaGroup extends HttpApiGroup.make("mfa")
   )
   .middleware(Authenticated) {}
 
-type MfaEndpoint = HttpApiGroup.Endpoints<typeof MfaGroup>;
-
-export type MfaStateChangingEndpointsLackingChangeBudget = [MfaEndpoint] extends [never]
-  ? "MFA の群に endpoint が無い"
-  : MfaEndpoint extends infer Endpoint
-    ? Endpoint extends unknown
-      ? Endpoint extends { readonly method: "GET" }
-        ? never
-        : [MfaChangeBudget] extends [HttpApiEndpoint.Middleware<Endpoint>]
-          ? never
-          : Endpoint
-      : never
-    : never;
-
 export class MfaChallengeGroup extends HttpApiGroup.make("mfaChallenge").add(
   HttpApiEndpoint.get("state", "/api/mfa/challenge", { success: ChallengeState }).middleware(
     ChallengeStateBudget,

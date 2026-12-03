@@ -95,6 +95,58 @@ describe("再認証を求める endpoint は、session ごとの試行枠を数�
   }
 });
 
+const SESSION_MIDDLEWARE_PROBES = BUDGETS.flatMap(({ budgetName, budget }) => [
+  {
+    name: `${budgetName}を欠く POST の endpoint を足した群は、型検査が落ちる`,
+    budget,
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.post("act", "/act")).middleware(Authenticated)`,
+  },
+  {
+    name: `群の middleware で GET の endpoint にも${budgetName}を付けた群は、型検査が落ちる (読むだけの endpoint は試行枠を数えない)`,
+    budget,
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.get("read", "/read")).add(HttpApiEndpoint.post("act", "/act")).middleware(${budget}).middleware(Authenticated)`,
+  },
+  {
+    name: `${budgetName}を持つ POST の endpoint だけの群がログインを求めないと、型検査が落ちる`,
+    budget,
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.post("act", "/act").middleware(${budget}))`,
+  },
+  {
+    name: `endpoint の無い群は、${budgetName}で検査すると型検査が落ちる`,
+    budget,
+    group: `HttpApiGroup.make("probed")`,
+  },
+]).concat([
+  {
+    name: "GET の endpoint にほかの群の session ごとの試行枠を付けた群は、型検査が落ちる",
+    budget: "PasskeyChangeBudget",
+    group: `HttpApiGroup.make("probed").add(HttpApiEndpoint.get("read", "/read").middleware(MfaChangeBudget)).add(HttpApiEndpoint.post("act", "/act").middleware(PasskeyChangeBudget)).middleware(Authenticated)`,
+  },
+]);
+
+describe("ログインを求める群は、GET 以外の endpoint だけが session ごとの試行枠を持たなければ型検査で落ちる", () => {
+  for (const { name, budget, group } of SESSION_MIDDLEWARE_PROBES) {
+    test(
+      name,
+      () => {
+        const result = typecheckFixture({
+          prefix: "session-middleware-guard-",
+          fileName: "fixture.ts",
+          source: `${IMPORTS}
+import type { EndpointsBreakingSessionMiddleware } from "${contract("src/account/reauthentication-contract")}";
+class Probed extends ${group} {}
+export const complete: [EndpointsBreakingSessionMiddleware<typeof Probed, ${budget}>] extends [never] ? true : false = true;
+`,
+        });
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("TS2322");
+      },
+      TYPECHECK_TIMEOUT_MS,
+    );
+  }
+});
+
 const SESSION_BUDGET_KEYS: readonly string[] = [MfaChangeBudget.key, PasskeyChangeBudget.key];
 
 const keysInAddedOrder = (middleware: ReadonlySet<{ key: string }>): string[] =>
