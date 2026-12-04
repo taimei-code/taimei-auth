@@ -12,6 +12,7 @@ import * as CurrentCompany from "../../account/current-company";
 import { pageTitleView, separatorView } from "../../account/account-page-header-view";
 import { readSignedInUserId } from "../../auth/sign-in-client";
 import * as OwnershipTransfer from "../../membership/ownership-transfer";
+import { transportOutcomeTexts } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { countSubmitting, Submission, submissionWhile } from "../../shared/submission";
@@ -73,6 +74,8 @@ export type OutMessage = typeof OutMessage.Type;
 type ViewInputs = Readonly<{ currentCompany: CurrentCompany.Model }>;
 
 const LEAVE_FAILED = "事業所から抜けられませんでした。";
+
+const LEAVE_FAILURE_TEXTS = transportOutcomeTexts(LEAVE_FAILED);
 
 const SOLE_OWNER_CANNOT_LEAVE =
   "唯一のオーナーは事業所から抜けられません。先にオーナーを委譲してください。";
@@ -176,9 +179,12 @@ const failLeave = (
       model: modifyFields(settled, { maybeSoleOwnerCompanyId: () => Option.some(companyId) }),
     })),
     Match.when("Unauthorized", () => ({ model: settled, outMessage: OutMessage.RequiredSignIn() })),
-    Match.when("Unexpected", () => ({
+    Match.whenOr("TimedOut", "Unexpected", (outcome) => ({
       model: settled,
-      outMessage: OutMessage.Notified({ tone: "Error", text: LEAVE_FAILED }),
+      outMessage: OutMessage.Notified({
+        tone: "Error",
+        text: LEAVE_FAILURE_TEXTS[outcome],
+      }),
     })),
     Match.exhaustive,
   );
@@ -417,7 +423,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
         CurrentCompany.CompanyMemberships.matchOrElse(
           currentCompany.state,
           {
-            Unavailable: () => CurrentCompany.unavailableView(h),
+            Unavailable: ({ failure }) => CurrentCompany.unavailableView(failure, h),
             NoCompany: () => h.empty,
           },
           () =>

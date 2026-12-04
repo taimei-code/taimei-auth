@@ -1,4 +1,4 @@
-import type { FailureMessages } from "../shared/failure-message";
+import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import type { DeclaredFailure } from "../shared/spa-http-client";
 
 export type MfaFailure =
@@ -22,7 +22,10 @@ export const MFA_FAILURE_MESSAGES: FailureMessages<MfaFailure> = {
   MfaNotFound: MFA_GENERIC_FAILURE_MESSAGE,
 };
 
-export const mfaFailureText = (
-  failure: keyof typeof MFA_FAILURE_MESSAGES | "Unexpected",
-): string =>
-  failure === "Unexpected" ? MFA_GENERIC_FAILURE_MESSAGE : MFA_FAILURE_MESSAGES[failure];
+const MFA_FAILURE_TEXTS = {
+  ...MFA_FAILURE_MESSAGES,
+  ...transportOutcomeTexts(MFA_GENERIC_FAILURE_MESSAGE),
+};
+
+export const mfaFailureText = (failure: keyof typeof MFA_FAILURE_TEXTS): string =>
+  MFA_FAILURE_TEXTS[failure];

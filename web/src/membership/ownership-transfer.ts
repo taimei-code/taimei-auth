@@ -11,7 +11,12 @@ import {
   pageRequestOf,
   withNextPageRequest,
 } from "../shared/page-request";
-import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
+import { transportOutcomeTexts, unavailableText } from "../shared/failure-message";
+import {
+  contractFailure,
+  messageOnFailure,
+  UndistinguishedFailure,
+} from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { submissionWhile } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
@@ -33,12 +38,15 @@ export type Target = typeof Target.Type;
 
 const Candidates = defineTaggedUnion({
   Loading: {},
-  Failed: {},
+  Failed: { failure: UndistinguishedFailure },
   Loaded: { candidates: Schema.Array(Candidate) },
 });
 type Candidates = typeof Candidates.Type;
 
-const Draft = Schema.Struct({ candidates: Candidates, hasTransferFailed: Schema.Boolean });
+const Draft = Schema.Struct({
+  candidates: Candidates,
+  maybeTransferFailure: Schema.Option(UndistinguishedFailure),
+});
 type Draft = typeof Draft.Type;
 
 const Submitted = Schema.Struct({ userId: Schema.String });
@@ -77,7 +85,9 @@ const isTransferredOwnership = Schema.is(Message.SucceededTransferOwnership);
 export const visitOfCompanyChange = (message: Message): Option.Option<number> =>
   isTransferredOwnership(message) ? Option.some(message.visit) : Option.none();
 
-const TRANSFER_FAILED = "オーナー委譲に失敗しました。";
+const TRANSFER_FAILURE_TEXTS = transportOutcomeTexts("オーナー委譲に失敗しました。");
+
+const CANDIDATES_UNAVAILABLE = "メンバーの取得に失敗しました。";
 
 export const LoadCandidates = Command.define("LoadCandidates", {
   args: { ...PageRequestFields, target: Target },
@@ -125,7 +135,10 @@ export const TransferOwnership = Command.define("TransferOwnership", {
 
 const DIALOG_ID = "ownership-transfer-dialog";
 
-const loadingDraft: Draft = { candidates: Candidates.Loading(), hasTransferFailed: false };
+const loadingDraft: Draft = {
+  candidates: Candidates.Loading(),
+  maybeTransferFailure: Option.none(),
+};
 
 export const init = (visit: number): Model => ({
   ...firstPageRequest(visit),
@@ -153,7 +166,7 @@ const startTransfer = (model: Model, candidate: Candidate): UpdateReturn =>
     const requested = withNextPageRequest(model);
     return submit({
       model: requested,
-      draft: { ...draft, hasTransferFailed: false },
+      draft: { ...draft, maybeTransferFailure: Option.none() },
       submitted: { userId: candidate.userId },
       commands: [
         TransferOwnership({
@@ -175,13 +188,13 @@ export const update = (model: Model, message: Message) =>
           candidates: Candidates.Loaded({ candidates: loaded.candidates }),
         })),
       ),
-    FailedLoadCandidates: (failed) =>
-      forThisRequest(model, failed, () =>
-        failed.failure === "Unauthorized"
+    FailedLoadCandidates: ({ failure, ...request }) =>
+      forThisRequest(model, request, () =>
+        failure === "Unauthorized"
           ? { model, outMessage: OutMessage.RequiredSignIn() }
           : confirmationFolds.reviseDraft(model, (draft) => ({
               ...draft,
-              candidates: Candidates.Failed(),
+              candidates: Candidates.Failed({ failure }),
             })),
       ),
     ClickedTransfer: ({ candidate }) => startTransfer(model, candidate),
@@ -192,13 +205,13 @@ export const update = (model: Model, message: Message) =>
           OutMessage.TransferredOwnership({ memberLabel: transferred.memberLabel }),
         ),
       ),
-    FailedTransferOwnership: (failed) =>
-      forThisRequest(model, failed, () =>
-        failed.failure === "Unauthorized"
+    FailedTransferOwnership: ({ failure, ...request }) =>
+      forThisRequest(model, request, () =>
+        failure === "Unauthorized"
           ? { model, outMessage: OutMessage.RequiredSignIn() }
           : confirmationFolds.returnToConfirming(model, (draft) => ({
               ...draft,
-              hasTransferFailed: true,
+              maybeTransferFailure: Option.some(failure),
             })),
       ),
   });
@@ -242,7 +255,7 @@ const candidatesView = (
 ): Html =>
   Candidates.match(candidates, {
     Loading: () => loadingStatusView("読み込み中…", h),
-    Failed: () => alertTextView("メンバーの取得に失敗しました。", h),
+    Failed: ({ failure }) => alertTextView(unavailableText(CANDIDATES_UNAVAILABLE, failure), h),
     Loaded: ({ candidates: loaded }) =>
       Array.match(loaded, {
         onEmpty: () =>
@@ -283,7 +296,10 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, { is
             draft.candidates,
             h,
           ),
-          ...(draft.hasTransferFailed ? [alertTextView(TRANSFER_FAILED, h)] : []),
+          ...Option.match(draft.maybeTransferFailure, {
+            onNone: () => [],
+            onSome: (failure) => [alertTextView(TRANSFER_FAILURE_TEXTS[failure], h)],
+          }),
         ],
       }),
     },

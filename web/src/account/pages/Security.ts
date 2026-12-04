@@ -9,18 +9,23 @@ import { isDialogVisible } from "../../shared/ui/dialog-view";
 import * as MfaDisabling from "../../mfa/mfa-disabling";
 import * as MfaEnrollment from "../../mfa/mfa-enrollment";
 import * as PasskeySettings from "../../passkey/passkey-settings";
-import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
+import { staleNoticeOf, unavailableText } from "../../shared/failure-message";
+import {
+  contractFailure,
+  messageOnFailure,
+  UndistinguishedFailure,
+} from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { alertTextView } from "../../shared/ui/alert-text-view";
 import { settingRowView } from "../../shared/ui/setting-row-view";
 import { badgeVariants } from "../../shared/ui/class-names";
 import { listLoadingStatusView } from "../../shared/ui/icon-view";
-import { NoticeTone, ReloadTexts, staleNoticeOf } from "../../shared/ui/toast-view";
+import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
 import { accountPageHeaderView } from "../account-page-header-view";
 
 const MfaState = defineTaggedUnion({
   Loading: {},
-  Failed: {},
+  Failed: { failure: UndistinguishedFailure },
   Disabled: {},
   Enabled: { recoveryCodesRemaining: Schema.Int },
 });
@@ -174,12 +179,12 @@ const failLoad = (
   failure === "Unauthorized"
     ? { model, outMessage: OutMessage.RequiredSignIn() }
     : Option.match(maybeTexts, {
-        onNone: () => ({ model: modifyFields(model, { mfa: () => MfaState.Failed() }) }),
+        onNone: () => ({ model: modifyFields(model, { mfa: () => MfaState.Failed({ failure }) }) }),
         onSome: ({ actionText }) => ({
           model,
           outMessage: OutMessage.Notified({
             tone: "Error",
-            text: staleNoticeOf(actionText),
+            text: staleNoticeOf(actionText, failure),
           }),
         }),
       });
@@ -331,7 +336,7 @@ const mfaListView = (model: Model, registration: MfaRegistration, h: HtmlBuilder
 const mfaStateView = (model: Model, h: HtmlBuilder<Message>): Html =>
   MfaState.match(model.mfa, {
     Loading: () => listLoadingStatusView("読み込み中…", h),
-    Failed: () => alertTextView(STATUS_UNAVAILABLE, h),
+    Failed: ({ failure }) => alertTextView(unavailableText(STATUS_UNAVAILABLE, failure), h),
     Disabled: (disabled) => mfaListView(model, disabled, h),
     Enabled: (enabled) => mfaListView(model, enabled, h),
   });

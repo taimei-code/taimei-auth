@@ -3716,6 +3716,30 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "画面は、SPA の API の要求に自分で待つ上限を付けられない",
+    path: "web/src/account/ResponseLimitProbe.ts",
+    source:
+      'import { HttpClient } from "effect/http";\nexport const limited = HttpClient.timeout("5 seconds");',
+    expectedRules: [
+      "taimei(no-effect-http-value-import-in-web)",
+      "taimei(spa-response-limit-only-in-spa-http-client)",
+    ],
+  },
+  {
+    name: "画面は、時間切れを自分で判定できない",
+    path: "web/src/account/ResponseTimeoutProbe.ts",
+    source:
+      'import { Cause } from "effect";\nexport const timedOut = (error: unknown) => Cause.isTimeoutError(error);',
+    expectedRules: ["taimei(response-timeout-check-only-in-spa-contract-failure)"],
+  },
+  {
+    name: "画面は、時間切れの判定を分割代入で取り出しても自分で判定できない",
+    path: "web/src/account/ResponseTimeoutProbe.ts",
+    source:
+      'import { Cause } from "effect";\nconst { isTimeoutError } = Cause;\nexport const timedOut = (error: unknown) => isTimeoutError(error);',
+    expectedRules: ["taimei(response-timeout-check-only-in-spa-contract-failure)"],
+  },
+  {
     name: "画面は、パスキーの一覧の応答から行を自分で読めない",
     path: "web/src/account/PasskeyListProbe.ts",
     source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",

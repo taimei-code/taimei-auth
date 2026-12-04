@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 
 import { DeleteAccount } from "../../account/account-deletion";
-import { SwitchCompany } from "../../account/current-company";
+import { LoadSecuritySettings } from "../../account/pages/Security";
+import { RefreshCompanyState, SwitchCompany } from "../../account/current-company";
+import { LoadCompanyState } from "../account/main";
 import { AddCompany } from "../../company/add-company";
 import { DeleteCompany } from "../../company/company-deletion";
+import { UpdateCompany } from "../../company/pages/CompanySettings";
 import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/Companies";
 import { CreateCompany, LoadMemberships } from "../../company/pages/SignUpCompany";
 import { DisableMfa } from "../../mfa/mfa-disabling";
 import { ActivateMfa, EnrollMfa } from "../../mfa/mfa-enrollment";
 import {
+  CreateInvitation,
   LoadInvitations,
   Message as InvitationsMessage,
   RevokeInvitation,
@@ -25,10 +30,21 @@ import {
   Message as MembersMessage,
   RemoveMember,
 } from "../../membership/pages/Members";
-import { LoadChallengeState, Message as MfaChallengeMessage } from "../../mfa/pages/MfaChallenge";
-import { DeletePasskey, Message as PasskeySettingsMessage } from "../../passkey/passkey-settings";
+import {
+  LoadChallengeState,
+  Message as MfaChallengeMessage,
+  VerifyCode,
+} from "../../mfa/pages/MfaChallenge";
+import {
+  DeletePasskey,
+  loadPasskeyList,
+  RegisterPasskey,
+  Message as PasskeySettingsMessage,
+} from "../../passkey/passkey-settings";
+import { signInWithPasskey } from "../../passkey/passkey-sign-in";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
-import { SpaHttpClient } from "../../shared/spa-http-client";
+import { LoadReleasedFeatures } from "../../shared/released-features";
+import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../../shared/spa-http-client";
 
 const declaredFailureFrom = (tag: string) => {
   const endpoint = () => Effect.fail({ _tag: tag });
@@ -292,7 +308,7 @@ describe("画面を持つ Command は、契約が宣言した失敗を、画面�
 
   test("MFA の状態の取得は、回数の上限の失敗を受けても、失敗を区別せず 1 つの失敗になる", async () => {
     expect(await runWith(loadChallengeState()).declaredFailure("RateLimited")).toEqual(
-      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT }),
+      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT, failure: "Unexpected" }),
     );
   });
 });
@@ -399,14 +415,14 @@ describe("画面を持つ Command は、通信の失敗と応答の形の違反�
   test("MFA の状態の取得で通信が失敗すると、失敗を区別せず 1 つの失敗になる", async () => {
     failToConnect();
     expect(await runWith(loadChallengeState()).overTheWire()).toEqual(
-      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT }),
+      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT, failure: "Unexpected" }),
     );
   });
 
   test("MFA の状態の取得の応答が契約の形でないと、失敗を区別せず 1 つの失敗になる", async () => {
     answerWith(200, { unexpected: true });
     expect(await runWith(loadChallengeState()).overTheWire()).toEqual(
-      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT }),
+      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT, failure: "Unexpected" }),
     );
   });
 });
@@ -420,5 +436,103 @@ describe("ほかの Command も、契約が宣言した失敗を、変える前�
         });
       });
     }
+  }
+});
+
+const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand]> = [
+  ["メンバー一覧の取得", loadMembers],
+  ["役割の変更", changeRole],
+  ["メンバーの削除", removeMember],
+  ["招待の一覧の取得", loadInvitations],
+  ["招待の取り消し", revokeInvitation],
+  [
+    "招待の送信",
+    () =>
+      CreateInvitation({
+        visit: VISIT,
+        companyId: COMPANY_ID,
+        email: "invitee@example.com",
+        role: "MEMBER",
+        redirectSearch: {},
+      }),
+  ],
+  ["オーナー委譲の候補の取得", loadCandidates],
+  ["オーナーの委譲", transferOwnership],
+  ["事業所からの退会", leaveCompany],
+  ["MFA チャレンジの状態の取得", loadChallengeState],
+  [
+    "MFA チャレンジのコードの確認",
+    () => VerifyCode({ visit: VISIT, code: "123456", kind: "totp" }),
+  ],
+  ["パスキーの削除", deletePasskey],
+  ["パスキーの登録の options の取得", () => RegisterPasskey(REQUEST)],
+  ["MFA の登録", enrollMfa],
+  ["MFA の有効化", activateMfa],
+  ["MFA の無効化", disableMfa],
+  ["アカウントの削除", deleteAccount],
+  ["事業所の削除", deleteCompany],
+  ["事業所の追加", addCompany],
+  ["最初の事業所の作成", createCompany],
+  ["所属の一覧の取得", loadMemberships],
+  ["現在の事業所の切り替え", switchCompany],
+  [
+    "事業所設定の保存",
+    () =>
+      UpdateCompany({
+        visit: VISIT,
+        companyId: COMPANY_ID,
+        name: "テスト株式会社",
+        orgCode: "CORPORATE",
+      }),
+  ],
+  [
+    "セキュリティの設定の取得",
+    () => LoadSecuritySettings({ visit: VISIT, refreshNumber: 0, maybeTexts: Option.none() }),
+  ],
+  ["事業所の状態の取得", () => LoadCompanyState()],
+  [
+    "事業所の状態の再取得",
+    () =>
+      RefreshCompanyState({
+        refreshNumber: 1,
+        texts: { maybeDoneText: Option.none(), actionText: "事業所を切り替えました" },
+      }),
+  ],
+  ["公開している機能の取得", () => LoadReleasedFeatures()],
+  [
+    "パスキーの一覧の取得",
+    () => ({
+      effect: Effect.gen(function* () {
+        const client = yield* SpaHttpClient;
+        return yield* loadPasskeyList(client.passkey);
+      }).pipe(Effect.orDie),
+    }),
+  ],
+  [
+    "パスキーでのログイン",
+    () => ({
+      effect: Effect.gen(function* () {
+        const client = yield* SpaHttpClient;
+        return yield* signInWithPasskey(client, "https://app.example.com/");
+      }),
+    }),
+  ],
+];
+
+const afterTheLimit = (command: RunnableCommand) =>
+  Effect.runPromise(
+    Effect.forkChild(command.effect).pipe(
+      Effect.tap(() => TestClock.adjust(SPA_RESPONSE_LIMIT)),
+      Effect.flatMap(Fiber.join),
+      Effect.provide(Layer.merge(wire.layer, TestClock.layer())),
+    ),
+  );
+
+describe("画面を持つ Command は、応答が上限の時間までに返らないと、時間切れの失敗に写す", () => {
+  for (const [label, command] of TIMING_OUT_COMMANDS) {
+    test(`${label}の要求に応答が返らないと、時間切れの失敗になる`, async () => {
+      wire.neverAnswer();
+      expect(await afterTheLimit(command())).toMatchObject({ failure: "TimedOut" });
+    });
   }
 });

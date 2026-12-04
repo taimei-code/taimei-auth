@@ -9,8 +9,12 @@ import { OrgCodeSchema } from "@core/company/company-contract";
 
 import { accountPageHeaderView, separatorView } from "../../account/account-page-header-view";
 import * as CurrentCompany from "../../account/current-company";
-import type { FailureMessages } from "../../shared/failure-message";
-import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
+import { type FailureMessages, transportOutcomeTexts } from "../../shared/failure-message";
+import {
+  contractFailure,
+  messageOnFailure,
+  UndistinguishedFailure,
+} from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { countSubmitting, Submission } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
@@ -34,7 +38,7 @@ type Editing = typeof Editing.Type;
 
 const Settings = defineTaggedUnion({
   NotOwner: {},
-  Unavailable: {},
+  Unavailable: { failure: UndistinguishedFailure },
   Unselected: {},
   Editing: Editing.fields,
 });
@@ -98,7 +102,7 @@ const DECLARED_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"company", "upd
   NotFound: UPDATE_FAILED,
 };
 
-const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, Unexpected: UPDATE_FAILED };
+const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, ...transportOutcomeTexts(UPDATE_FAILED) };
 
 const AFTER_UPDATE: CurrentCompany.RefreshTexts = {
   maybeDoneText: Option.some("事業所情報を更新しました。"),
@@ -146,15 +150,12 @@ const settingsOf = (membership: CurrentCompany.Membership, visit: number) =>
 
 export const init = (visit: number, state: CurrentCompany.CompanyMemberships): Model => ({
   visit,
-  settings: CurrentCompany.CompanyMemberships.matchOrElse(
-    state,
-    {
-      Current: ({ current }) => settingsOf(current, visit),
-      NoCompany: () => Settings.NotOwner(),
-      Unselected: () => Settings.Unselected(),
-    },
-    () => Settings.Unavailable(),
-  ),
+  settings: CurrentCompany.CompanyMemberships.match(state, {
+    Current: ({ current }) => settingsOf(current, visit),
+    NoCompany: () => Settings.NotOwner(),
+    Unselected: () => Settings.Unselected(),
+    Unavailable: ({ failure }) => Settings.Unavailable({ failure }),
+  }),
 });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
@@ -368,7 +369,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
           [h.Class("text-sm text-muted-foreground")],
           ["事業所設定の編集はオーナーのみ可能です。"],
         ),
-      Unavailable: () => CurrentCompany.unavailableView(h),
+      Unavailable: ({ failure }) => CurrentCompany.unavailableView(failure, h),
       Unselected: () => CurrentCompany.unselectedView(h),
       Editing: (editing) => editingView(editing, currentCompany, h),
     }),

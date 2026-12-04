@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { BASE_URL, expectSignInLanding, signInWithMagicLink } from "./helpers";
-import { routeEndpoint, routeOutsideContract } from "./contract-mock";
+import {
+  BASE_URL,
+  expectSignInLanding,
+  LONG_ENOUGH_FOR_ANY_LIMIT,
+  signInWithMagicLink,
+  TIMED_OUT,
+} from "./helpers";
+import { endpointPattern, routeEndpoint, routeOutsideContract } from "./contract-mock";
 
 const EVIL_URL = "https://evil.example.com/";
 
@@ -131,6 +137,23 @@ test("事業所状態の応答を待つ間は読み込み中の表示を出す",
   await expect(page.getByRole("status")).toBeVisible();
   await expect(page.getByRole("heading", { name: "プロフィール" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "プロフィール" })).toBeVisible();
+});
+
+test("事業所状態の要求に応答が返らないまま時間が過ぎると、全画面の読み込み中を消し、事業所の情報を取得できなかったことと時間切れを出す", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await signedIn(page);
+  await routeEndpoint(page, "account.memberships", () => new Promise<void>(() => {}));
+  const requested = page.waitForRequest(endpointPattern("account.memberships"));
+  await page.goto("/account/company-settings");
+  await requested;
+
+  await page.clock.fastForward(LONG_ENOUGH_FOR_ANY_LIMIT);
+
+  await expect(page.getByText("事業所の情報を取得できませんでした。")).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(TIMED_OUT);
+  expect(await page.getByText("読み込み中…").count()).toBe(0);
 });
 
 test("/account/members を直接開くとメンバーの一覧を出す", async ({ page }) => {

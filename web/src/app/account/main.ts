@@ -520,8 +520,10 @@ const foldConnections = Update.foldChild({
 const updateByMessage = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
     GotDocumentNavigationMessage: () => ({ model }),
-    GotReleasedFeaturesMessage: ({ message: { releasedFeatures } }) => ({
-      model: modifyFields(model, { releasedFeatures: () => releasedFeatures }),
+    GotReleasedFeaturesMessage: ({ message: releasedFeaturesMessage }) => ({
+      model: modifyFields(model, {
+        releasedFeatures: () => ReleasedFeatures.releasedFeaturesOf(releasedFeaturesMessage),
+      }),
     }),
     ClickedLink: ({ request }) => ({
       model,
@@ -553,7 +555,7 @@ const updateByMessage = (model: Model, message: Message) =>
     FailedLoadCompanyState: ({ failure }) =>
       failure === "Unauthorized"
         ? leaveToSignIn(model)
-        : becomeReady(model, CurrentCompany.CompanyMemberships.Unavailable()),
+        : becomeReady(model, CurrentCompany.CompanyMemberships.Unavailable({ failure })),
     ClickedSignOut: () =>
       Submission.guards.Submitting(model.signOut)
         ? { model }

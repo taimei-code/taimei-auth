@@ -6,7 +6,7 @@ import { defineTaggedUnion } from "foldkit/schema";
 import { modifyFields } from "foldkit/struct";
 
 import { checkSession } from "../../auth/sign-in-client";
-import type { FailureMessages } from "../../shared/failure-message";
+import { type FailureMessages, transportOutcomeTexts } from "../../shared/failure-message";
 import { ACCOUNT_HOME_PATH } from "../../shared/landing-paths";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
@@ -57,7 +57,7 @@ const DECLARED_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"invitation", "
   NotFound: "招待が見つかりません。",
 };
 
-const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, Unexpected: ACCEPT_FAILED };
+const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, ...transportOutcomeTexts(ACCEPT_FAILED) };
 
 export const AcceptInvitation = Command.define("AcceptInvitation", {
   args: { visit: Schema.Int, invitationToken: Schema.String },

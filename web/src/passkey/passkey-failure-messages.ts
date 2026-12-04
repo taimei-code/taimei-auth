@@ -1,4 +1,4 @@
-import type { FailureMessages } from "../shared/failure-message";
+import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import type { PasskeyFailure } from "./passkey-registration";
 
 const PASSKEY_GENERIC_FAILURE_MESSAGE =
@@ -14,7 +14,10 @@ export const PASSKEY_FAILURE_MESSAGES: FailureMessages<PasskeyFailure> = {
   NotFound: "このパスキーは見つかりませんでした。ページを再読み込みしてください。",
 };
 
-export const passkeyFailureText = (
-  failure: keyof typeof PASSKEY_FAILURE_MESSAGES | "Unexpected",
-): string =>
-  failure === "Unexpected" ? PASSKEY_GENERIC_FAILURE_MESSAGE : PASSKEY_FAILURE_MESSAGES[failure];
+const PASSKEY_FAILURE_TEXTS = {
+  ...PASSKEY_FAILURE_MESSAGES,
+  ...transportOutcomeTexts(PASSKEY_GENERIC_FAILURE_MESSAGE),
+};
+
+export const passkeyFailureText = (failure: keyof typeof PASSKEY_FAILURE_TEXTS): string =>
+  PASSKEY_FAILURE_TEXTS[failure];

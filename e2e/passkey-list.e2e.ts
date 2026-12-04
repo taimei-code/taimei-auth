@@ -1,13 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
-import { routeEndpoint } from "./contract-mock";
+import { endpointPattern, routeEndpoint } from "./contract-mock";
 import {
   type ListedPasskey,
+  LONG_ENOUGH_FOR_ANY_LIMIT,
   mfaRow,
   openSecurityListing,
   PASSKEY_EMAIL,
   passkeyItems,
   passkeyRow,
   signInWithMagicLink,
+  TIMED_OUT,
 } from "./helpers";
 
 const LIST_UNAVAILABLE = "パスキーの一覧を取得できませんでした。";
@@ -75,4 +77,56 @@ test("日付の境を跨ぐ日時の応答では、browser の時間帯の日付
 
   await expect(passkeyItems(page)).toContainText("登録日 2026/03/05");
   await expect(passkeyItems(page)).toContainText("最後に使った日 2026/07/09");
+});
+
+test("一覧の要求に応答が返らないまま時間が過ぎると、読み込み中を消し、一覧を取得できなかったことと時間切れを出す", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await routeEndpoint(page, "passkey.list", () => new Promise<void>(() => {}));
+  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  const requested = page.waitForRequest(endpointPattern("passkey.list"));
+  const mfaStatusAnswered = page.waitForResponse(endpointPattern("mfa.status"));
+  await page.goto("/account/security");
+  await requested;
+  await (await mfaStatusAnswered).finished();
+
+  await page.clock.fastForward(LONG_ENOUGH_FOR_ANY_LIMIT);
+
+  await expect(passkeyRow(page).getByText(LIST_UNAVAILABLE)).toBeVisible();
+  await expect(passkeyRow(page)).toContainText(TIMED_OUT);
+  expect(await page.getByRole("main").getByText("読み込み中").count()).toBe(0);
+});
+
+test("一覧の応答が少し遅れて返った時は、一覧が出て、時間切れを出さない", async ({ page }) => {
+  await page.clock.install();
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await routeEndpoint(page, "passkey.list", async (route) => {
+    await released;
+    await route.fulfill({ json: { passkeys: [listedPasskey] } });
+  });
+  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  const requested = page.waitForRequest(endpointPattern("passkey.list"));
+  await page.goto("/account/security");
+  await requested;
+
+  await page.clock.fastForward("00:01");
+  release();
+
+  await expect(passkeyItems(page)).toHaveCount(1);
+  expect(await page.getByRole("main").getByText(TIMED_OUT).count()).toBe(0);
+});
+
+test("一覧の要求が失敗の応答で終わった時は、一覧を取得できなかったことを出し、時間切れを出さない", async ({
+  page,
+}) => {
+  await routeEndpoint(page, "passkey.list", (route) => route.fulfill({ status: 500, body: "" }));
+  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  await page.goto("/account/security");
+
+  await expect(passkeyRow(page).getByText(LIST_UNAVAILABLE)).toBeVisible();
+  expect(await page.getByRole("main").getByText(TIMED_OUT).count()).toBe(0);
 });

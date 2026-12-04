@@ -9,7 +9,10 @@ class HttpClientError extends Data.TaggedError("HttpClientError") {}
 
 const call: Effect.Effect<"Left", Forbidden | LastOwner | HttpClientError> = Effect.succeed("Left");
 
-const toMessage = (failure: string) => ({ _tag: "Failed" as const, failure });
+const toMessage = <const Failure extends string>(failure: Failure) => ({
+  _tag: "Failed" as const,
+  failure,
+});
 
 const settlingEveryDeclaredFailure: Effect.Effect<unknown> = call.pipe(
   messageOnFailure({
@@ -64,6 +67,24 @@ const listingATransportFailure = call.pipe(
   }),
 );
 
+const droppingTheFailure = call.pipe(
+  messageOnFailure({
+    failure: contractFailure(["LastOwner"]),
+    asUnexpected: ["Forbidden"],
+    // @ts-expect-error 失敗を Message に載せない書き方は、時間切れを画面に出せないので書けない
+    toMessage: () => ({ _tag: "Failed" as const }),
+  }),
+);
+
+const fixingTheFailure = call.pipe(
+  messageOnFailure({
+    failure: contractFailure(["LastOwner"]),
+    asUnexpected: ["Forbidden"],
+    // @ts-expect-error 失敗を決め打ちで Message に載せる書き方は、時間切れを想定外の失敗と区別できなくなるので書けない
+    toMessage: () => ({ _tag: "Failed" as const, failure: "Unexpected" as const }),
+  }),
+);
+
 test("失敗の一覧と呼び出しの失敗の食い違いは typecheck で落ちる (runtime の検証は無い)", () => {
   expect([
     settlingEveryDeclaredFailure,
@@ -72,5 +93,7 @@ test("失敗の一覧と呼び出しの失敗の食い違いは typecheck で落
     foldingAnUndeclaredFailure,
     listingAFailureTwice,
     listingATransportFailure,
-  ]).toHaveLength(6);
+    droppingTheFailure,
+    fixingTheFailure,
+  ]).toHaveLength(8);
 });

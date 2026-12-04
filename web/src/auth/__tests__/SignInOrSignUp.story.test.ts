@@ -12,7 +12,7 @@ import {
 
 import type { SignInPurpose } from "@core/sign-in-params";
 
-import { PASSKEY_SIGN_IN_FAILED_MESSAGE, PasskeySignIn } from "../../passkey/passkey-sign-in";
+import { PASSKEY_SIGN_IN_FAILURE_TEXTS, PasskeySignIn } from "../../passkey/passkey-sign-in";
 import {
   FocusMagicLinkField,
   init,
@@ -362,10 +362,16 @@ describe("パスキーでのログイン", () => {
       message(Message.ClickedPasskeySignIn()),
       Command.resolve(
         SignInWithPasskey,
-        Message.CompletedSignInWithPasskey({ visit: VISIT, result: PasskeySignIn.Failed() }),
+        Message.CompletedSignInWithPasskey({
+          visit: VISIT,
+          result: PasskeySignIn.Failed({ failure: "Unexpected" }),
+        }),
       ),
       model((next) => {
-        expect(next.attempt).toEqual({ _tag: "Rejected", message: PASSKEY_SIGN_IN_FAILED_MESSAGE });
+        expect(next.attempt).toEqual({
+          _tag: "Rejected",
+          message: PASSKEY_SIGN_IN_FAILURE_TEXTS.Unexpected,
+        });
       }),
       message(Message.SubmittedMagicLinkForm()),
       Command.resolve(SendMagicLink, Message.SucceededSendMagicLink({ visit: VISIT })),
@@ -376,7 +382,10 @@ describe("パスキーでのログイン", () => {
   });
 
   test("古い画面の取り消しと失敗は、今の画面の状態を変えない", () => {
-    for (const result of [PasskeySignIn.Cancelled(), PasskeySignIn.Failed()]) {
+    for (const result of [
+      PasskeySignIn.Cancelled(),
+      PasskeySignIn.Failed({ failure: "Unexpected" }),
+    ]) {
       story(
         update,
         given(withPasskeyEntry()),
@@ -531,7 +540,10 @@ describe("古い画面の結果", () => {
 
   test("パスキーの送信中に届いた古い画面の取り消しと失敗は、今の画面を変えない", () => {
     const sending = submittingOn(STARTS.passkey);
-    for (const result of [PasskeySignIn.Cancelled(), PasskeySignIn.Failed()]) {
+    for (const result of [
+      PasskeySignIn.Cancelled(),
+      PasskeySignIn.Failed({ failure: "Unexpected" }),
+    ]) {
       story(
         update,
         given(sending),
@@ -570,7 +582,10 @@ describe("送信の結果の受け方", () => {
     const idle = readyPage();
     const results = [
       Message.FailedStartGitHubSignIn({ visit: VISIT, message: "GitHub の失敗" }),
-      Message.CompletedSignInWithPasskey({ visit: VISIT, result: PasskeySignIn.Failed() }),
+      Message.CompletedSignInWithPasskey({
+        visit: VISIT,
+        result: PasskeySignIn.Failed({ failure: "Unexpected" }),
+      }),
       Message.CompletedSignInWithPasskey({ visit: VISIT, result: PasskeySignIn.Cancelled() }),
     ];
     for (const result of results) {

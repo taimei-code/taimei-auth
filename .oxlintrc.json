@@ -54,6 +54,8 @@
     "taimei/passkey-list-only-in-passkey-settings": "error",
     "taimei/passkey-sign-in-only-in-passkey-sign-in": "error",
     "taimei/released-features-only-in-shared": "error",
+    "taimei/spa-response-limit-only-in-spa-http-client": "error",
+    "taimei/response-timeout-check-only-in-spa-contract-failure": "error",
     "taimei/leave-spa-only-in-leave-spa": "error",
     "taimei/no-ignored-cause-in-web": "error",
     "taimei/no-or-else-succeed": "error",

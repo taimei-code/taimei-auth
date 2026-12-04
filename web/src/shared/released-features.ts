@@ -7,21 +7,28 @@ import { messageOnFailure, UndistinguishedFailure } from "./spa-contract-failure
 import { SpaHttpClient } from "./spa-http-client";
 
 export const Message = defineMessageUnion({
-  CompletedLoadReleasedFeatures: { releasedFeatures: ReleasedFeatures },
+  SucceededLoadReleasedFeatures: { releasedFeatures: ReleasedFeatures },
+  FailedLoadReleasedFeatures: { failure: UndistinguishedFailure },
 });
 export type Message = typeof Message.Type;
 
 export const LoadReleasedFeatures = Command.define("LoadReleasedFeatures", {
-  messages: [Message.CompletedLoadReleasedFeatures],
+  messages: [Message.SucceededLoadReleasedFeatures, Message.FailedLoadReleasedFeatures],
   execute: Effect.gen(function* () {
     const client = yield* SpaHttpClient;
-    return yield* client.releasedFeatures.get();
+    const releasedFeatures = yield* client.releasedFeatures.get();
+    return Message.SucceededLoadReleasedFeatures({ releasedFeatures });
   }).pipe(
     messageOnFailure({
       failure: UndistinguishedFailure,
       asUnexpected: [],
-      toMessage: () => NOTHING_RELEASED,
+      toMessage: (failure) => Message.FailedLoadReleasedFeatures({ failure }),
     }),
-    Effect.map((releasedFeatures) => Message.CompletedLoadReleasedFeatures({ releasedFeatures })),
   ),
 });
+
+export const releasedFeaturesOf = (message: Message): typeof ReleasedFeatures.Type =>
+  Message.match(message, {
+    SucceededLoadReleasedFeatures: ({ releasedFeatures }) => releasedFeatures,
+    FailedLoadReleasedFeatures: () => NOTHING_RELEASED,
+  });

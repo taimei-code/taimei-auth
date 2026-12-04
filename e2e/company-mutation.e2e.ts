@@ -1,12 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   companySwitcher,
+  LONG_ENOUGH_FOR_ANY_LIMIT,
   reseedFixture,
   signInWithMagicLink,
   SWITCH_EMAIL,
+  TIMED_OUT,
   watchMainFrameNavigations,
 } from "./helpers";
-import { routeEndpoint } from "./contract-mock";
+import { endpointPattern, routeEndpoint } from "./contract-mock";
 
 test.beforeEach(() => reseedFixture("switch"));
 
@@ -166,4 +168,42 @@ test("サイドバーで切替中は、事業所一覧の切替ボタンも押�
   await expect(rowB.getByRole("button", { name: "切替" })).toBeDisabled();
   releaseSwitch();
   await expect(rowB.getByText("選択中")).toBeVisible();
+});
+
+const openCompanySettings = async (page: Page) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await page.goto("/account/company-settings");
+  const nameInput = page.getByLabel("事業所名");
+  await expect(nameInput).toHaveValue("e2e-co-switch-a");
+  return nameInput;
+};
+
+test("事業所設定の保存の要求に応答が返らないまま時間が過ぎると、時間切れを出し、保存をもう一度押せる", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const nameInput = await openCompanySettings(page);
+  await routeEndpoint(page, "company.update", () => new Promise<void>(() => {}));
+  const requested = page.waitForRequest(endpointPattern("company.update"));
+
+  await nameInput.fill("e2e-co-switch-a-renamed");
+  await page.getByRole("button", { name: "保存" }).click();
+  await requested;
+  await page.clock.fastForward(LONG_ENOUGH_FOR_ANY_LIMIT);
+
+  await expect(page.getByText(TIMED_OUT)).toBeVisible();
+  await expect(page.getByRole("button", { name: "保存" })).toBeEnabled();
+});
+
+test("事業所設定の保存の要求が失敗の応答で終わった時は、更新に失敗したことを出し、時間切れを出さない", async ({
+  page,
+}) => {
+  const nameInput = await openCompanySettings(page);
+  await routeEndpoint(page, "company.update", (route) => route.fulfill({ status: 500, body: "" }));
+
+  await nameInput.fill("e2e-co-switch-a-renamed");
+  await page.getByRole("button", { name: "保存" }).click();
+
+  await expect(page.getByText("更新に失敗しました。")).toBeVisible();
+  expect(await page.getByText(TIMED_OUT).count()).toBe(0);
 });

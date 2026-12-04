@@ -324,3 +324,7 @@ export const enableMfaViaApi = async (page: Page): Promise<EnabledMfa> => {
 
   return { secret, recoveryCodes: enrollment.recovery_codes };
 };
+
+export const TIMED_OUT = "時間切れ";
+
+export const LONG_ENOUGH_FOR_ANY_LIMIT = "10:00";
