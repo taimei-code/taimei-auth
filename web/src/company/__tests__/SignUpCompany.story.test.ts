@@ -20,7 +20,7 @@ import {
   Message,
   type Model,
   OutMessage,
-  SignOut,
+  SignOutOfSignup,
   update,
 } from "../pages/SignUpCompany";
 
@@ -273,7 +273,7 @@ describe("別のアカウントでログインする", () => {
         }),
       ),
       message(Message.ClickedSignOut()),
-      Command.resolve(SignOut, Message.FailedSignOut({ visit: VISIT })),
+      Command.resolve(SignOutOfSignup, Message.FailedSignOut({ visit: VISIT })),
       model((next) => {
         expect(next.phase).toMatchObject({
           creation: { _tag: "Idle" },
@@ -302,7 +302,7 @@ describe("別のアカウントでログインする", () => {
       update,
       given(editing()),
       message(Message.ClickedSignOut()),
-      Command.resolve(SignOut, Message.SucceededSignOut({ visit: VISIT })),
+      Command.resolve(SignOutOfSignup, Message.SucceededSignOut({ visit: VISIT })),
       expectOutMessage(OutMessage.SignedOut()),
     );
   });
@@ -316,7 +316,7 @@ describe("別のアカウントでログインする", () => {
       update,
       given(editing("株式会社サンプル")),
       message(Message.ClickedSignOut()),
-      Command.resolve(SignOut, Message.FailedSignOut({ visit: VISIT })),
+      Command.resolve(SignOutOfSignup, Message.FailedSignOut({ visit: VISIT })),
       model((next) => {
         expect(next.phase).toMatchObject({
           signOut: { _tag: "Rejected", message: SIGN_OUT_FAILED },

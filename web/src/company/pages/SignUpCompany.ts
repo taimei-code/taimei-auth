@@ -128,7 +128,7 @@ export const CreateCompany = Command.define("CreateCompany", {
     ),
 });
 
-export const SignOut = Command.define("SignOut", {
+export const SignOutOfSignup = Command.define("SignOutOfSignup", {
   args: { visit: Schema.Int },
   messages: [Message.SucceededSignOut, Message.FailedSignOut],
   execute: ({ visit }) =>
@@ -251,7 +251,7 @@ const startSignOut = (model: Model): UpdateReturn =>
               creation: withoutRejection,
             }),
           ),
-          commands: [SignOut({ visit: model.visit })],
+          commands: [SignOutOfSignup({ visit: model.visit })],
         },
   );
 
