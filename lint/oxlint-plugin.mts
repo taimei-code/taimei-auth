@@ -859,6 +859,36 @@ const ROWS: readonly Row[] = [
       "SPA の API の要求の待つ上限は shared/spa-http-client.ts だけが付ける (要求ごとに付けると、付け忘れた画面が読み込み中のまま残る)",
   },
   {
+    name: "timeout-wording-only-in-failure-message",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/failure-message.ts"],
+    matchers: [{ kind: "literal", pattern: /時間切れ/ }],
+    message:
+      "時間切れの文言は shared/failure-message.ts だけが書く。画面は transportOutcomeTexts・unavailableText・staleNoticeOf で失敗の種類から選ぶ (画面ごとに書くと言い回しが割れる)",
+  },
+  {
+    name: "timed-out-text-only-in-failure-message",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/failure-message.ts"],
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          Property: (node) => {
+            if (
+              node.parent?.type === "ObjectExpression" &&
+              (node.key?.name === "TimedOut" || node.key?.value === "TimedOut")
+            ) {
+              report(node);
+            }
+          },
+        }),
+      },
+    ],
+    message:
+      "失敗の文言の表に TimedOut の文言を書くのは shared/failure-message.ts だけ。画面は transportOutcomeTexts を表に spread する (画面ごとに書くと、時間切れの言い回しが「時間切れ」の語を避けて割れる)",
+  },
+  {
     name: "response-timeout-check-only-in-spa-contract-failure",
     within: ["web/src/**"],
     allowedIn: ["web/src/shared/spa-contract-failure.ts"],
