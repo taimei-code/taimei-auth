@@ -57,7 +57,7 @@ describe("セキュリティの画面", () => {
   test("状態の取得に失敗すると、取得できなかった旨を alert で出す", () => {
     scene(
       { update, view },
-      given({ ...init(1).model, mfa: { _tag: "Failed" } }),
+      given({ ...init(1).model, mfa: { _tag: "Failed", failure: "Unexpected" } }),
       expect(role("alert")).toHaveText("多要素認証 (MFA) の設定状態を取得できませんでした。"),
     );
   });
@@ -225,9 +225,19 @@ describe("セキュリティの画面", () => {
     test("一覧を読めない時は、パスキーの行に取得できなかった旨を alert で出し、MFA の行は残す", () => {
       scene(
         { update, view },
-        given(loaded({ _tag: "Disabled" }, { _tag: "Failed" })),
+        given(loaded({ _tag: "Disabled" }, { _tag: "Failed", failure: "Unexpected" })),
         expect(role("alert")).toHaveText("パスキーの一覧を取得できませんでした。"),
         expect(role("button", { name: "有効にする" })).toExist(),
+      );
+    });
+
+    test("一覧の読み出しが時間切れで終わった時は、パスキーの行に時間切れで取得できなかった旨を alert で出す", () => {
+      scene(
+        { update, view },
+        given(loaded({ _tag: "Disabled" }, { _tag: "Failed", failure: "TimedOut" })),
+        expect(role("alert")).toHaveText(
+          "パスキーの一覧を取得できませんでした。応答が時間切れになりました。ページを再読み込みしてください。",
+        ),
       );
     });
   });

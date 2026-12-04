@@ -1,9 +1,15 @@
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Schema } from "effect";
+import { HttpClientError } from "effect/http";
 
 import type { TransportFailure } from "./spa-http-client";
 
+const TIMED_OUT = "TimedOut";
 const UNEXPECTED = "Unexpected";
 type Unexpected = typeof UNEXPECTED;
+const TRANSPORT_OUTCOMES = [TIMED_OUT, UNEXPECTED] as const;
+export type TransportOutcome = (typeof TRANSPORT_OUTCOMES)[number];
+const isTransportOutcome = (failure: string): boolean =>
+  TRANSPORT_OUTCOMES.some((outcome) => outcome === failure);
 
 const TRANSPORT_FAILURES = {
   HttpClientError: UNEXPECTED,
@@ -20,9 +26,12 @@ type Settled<E extends Tagged, Tag extends string> = Extract<
 
 type DeclaredBy<E extends Tagged> = Exclude<E["_tag"], TransportFailureTag>;
 
+const isResponseTimeout = (error: unknown): boolean =>
+  HttpClientError.isHttpClientError(error) && Cause.isTimeoutError(error.cause);
+
 export const contractFailure = <const Distinguished extends ReadonlyArray<string>>(
   distinguished: Distinguished,
-) => Schema.Literals([...distinguished, UNEXPECTED]);
+) => Schema.Literals([...distinguished, ...TRANSPORT_OUTCOMES]);
 
 export const UndistinguishedFailure = contractFailure([]);
 
@@ -30,12 +39,20 @@ export const messageOnFailure =
   <
     const Distinguished extends ReadonlyArray<string>,
     const AsUnexpected extends ReadonlyArray<string>,
-    M,
+    M extends { readonly failure: Distinguished[number] | TransportOutcome },
   >(settling: {
-    readonly failure: Schema.Literals<readonly [...Distinguished, Unexpected]>;
+    readonly failure: Schema.Literals<readonly [...Distinguished, ...typeof TRANSPORT_OUTCOMES]>;
     readonly asUnexpected: AsUnexpected &
       ReadonlyArray<Exclude<AsUnexpected[number], Distinguished[number] | TransportFailureTag>>;
-    readonly toMessage: (failure: Distinguished[number] | Unexpected) => M;
+    readonly toMessage: (failure: Distinguished[number] | TransportOutcome) => M &
+      ([Distinguished[number] | TransportOutcome] extends [M["failure"]]
+        ? unknown
+        : {
+            readonly Messageに載せていない失敗がある: Exclude<
+              Distinguished[number] | TransportOutcome,
+              M["failure"]
+            >;
+          });
   }) =>
   <A, E extends Tagged, R>(
     call: Effect.Effect<A, E, R> &
@@ -54,18 +71,23 @@ export const messageOnFailure =
     Exclude<E, Settled<E, Distinguished[number] | AsUnexpected[number]>>,
     R
   > => {
-    const failureByTag = new Map<string, Distinguished[number] | Unexpected>([
+    const failureByTag = new Map<string, Distinguished[number] | TransportOutcome>([
       ...Object.entries(TRANSPORT_FAILURES),
       ...settling.asUnexpected.map((tag): [string, Unexpected] => [tag, UNEXPECTED]),
       ...settling.failure.literals
-        .slice(0, -1)
+        .filter((failure) => !isTransportOutcome(failure))
         .map((failure): [string, typeof failure] => [failure, failure]),
     ]);
     const settled = Effect.catchIf(
       call,
       (error): error is Settled<E, Distinguished[number] | AsUnexpected[number]> =>
         failureByTag.has(error._tag),
-      (error) => Effect.succeed(settling.toMessage(failureByTag.get(error._tag) ?? UNEXPECTED)),
+      (error) =>
+        Effect.succeed(
+          settling.toMessage(
+            isResponseTimeout(error) ? TIMED_OUT : (failureByTag.get(error._tag) ?? UNEXPECTED),
+          ),
+        ),
     );
     return settled;
   };

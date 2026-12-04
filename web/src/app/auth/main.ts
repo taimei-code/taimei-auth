@@ -321,8 +321,10 @@ export const update = (model: Model, message: Message) =>
       return Equal.equals(model.screen.route, route) ? { model } : enterRoute(model, route);
     },
     CompletedRedirectToInvalidRedirectUrlError: () => ({ model }),
-    GotReleasedFeaturesMessage: ({ message: { releasedFeatures } }) => ({
-      model: modifyFields(model, { releasedFeatures: () => releasedFeatures }),
+    GotReleasedFeaturesMessage: ({ message: releasedFeaturesMessage }) => ({
+      model: modifyFields(model, {
+        releasedFeatures: () => ReleasedFeatures.releasedFeaturesOf(releasedFeaturesMessage),
+      }),
     }),
     GotSignInOrSignUpMessage: ({ message: pageMessage }) => foldSignInOrSignUp(model, pageMessage),
     GotSignUpCompanyMessage: ({ message: pageMessage }) => foldSignUpCompany(model, pageMessage),

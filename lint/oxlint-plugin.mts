@@ -845,8 +845,56 @@ const ROWS: readonly Row[] = [
   {
     name: "no-effect-http-value-import-in-web",
     within: ["web/src/**"],
+    allowedIn: ["web/src/shared/spa-http-client.ts", "web/src/shared/spa-contract-failure.ts"],
     matchers: [{ kind: "valueImport", source: /^effect\/http$/ }],
-    message: "web は effect/http を値で import しない。通信は SpaHttpClient の Command で書く",
+    message:
+      "web は effect/http を値で import しない。通信は SpaHttpClient の Command で書く。例外は、client を組む shared/spa-http-client.ts と、時間切れを判定する shared/spa-contract-failure.ts だけ",
+  },
+  {
+    name: "spa-response-limit-only-in-spa-http-client",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/spa-http-client.ts"],
+    matchers: [{ kind: "member", paths: ["HttpClient.timeout"] }],
+    message:
+      "SPA の API の要求の待つ上限は shared/spa-http-client.ts だけが付ける (要求ごとに付けると、付け忘れた画面が読み込み中のまま残る)",
+  },
+  {
+    name: "timeout-wording-only-in-failure-message",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/failure-message.ts"],
+    matchers: [{ kind: "literal", pattern: /時間切れ/ }],
+    message:
+      "時間切れの文言は shared/failure-message.ts だけが書く。画面は transportOutcomeTexts・unavailableText・staleNoticeOf で失敗の種類から選ぶ (画面ごとに書くと言い回しが割れる)",
+  },
+  {
+    name: "timed-out-text-only-in-failure-message",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/failure-message.ts"],
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          Property: (node) => {
+            if (
+              node.parent?.type === "ObjectExpression" &&
+              (node.key?.name === "TimedOut" || node.key?.value === "TimedOut")
+            ) {
+              report(node);
+            }
+          },
+        }),
+      },
+    ],
+    message:
+      "失敗の文言の表に TimedOut の文言を書くのは shared/failure-message.ts だけ。画面は transportOutcomeTexts を表に spread する (画面ごとに書くと、時間切れの言い回しが「時間切れ」の語を避けて割れる)",
+  },
+  {
+    name: "response-timeout-check-only-in-spa-contract-failure",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/spa-contract-failure.ts"],
+    matchers: [{ kind: "identifier", names: ["isTimeoutError"] }],
+    message:
+      "時間切れの判定は shared/spa-contract-failure.ts だけが書く。画面は失敗の TimedOut で分ける",
   },
   {
     name: "auth-client-list-only-in-auth-client-read",
@@ -2866,10 +2914,12 @@ const ROWS: readonly Row[] = [
     allowedMatches: {
       "web/src/shared/spa-http-client.ts": ["effect/http-api"],
       "web/src/account/__tests__/Security.scene.test.ts": ["effect/testing"],
+      "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
+      "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
     },
     matchers: [importOrTypeImport(/^effect\/(?!(http|crypto|persistence)$)/)],
     message:
-      "web で使える effect の subpath は effect/http・effect/crypto・effect/persistence だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、コピーの結果を隠す待ちを仮想の時計で進める Security.scene.test.ts の effect/testing だけ",
+      "web で使える effect の subpath は effect/http・effect/crypto・effect/persistence だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts) の effect/testing だけ",
   },
   {
     name: "route-only-in-route-files",

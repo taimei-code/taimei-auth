@@ -10,8 +10,17 @@ import type { Role } from "@core/membership/policy";
 import { roleLabelJa } from "@core/membership/role-label";
 
 import { separatorView } from "../account/account-page-header-view";
-import type { FailureMessages } from "../shared/failure-message";
-import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
+import {
+  type FailureMessages,
+  staleNoticeOf,
+  transportOutcomeTexts,
+  unavailableText,
+} from "../shared/failure-message";
+import {
+  contractFailure,
+  messageOnFailure,
+  UndistinguishedFailure,
+} from "../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
 import { countSubmitting, Submission } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
@@ -21,7 +30,7 @@ import { inputView } from "../shared/ui/input-view";
 import { formView } from "../shared/ui/form-view";
 import { focusField, maybeFieldError, maybeFirstInvalidField } from "../shared/required-field";
 import { fieldSelectView } from "../shared/ui/select-view";
-import { NoticeTone, ReloadTexts, staleNoticeOf } from "../shared/ui/toast-view";
+import { NoticeTone, ReloadTexts } from "../shared/ui/toast-view";
 import { parseRedirectTarget } from "./redirect-target";
 
 const PendingInvitation = Schema.Struct({
@@ -32,9 +41,11 @@ const PendingInvitation = Schema.Struct({
 });
 type PendingInvitation = typeof PendingInvitation.Type;
 
+const INVITATIONS_UNAVAILABLE = "招待中の一覧を取得できませんでした。";
+
 const Pending = defineTaggedUnion({
   Loading: {},
-  Failed: {},
+  Failed: { failure: UndistinguishedFailure },
   Loaded: { invitations: Schema.Array(PendingInvitation) },
 });
 
@@ -127,7 +138,7 @@ const CREATE_FAILURE_MESSAGES = {
     RateLimited: "招待の送信回数が上限に達しました。時間をおいて再試行してください。",
     Forbidden: "招待する権限がありません。",
   } satisfies FailureMessages<DeclaredFailure<"invitation", "create">>),
-  Unexpected: INVITE_FAILED,
+  ...transportOutcomeTexts(INVITE_FAILED),
 };
 
 const REVOKE_FAILURE_MESSAGES = {
@@ -135,7 +146,7 @@ const REVOKE_FAILURE_MESSAGES = {
     Forbidden: "招待を取り消す権限がありません。",
     NotFoundOrNotPending: REVOKE_FAILED,
   } satisfies FailureMessages<DeclaredFailure<"invitation", "revoke">>),
-  Unexpected: REVOKE_FAILED,
+  ...transportOutcomeTexts(REVOKE_FAILED),
 };
 
 const textsAfterSending = (reused: boolean): ReloadTexts =>
@@ -412,11 +423,11 @@ export const update = (model: Model, message: Message) =>
           ? { model, outMessage: OutMessage.RequiredSignIn() }
           : finishReload(
               isLatestList(model, listNumber) && !Pending.guards.Loaded(model.pending)
-                ? modifyFields(model, { pending: () => Pending.Failed() })
+                ? modifyFields(model, { pending: () => Pending.Failed({ failure }) })
                 : model,
               reload,
               ({ actionText }) =>
-                OutMessage.Notified({ tone: "Error", text: staleNoticeOf(actionText) }),
+                OutMessage.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
             ),
       ),
   });
@@ -548,9 +559,9 @@ const pendingView = (
 ): ReadonlyArray<Html> =>
   Pending.match(model.pending, {
     Loading: () => [],
-    Failed: () => [
+    Failed: ({ failure }) => [
       separatorView("my-8", h),
-      alertTextView("招待中の一覧を取得できませんでした。", h),
+      alertTextView(unavailableText(INVITATIONS_UNAVAILABLE, failure), h),
     ],
     Loaded: ({ invitations }) =>
       Array.match(invitations, {

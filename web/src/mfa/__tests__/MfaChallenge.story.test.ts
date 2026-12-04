@@ -56,7 +56,7 @@ describe("MFA チャレンジの状態の読み込み", () => {
     story(
       update,
       given(observing()),
-      message(Message.FailedLoadChallengeState({ visit: VISIT })),
+      message(Message.FailedLoadChallengeState({ visit: VISIT, failure: "Unexpected" })),
       model((next) => {
         expect(next.phase._tag).toBe("Entering");
       }),

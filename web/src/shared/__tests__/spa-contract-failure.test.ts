@@ -56,8 +56,11 @@ describe("SPA の API 契約の失敗を Message に写す", () => {
     expect(outcome).toBeInstanceOf(Unexpected);
   });
 
-  test("失敗を区別しない Command は、どの失敗も 1 つの Message になる", async () => {
-    const hidden = { _tag: "Hidden" as const };
+  test("失敗を区別しない Command は、時間切れでない失敗をどれも想定外の失敗にする", async () => {
+    const hidden = (failure: typeof UndistinguishedFailure.Type) => ({
+      _tag: "Hidden" as const,
+      failure,
+    });
     const outcomes = await Promise.all(
       [new Forbidden(), new HttpClientError(), new SchemaError()].map((failure) =>
         Effect.runPromise(
@@ -65,18 +68,19 @@ describe("SPA の API 契約の失敗を Message に写す", () => {
             messageOnFailure({
               failure: UndistinguishedFailure,
               asUnexpected: ["Forbidden"],
-              toMessage: () => hidden,
+              toMessage: hidden,
             }),
           ),
         ),
       ),
     );
-    expect(outcomes).toEqual([hidden, hidden, hidden]);
+    expect(outcomes).toEqual([hidden("Unexpected"), hidden("Unexpected"), hidden("Unexpected")]);
   });
 
-  test("Message に載せる失敗の schema は、区別する失敗と想定外を受け付け、想定外に倒す失敗の名前を受け付けない", () => {
+  test("Message に載せる失敗の schema は、区別する失敗と時間切れと想定外を受け付け、想定外に倒す失敗の名前を受け付けない", () => {
     const isLeaveFailure = Schema.is(LeaveFailure);
-    expect(["LastOwner", "Unexpected", "Forbidden"].map(isLeaveFailure)).toEqual([
+    expect(["LastOwner", "TimedOut", "Unexpected", "Forbidden"].map(isLeaveFailure)).toEqual([
+      true,
       true,
       true,
       false,

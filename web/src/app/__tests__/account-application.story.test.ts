@@ -455,6 +455,22 @@ describe("現在の事業所の切り替え", () => {
       "事業所情報を更新しましたが、表示の更新に失敗しました。ページを再読み込みしてください。",
     ]);
   });
+
+  test("読み直しが時間切れで終わると、表示の更新が時間切れになった旨と再読み込みの案内を出す", () => {
+    const timedOut = update(
+      ready(),
+      currentCompanyMessage(
+        CurrentCompany.Message.FailedRefreshCompanyState({
+          refreshNumber: 0,
+          failure: "TimedOut",
+          actionText: "事業所情報を更新しました",
+        }),
+      ),
+    ).model;
+    expect(timedOut.toast.entries.map((entry) => entry.payload.text)).toEqual([
+      "事業所情報を更新しましたが、表示の更新が時間切れになりました。ページを再読み込みしてください。",
+    ]);
+  });
 });
 
 describe("現在の事業所の session の切れた操作", () => {
@@ -529,7 +545,7 @@ describe("page から頼まれる事業所の操作", () => {
       ),
       Command.resolve(
         LoadReleasedFeatures,
-        ReleasedFeaturesMessage.CompletedLoadReleasedFeatures({
+        ReleasedFeaturesMessage.SucceededLoadReleasedFeatures({
           releasedFeatures: NOTHING_RELEASED,
         }),
       ),
@@ -609,7 +625,7 @@ describe("page から頼まれる事業所の操作", () => {
       ),
       Command.resolve(
         LoadReleasedFeatures,
-        ReleasedFeaturesMessage.CompletedLoadReleasedFeatures({
+        ReleasedFeaturesMessage.SucceededLoadReleasedFeatures({
           releasedFeatures: NOTHING_RELEASED,
         }),
       ),

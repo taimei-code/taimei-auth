@@ -21,7 +21,7 @@ import {
   Message,
   type Model,
   OutMessage,
-  SignOut,
+  SignOutOfSignup,
   update,
   view,
 } from "../pages/SignUpCompany";
@@ -118,7 +118,7 @@ describe("事業所の登録の画面", () => {
       { update, view },
       given(editing()),
       click(role("button", { name: "別のアカウントでログインする" })),
-      Command.resolve(SignOut, Message.FailedSignOut({ visit: VISIT })),
+      Command.resolve(SignOutOfSignup, Message.FailedSignOut({ visit: VISIT })),
       expect(role("alert")).toHaveText(
         "ログアウトに失敗しました。しばらくしてから再度お試しください。",
       ),

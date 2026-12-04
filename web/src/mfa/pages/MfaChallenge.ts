@@ -50,7 +50,7 @@ export type Model = typeof Model.Type;
 
 export const Message = defineMessageUnion({
   SucceededLoadChallengeState: { visit: Schema.Int, isPending: Schema.Boolean },
-  FailedLoadChallengeState: { visit: Schema.Int },
+  FailedLoadChallengeState: { visit: Schema.Int, failure: UndistinguishedFailure },
   UpdatedCode: { value: Schema.String },
   ClickedToggleCodeKind: {},
   SubmittedCode: {},
@@ -84,7 +84,7 @@ export const LoadChallengeState = Command.define("LoadChallengeState", {
       messageOnFailure({
         failure: UndistinguishedFailure,
         asUnexpected: ["RateLimited"],
-        toMessage: () => Message.FailedLoadChallengeState({ visit }),
+        toMessage: (failure) => Message.FailedLoadChallengeState({ visit, failure }),
       }),
     ),
 });

@@ -3716,6 +3716,62 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "画面は、SPA の API の要求に自分で待つ上限を付けられない",
+    path: "web/src/account/ResponseLimitProbe.ts",
+    source:
+      'import { HttpClient } from "effect/http";\nexport const limited = HttpClient.timeout("5 seconds");',
+    expectedRules: [
+      "taimei(no-effect-http-value-import-in-web)",
+      "taimei(spa-response-limit-only-in-spa-http-client)",
+    ],
+  },
+  {
+    name: "画面は、時間切れの文言を自分で書けない",
+    path: "web/src/account/TimeoutWordingProbe.ts",
+    source: 'export const text = "応答が時間切れになりました。";',
+    expectedRules: ["taimei(timeout-wording-only-in-failure-message)"],
+  },
+  {
+    name: "画面は、失敗の文言の表に自前の時間切れの文言を書けない",
+    path: "web/src/account/TimedOutTextProbe.ts",
+    source:
+      'export const texts = { TimedOut: "タイムアウトしました。", Unexpected: "失敗しました。" };',
+    expectedRules: ["taimei(timed-out-text-only-in-failure-message)"],
+  },
+  {
+    name: "画面は、文字列の key でも失敗の文言の表に自前の時間切れの文言を書けない",
+    path: "web/src/account/TimedOutTextProbe.ts",
+    source: 'export const texts = { "TimedOut": "タイムアウトしました。" };',
+    expectedRules: ["taimei(timed-out-text-only-in-failure-message)"],
+  },
+  {
+    name: "画面は、時間切れと想定外の失敗をまとめて match できる",
+    path: "web/src/account/TimedOutMatchProbe.ts",
+    source:
+      'import { Match } from "effect";\nexport const outcome = (failure: "TimedOut" | "Unexpected") => Match.value(failure).pipe(Match.whenOr("TimedOut", "Unexpected", (each) => each), Match.exhaustive);',
+    expectedRules: [],
+  },
+  {
+    name: "共有の文言の file は、時間切れの文言を表に書ける",
+    path: "web/src/shared/failure-message.ts",
+    source: 'export const texts = { TimedOut: "x", Unexpected: "y" };',
+    expectedRules: [],
+  },
+  {
+    name: "画面は、時間切れを自分で判定できない",
+    path: "web/src/account/ResponseTimeoutProbe.ts",
+    source:
+      'import { Cause } from "effect";\nexport const timedOut = (error: unknown) => Cause.isTimeoutError(error);',
+    expectedRules: ["taimei(response-timeout-check-only-in-spa-contract-failure)"],
+  },
+  {
+    name: "画面は、時間切れの判定を分割代入で取り出しても自分で判定できない",
+    path: "web/src/account/ResponseTimeoutProbe.ts",
+    source:
+      'import { Cause } from "effect";\nconst { isTimeoutError } = Cause;\nexport const timedOut = (error: unknown) => isTimeoutError(error);',
+    expectedRules: ["taimei(response-timeout-check-only-in-spa-contract-failure)"],
+  },
+  {
     name: "画面は、パスキーの一覧の応答から行を自分で読めない",
     path: "web/src/account/PasskeyListProbe.ts",
     source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",

@@ -11,12 +11,18 @@ import { orgCodeLabelJa } from "@core/company/org-code";
 import { RoleSchema } from "@core/membership/membership-contract";
 import { roleLabelJa } from "@core/membership/role-label";
 
-import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
+import { staleNoticeOf, transportOutcomeTexts, unavailableText } from "../shared/failure-message";
+import {
+  contractFailure,
+  messageOnFailure,
+  type TransportOutcome,
+  UndistinguishedFailure,
+} from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { listEmptyView } from "./account-page-header-view";
 import { iconView, spinnerView } from "../shared/ui/icon-view";
 import { compactSelectView, type SelectOption } from "../shared/ui/select-view";
-import { NoticeTone, staleNoticeOf } from "../shared/ui/toast-view";
+import { NoticeTone } from "../shared/ui/toast-view";
 
 export const Membership = Schema.Struct({
   companyId: Schema.String,
@@ -30,7 +36,7 @@ export const CompanyMemberships = defineTaggedUnion({
   Current: { current: Membership, memberships: Schema.Array(Membership) },
   Unselected: { memberships: Schema.Array(Membership) },
   NoCompany: {},
-  Unavailable: {},
+  Unavailable: { failure: UndistinguishedFailure },
 });
 export type CompanyMemberships = typeof CompanyMemberships.Type;
 
@@ -87,6 +93,8 @@ export type RefreshTexts = typeof RefreshTexts.Type;
 
 const SWITCH_FAILED = "事業所を切り替えられませんでした。";
 
+const SWITCH_FAILURE_TEXTS = { Forbidden: SWITCH_FAILED, ...transportOutcomeTexts(SWITCH_FAILED) };
+
 const AFTER_SWITCH: RefreshTexts = {
   maybeDoneText: Option.none(),
   actionText: "事業所を切り替えました",
@@ -105,7 +113,7 @@ const parseCompanyState = (
           onEmpty: () =>
             currentCompanyId === null
               ? CompanyMemberships.NoCompany()
-              : CompanyMemberships.Unavailable(),
+              : CompanyMemberships.Unavailable({ failure: "Unexpected" }),
           onNonEmpty: () => CompanyMemberships.Unselected({ memberships }),
         }),
     },
@@ -186,8 +194,10 @@ export const maybeCurrentMembership = (state: CompanyMemberships): Option.Option
 export const isCurrentCompany = (state: CompanyMemberships, companyId: string): boolean =>
   Option.exists(maybeCurrentMembership(state), (current) => current.companyId === companyId);
 
-export const unavailableView = <Message>(h: HtmlBuilder<Message>): Html =>
-  listEmptyView(COMPANY_UNAVAILABLE, h);
+export const unavailableView = <Message>(
+  failure: TransportOutcome,
+  h: HtmlBuilder<Message>,
+): Html => listEmptyView(unavailableText(COMPANY_UNAVAILABLE, failure), h);
 
 export const unselectedView = <Message>(h: HtmlBuilder<Message>): Html =>
   listEmptyView(UNSELECTED_LABEL, h);
@@ -266,7 +276,7 @@ export const update = (model: Model, message: Message) =>
       outMessage:
         failure === "Unauthorized"
           ? OutMessage.RequiredSignIn()
-          : OutMessage.Notified({ tone: "Error", text: SWITCH_FAILED }),
+          : OutMessage.Notified({ tone: "Error", text: SWITCH_FAILURE_TEXTS[failure] }),
     }),
     SucceededRefreshCompanyState: ({ refreshNumber, state, maybeDoneText }) =>
       isNewerThanApplied(model, refreshNumber)
@@ -290,7 +300,7 @@ export const update = (model: Model, message: Message) =>
             outMessage:
               failure === "Unauthorized"
                 ? OutMessage.RequiredSignIn()
-                : OutMessage.Notified({ tone: "Error", text: staleNoticeOf(actionText) }),
+                : OutMessage.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
           },
   });
 

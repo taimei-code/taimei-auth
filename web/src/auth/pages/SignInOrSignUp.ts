@@ -11,7 +11,7 @@ import { TAIMEI_SERVICES } from "@core/services";
 import { SignInPurpose } from "@core/sign-in-params";
 
 import {
-  PASSKEY_SIGN_IN_FAILED_MESSAGE,
+  PASSKEY_SIGN_IN_FAILURE_TEXTS,
   PasskeySignIn,
   signInWithPasskey,
 } from "../../passkey/passkey-sign-in";
@@ -395,12 +395,12 @@ const finishPasskeySignIn = (model: Model, visit: number, result: PasskeySignIn)
       outMessage: OutMessage.SignedInWithPasskey({ redirectUrl }),
     }),
     Cancelled: () => settle(model, visit, "Passkey", Attempt.Idle()),
-    Failed: () =>
+    Failed: ({ failure }) =>
       settle(
         model,
         visit,
         "Passkey",
-        Attempt.Rejected({ message: PASSKEY_SIGN_IN_FAILED_MESSAGE }),
+        Attempt.Rejected({ message: PASSKEY_SIGN_IN_FAILURE_TEXTS[failure] }),
       ),
   });
 

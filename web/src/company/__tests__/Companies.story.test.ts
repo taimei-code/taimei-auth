@@ -497,7 +497,9 @@ describe("追加と委譲の失敗", () => {
         }),
       ),
       model((next) => {
-        expect(JSON.stringify(next.ownershipTransfer)).toContain('"hasTransferFailed":true');
+        expect(JSON.stringify(next.ownershipTransfer)).toContain(
+          '"maybeTransferFailure":{"_id":"Option","_tag":"Some","value":"Unexpected"}',
+        );
         expect(next.maybeSoleOwnerCompanyId).toEqual(Option.some(COMPANY.companyId));
       }),
       expectNoOutMessage(),
@@ -519,7 +521,9 @@ describe("追加と委譲の失敗", () => {
         }),
       ),
       model((next) => {
-        expect(JSON.stringify(next.ownershipTransfer)).toContain('"candidates":{"_tag":"Failed"}');
+        expect(JSON.stringify(next.ownershipTransfer)).toContain(
+          '"candidates":{"_tag":"Failed","failure":"Unexpected"}',
+        );
       }),
     );
   });

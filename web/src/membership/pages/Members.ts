@@ -17,8 +17,17 @@ import {
 import * as CurrentCompany from "../../account/current-company";
 import { readSignedInUserId } from "../../auth/sign-in-client";
 import * as MemberInvitations from "../../invitation/member-invitations";
-import type { FailureMessages } from "../../shared/failure-message";
-import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
+import {
+  type FailureMessages,
+  staleNoticeOf,
+  transportOutcomeTexts,
+  unavailableText,
+} from "../../shared/failure-message";
+import {
+  contractFailure,
+  messageOnFailure,
+  UndistinguishedFailure,
+} from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { countSubmitting, Submission, submissionWhile } from "../../shared/submission";
 import { alertTextView } from "../../shared/ui/alert-text-view";
@@ -33,7 +42,7 @@ import {
 import { Dialog, dialogFooterView } from "../../shared/ui/dialog-view";
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView } from "../../shared/ui/select-view";
-import { NoticeTone, ReloadTexts, staleNoticeOf } from "../../shared/ui/toast-view";
+import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
 import { memberLabel } from "../member-label";
 
 const Member = Schema.Struct({
@@ -44,9 +53,11 @@ const Member = Schema.Struct({
 });
 type Member = typeof Member.Type;
 
+const MEMBERS_UNAVAILABLE = "メンバーの一覧を取得できませんでした。";
+
 const Members = defineTaggedUnion({
   Loading: {},
-  Failed: {},
+  Failed: { failure: UndistinguishedFailure },
   Loaded: { members: Schema.Array(Member) },
 });
 
@@ -87,7 +98,7 @@ type Listing = typeof Listing.Type;
 
 const Page = defineTaggedUnion({
   NoCompany: {},
-  Unavailable: {},
+  Unavailable: { failure: UndistinguishedFailure },
   Unselected: {},
   Listing: Listing.fields,
 });
@@ -130,7 +141,7 @@ const ROLE_CHANGE_FAILURE_MESSAGES = {
     Forbidden: "この役割変更を行う権限がありません。",
     NotFound: ROLE_CHANGE_FAILED,
   } satisfies FailureMessages<DeclaredFailure<"membership", "changeRole">>),
-  Unexpected: ROLE_CHANGE_FAILED,
+  ...transportOutcomeTexts(ROLE_CHANGE_FAILED),
 };
 
 const REMOVAL_FAILURE_MESSAGES = {
@@ -139,7 +150,7 @@ const REMOVAL_FAILURE_MESSAGES = {
     Forbidden: REMOVAL_FAILED,
     NotFound: REMOVAL_FAILED,
   } satisfies FailureMessages<DeclaredFailure<"membership", "remove">>),
-  Unexpected: REMOVAL_FAILED,
+  ...transportOutcomeTexts(REMOVAL_FAILED),
 };
 
 const textsAfterRemoval = (accountDeleted: boolean): ReloadTexts =>
@@ -248,52 +259,49 @@ export const init = (
   state: CurrentCompany.CompanyMemberships,
   redirectSearch: MemberInvitations.RedirectSearch,
 ): Update.Return<Model, Message, SpaHttpClient> =>
-  CurrentCompany.CompanyMemberships.matchOrElse(
-    state,
-    {
-      NoCompany: () => ({ model: { visit, page: Page.NoCompany() } }),
-      Unselected: () => ({ model: { visit, page: Page.Unselected() } }),
-      Current: ({ current: { companyId, role } }) => {
-        const maybeInvitationsInit = canManage(role)
-          ? Option.some(
-              MemberInvitations.init({
-                visit,
-                companyId,
-                assignableRoles: assignableRolesOf(role),
-                redirectSearch,
-              }),
-            )
-          : Option.none();
-        return {
-          model: {
-            visit,
-            page: Page.Listing({
+  CurrentCompany.CompanyMemberships.match(state, {
+    NoCompany: () => ({ model: { visit, page: Page.NoCompany() } }),
+    Unavailable: ({ failure }) => ({ model: { visit, page: Page.Unavailable({ failure }) } }),
+    Unselected: () => ({ model: { visit, page: Page.Unselected() } }),
+    Current: ({ current: { companyId, role } }) => {
+      const maybeInvitationsInit = canManage(role)
+        ? Option.some(
+            MemberInvitations.init({
+              visit,
               companyId,
-              actorRole: role,
-              maybeSelfUserId: Option.none(),
-              members: Members.Loading(),
-              busy: Busy.Idle(),
-              confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
-              maybeInvitations: Option.map(
-                maybeInvitationsInit,
-                (invitationsInit) => invitationsInit.model,
-              ),
+              assignableRoles: assignableRolesOf(role),
+              redirectSearch,
             }),
-          },
-          commands: [
-            ReadSelfUserId({ visit }),
-            LoadMembers({ visit, companyId, reload: Reload.Opened() }),
-            ...Option.match(maybeInvitationsInit, {
-              onNone: () => [],
-              onSome: (invitationsInit) =>
-                Command.mapMessages(invitationsInit.commands, toInvitationsMessage),
-            }),
-          ],
-        };
-      },
+          )
+        : Option.none();
+      return {
+        model: {
+          visit,
+          page: Page.Listing({
+            companyId,
+            actorRole: role,
+            maybeSelfUserId: Option.none(),
+            members: Members.Loading(),
+            busy: Busy.Idle(),
+            confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
+            maybeInvitations: Option.map(
+              maybeInvitationsInit,
+              (invitationsInit) => invitationsInit.model,
+            ),
+          }),
+        },
+        commands: [
+          ReadSelfUserId({ visit }),
+          LoadMembers({ visit, companyId, reload: Reload.Opened() }),
+          ...Option.match(maybeInvitationsInit, {
+            onNone: () => [],
+            onSome: (invitationsInit) =>
+              Command.mapMessages(invitationsInit.commands, toInvitationsMessage),
+          }),
+        ],
+      };
     },
-    () => ({ model: { visit, page: Page.Unavailable() } }),
-  );
+  });
 
 type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage, SpaHttpClient>;
 type ListingReturn = Update.ReturnWithOutMessage<Listing, Message, OutMessage, SpaHttpClient>;
@@ -428,10 +436,10 @@ export const update = (model: Model, message: Message) =>
           : finishReload(
               Members.guards.Loaded(listing.members)
                 ? listing
-                : modifyFields(listing, { members: () => Members.Failed() }),
+                : modifyFields(listing, { members: () => Members.Failed({ failure }) }),
               reload,
               ({ actionText }) =>
-                OutMessage.Notified({ tone: "Error", text: staleNoticeOf(actionText) }),
+                OutMessage.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
             ),
       ),
     SelectedRole: ({ member, value }) =>
@@ -596,12 +604,12 @@ const membersListView = (
 const membersView = (listing: Listing, isCompanyChanging: boolean, h: HtmlBuilder<Message>): Html =>
   Members.match(listing.members, {
     Loading: () => listLoadingStatusView("読み込み中…", h),
-    Failed: () =>
+    Failed: ({ failure }) =>
       membersListView(
         listing,
         isCompanyChanging,
         [],
-        [alertTextView("メンバーの一覧を取得できませんでした。", h)],
+        [alertTextView(unavailableText(MEMBERS_UNAVAILABLE, failure), h)],
         h,
       ),
     Loaded: ({ members }) => membersListView(listing, isCompanyChanging, members, [], h),
@@ -683,7 +691,7 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>(
   (model, { currentCompany }, h) =>
     Page.match(model.page, {
       NoCompany: () => listEmptyView("事業所が見つかりません。", h),
-      Unavailable: () => CurrentCompany.unavailableView(h),
+      Unavailable: ({ failure }) => CurrentCompany.unavailableView(failure, h),
       Unselected: () => CurrentCompany.unselectedView(h),
       Listing: (listing) => listingView(listing, CurrentCompany.isBusy(currentCompany), h),
     }),

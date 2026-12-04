@@ -10,6 +10,7 @@ import { OrgCodeSchema } from "@core/company/company-contract";
 import { authPageCardView } from "../../auth/auth-page-card-view";
 import { checkSession } from "../../auth/sign-in-client";
 import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
+import { transportOutcomeTexts } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { maybeRejectedMessage, Submission, withoutRejection } from "../../shared/submission";
@@ -79,6 +80,8 @@ export type OutMessage = typeof OutMessage.Type;
 
 const CREATE_FAILED_MESSAGE = "事業所登録に失敗しました";
 
+const CREATE_FAILURE_TEXTS = transportOutcomeTexts(CREATE_FAILED_MESSAGE);
+
 const ORG_CODE_OPTIONS = orgCodeOptionsIn(OrgCodeSchema.literals);
 
 export const CheckSession = Command.define("CheckSession", {
@@ -128,7 +131,7 @@ export const CreateCompany = Command.define("CreateCompany", {
     ),
 });
 
-export const SignOut = Command.define("SignOut", {
+export const SignOutOfSignup = Command.define("SignOutOfSignup", {
   args: { visit: Schema.Int },
   messages: [Message.SucceededSignOut, Message.FailedSignOut],
   execute: ({ visit }) =>
@@ -217,11 +220,11 @@ const failCreateCompany = (
     Match.withReturnType<UpdateReturn>(),
     Match.when("AlreadyExists", () => finishSignup(model)),
     Match.when("Unauthorized", () => requireSignIn(model)),
-    Match.when("Unexpected", () => ({
+    Match.whenOr("TimedOut", "Unexpected", (outcome) => ({
       model: withPhase(
         model,
         modifyFields(editing, {
-          creation: () => Submission.Rejected({ message: CREATE_FAILED_MESSAGE }),
+          creation: () => Submission.Rejected({ message: CREATE_FAILURE_TEXTS[outcome] }),
         }),
       ),
     })),
@@ -235,7 +238,7 @@ const failLoadMemberships = (
   Match.value(failure).pipe(
     Match.withReturnType<UpdateReturn>(),
     Match.when("Unauthorized", () => requireSignIn(model)),
-    Match.when("Unexpected", () => ({ model: withPhase(model, startEditing()) })),
+    Match.whenOr("TimedOut", "Unexpected", () => ({ model: withPhase(model, startEditing()) })),
     Match.exhaustive,
   );
 
@@ -251,7 +254,7 @@ const startSignOut = (model: Model): UpdateReturn =>
               creation: withoutRejection,
             }),
           ),
-          commands: [SignOut({ visit: model.visit })],
+          commands: [SignOutOfSignup({ visit: model.visit })],
         },
   );
 

@@ -3,7 +3,7 @@ import { Command, Submodel, Update } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { defineMessageUnion } from "foldkit/message";
 
-import type { FailureMessages } from "../shared/failure-message";
+import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
@@ -69,7 +69,7 @@ const DECLARED_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"company", "del
   LastOwner: DELETE_FAILED,
 };
 
-const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, Unexpected: DELETE_FAILED };
+const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, ...transportOutcomeTexts(DELETE_FAILED) };
 
 export const DeleteCompany = Command.define("DeleteCompany", {
   args: { visit: Schema.Int, companyId: Schema.String, companyName: Schema.String },

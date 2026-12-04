@@ -22,5 +22,17 @@ export const replyingSpaHttpClient = () => {
     failToConnect: () => {
       reply = () => Promise.reject(new TypeError("network down"));
     },
+    neverAnswer: () => {
+      reply = () => new Promise<Response>(() => {});
+    },
+    stallBodyAfterHeaders: () => {
+      reply = () =>
+        Promise.resolve(
+          new Response(new ReadableStream({ start: () => {} }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+    },
   };
 };

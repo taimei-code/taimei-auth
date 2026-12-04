@@ -81,7 +81,7 @@ describe("公開中の機能の読み込み", () => {
       given(modelAt("/auth")),
       message(
         Message.GotReleasedFeaturesMessage({
-          message: ReleasedFeaturesMessage.CompletedLoadReleasedFeatures({
+          message: ReleasedFeaturesMessage.SucceededLoadReleasedFeatures({
             releasedFeatures: NOTHING_RELEASED,
           }),
         }),
@@ -210,7 +210,10 @@ describe("MFA チャレンジの画面への入り方と出方", () => {
       given(opened),
       message(
         Message.GotMfaChallengeMessage({
-          message: MfaChallenge.Message.FailedLoadChallengeState({ visit: opened.pageVisit }),
+          message: MfaChallenge.Message.FailedLoadChallengeState({
+            visit: opened.pageVisit,
+            failure: "Unexpected",
+          }),
         }),
       ),
       message(
@@ -341,7 +344,7 @@ describe("事業所の登録の画面への入り方と出方", () => {
       ),
       message(signUpCompanyMessage(SignUpCompany.Message.ClickedSignOut())),
       Command.resolve(
-        SignUpCompany.SignOut,
+        SignUpCompany.SignOutOfSignup,
         SignUpCompany.Message.SucceededSignOut({ visit: opened.pageVisit }),
       ),
       Command.expectExact(

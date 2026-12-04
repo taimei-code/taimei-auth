@@ -14,6 +14,7 @@ import {
   pageRequestOf,
   withNextPageRequest,
 } from "../shared/page-request";
+import { transportOutcomeTexts } from "../shared/failure-message";
 import { focusField, isBlank, maybeFieldError } from "../shared/required-field";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
@@ -85,7 +86,7 @@ const isAddedCompany = Schema.is(Message.SucceededAddCompany);
 export const visitOfCompanyChange = (message: Message): Option.Option<number> =>
   isAddedCompany(message) ? Option.some(message.visit) : Option.none();
 
-const ADD_FAILED = "事業所の作成に失敗しました。";
+const ADD_FAILURE_TEXTS = transportOutcomeTexts("事業所の作成に失敗しました。");
 
 const DEFAULT_ORG_CODE: OrgCode = "CORPORATE";
 
@@ -162,13 +163,13 @@ export const update = (model: Model, message: Message) =>
           OutMessage.AddedCompany({ companyName: added.companyName }),
         ),
       ),
-    FailedAddCompany: (failed) =>
-      forThisRequest(model, failed, () =>
-        failed.failure === "Unauthorized"
+    FailedAddCompany: ({ failure, ...request }) =>
+      forThisRequest(model, request, () =>
+        failure === "Unauthorized"
           ? { model, outMessage: OutMessage.RequiredSignIn() }
           : confirmationFolds.returnToConfirming(model, (draft) => ({
               ...draft,
-              maybeRejection: Option.some(ADD_FAILED),
+              maybeRejection: Option.some(ADD_FAILURE_TEXTS[failure]),
             })),
       ),
     CompletedFocusField: () => ({ model }),

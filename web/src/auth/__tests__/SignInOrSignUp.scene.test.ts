@@ -18,7 +18,7 @@ import {
 
 import type { SignInPurpose } from "@core/sign-in-params";
 
-import { PASSKEY_SIGN_IN_FAILED_MESSAGE, PasskeySignIn } from "../../passkey/passkey-sign-in";
+import { PASSKEY_SIGN_IN_FAILURE_TEXTS, PasskeySignIn } from "../../passkey/passkey-sign-in";
 import {
   FocusMagicLinkField,
   init,
@@ -239,9 +239,12 @@ describe("パスキーでログイン", () => {
       expect(role("button", { name: "GitHub でログイン" })).toBeDisabled(),
       Command.resolve(
         SignInWithPasskey,
-        Message.CompletedSignInWithPasskey({ visit: 1, result: PasskeySignIn.Failed() }),
+        Message.CompletedSignInWithPasskey({
+          visit: 1,
+          result: PasskeySignIn.Failed({ failure: "Unexpected" }),
+        }),
       ),
-      expect(role("alert")).toHaveText(PASSKEY_SIGN_IN_FAILED_MESSAGE),
+      expect(role("alert")).toHaveText(PASSKEY_SIGN_IN_FAILURE_TEXTS.Unexpected),
       expect(role("button", { name: "パスキーでログイン" })).toBeEnabled(),
       expect(role("button", { name: "Magic Link を送信" })).toBeEnabled(),
     );
@@ -296,14 +299,17 @@ const failureOf = {
   ),
   passkey: Command.resolve(
     SignInWithPasskey,
-    Message.CompletedSignInWithPasskey({ visit: 1, result: PasskeySignIn.Failed() }),
+    Message.CompletedSignInWithPasskey({
+      visit: 1,
+      result: PasskeySignIn.Failed({ failure: "Unexpected" }),
+    }),
   ),
 };
 
 const FAILED_MESSAGE_OF = {
   magicLink: MAGIC_LINK_FAILED,
   gitHub: GITHUB_FAILED,
-  passkey: PASSKEY_SIGN_IN_FAILED_MESSAGE,
+  passkey: PASSKEY_SIGN_IN_FAILURE_TEXTS.Unexpected,
 } as const;
 
 const spinnerOn = (route: RouteKey) =>

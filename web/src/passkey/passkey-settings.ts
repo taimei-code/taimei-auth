@@ -15,6 +15,7 @@ import {
   pageRequestOf,
   withNextPageRequest,
 } from "../shared/page-request";
+import { unavailableText } from "../shared/failure-message";
 import {
   contractFailure,
   messageOnFailure,
@@ -51,7 +52,7 @@ const ListedPasskey = Schema.Struct({
 type ListedPasskey = typeof ListedPasskey.Type;
 
 export const PasskeyList = defineTaggedUnion({
-  Failed: {},
+  Failed: { failure: UndistinguishedFailure },
   Loading: {},
   Shown: { passkeys: Schema.Array(ListedPasskey), registrable: Schema.Boolean },
 });
@@ -74,7 +75,7 @@ export const loadPasskeyList = (passkeyApi: PasskeyApi) =>
     messageOnFailure({
       failure: UndistinguishedFailure,
       asUnexpected: [],
-      toMessage: () => PasskeyList.Failed(),
+      toMessage: (failure) => PasskeyList.Failed({ failure }),
     }),
   );
 
@@ -411,8 +412,15 @@ export const view = Submodel.defineView<Model, Message, Readonly<{ list: Passkey
   (model, { list }, h) =>
     PasskeyList.match(list, {
       Loading: () => null,
-      Failed: () =>
-        passkeyRowView([alertTextView(LIST_UNAVAILABLE, h), deletionDialogView(model, h)], [], h),
+      Failed: ({ failure }) =>
+        passkeyRowView(
+          [
+            alertTextView(unavailableText(LIST_UNAVAILABLE, failure), h),
+            deletionDialogView(model, h),
+          ],
+          [],
+          h,
+        ),
       Shown: ({ passkeys, registrable }) => {
         const limitReached = registrable && isPasskeyLimitReached(passkeys.length);
         return passkeyRowView(
