@@ -42,6 +42,8 @@ const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
 const EXTERNAL_FONT = "taimei(no-external-font-host)";
+const STAGE_NAME_BRANCH = "taimei(stage-name-only-in-stages-table)";
+const WEB_BUILD_CONFIG_PATH = "taimei(web-build-config-path-from-own-dir)";
 const FORM_VIEW = "taimei(form-only-in-form-view)";
 const CHILD_MESSAGE_IN_ROOT = "foldkit(no-child-message-construction-in-root)";
 const DIRECT_APPLICATION_START = "taimei(no-direct-application-start)";
@@ -216,6 +218,31 @@ const CASES: readonly Case[] = [
     source:
       "export const style = `@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP');`;",
     expectedRules: [EXTERNAL_FONT],
+  },
+  {
+    name: "infra の定義は stage の名前と比べて分岐できない",
+    path: "infra/stage-branch-probe.ts",
+    source: 'export const isStaging = (stage: string) => stage === "staging";',
+    expectedRules: [STAGE_NAME_BRANCH],
+  },
+  {
+    name: "infra の stage の表は stage の名前を持てる",
+    path: "infra/stages.ts",
+    source: 'export const STAGES = { production: { APP_ENV: "production" } } as const;',
+    expectedRules: [],
+  },
+  {
+    name: "web の build 設定は content の glob を CWD からの相対の文字列で書けない",
+    path: "web/tailwind.config.ts",
+    source: 'export default { content: ["./index.html", "src/**/*.ts"] };',
+    expectedRules: [WEB_BUILD_CONFIG_PATH],
+  },
+  {
+    name: "web の build 設定は import.meta.url から求めた dir に path.join した path と alias の名前を書ける",
+    path: "web/non-production/vite.config.ts",
+    source:
+      'import path from "node:path";\nimport { fileURLToPath } from "node:url";\nconst dir = path.dirname(fileURLToPath(import.meta.url));\nexport default { content: [path.join(dir, "src/**/*.ts")], alias: [{ find: "@core/redirect-hosts", replacement: path.join(dir, "x.ts") }] };',
+    expectedRules: [],
   },
   {
     name: "画面の code は Google Fonts の font を読めない",

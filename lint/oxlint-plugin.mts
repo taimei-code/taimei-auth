@@ -2590,6 +2590,38 @@ const ROWS: readonly Row[] = [
       "外部の font (Google Fonts) を読まない。書体は Tailwind の既定の system の font を使う。外部の stylesheet は描画を止め、画面とメールを開いた事実を第三者に送る",
   },
   {
+    name: "stage-name-only-in-stages-table",
+    within: ["infra/**"],
+    allowedIn: ["infra/stages.ts"],
+    matchers: [{ kind: "literal", pattern: /^(staging|production)$/ }],
+    message:
+      "infra の定義は stage の名前で分岐しない。stage の差は infra/stages.ts の表の値で表し、定義は STAGES[stage] の値だけを読む (ADR-0022)",
+  },
+  {
+    name: "web-build-config-path-from-own-dir",
+    within: ["web/*.config.*", "web/non-production/*.config.*"],
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report, _path, context) => ({
+          Literal: (node) => {
+            const text = stringOf(node);
+            const parent = context.sourceCode.getAncestors(node).at(-1);
+            if (
+              text !== undefined &&
+              /^(\.{1,2}\/|[\w-]+\/)|\*|^[\w.-]+\.(html|ts|js|css)$/.test(text) &&
+              (parent?.type === "ArrayExpression" || parent?.type === "Property")
+            ) {
+              report(node);
+            }
+          },
+        }),
+      },
+    ],
+    message:
+      "web の build 設定の path (content・include・files・config) は、import.meta.url から求めた dir を起点に path.join で書く。build は root と web/ のどちらの CWD からも走り、相対の文字列は CWD で別の file を指す",
+  },
+  {
     name: "no-react-outside-web",
     within: ["src/**", "db/**", "management/**", "e2e/**", "testing/**"],
     includesTestFiles: true,
