@@ -46,6 +46,6 @@ URLとpageの所有ドメインは別の軸になる。
 
 共通画面 SPAのURL、HTTP contract、UI挙動、サーバーruntimeは変更しない。
 
-target treeと配置規則の運用はこのADRと [`web/src/CLAUDE.md`](../../web/src/CLAUDE.md) に定義し、`src/__tests__/web-domain-structure.test.ts` が機械検査する。依存規則の検査は ADR-0025 に従う。
+target treeと配置規則の運用はこのADRに定義し、`src/__tests__/web-domain-structure.test.ts` が機械検査する。依存規則の検査は ADR-0025 に従う。
 
 移行順とrollbackは一度きりの手順のため恒久文書には残さない。

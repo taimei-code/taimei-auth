@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-07)。判断主体は maintainer。実装は taimei-code/taimei-auth#388〜#396 (親 #381)。この ADR は次の節を置き換える。
+Accepted (2026-11-07)。判断主体は maintainer。実装は taimei-code/taimei-auth#388〜#396 (親 #381)。Decision 5 のうち、Foldkit の skill を `.claude/skills/` に置くことと、`web/src/CLAUDE.md` で skill を読み込ませることは、[ADR-0033](./0033-agent-text-kept-only-by-ablation.md) が置き換えた。`repos/foldkit/` の subtree はそのまま置く。この ADR は次の節を置き換える。
 
 - ADR-0017 の「web への拡大」節 (Effect Atom と `@effect/atom-react` で取得したデータを持つ)
 - ADR-0002 の「router は TanStack Router」節
