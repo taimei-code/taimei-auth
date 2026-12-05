@@ -25,5 +25,4 @@
 
 ## gotcha
 
-- segment 数が同じ Hono route では、static route を parameter route より先に登録する。
 - workerd では request をまたいで I/O resource を再利用しない (ADR-0011)。
