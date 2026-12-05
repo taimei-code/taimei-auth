@@ -8,7 +8,6 @@
 
 ## Effect様式
 
-- 各 domain は `ports.ts` に Repository の Effect 面を、`wiring.ts` に production の結線を置く。
 - Repository 以外の port は、Layer で差し替えた時に何かを隠せる場合だけ置く。既存の service (`TtlStore` / `EmailSender` など) を使う関数は use-case から直接呼び、テストはその service の Layer を差し替えて、起きた結果 (計数、送信) を観測する。
 - tx 後の副作用は tx の外に置くか、tx の中から `afterCommit` で commit 後に登録する。
 - program は副作用を closure で受け取らず、「何をすべきか」を直和型の値で返す (例: `ChallengeDecision`)。
