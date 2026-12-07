@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { effectTsgo } from "./config-invariant-helpers";
+import { effectTsgo, TYPECHECK_TIMEOUT_MS } from "./config-invariant-helpers";
 import { REPO_ROOT, repoFiles } from "./source-scan";
 import {
   analyzeWebStructure,
@@ -166,6 +166,14 @@ describe("Foldkit の page", () => {
 
 const probeDirectories: string[] = [];
 
+const runBuild = (command: string, args: readonly string[]) => {
+  const result = spawnSync(command, args, { encoding: "utf8", timeout: TYPECHECK_TIMEOUT_MS });
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+  return { exitCode: result.status, output: `${result.stdout}${result.stderr}` };
+};
+
 afterAll(() => {
   for (const directory of probeDirectories) rmSync(directory, { recursive: true, force: true });
 });
@@ -199,10 +207,7 @@ const typecheckInDomainProject = (project: string, importedFile: string) => {
       })),
     }),
   );
-  const result = spawnSync(effectTsgo(), ["-b", join(directory, "tsconfig.json")], {
-    encoding: "utf8",
-  });
-  return { exitCode: result.status, output: `${result.stdout}${result.stderr}` };
+  return runBuild(effectTsgo(), ["-b", join(directory, "tsconfig.json")]);
 };
 
 describe("web の domain の境界は、project references の型で守る (ADR-0025)", () => {
