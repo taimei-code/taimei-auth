@@ -5,6 +5,11 @@ import type { Html, HtmlBuilder } from "foldkit/html";
 import { X } from "lucide";
 
 import { dialogClassNames } from "./class-names";
+import {
+  FocusAfterClose,
+  focusingAfterCommandNamed,
+  returnFocusToOpener,
+} from "./focus-after-close";
 import { iconView } from "./icon-view";
 
 type DialogInitConfig = Omit<FoldkitDialog.InitConfig, "isAnimated">;
@@ -25,19 +30,30 @@ export type DialogModel = FoldkitDialog.Model;
 export type DialogMessage = FoldkitDialog.Message;
 
 export type ReportingDialogModel<OutMessage> = DialogModel &
-  Readonly<{ maybeOutMessageAfterClose: Option.Option<OutMessage> }>;
+  Readonly<{
+    maybeOutMessageAfterClose: Option.Option<OutMessage>;
+    focusAfterClose: FocusAfterClose;
+  }>;
 
 export const ReportingDialog = {
   Model: <OutMessage extends Schema.Top>(outMessage: OutMessage) =>
     Schema.Struct({
       ...FoldkitDialog.Model.fields,
       maybeOutMessageAfterClose: Schema.Option(outMessage),
+      focusAfterClose: FocusAfterClose,
     }),
   init: (config: DialogInitConfig): ReportingDialogModel<never> => ({
     ...Dialog.init(config),
     maybeOutMessageAfterClose: Option.none(),
+    focusAfterClose: returnFocusToOpener,
   }),
 };
+
+export const focusingAfterCloseDialog = <Message, Requirements>(
+  focusAfterClose: FocusAfterClose,
+  commands: Update.Commands<Message, Requirements>,
+): Update.Commands<Message, Requirements> =>
+  focusingAfterCommandNamed(FoldkitDialog.CloseDialog.name, focusAfterClose, commands);
 
 export type DialogContent = Readonly<{
   title: string;
@@ -156,7 +172,12 @@ type DialogFoldsConfig<Model, Message> = Readonly<{
 
 type HeldReport<Model, OutMessage> = Readonly<{
   read: (model: Model) => Option.Option<OutMessage>;
-  write: (model: Model, maybeOutMessage: Option.Option<OutMessage>) => Model;
+  readFocusAfterClose: (model: Model) => FocusAfterClose;
+  write: (
+    model: Model,
+    maybeOutMessage: Option.Option<OutMessage>,
+    focusAfterClose: FocusAfterClose,
+  ) => Model;
 }>;
 
 export const isRequestedClose = Schema.is(FoldkitDialog.Message.RequestedClose);
@@ -184,7 +205,7 @@ const dialogFoldsHolding = <Model extends ModelWithDialog, Message, OutMessage>(
   const open = Update.foldChildStep({ ...child, update: FoldkitDialog.open });
   const close = Update.foldChildStep({ ...child, update: FoldkitDialog.close });
   const settledAfterClose = (model: Model): Model =>
-    held.write((config.whenClosed ?? identity)(model), Option.none());
+    held.write((config.whenClosed ?? identity)(model), Option.none(), returnFocusToOpener);
   const settleOnceHidden =
     (wasClosing: boolean): Update.Step<Model, Message> =>
     (stepModel) => ({
@@ -196,17 +217,22 @@ const dialogFoldsHolding = <Model extends ModelWithDialog, Message, OutMessage>(
   const reportOnceHidden = (
     dialogStepped: Update.Return<Model, Message>,
     maybeOutMessage: Option.Option<OutMessage>,
-  ): DialogReturn =>
-    pipe(
-      dialogStepped,
-      Update.withOutMessage(
-        isDialogVisible(dialogStepped.model.dialog)
-          ? undefined
-          : Option.getOrUndefined(maybeOutMessage),
-      ),
+    focusAfterClose: FocusAfterClose,
+  ): DialogReturn => {
+    const isReporting =
+      !isDialogVisible(dialogStepped.model.dialog) && Option.isSome(maybeOutMessage);
+    return pipe(
+      isReporting && dialogStepped.commands !== undefined
+        ? {
+            ...dialogStepped,
+            commands: focusingAfterCloseDialog(focusAfterClose, dialogStepped.commands),
+          }
+        : dialogStepped,
+      Update.withOutMessage(isReporting ? maybeOutMessage.value : undefined),
     );
-  const holding = (model: Model, outMessage: OutMessage): Model =>
-    held.write(model, Option.some(outMessage));
+  };
+  const holding = (model: Model, outMessage: OutMessage, focusAfterClose: FocusAfterClose): Model =>
+    held.write(model, Option.some(outMessage), focusAfterClose);
   return {
     fold: (model: Model, message: DialogMessage): DialogReturn =>
       config.isClosingBlocked(model) && isRequestedClose(message)
@@ -214,6 +240,7 @@ const dialogFoldsHolding = <Model extends ModelWithDialog, Message, OutMessage>(
         : reportOnceHidden(
             Update.combine(model, [foldDialog(message), settleOnceHidden(isClosing(model.dialog))]),
             held.read(model),
+            held.readFocusAfterClose(model),
           ),
     open: (model: Model): DialogReturn =>
       isClosing(model.dialog)
@@ -223,15 +250,15 @@ const dialogFoldsHolding = <Model extends ModelWithDialog, Message, OutMessage>(
           )
         : open(model),
     close,
-    closeThen: (model: Model, outMessage: OutMessage): DialogReturn =>
+    reportAfterClose: (
+      model: Model,
+      outMessage: OutMessage,
+      focusAfterClose: FocusAfterClose,
+    ): DialogReturn =>
       reportOnceHidden(
-        Update.combine(holding(model, outMessage), [close, settleOnceHidden(false)]),
+        settleOnceHidden(false)(holding(model, outMessage, focusAfterClose)),
         Option.some(outMessage),
-      ),
-    reportAfterClose: (model: Model, outMessage: OutMessage): DialogReturn =>
-      reportOnceHidden(
-        settleOnceHidden(false)(holding(model, outMessage)),
-        Option.some(outMessage),
+        focusAfterClose,
       ),
   };
 };
@@ -243,8 +270,9 @@ export const reportingDialogFoldsOf =
   ) =>
     dialogFoldsHolding<Model, Message, OutMessage>(config, {
       read: (model) => model.dialog.maybeOutMessageAfterClose,
-      write: (model, maybeOutMessageAfterClose) => ({
+      readFocusAfterClose: (model) => model.dialog.focusAfterClose,
+      write: (model, maybeOutMessageAfterClose, focusAfterClose) => ({
         ...model,
-        dialog: { ...model.dialog, maybeOutMessageAfterClose },
+        dialog: { ...model.dialog, maybeOutMessageAfterClose, focusAfterClose },
       }),
     });

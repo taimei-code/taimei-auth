@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { Option, Schema } from "effect";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Effect, Option, Schema } from "effect";
 
 import { ConfirmationDialog, confirmationFoldsOf, revise, submit } from "../ui/confirmation-dialog";
+import { type FocusAfterClose, moveFocusTo, returnFocusToOpener } from "../ui/focus-after-close";
 import { Dialog, hasHeldReportIn, releaseDialogsIn } from "../ui/dialog-view";
 import { FIRST_DIALOG_CLOSING_MESSAGES } from "./dialog-resolvers";
 
@@ -86,7 +87,7 @@ describe("確認の dialog の 4 つの状態", () => {
   });
 
   test("送信の結果で閉じる時は、閉じる animation の間も送信中のまま、閉じ終わりに報告を 1 回だけ返す", () => {
-    const closing = folds.closeThen(submitted(), "報告");
+    const closing = folds.closeThen(submitted(), "報告", returnFocusToOpener);
     expect(closing.outMessage).toBeUndefined();
     expect(folds.isSubmitting(closing.model)).toBe(true);
     const done = closedFully(closing.model);
@@ -96,7 +97,7 @@ describe("確認の dialog の 4 つの状態", () => {
   });
 
   test("閉じる animation の途中に開き直すと、前の報告をその時に 1 回返し、新しい対象で確認中になる", () => {
-    const closing = folds.closeThen(submitted(), "報告").model;
+    const closing = folds.closeThen(submitted(), "報告", returnFocusToOpener).model;
     const reopened = folds.open(closing, { target: "新しい対象", draft: { text: "" } });
     expect(reopened.outMessage).toBe("報告");
     expect(contextText(reopened.model)).toEqual(Option.some("新しい対象/"));
@@ -125,19 +126,19 @@ describe("確認の dialog の 4 つの状態", () => {
   test("送信中の dialog の表示に失敗しても送信中のまま応答を待ち、応答で閉じた状態へ戻して報告を返す", () => {
     const failed = folds.fold(submitted(), Dialog.Message.FailedShowDialog());
     expect(folds.isSubmitting(failed.model)).toBe(true);
-    const settled = folds.closeThen(failed.model, "報告");
+    const settled = folds.closeThen(failed.model, "報告", returnFocusToOpener);
     expect(settled.outMessage).toBe("報告");
     expect(folds.contextOf(settled.model)).toEqual(Option.none());
   });
 
   test("送信中でなければ、結果で閉じる操作は何もしない", () => {
-    expect(folds.closeThen(opened(), "報告").model).toEqual(opened());
+    expect(folds.closeThen(opened(), "報告", returnFocusToOpener).model).toEqual(opened());
     expect(folds.closeQuietly(closed).model).toEqual(closed);
   });
 });
 
 describe("捨てる model の中の確認の dialog", () => {
-  const held = (): Model => folds.closeThen(submitted(), "報告").model;
+  const held = (): Model => folds.closeThen(submitted(), "報告", returnFocusToOpener).model;
 
   const releasedIds = (discarded: unknown) => releaseDialogsIn(discarded).map(({ args }) => args);
 
@@ -159,5 +160,104 @@ describe("捨てる model の中の確認の dialog", () => {
     expect(hasHeldReportIn({ page: submitted() })).toBe(false);
     expect(hasHeldReportIn({ page: closed, name: "x" })).toBe(false);
     expect(hasHeldReportIn(Option.none())).toBe(false);
+  });
+});
+
+describe("閉じ終わりの focus の行き先", () => {
+  const FOCUS_TARGET_ID = "focus-target";
+  const dialogSelector = `#${closed.confirmation.dialog.id}`;
+  const STUBBED_GLOBALS = [
+    "HTMLElement",
+    "HTMLDialogElement",
+    "requestAnimationFrame",
+    "document",
+  ] as const;
+  const originals = STUBBED_GLOBALS.map((key) => [key, Reflect.get(globalThis, key)] as const);
+  let queried: Array<string> = [];
+  let focusCount = 0;
+
+  class StubElement {
+    focus() {
+      focusCount += 1;
+    }
+    hasAttribute() {
+      return true;
+    }
+    setAttribute() {}
+  }
+
+  class StubDialogElement {}
+
+  beforeEach(() => {
+    queried = [];
+    focusCount = 0;
+    Object.assign(globalThis, {
+      HTMLElement: StubElement,
+      HTMLDialogElement: StubDialogElement,
+      requestAnimationFrame: (callback: () => void) => queueMicrotask(callback),
+      document: {
+        querySelector: (selector: string) => {
+          queried.push(selector);
+          return selector === `#${FOCUS_TARGET_ID}` ? new StubElement() : null;
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    for (const [key, original] of originals) {
+      if (original === undefined) {
+        Reflect.deleteProperty(globalThis, key);
+      } else {
+        Reflect.set(globalThis, key, original);
+      }
+    }
+  });
+
+  const closeDialogCommandsOf = (focusAfterClose: FocusAfterClose) => {
+    const closing = folds.closeThen(submitted(), "報告", focusAfterClose).model;
+    const done = closedFully(closing);
+    expect(done.outMessage).toBe("報告");
+    return (done.commands ?? []).filter(({ name }) => name === Dialog.CloseDialog.name);
+  };
+
+  const runAll = (commands: ReadonlyArray<{ effect: Effect.Effect<unknown, unknown, never> }>) =>
+    Effect.runPromise(Effect.forEach(commands, ({ effect }) => Effect.ignore(effect)));
+
+  test("閉じ終わりに閉じた状態へ移る batch は、CloseDialog の Command を名前と引数のまま 1 つ出す", async () => {
+    const [opener] = closeDialogCommandsOf(returnFocusToOpener);
+    const [focusing, ...rest] = closeDialogCommandsOf(moveFocusTo(FOCUS_TARGET_ID));
+    expect(rest).toEqual([]);
+    expect(opener?.name).toBe(Dialog.CloseDialog.name);
+    expect({ name: focusing?.name, args: focusing?.args }).toEqual({
+      name: opener?.name,
+      args: opener?.args,
+    });
+  });
+
+  test("moveFocusTo で閉じると、CloseDialog の Effect が dialog を閉じた後に、行き先の要素へ focus を移す", async () => {
+    await runAll(closeDialogCommandsOf(moveFocusTo(FOCUS_TARGET_ID)));
+    expect(queried).toEqual([dialogSelector, `#${FOCUS_TARGET_ID}`]);
+    expect(focusCount).toBe(1);
+  });
+
+  test("returnFocusToOpener で閉じると、CloseDialog の Effect は dialog を閉じるだけで、行き先を探さない", async () => {
+    await runAll(closeDialogCommandsOf(returnFocusToOpener));
+    expect(queried).toEqual([dialogSelector]);
+    expect(focusCount).toBe(0);
+  });
+
+  test("取消で閉じた時は、行き先を探さない", async () => {
+    const cancelled = closedFully(folds.cancel(opened()).model);
+    await runAll(cancelled.commands ?? []);
+    expect(queried).not.toContain(`#${FOCUS_TARGET_ID}`);
+    expect(focusCount).toBe(0);
+  });
+
+  test("行き先の要素が無くても、CloseDialog の Effect は失敗せず、結果の Message を返す", async () => {
+    const [command] = closeDialogCommandsOf(moveFocusTo("missing"));
+    const message = await Effect.runPromise(command?.effect ?? Effect.die("no command"));
+    expect(message).toEqual(Dialog.Message.CompletedCloseDialog());
+    expect(queried).toContain("#missing");
   });
 });

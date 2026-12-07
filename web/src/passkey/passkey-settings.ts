@@ -32,6 +32,11 @@ import {
   nothing,
   submit,
 } from "../shared/ui/confirmation-dialog";
+import {
+  type FocusAfterClose,
+  moveFocusTo,
+  returnFocusToOpener,
+} from "../shared/ui/focus-after-close";
 import { Dialog, type DialogContent, dialogFooterView } from "../shared/ui/dialog-view";
 import { settingRowView } from "../shared/ui/setting-row-view";
 import { NoticeTone } from "../shared/ui/toast-view";
@@ -175,6 +180,8 @@ export const DeletePasskey = Command.define("DeletePasskey", {
 
 const DIALOG_ID = "passkey-deletion-dialog";
 
+const PASSKEY_TITLE_ID = "passkey-title";
+
 export const init = (visit: number): Model => ({
   registration: Registration.Idle(),
   confirmation: ConfirmationDialog.init({ id: DIALOG_ID }),
@@ -245,8 +252,11 @@ const closeDeletionThen = (
   model: Model,
   response: PageRequest,
   outMessage: OutMessage,
+  focusAfterClose: FocusAfterClose,
 ): UpdateReturn =>
-  forThisRequest(model, response, () => confirmationFolds.closeThen(model, outMessage));
+  forThisRequest(model, response, () =>
+    confirmationFolds.closeThen(model, outMessage, focusAfterClose),
+  );
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
@@ -260,9 +270,10 @@ export const update = (model: Model, message: Message) =>
     ClickedCancelDeletion: () => confirmationFolds.cancel(model),
     ClickedConfirmDeletion: () => confirmDeletion(model),
     GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
-    SucceededDeletePasskey: (response) => closeDeletionThen(model, response, OutMessage.Deleted()),
+    SucceededDeletePasskey: (response) =>
+      closeDeletionThen(model, response, OutMessage.Deleted(), moveFocusTo(PASSKEY_TITLE_ID)),
     FailedDeletePasskey: ({ failure, ...response }) =>
-      closeDeletionThen(model, response, outMessageOfFailure(failure)),
+      closeDeletionThen(model, response, outMessageOfFailure(failure), returnFocusToOpener),
   });
 
 const LIST_UNAVAILABLE = "パスキーの一覧を取得できませんでした。";
@@ -327,7 +338,13 @@ const passkeyRowView = (
   h: HtmlBuilder<Message>,
 ): Html =>
   settingRowView(
-    { title: "パスキー", description: "指紋・顔認証・PIN でログインできます", details, actions },
+    {
+      titleId: PASSKEY_TITLE_ID,
+      title: "パスキー",
+      description: "指紋・顔認証・PIN でログインできます",
+      details,
+      actions,
+    },
     h,
   );
 

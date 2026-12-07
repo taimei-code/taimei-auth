@@ -15,6 +15,7 @@ import {
   nothing,
   submit,
 } from "../shared/ui/confirmation-dialog";
+import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { NoticeTone } from "../shared/ui/toast-view";
 
@@ -116,6 +117,7 @@ const failDeletion = (model: Model, failure: DeleteCompanyFailure): UpdateReturn
     : confirmationFolds.closeThen(
         model,
         OutMessage.Notified({ tone: "Error", text: FAILURE_MESSAGES[failure] }),
+        returnFocusToOpener,
       );
 
 export const update = (model: Model, message: Message) =>
@@ -138,7 +140,11 @@ export const update = (model: Model, message: Message) =>
     GotDialogMessage: ({ message: dialogMessage }) => confirmationFolds.fold(model, dialogMessage),
     SucceededDeleteCompany: ({ visit, companyName }) =>
       forThisVisit(model, visit, () =>
-        confirmationFolds.closeThen(model, OutMessage.DeletedCompany({ companyName })),
+        confirmationFolds.closeThen(
+          model,
+          OutMessage.DeletedCompany({ companyName }),
+          returnFocusToOpener,
+        ),
       ),
     SucceededDeleteLastCompany: () => ({ model }),
     FailedDeleteCompany: ({ visit, failure }) =>

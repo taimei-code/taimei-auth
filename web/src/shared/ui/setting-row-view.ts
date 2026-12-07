@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html";
 
 export type SettingRow = Readonly<{
+  titleId: string;
   title: string;
   description: string;
   details: ReadonlyArray<Html>;
@@ -14,7 +15,7 @@ export const settingRowView = <Message>(row: SettingRow, h: HtmlBuilder<Message>
       h.div(
         [h.Class("min-w-0")],
         [
-          h.p([h.Class("font-medium")], [row.title]),
+          h.h2([h.Id(row.titleId), h.Class("font-medium")], [row.title]),
           h.p([h.Class("mt-1 text-sm text-muted-foreground")], [row.description]),
           ...row.details,
         ],

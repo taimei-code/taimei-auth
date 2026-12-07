@@ -30,6 +30,7 @@ import {
   revise,
   submit,
 } from "../shared/ui/confirmation-dialog";
+import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { inputView } from "../shared/ui/input-view";
 import { radioFieldsetView } from "../shared/ui/radio-fieldset-view";
@@ -161,6 +162,7 @@ export const update = (model: Model, message: Message) =>
         confirmationFolds.closeThen(
           model,
           OutMessage.AddedCompany({ companyName: added.companyName }),
+          returnFocusToOpener,
         ),
       ),
     FailedAddCompany: ({ failure, ...request }) =>

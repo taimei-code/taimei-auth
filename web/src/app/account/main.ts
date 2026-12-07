@@ -39,7 +39,9 @@ import * as ReleasedFeatures from "../../shared/released-features";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission } from "../../shared/submission";
+import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
 import { buttonView } from "../../shared/ui/button-view";
+import { focusTarget } from "../../shared/ui/focus-target";
 import { Dialog, hasHeldReportIn, releaseDialogsIn } from "../../shared/ui/dialog-view";
 import { fullScreenStatusView, iconView } from "../../shared/ui/icon-view";
 import {
@@ -85,9 +87,16 @@ const Entry = defineTaggedUnion({
 type Entry = typeof Entry.Type;
 type Ready = Extract<Entry, { readonly _tag: "Ready" }>;
 
+const ScreenEntryFocus = defineTaggedUnion({
+  Kept: {},
+  PageTitle: {},
+});
+type ScreenEntryFocus = typeof ScreenEntryFocus.Type;
+
 export const Model = Schema.Struct({
   pageVisit: Schema.Int,
   entry: Entry,
+  screenEntryFocus: ScreenEntryFocus,
   signOut: Submission,
   toast: NoticeToast.Model,
   releasedFeatures: ReleasedFeaturesSchema,
@@ -107,6 +116,7 @@ export const Message = defineMessageUnion({
   SucceededSignOut: {},
   FailedSignOut: {},
   CompletedLeaveToCompanySignup: {},
+  CompletedFocusPageTitle: {},
   GotCurrentCompanyMessage: { message: CurrentCompany.Message },
   GotProfileMessage: { message: Profile.Message },
   GotCompaniesMessage: { message: Companies.Message },
@@ -148,6 +158,11 @@ export const LeaveToCompanySignup = Command.define("LeaveToCompanySignup", {
   execute: Effect.sync(leaveSpaToCompanySignup).pipe(
     Effect.as(Message.CompletedLeaveToCompanySignup()),
   ),
+});
+
+export const FocusPageTitle = Command.define("FocusPageTitle", {
+  messages: [Message.CompletedFocusPageTitle],
+  execute: focusTarget(ACCOUNT_PAGE_TITLE_ID).pipe(Effect.as(Message.CompletedFocusPageTitle())),
 });
 
 export const SignOut = Command.define("SignOut", {
@@ -306,6 +321,7 @@ export const init = (url: Url): UpdateReturn => ({
   model: {
     pageVisit: 0,
     entry: Entry.Checking({ route: urlToAccountRoute(url) }),
+    screenEntryFocus: ScreenEntryFocus.Kept(),
     signOut: Submission.Idle(),
     toast: NoticeToast.init({ id: TOAST_ID }),
     releasedFeatures: NOTHING_RELEASED,
@@ -439,7 +455,9 @@ const foldUnlessLeftPageChangedCompany = (
     : foldPage(model);
 
 const pushCompanies: Step = (model) => ({
-  model,
+  model: modifyFields(model, {
+    screenEntryFocus: (): ScreenEntryFocus => ScreenEntryFocus.PageTitle(),
+  }),
   commands: [navigate(DocumentNavigation.PushUrl({ href: companiesRouter() }))],
 });
 
@@ -536,14 +554,29 @@ const updateByMessage = (model: Model, message: Message) =>
         ),
       ],
     }),
+    CompletedFocusPageTitle: () => ({ model }),
     ChangedUrl: ({ url }) => {
       const route = urlToAccountRoute(url);
+      const settled = modifyFields(model, {
+        screenEntryFocus: (): ScreenEntryFocus => ScreenEntryFocus.Kept(),
+      });
       return Entry.match(model.entry, {
         Checking: () => ({
-          model: modifyFields(model, { entry: (): Entry => Entry.Checking({ route }) }),
+          model: modifyFields(settled, { entry: (): Entry => Entry.Checking({ route }) }),
         }),
-        Ready: (ready) =>
-          Equal.equals(ready.screen.route, route) ? { model } : enterScreen(model, ready, route),
+        Ready: (ready) => {
+          if (Equal.equals(ready.screen.route, route)) {
+            return { model: settled };
+          }
+          const entered = enterScreen(settled, ready, route);
+          return ScreenEntryFocus.match(model.screenEntryFocus, {
+            Kept: () => entered,
+            PageTitle: () => ({
+              model: entered.model,
+              commands: [...(entered.commands ?? []), FocusPageTitle()],
+            }),
+          });
+        },
       });
     },
     SucceededLoadCompanyState: ({ state }) =>

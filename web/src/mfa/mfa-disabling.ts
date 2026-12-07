@@ -23,6 +23,7 @@ import {
   revise,
   submit,
 } from "../shared/ui/confirmation-dialog";
+import { moveFocusTo, returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { inputView } from "../shared/ui/input-view";
 import { formView } from "../shared/ui/form-view";
@@ -34,6 +35,7 @@ import {
   MfaCodeKindSchema,
   otherMfaCodeKind,
 } from "./mfa-code";
+import { MFA_TITLE_ID } from "./mfa-title-id";
 import { mfaFailureText } from "./mfa-failure-messages";
 
 export const OutMessage = defineMessageUnion({
@@ -161,12 +163,12 @@ export const update = (model: Model, message: Message) =>
     SubmittedCode: () => submitCode(model),
     SucceededDisableMfa: (response) =>
       forThisRequest(model, response, () =>
-        confirmationFolds.closeThen(model, OutMessage.Disabled()),
+        confirmationFolds.closeThen(model, OutMessage.Disabled(), moveFocusTo(MFA_TITLE_ID)),
       ),
     FailedDisableMfa: ({ failure, ...response }) =>
       forThisRequest(model, response, () =>
         failure === "Unauthorized"
-          ? confirmationFolds.closeThen(model, OutMessage.RequiredSignIn())
+          ? confirmationFolds.closeThen(model, OutMessage.RequiredSignIn(), returnFocusToOpener)
           : confirmationFolds.returnToConfirming(
               model,
               (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(failure)) }),

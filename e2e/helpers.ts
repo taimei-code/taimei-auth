@@ -93,6 +93,9 @@ export const passkeyRow = (page: Page) =>
 
 export const passkeyItems = (page: Page) => passkeyRow(page).getByRole("listitem");
 
+export const passkeyTitle = (page: Page) =>
+  passkeyRow(page).getByRole("heading", { name: "パスキー", exact: true });
+
 export const registerPasskeyButton = (page: Page) =>
   passkeyRow(page).getByRole("button", { name: "登録する" });
 

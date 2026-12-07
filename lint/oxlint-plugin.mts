@@ -2564,7 +2564,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["web/src/shared/ui/dialog-view.ts"],
     matchers: [{ kind: "member", paths: [".maybeOutMessageAfterClose"] }],
     message:
-      "dialog が閉じた後に出す報告は shared/ui/dialog-view.ts の reportingDialogFoldsOf の closeThen と reportAfterClose で置く (置いた報告を、ほかの file が直接読まない)",
+      "dialog が閉じた後に出す報告は shared/ui/dialog-view.ts の reportingDialogFoldsOf の reportAfterClose で置く (置いた報告を、ほかの file が直接読まない)",
   },
   {
     name: "confirmation-phase-only-in-confirmation-dialog",

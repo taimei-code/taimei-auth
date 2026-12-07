@@ -9,9 +9,11 @@ import {
   type DialogMessage,
   type DialogModel,
   dialogView,
+  focusingAfterCloseDialog,
   isDialogVisible,
   isRequestedClose,
 } from "./dialog-view";
+import { FocusAfterClose, returnFocusToOpener } from "./focus-after-close";
 
 export const Nothing = Schema.Struct({});
 export const nothing: typeof Nothing.Type = {};
@@ -33,6 +35,7 @@ type Closing<Target, Draft, Submitted, Report> = Readonly<{
   draft: Draft;
   maybeSubmitted: Option.Option<Submitted>;
   maybeReport: Option.Option<Report>;
+  focusAfterClose: FocusAfterClose;
 }>;
 
 export type Confirmation<Target, Draft, Submitted, Report> = Readonly<{
@@ -78,6 +81,7 @@ export const ConfirmationDialog = {
           draft: schemas.draft,
           maybeSubmitted: Schema.Option(schemas.submitted),
           maybeReport: Schema.Option(schemas.report),
+          focusAfterClose: FocusAfterClose,
         },
       }),
     }),
@@ -174,9 +178,10 @@ const settledOnceHidden = <Target, Draft, Submitted, Report>(
   const settledAs = (
     phase: Confirmation<Target, Draft, Submitted, Report>["phase"],
     maybeReport: Option.Option<Report> = Option.none(),
+    dialogCommands: Update.Commands<DialogMessage> = commands,
   ): Settled<Target, Draft, Submitted, Report> => ({
     confirmation: { dialog, phase },
-    dialogCommands: commands,
+    dialogCommands,
     maybeReport,
   });
   return Match.valueTags(confirmation.phase, {
@@ -193,10 +198,18 @@ const settledOnceHidden = <Target, Draft, Submitted, Report>(
             draft,
             maybeSubmitted: Option.none(),
             maybeReport: Option.none(),
+            focusAfterClose: returnFocusToOpener,
           });
     },
     Submitting: () => unsettled,
-    Closing: ({ maybeReport }) => (hidden ? settledAs({ _tag: "Closed" }, maybeReport) : unsettled),
+    Closing: ({ maybeReport, focusAfterClose }) =>
+      hidden
+        ? settledAs(
+            { _tag: "Closed" },
+            maybeReport,
+            focusingAfterCloseDialog(focusAfterClose, commands),
+          )
+        : unsettled,
   });
 };
 
@@ -306,7 +319,11 @@ export const confirmationFoldsOf =
     ): Result | Unchanged =>
       Option.match(phaseTagged(model, tag), { onNone: () => ({ model }), onSome: next });
 
-    const closeSubmitting = (model: Model, maybeReport: Option.Option<Report>): Return =>
+    const closeSubmitting = (
+      model: Model,
+      maybeReport: Option.Option<Report>,
+      focusAfterClose: FocusAfterClose,
+    ): Return =>
       inPhase(model, "Submitting", ({ target, draft, submitted }) =>
         lift(
           model,
@@ -319,6 +336,7 @@ export const confirmationFoldsOf =
                 draft,
                 maybeSubmitted: Option.some(submitted),
                 maybeReport,
+                focusAfterClose,
               },
             },
             Dialog.close,
@@ -403,10 +421,11 @@ export const confirmationFoldsOf =
           next({ target, draft, submitted }),
         ),
 
-      closeThen: (model: Model, report: Report): Return =>
-        closeSubmitting(model, Option.some(report)),
+      closeThen: (model: Model, report: Report, focusAfterClose: FocusAfterClose): Return =>
+        closeSubmitting(model, Option.some(report), focusAfterClose),
 
-      closeQuietly: (model: Model): Return => closeSubmitting(model, Option.none()),
+      closeQuietly: (model: Model): Return =>
+        closeSubmitting(model, Option.none(), returnFocusToOpener),
 
       returnToConfirming: <Requirements = never>(
         model: Model,

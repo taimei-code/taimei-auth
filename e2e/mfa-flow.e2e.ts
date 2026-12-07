@@ -76,7 +76,24 @@ test("無効化ダイアログは error を表示し、閉じると入力状態�
   await dialog.getByRole("button", { name: "無効にする" }).click();
   await expect(page.getByText("多要素認証 (MFA) を無効にしました。")).toBeVisible();
   await expect(row.getByText("無効", { exact: true })).toBeVisible();
+  await expect(row.getByRole("heading", { name: "多要素認証 (MFA)", exact: true })).toBeFocused();
 });
+
+const enrollUntilRecoveryCodes = async (page: Page) => {
+  await signInWithMagicLink(page, MFA_EMAIL);
+  await page.goto("/account/security");
+  await expect(mfaRow(page).getByRole("button", { name: "有効にする" })).toBeVisible();
+  await mfaRow(page).getByRole("button", { name: "有効にする" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("img", { name: "認証アプリで読み取る QR コード" })).toBeVisible();
+  const secret = decodeTotpSecret((await dialog.locator('p[translate="no"]').innerText()).trim());
+  await dialog.getByRole("button", { name: "次へ" }).click();
+  await dialog.locator("#mfa-enroll-code").fill(await totpCode(secret));
+  await dialog.getByRole("button", { name: "有効にする" }).click();
+  await expect(dialog.getByText("このダイアログを閉じると再表示できません")).toBeVisible();
+  return dialog;
+};
 
 test("有効化ダイアログは QR・確認コード・リカバリーコードの 3 ステップを順に見せる", async ({
   page,
@@ -107,7 +124,24 @@ test("有効化ダイアログは QR・確認コード・リカバリーコー�
     mfaRow(page).getByText(`リカバリーコードの残り: ${shownRecoveryCodes} 個`),
   ).toBeVisible();
   await expect(mfaRow(page).getByText("有効", { exact: true })).toBeVisible();
+  await expect(
+    mfaRow(page).getByRole("heading", { name: "多要素認証 (MFA)", exact: true }),
+  ).toBeFocused();
   expect(navigations.count()).toBe(0);
+});
+
+test("リカバリーコードの表示中に Esc で閉じても MFA 行の見出しに focus が移る", async ({
+  page,
+}) => {
+  await enrollUntilRecoveryCodes(page);
+
+  await page.keyboard.press("Escape");
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(mfaRow(page).getByText("有効", { exact: true })).toBeVisible();
+  await expect(
+    mfaRow(page).getByRole("heading", { name: "多要素認証 (MFA)", exact: true }),
+  ).toBeFocused();
 });
 
 test("有効化ダイアログを閉じて開き直しても同じ secret のまま再登録しない", async ({ page }) => {

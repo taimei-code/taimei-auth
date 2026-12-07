@@ -12,6 +12,7 @@ import {
   PASSKEY_EMAIL,
   passkeyItems,
   passkeyRow,
+  passkeyTitle,
   registerPasskeyButton,
   reseedFixture,
   signInWithMagicLink,
@@ -67,6 +68,7 @@ test("登録したパスキーの「削除」から確認の dialog で削除を
 
   await expect(passkeyItems(page)).toHaveCount(0);
   await expect(page.getByText("パスキーを削除しました。")).toBeVisible();
+  await expect(passkeyTitle(page)).toBeFocused();
 });
 
 test("2 本のうち 1 本の削除を確定すると、削除の API にそのパスキーの id が 1 回だけ送られ、その行だけが消える", async ({
@@ -80,6 +82,7 @@ test("2 本のうち 1 本の削除を確定すると、削除の API にその�
 
   await expect(passkeyItems(page)).toHaveCount(1);
   await expect(passkeyItems(page)).toContainText(NEWER_ITEM_TEXT);
+  await expect(passkeyTitle(page)).toBeFocused();
   expect(deletions).toEqual([`/api/account/passkeys/${OLDER.id}/delete`]);
 });
 
@@ -153,6 +156,7 @@ for (const { cause, response } of FAILED_DELETIONS) {
 
     await expect(page.getByText(FAILURE_NOTICE).first()).toBeVisible();
     expect(await passkeyItems(page).count()).toBe(1);
+    await expect(passkeyItems(page).getByRole("button", { name: /削除/ })).toBeFocused();
   });
 }
 

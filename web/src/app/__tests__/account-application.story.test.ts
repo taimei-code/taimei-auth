@@ -13,6 +13,7 @@ import { Command, given, message, model, story } from "foldkit/story";
 import { fromString } from "foldkit/url";
 
 import {
+  FocusPageTitle,
   init,
   LeaveToCompanySignup,
   LoadCompanyState,
@@ -523,39 +524,74 @@ const deletedCompanyA = () => {
   };
 };
 
+const modelAfterDeletingCompanyA = (): Model => {
+  const { deleting, succeeded } = deletedCompanyA();
+  let settled: Model | undefined;
+  story(
+    update,
+    given(deleting),
+    message(succeeded),
+    Command.expectExact(Animation.WaitForPaint),
+    ...FIRST_DIALOG_CLOSING,
+    Command.expectHas(PushUrl, CurrentCompany.RefreshCompanyState, Dialog.CloseDialog),
+    DIALOG_RESOURCES_RELEASED,
+    Command.resolve(PushUrl, DocumentNavigationMessage.CompletedPushUrl()),
+    Command.resolve(
+      CurrentCompany.RefreshCompanyState,
+      CurrentCompany.Message.SucceededRefreshCompanyState({
+        refreshNumber: 1,
+        state: currentOf(COMPANY_B),
+        maybeDoneText: Option.some("「事業所A」を削除しました。"),
+      }),
+    ),
+    Command.resolve(
+      LoadReleasedFeatures,
+      ReleasedFeaturesMessage.SucceededLoadReleasedFeatures({
+        releasedFeatures: NOTHING_RELEASED,
+      }),
+    ),
+    model((next) => {
+      settled = next;
+      expect(next.toast.entries.map((entry) => entry.payload.text)).toEqual([
+        "「事業所A」を削除しました。",
+      ]);
+    }),
+    Toast.test.drainEntry({ entryId: "account-notices-entry-0" }),
+  );
+  return Option.getOrThrowWith(
+    Option.fromNullishOr(settled),
+    () => new Error("削除の後の model を取れなかった"),
+  );
+};
+
+const focusPageTitleCommandsOf = (current: Model, path: string) =>
+  (update(current, Message.ChangedUrl({ url: urlOf(`${ORIGIN}${path}`) })).commands ?? []).filter(
+    ({ name }) => name === FocusPageTitle.name,
+  );
+
 describe("page から頼まれる事業所の操作", () => {
   test("所属が残る事業所の削除の後は、一覧へ移り事業所の状態を読み直す", () => {
-    const { deleting, succeeded } = deletedCompanyA();
-    story(
-      update,
-      given(deleting),
-      message(succeeded),
-      Command.expectExact(Animation.WaitForPaint),
-      ...FIRST_DIALOG_CLOSING,
-      Command.expectHas(PushUrl, CurrentCompany.RefreshCompanyState, Dialog.CloseDialog),
-      DIALOG_RESOURCES_RELEASED,
-      Command.resolve(PushUrl, DocumentNavigationMessage.CompletedPushUrl()),
-      Command.resolve(
-        CurrentCompany.RefreshCompanyState,
-        CurrentCompany.Message.SucceededRefreshCompanyState({
-          refreshNumber: 1,
-          state: currentOf(COMPANY_B),
-          maybeDoneText: Option.some("「事業所A」を削除しました。"),
-        }),
-      ),
-      Command.resolve(
-        LoadReleasedFeatures,
-        ReleasedFeaturesMessage.SucceededLoadReleasedFeatures({
-          releasedFeatures: NOTHING_RELEASED,
-        }),
-      ),
-      model((next) => {
-        expect(next.toast.entries.map((entry) => entry.payload.text)).toEqual([
-          "「事業所A」を削除しました。",
-        ]);
-      }),
-      Toast.test.drainEntry({ entryId: "account-notices-entry-0" }),
+    modelAfterDeletingCompanyA();
+  });
+
+  test("所属が残る事業所の削除の後に URL が替わって画面が替わると、見出しへの focus を 1 回だけ出し、その後の移動では出さない", () => {
+    const afterDeletion = modelAfterDeletingCompanyA();
+    const entered = update(
+      afterDeletion,
+      Message.ChangedUrl({ url: urlOf(`${ORIGIN}/account/companies`) }),
     );
+    expect(entered.commands?.filter(({ name }) => name === FocusPageTitle.name)).toHaveLength(1);
+    expect(focusPageTitleCommandsOf(entered.model, "/account/members")).toEqual([]);
+  });
+
+  test("所属が残る事業所の削除の後に URL が替わらなかった時は、次の別の移動でも見出しへの focus を出さない", () => {
+    const afterDeletion = modelAfterDeletingCompanyA();
+    const unchanged = update(
+      afterDeletion,
+      Message.ChangedUrl({ url: urlOf(`${ORIGIN}/account/company-settings`) }),
+    );
+    expect(unchanged.commands ?? []).toEqual([]);
+    expect(focusPageTitleCommandsOf(unchanged.model, "/account/members")).toEqual([]);
   });
 
   test("事業所の削除の後の読み直しが失敗すると、削除したが表示の更新に失敗した旨を知らせる", () => {

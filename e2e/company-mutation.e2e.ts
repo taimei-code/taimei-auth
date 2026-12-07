@@ -125,6 +125,7 @@ test("唯一のオーナーは抜けられず、委譲した後は再読み込�
   await dialog.getByRole("button", { name: "委譲" }).click();
   await expect(page.getByText("E2E SwitchAMate にオーナーを委譲しました。")).toBeVisible();
   await expect(rowA.getByText(/管理者/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "所属事業所", exact: true })).toBeFocused();
   expect(navigations.count()).toBe(0);
 
   await rowA.getByRole("button", { name: "抜ける" }).click();

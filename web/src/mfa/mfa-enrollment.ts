@@ -26,6 +26,7 @@ import {
   dialogFooterView,
   dialogView,
 } from "../shared/ui/dialog-view";
+import { moveFocusTo } from "../shared/ui/focus-after-close";
 import { dialogLoadingStatusView, spinnerView } from "../shared/ui/icon-view";
 import { inputView } from "../shared/ui/input-view";
 import { formView } from "../shared/ui/form-view";
@@ -33,6 +34,7 @@ import { focusField, requiredErrorText } from "../shared/required-field";
 import * as CopyResult from "./copy-result";
 import { MFA_CODE_PASTE_TOLERANT_MAX_LENGTH, MFA_CODE_TEXTS, normalizeMfaCode } from "./mfa-code";
 import { mfaFailureText } from "./mfa-failure-messages";
+import { MFA_TITLE_ID } from "./mfa-title-id";
 
 const Enrollment = Schema.Struct({
   enrollmentId: Schema.String,
@@ -405,6 +407,7 @@ export const update = (model: Model, message: Message) =>
               qrCode: () => QrCode.Drawing(),
             }),
             OutMessage.ClosedAfterEnabling(),
+            moveFocusTo(MFA_TITLE_ID),
           ),
         ),
       ),
