@@ -1,5 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html";
 
+import { ACCOUNT_PAGE_TITLE_ID } from "../shared/ui/account-page-title-id";
+
 export const separatorView = <Message>(
   spacing: "my-6" | "my-8" | "my-10",
   h: HtmlBuilder<Message>,
@@ -13,7 +15,10 @@ export const pageTitleView = <Message>(
   h.div(
     [],
     [
-      h.h1([h.Class("text-balance text-xl font-semibold tracking-tight")], [title]),
+      h.h1(
+        [h.Id(ACCOUNT_PAGE_TITLE_ID), h.Class("text-balance text-xl font-semibold tracking-tight")],
+        [title],
+      ),
       h.p([h.Class("mt-1 text-sm text-muted-foreground")], [description]),
     ],
   );

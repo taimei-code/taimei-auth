@@ -8,6 +8,7 @@ import { modifyFields } from "foldkit/struct";
 import { isDialogVisible } from "../../shared/ui/dialog-view";
 import * as MfaDisabling from "../../mfa/mfa-disabling";
 import * as MfaEnrollment from "../../mfa/mfa-enrollment";
+import { MFA_TITLE_ID } from "../../mfa/mfa-title-id";
 import * as PasskeySettings from "../../passkey/passkey-settings";
 import { staleNoticeOf, unavailableText } from "../../shared/failure-message";
 import {
@@ -293,6 +294,7 @@ const disablingView = (model: Model, h: HtmlBuilder<Message>): Html =>
 const mfaRowView = (model: Model, registration: MfaRegistration, h: HtmlBuilder<Message>): Html =>
   settingRowView(
     {
+      titleId: MFA_TITLE_ID,
       title: "多要素認証 (MFA)",
       description: "認証アプリ (TOTP) を登録すると、ログイン時に確認コードの入力を求めます",
       details: MfaState.matchOrElse(

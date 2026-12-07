@@ -31,6 +31,7 @@ import {
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { countSubmitting, Submission, submissionWhile } from "../../shared/submission";
 import { alertTextView } from "../../shared/ui/alert-text-view";
+import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
 import { buttonView } from "../../shared/ui/button-view";
 import {
   ConfirmationDialog,
@@ -39,8 +40,8 @@ import {
   nothing,
   submit,
 } from "../../shared/ui/confirmation-dialog";
+import { moveFocusTo, returnFocusToOpener } from "../../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../../shared/ui/dialog-view";
-import { returnFocusToOpener } from "../../shared/ui/focus-after-close";
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView } from "../../shared/ui/select-view";
 import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
@@ -358,7 +359,7 @@ const finishReload = (
       outMessage: noticeOf(texts),
     }),
     Removed: ({ texts }) =>
-      confirmationFolds.closeThen(listing, noticeOf(texts), returnFocusToOpener),
+      confirmationFolds.closeThen(listing, noticeOf(texts), moveFocusTo(ACCOUNT_PAGE_TITLE_ID)),
   });
 
 const reloadMembers = (visit: number, listing: Listing, reload: Reload): ListingReturn => ({

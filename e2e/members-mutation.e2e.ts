@@ -26,6 +26,7 @@ test("役割変更と削除の後、一覧が取り直されて新しい状態�
   await page.getByRole("button", { name: "削除する" }).click();
   await expect(page.getByText(/メンバーを削除しました/)).toBeVisible();
   await expect(list.getByText("E2E SwitchAMate")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "メンバー", exact: true })).toBeFocused();
 });
 
 test("招待を作ると招待中に出て、取り消すと消える", async ({ page }) => {
