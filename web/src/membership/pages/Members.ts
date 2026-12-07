@@ -40,6 +40,7 @@ import {
   submit,
 } from "../../shared/ui/confirmation-dialog";
 import { Dialog, dialogFooterView } from "../../shared/ui/dialog-view";
+import { returnFocusToOpener } from "../../shared/ui/focus-after-close";
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView } from "../../shared/ui/select-view";
 import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
@@ -356,7 +357,8 @@ const finishReload = (
       model: modifyFields(listing, { busy: () => Busy.Idle() }),
       outMessage: noticeOf(texts),
     }),
-    Removed: ({ texts }) => confirmationFolds.closeThen(listing, noticeOf(texts)),
+    Removed: ({ texts }) =>
+      confirmationFolds.closeThen(listing, noticeOf(texts), returnFocusToOpener),
   });
 
 const reloadMembers = (visit: number, listing: Listing, reload: Reload): ListingReturn => ({
@@ -476,7 +478,9 @@ export const update = (model: Model, message: Message) =>
       ),
     FailedRemoveMember: ({ visit, failure }) =>
       withListing(model, visit, (listing) =>
-        finishFailedChange(listing, failure, REMOVAL_FAILURE_MESSAGES, confirmationFolds.closeThen),
+        finishFailedChange(listing, failure, REMOVAL_FAILURE_MESSAGES, (failed, notice) =>
+          confirmationFolds.closeThen(failed, notice, returnFocusToOpener),
+        ),
       ),
     GotDialogMessage: ({ message: dialogMessage }) =>
       withListing(model, model.visit, (listing) => confirmationFolds.fold(listing, dialogMessage)),

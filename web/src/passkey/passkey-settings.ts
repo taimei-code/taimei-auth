@@ -33,6 +33,7 @@ import {
   submit,
 } from "../shared/ui/confirmation-dialog";
 import { Dialog, type DialogContent, dialogFooterView } from "../shared/ui/dialog-view";
+import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { settingRowView } from "../shared/ui/setting-row-view";
 import { NoticeTone } from "../shared/ui/toast-view";
 import { passkeyFailureText } from "./passkey-failure-messages";
@@ -246,7 +247,9 @@ const closeDeletionThen = (
   response: PageRequest,
   outMessage: OutMessage,
 ): UpdateReturn =>
-  forThisRequest(model, response, () => confirmationFolds.closeThen(model, outMessage));
+  forThisRequest(model, response, () =>
+    confirmationFolds.closeThen(model, outMessage, returnFocusToOpener),
+  );
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {

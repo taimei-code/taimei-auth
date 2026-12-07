@@ -23,6 +23,7 @@ import {
   revise,
   submit,
 } from "../shared/ui/confirmation-dialog";
+import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { inputView } from "../shared/ui/input-view";
 import { formView } from "../shared/ui/form-view";
@@ -161,12 +162,12 @@ export const update = (model: Model, message: Message) =>
     SubmittedCode: () => submitCode(model),
     SucceededDisableMfa: (response) =>
       forThisRequest(model, response, () =>
-        confirmationFolds.closeThen(model, OutMessage.Disabled()),
+        confirmationFolds.closeThen(model, OutMessage.Disabled(), returnFocusToOpener),
       ),
     FailedDisableMfa: ({ failure, ...response }) =>
       forThisRequest(model, response, () =>
         failure === "Unauthorized"
-          ? confirmationFolds.closeThen(model, OutMessage.RequiredSignIn())
+          ? confirmationFolds.closeThen(model, OutMessage.RequiredSignIn(), returnFocusToOpener)
           : confirmationFolds.returnToConfirming(
               model,
               (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(failure)) }),

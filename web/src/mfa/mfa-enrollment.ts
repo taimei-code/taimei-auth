@@ -26,6 +26,7 @@ import {
   dialogFooterView,
   dialogView,
 } from "../shared/ui/dialog-view";
+import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { dialogLoadingStatusView, spinnerView } from "../shared/ui/icon-view";
 import { inputView } from "../shared/ui/input-view";
 import { formView } from "../shared/ui/form-view";
@@ -405,6 +406,7 @@ export const update = (model: Model, message: Message) =>
               qrCode: () => QrCode.Drawing(),
             }),
             OutMessage.ClosedAfterEnabling(),
+            returnFocusToOpener,
           ),
         ),
       ),
