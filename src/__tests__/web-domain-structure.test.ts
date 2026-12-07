@@ -245,3 +245,66 @@ describe("web の domain の境界は、project references の型で守る (ADR-
     expect(result.output).toContain("TS6307");
   });
 });
+
+const TYPECHECK_WEB_DOMAIN_PROJECTS_SCRIPT = join(
+  REPO_ROOT,
+  "scripts/typecheck-web-domain-projects.sh",
+);
+
+const buildAfterUnlistingImportedFile = (
+  build: (project: string) => ReturnType<typeof runBuild>,
+) => {
+  const directory = mkdtempSync(join(tmpdir(), "web-domain-cache-"));
+  probeDirectories.push(directory);
+  mkdirSync(join(directory, "upstream"));
+  mkdirSync(join(directory, "downstream"));
+  writeFileSync(join(directory, "upstream/listed.ts"), "export const listed = 1;\n");
+  writeFileSync(join(directory, "upstream/unlisted.ts"), "export const unlisted = 2;\n");
+  writeFileSync(
+    join(directory, "downstream/use.ts"),
+    'import { unlisted } from "../upstream/unlisted";\nexport const used = unlisted;\n',
+  );
+  const compilerOptions = {
+    composite: true,
+    module: "esnext",
+    moduleResolution: "bundler",
+    types: [],
+  };
+  const writeUpstream = (files: readonly string[]) =>
+    writeFileSync(join(directory, "upstream.json"), JSON.stringify({ compilerOptions, files }));
+  const downstreamProject = join(directory, "downstream.json");
+  writeFileSync(
+    downstreamProject,
+    JSON.stringify({
+      compilerOptions,
+      files: ["downstream/use.ts"],
+      references: [{ path: "./upstream.json" }],
+    }),
+  );
+  writeUpstream(["upstream/listed.ts", "upstream/unlisted.ts"]);
+  const first = build(downstreamProject);
+  writeUpstream(["upstream/listed.ts"]);
+  const second = build(downstreamProject);
+  return { first, second };
+};
+
+describe("web の domain project の型検査は、出力の cache に左右されない", () => {
+  test("tsc -b は、出力の cache が残っていると、参照先の project の files から外した file を下流が import しても TS6307 にしない", () => {
+    const { first, second } = buildAfterUnlistingImportedFile((project) =>
+      runBuild(effectTsgo(), ["-b", project]),
+    );
+
+    expect(first).toEqual({ exitCode: 0, output: "" });
+    expect(second).toEqual({ exitCode: 0, output: "" });
+  });
+
+  test("web の domain project の型検査は、出力の cache が残っていても、参照先の project の files から外した file を下流が import すると TS6307 で落ちる", () => {
+    const { first, second } = buildAfterUnlistingImportedFile((project) =>
+      runBuild("bash", [TYPECHECK_WEB_DOMAIN_PROJECTS_SCRIPT, effectTsgo(), project]),
+    );
+
+    expect(first).toEqual({ exitCode: 0, output: "" });
+    expect(second.exitCode).not.toBe(0);
+    expect(second.output).toContain("TS6307");
+  });
+});
