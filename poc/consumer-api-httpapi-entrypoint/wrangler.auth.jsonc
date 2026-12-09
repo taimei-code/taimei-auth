@@ -1,0 +1,6 @@
+{
+  "name": "poc-consumer-api-auth",
+  "main": "src/auth-worker.ts",
+  "compatibility_date": "2026-06-18",
+  "compatibility_flags": ["nodejs_compat"]
+}
