@@ -1,4 +1,4 @@
-import { createWorker } from "../src/worker";
+import { createWorkerHandlers } from "../src/worker";
 import type { LocalFlagStoreApp } from "./dev-home";
 import type { FakeFlagship } from "./feature-flags";
 import { mountNonProductionRoutes } from "./non-production-routes";
@@ -19,19 +19,26 @@ export const nonProductionWorker = ({
   featureFlags?: FakeFlagship;
   localFlagStoreApp?: LocalFlagStoreApp;
   beforeFirstRequest: () => Promise<void>;
-}) =>
-  serveOnlyOutsideProduction(
-    serveOnlyWithNonProductionRedirectHosts(
-      usesNonProductionRedirectHosts,
-      createWorker({
-        emailSender: email.sender,
-        featureFlags: featureFlags?.layer,
-        beforeFirstRequest,
-        extendBeforeStatic: mountNonProductionRoutes({
-          recordsEmailTo: email.recordsEmailTo,
-          featureFlags,
-          localFlagStoreApp,
-        }),
-      }),
+}) => {
+  const handlers = createWorkerHandlers({
+    emailSender: email.sender,
+    featureFlags: featureFlags?.layer,
+    beforeFirstRequest,
+    extendBeforeStatic: mountNonProductionRoutes({
+      recordsEmailTo: email.recordsEmailTo,
+      featureFlags,
+      localFlagStoreApp,
+    }),
+  });
+  return {
+    publicRoutes: serveOnlyOutsideProduction(
+      serveOnlyWithNonProductionRedirectHosts(
+        usesNonProductionRedirectHosts,
+        handlers.publicRoutes,
+      ),
     ),
-  );
+    consumerApi: serveOnlyOutsideProduction(
+      serveOnlyWithNonProductionRedirectHosts(usesNonProductionRedirectHosts, handlers.consumerApi),
+    ),
+  };
+};

@@ -13,22 +13,32 @@ BUF_FOUND_BREAKING=100
 
 buf_status=0
 bunx @bufbuild/buf breaking --against ".git#ref=$base_ref" || buf_status=$?
-if (( buf_status == 0 )); then
-  echo "buf breaking: 破壊的変更なし"
-  exit 0
-fi
-if (( buf_status != BUF_FOUND_BREAKING )); then
+if (( buf_status != 0 && buf_status != BUF_FOUND_BREAKING )); then
   echo "::error::buf breaking が判定の前に失敗した (exit $buf_status)。設定か $base_ref を確かめる" >&2
   exit "$buf_status"
+fi
+
+CONTRACT_FOUND_BREAKING=100
+
+contract_status=0
+bun packages/auth-client/checks/consumer-api-breaking.ts "$base_ref" || contract_status=$?
+if (( contract_status != 0 && contract_status != CONTRACT_FOUND_BREAKING )); then
+  echo "::error::consumer の API 契約の検査が判定の前に失敗した (exit $contract_status)" >&2
+  exit "$contract_status"
+fi
+
+if (( buf_status == 0 && contract_status == 0 )); then
+  echo "buf breaking と consumer の API 契約: 破壊的変更なし"
+  exit 0
 fi
 
 base_major=$(git show "$base_ref:$package_json" | major_of)
 head_major=$(major_of < "$package_json")
 
 if (( head_major > base_major )); then
-  echo "::notice::proto の破壊的変更。SDK の major が $base_major から $head_major に上がっている"
+  echo "::notice::proto か consumer の API 契約の破壊的変更。SDK の major が $base_major から $head_major に上がっている"
   exit 0
 fi
 
-echo "::error::proto の破壊的変更がある。SDK の major を上げる ($package_json の version、$base_ref は major $base_major)" >&2
+echo "::error::proto か consumer の API 契約の破壊的変更がある。SDK の major を上げる ($package_json の version、$base_ref は major $base_major)" >&2
 exit 1

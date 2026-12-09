@@ -1,0 +1,13 @@
+{
+  "name": "prototype-consumer-probe",
+  "main": "probe-worker.ts",
+  "compatibility_date": "2026-06-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "services": [
+    {
+      "binding": "AUTH",
+      "service": "taimei-auth-non-production",
+      "entrypoint": "ConsumerEntrypoint"
+    }
+  ]
+}

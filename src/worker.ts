@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Layer } from "effect";
 import type { Hono } from "hono";
 import type { EmailSender } from "./email/ports";
@@ -7,6 +8,7 @@ import { boot } from "./boot";
 import { KvStore as KvStoreBase } from "./kv-store.do";
 import { durableObjectBackend, type KvStoreNamespace, type TtlStoreBackend } from "./ttl-store";
 import { buildApp } from "./app";
+import { consumerApiResponder } from "./handlers/consumer-http-api";
 import { withWaitUntil } from "./background";
 import * as Sentry from "@sentry/cloudflare";
 import { initCloudflareSentry } from "./sentry-cloudflare";
@@ -69,40 +71,61 @@ const bootstrapOnce = (options: WorkerOptions) => {
   };
 };
 
-export const createWorker = (options: WorkerOptions = {}) => {
+type WorkerHandler = { fetch: (req: Request, env: Env, ctx: ExecutionCtx) => Promise<Response> };
+
+export const createWorkerHandlers = (options: WorkerOptions = {}) => {
   const bootstrap = bootstrapOnce(options);
   const beforeFirstRequest = onceUntilSucceeded(
     options.beforeFirstRequest ?? (() => Promise.resolve()),
   );
-  const handler = {
-    async fetch(req: Request, env: Env, ctx: ExecutionCtx): Promise<Response> {
-      const app = bootstrap(env);
-      const backgroundPromises: Promise<unknown>[] = [];
-      return runWithRequestPool(env.HYPERDRIVE.connectionString, async (pool) => {
-        try {
-          await beforeFirstRequest();
-          return await withWaitUntil(
-            (promise) => {
-              backgroundPromises.push(promise);
-            },
-            () =>
-              app.fetch(
-                withClientIp(req, resolveCloudflareClientIp(req.headers)),
-                env,
-                ctx as never,
-              ),
-          );
-        } finally {
-          ctx.waitUntil(Promise.allSettled(backgroundPromises).then(() => pool.end()));
-        }
-      });
-    },
+  const serving = (
+    respond: (app: Hono, req: Request, env: Env, ctx: ExecutionCtx) => Response | Promise<Response>,
+  ): WorkerHandler => {
+    const handler: WorkerHandler = {
+      async fetch(req, env, ctx) {
+        const app = bootstrap(env);
+        const backgroundPromises: Promise<unknown>[] = [];
+        return runWithRequestPool(env.HYPERDRIVE.connectionString, async (pool) => {
+          try {
+            await beforeFirstRequest();
+            return await withWaitUntil(
+              (promise) => {
+                backgroundPromises.push(promise);
+              },
+              async () => respond(app, req, env, ctx),
+            );
+          } finally {
+            ctx.waitUntil(Promise.allSettled(backgroundPromises).then(() => pool.end()));
+          }
+        });
+      },
+    };
+    return resolveSecretsBeforeHandler(
+      Sentry.withSentry<Env, unknown, unknown, WorkerHandler>(sentryOptions, handler),
+    );
   };
-  return resolveSecretsBeforeHandler(
-    Sentry.withSentry<Env, unknown, unknown, typeof handler>(sentryOptions, handler),
-  );
+  const respondToConsumer = consumerApiResponder();
+  return {
+    publicRoutes: serving((app, req, env, ctx) =>
+      app.fetch(withClientIp(req, resolveCloudflareClientIp(req.headers)), env, ctx as never),
+    ),
+    consumerApi: serving((_app, req) => respondToConsumer(req)),
+  };
 };
 
-export default createWorker();
+export const consumerEntrypointOf = <E, C>(handler: {
+  fetch: (req: Request, env: E, ctx: C) => Promise<Response>;
+}): typeof WorkerEntrypoint<E> =>
+  class extends WorkerEntrypoint<E> {
+    override fetch(request: Request): Promise<Response> {
+      return handler.fetch(request, this.env, this.ctx as C);
+    }
+  };
+
+const handlers = createWorkerHandlers();
+
+export default handlers.publicRoutes;
+
+export const ConsumerEntrypoint = consumerEntrypointOf(handlers.consumerApi);
 
 export const KvStore = Sentry.instrumentDurableObjectWithSentry(sentryOptions, KvStoreBase);

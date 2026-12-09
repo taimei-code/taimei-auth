@@ -6,7 +6,7 @@ import { nonProductionRoutes } from "../non-production-routes";
 import { recordingEmail } from "../sent-links";
 
 describe("本番以外の route の POST は、auth ホストの Origin を確かめる", () => {
-  test("Origin を確かめない POST は、server から JSON で呼ぶ試験 API だけ", () => {
+  test("Origin を確かめない POST は、server から JSON で呼ぶ試験 API と consumer の API 契約だけ", () => {
     const routes = nonProductionRoutes({
       e2eLoginLinks: true,
       recordsEmailTo: recordingEmail.recordsEmailTo,
@@ -23,6 +23,7 @@ describe("本番以外の route の POST は、auth ホストの Origin を確�
     );
 
     expect(routesNotCheckingOrigin.sort()).toEqual([
+      "ALL /consumer-api/*",
       `POST ${TESTING_PATH}/current-company`,
       `POST ${TESTING_PATH}/feature-flags`,
       `POST ${TESTING_PATH}/feature-flags/reset`,
