@@ -132,8 +132,14 @@ const packedPaths = (): string[] => {
 };
 
 describe("SDK は consumer の本番のコードが使うものだけを配る", () => {
-  test("SDK は consumer の本番のコードが使うものだけを配るので、exports は本番の subpath (., ./server, ./guard, ./cookie) だけである", () => {
-    expect(Object.keys(packageJson.exports)).toEqual([".", "./server", "./guard", "./cookie"]);
+  test("SDK は consumer の本番のコードが使うものだけを配るので、exports は本番の subpath (., ./server, ./guard, ./cookie, ./consumer-api) だけである", () => {
+    expect(Object.keys(packageJson.exports)).toEqual([
+      ".",
+      "./server",
+      "./guard",
+      "./cookie",
+      "./consumer-api",
+    ]);
   });
 
   test("SDK は consumer の本番のコードが使うものだけを配るので、npm pack の一覧は build の出力 (dist/) と CHANGELOG.md、README.md、package.json だけで、compose と env の file を含まない", () => {

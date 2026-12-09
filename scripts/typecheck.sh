@@ -11,3 +11,4 @@ tsc=$(node_modules/.bin/effect-tsgo get-exe-path) || { echo "$tsc" >&2; exit 1; 
 "$tsc" --noEmit -p web/tsconfig.json
 bash scripts/typecheck-web-domain-projects.sh "$tsc" web/domain-projects/index.json
 "$tsc" --noEmit -p packages/auth-client/tsconfig.json
+"$tsc" --noEmit -p packages/auth-client/checks/tsconfig.json

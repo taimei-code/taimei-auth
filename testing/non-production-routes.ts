@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { consumerApiOverHttp } from "./consumer-api-over-http";
 import { devHomeRoutes, type LocalFlagStoreApp } from "./dev-home";
 import { e2eLoginLinkRoutes, e2eLoginLinksEnabled } from "./e2e-login-links";
 import type { FakeFlagship } from "./feature-flags";
@@ -16,6 +17,7 @@ export const nonProductionRoutes = ({
   localFlagStoreApp?: LocalFlagStoreApp;
 } & Pick<NonProductionEmail, "recordsEmailTo">): Hono[] => [
   testingApiRoutes(),
+  consumerApiOverHttp(),
   devHomeRoutes({ recordsEmailTo, localFlagStoreApp }),
   ...(e2eLoginLinks ? [e2eLoginLinkRoutes()] : []),
   ...(featureFlags ? [featureFlagRoutes(featureFlags)] : []),

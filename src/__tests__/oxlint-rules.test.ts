@@ -3514,10 +3514,10 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "SDK が effect を import すると、lint が止める",
+    name: "SDK は peerDependencies の effect を import できる (consumer の API 契約は effect の HttpApi で宣言する)",
     path: "packages/auth-client/src/EffectProbe.ts",
     source: 'import { Option } from "effect";\nexport const o = Option;',
-    expectedRules: ["taimei(sdk-import-only-peer-dependencies)"],
+    expectedRules: [],
   },
   {
     name: "SDK が hono を型で import すると、lint が止める",

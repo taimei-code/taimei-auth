@@ -104,6 +104,15 @@ taimei-auth が変えた時に SDK の版上げで届くよう、次の値を co
   - RPC の失敗を「事業所が無い」と扱わない。
 - `userService.findUserByEmail({ email })`: メールアドレスで user を引く。いなければ `user` は `undefined` である。
 
+## consumer の API 契約 (試作)
+
+`@taimei-code/auth-client/consumer-api` は、consumer の API 契約を Effect の `HttpApi` で宣言する。consumer は `HttpApiClient.make(ConsumerApi)` で client を作り、service binding の `fetch` を差す。
+
+- `ConsumerApi`・`ConsumerGroup`: 契約。endpoint は `session` と `checkMemberships`、path は `CONSUMER_API_PATH` の下にある。
+- `Session`・`Member`・`Role`・`CompanyId`・`MembershipAnswer`: 応答と値の schema。
+- `NotSignedIn`: `session` が宣言する失敗。
+- `MAX_CHECKED_USER_IDS`: `checkMemberships` に 1 回で渡せる `userIds` の上限。
+
 ## 本番以外 (試験の環境、開発環境、開発者ホーム、試験 API)
 
 試験の環境の compose の断片、開発環境につなぐ上書き、開発者ホームの URL、試験 API の client は、本番以外の package `@taimei-code/auth-client-non-production` が配る。使い方はその package の README にある。6.x から移る手順は `CHANGELOG.md` の 7.0.0 の「移行」にある。
