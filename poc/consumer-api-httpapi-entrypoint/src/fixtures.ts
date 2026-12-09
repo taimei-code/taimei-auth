@@ -14,5 +14,6 @@ export const faultOf = (cookie: string | null | undefined): Fault | undefined =>
 
 export const SERVED_BY_HEADER = "x-poc-served-by";
 
-export const ACTIVE_COMPANY = "company-active";
-export const DELETED_COMPANY = "company-deleted";
+export const ACTIVE_COMPANY = `cmp_${"a".repeat(24)}`;
+export const DELETED_COMPANY = `cmp_${"D".repeat(24)}`;
+export const UNKNOWN_COMPANY = `cmp_${"u".repeat(24)}`;

@@ -1,7 +1,13 @@
 import { Effect } from "effect";
 import { consumerClientAt, overTransport, type Transport } from "./client";
 import { CompanyId } from "./contract";
-import { ACTIVE_COMPANY, DELETED_COMPANY, faultCookie, SIGNED_IN_COOKIE } from "./fixtures";
+import {
+  ACTIVE_COMPANY,
+  DELETED_COMPANY,
+  faultCookie,
+  SIGNED_IN_COOKIE,
+  UNKNOWN_COMPANY,
+} from "./fixtures";
 
 type Client = Effect.Success<ReturnType<typeof consumerClientAt>>;
 
@@ -20,7 +26,7 @@ const CALLS = {
   "cookie-one-byte-off": session(SIGNED_IN_COOKIE.replace("%2B", "%2b")),
   "membership-active": memberships(ACTIVE_COMPANY),
   "membership-deleted": memberships(DELETED_COMPANY),
-  "membership-not-found": memberships("company-unknown"),
+  "membership-not-found": memberships(UNKNOWN_COMPANY),
   "fault-defect": session(faultCookie("defect")),
   "fault-slow": session(faultCookie("slow")),
   "fault-bad-body": session(faultCookie("bad-body")),

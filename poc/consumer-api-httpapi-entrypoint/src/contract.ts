@@ -3,7 +3,11 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
 export const Role = Schema.Literals(["OWNER", "ADMIN", "MEMBER"]);
 
-export const CompanyId = Schema.String.pipe(Schema.brand("CompanyId"));
+export const COMPANY_ID_PATTERN = /^cmp_[A-Za-z0-9_-]{24}$/;
+
+export const CompanyId = Schema.String.check(Schema.isPattern(COMPANY_ID_PATTERN)).pipe(
+  Schema.brand("CompanyId"),
+);
 
 export class NotSignedIn extends Schema.TaggedError<NotSignedIn>()(
   "NotSignedIn",

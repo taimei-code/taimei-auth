@@ -12,7 +12,7 @@ console.log("## M5 正解と、契約の 2 つの版を runtime で当てる検�
 for (const fixture of FIXTURES) {
   const variant = await buildVariant(fixture);
   const truth = brokenProbes(before, await outcomesOfBaseClientAgainst(variant.handler));
-  const found = await Effect.runPromise(wireBreaks(base.api, variant.api));
+  const { breaks: found, compared } = await Effect.runPromise(wireBreaks(base.api, variant.api));
   const agrees = truth.length > 0 === found.length > 0;
   if (!agrees) disagreements.push(fixture.name);
   console.log(
@@ -21,6 +21,7 @@ for (const fixture of FIXTURES) {
       truth: truth.length > 0 ? "壊れる" : "壊れない",
       wireCompat: found.length > 0 ? "壊れる" : "壊れない",
       agrees,
+      compared,
       truthDetail: truth,
       wireCompatDetail: found.map((line) => line.slice(0, 160)),
     }),

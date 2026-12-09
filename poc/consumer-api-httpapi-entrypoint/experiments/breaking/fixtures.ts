@@ -113,6 +113,28 @@ export const FIXTURES: ReadonlyArray<Fixture> = [
     ],
   },
   {
+    name: "declared-failure-field-added",
+    edits: [
+      contract('"NotSignedIn",\n  {},', '"NotSignedIn",\n  { hint: Schema.String },'),
+      handlers("new NotSignedIn()", 'new NotSignedIn({ hint: "sign in" })'),
+    ],
+  },
+  {
+    name: "declared-failure-tag-renamed",
+    edits: [contract('"NotSignedIn",\n  {},', '"SignedOut",\n  {},')],
+  },
+  {
+    name: "company-id-pattern-loosened",
+    edits: [
+      contract("{24}$/", "{24,32}$/"),
+      handlers("CompanyId.make(ACTIVE_COMPANY)", 'CompanyId.make(ACTIVE_COMPANY + "extra")'),
+    ],
+  },
+  {
+    name: "company-id-pattern-tightened",
+    edits: [contract("/^cmp_[A-Za-z0-9_-]{24}$/", "/^cmp_[a-z0-9]{24}$/")],
+  },
+  {
     name: "endpoint-path-renamed",
     edits: [contract('"/consumer-api/session"', '"/consumer-api/sessions"')],
   },

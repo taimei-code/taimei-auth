@@ -3,6 +3,7 @@ import { HttpApi, type HttpApiGroup } from "effect/http-api";
 
 const SAMPLES = 300;
 const SEED = "poc-wire-compat";
+const SIZE = 100;
 
 type Shape = {
   readonly request: ReadonlyMap<string, Schema.Top>;
@@ -45,15 +46,21 @@ const firstRejected = (written: Schema.Top, read: Schema.Top) =>
     const values = yield* Arbitrary.sampleEffect(Arbitrary.schema(written), {
       count: SAMPLES,
       seed: SEED,
+      size: SIZE,
     });
     const encode = Schema.encodeUnknownExit(Schema.toCodecJson(serviceFree(written)));
     const decode = Schema.decodeUnknownExit(Schema.toCodecJson(serviceFree(read)));
+    let compared = 0;
     for (const value of values) {
       const wire = encode(value);
       if (Exit.isFailure(wire)) continue;
-      if (Exit.isFailure(decode(wire.value))) return JSON.stringify(wire.value);
+      compared += 1;
+      if (Exit.isFailure(decode(wire.value))) {
+        return { compared, rejected: JSON.stringify(wire.value) };
+      }
     }
-    return undefined;
+    if (compared === 0) return yield* Effect.die(new Error("比べた標本が 0 個"));
+    return { compared, rejected: undefined };
   });
 
 export const wireBreaks = <
@@ -67,6 +74,7 @@ export const wireBreaks = <
 ) =>
   Effect.gen(function* () {
     const breaks: Array<string> = [];
+    let compared = 0;
     const headShapes = shapesOf(head);
     for (const [endpoint, baseShape] of shapesOf(base)) {
       const headShape = headShapes.get(endpoint);
@@ -76,9 +84,10 @@ export const wireBreaks = <
       }
       for (const [part, headSchema] of headShape.request) {
         const baseSchema = baseShape.request.get(part) ?? Schema.Struct({});
-        const rejected = yield* firstRejected(baseSchema, headSchema);
-        if (rejected !== undefined) {
-          breaks.push(`${endpoint}: 変更後の server が base の ${part} を拒む ${rejected}`);
+        const result = yield* firstRejected(baseSchema, headSchema);
+        compared += result.compared;
+        if (result.rejected !== undefined) {
+          breaks.push(`${endpoint}: 変更後の server が base の ${part} を拒む ${result.rejected}`);
         }
       }
       for (const [response, headSchema] of headShape.responses) {
@@ -87,11 +96,12 @@ export const wireBreaks = <
           breaks.push(`${endpoint}: base の client が知らない応答 (${response})`);
           continue;
         }
-        const rejected = yield* firstRejected(headSchema, baseSchema);
-        if (rejected !== undefined) {
-          breaks.push(`${endpoint}: base の client が ${response} を読めない ${rejected}`);
+        const result = yield* firstRejected(headSchema, baseSchema);
+        compared += result.compared;
+        if (result.rejected !== undefined) {
+          breaks.push(`${endpoint}: base の client が ${response} を読めない ${result.rejected}`);
         }
       }
     }
-    return breaks;
+    return { breaks, compared };
   });

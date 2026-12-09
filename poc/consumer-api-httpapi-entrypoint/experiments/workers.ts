@@ -21,6 +21,8 @@ const dev = (config: string, port: number, inspectorPort: number) =>
       "127.0.0.1",
       "--inspector-port",
       String(inspectorPort),
+      "--persist-to",
+      `${root}out/state-${port}`,
     ],
     {
       cwd: root,
@@ -66,7 +68,7 @@ const publicProbes: ReadonlyArray<{ readonly label: string; readonly request: Re
     request: new Request(`${authPublic}/consumer-api/check-memberships`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ companyId: "company-active", userIds: ["user-1"] }),
+      body: JSON.stringify({ companyId: `cmp_${"a".repeat(24)}`, userIds: ["user-1"] }),
     }),
   },
   {
