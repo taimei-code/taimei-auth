@@ -1904,6 +1904,26 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "古い session の判定 (signOut) は session-check.ts だけ: src/rpc に書くと lint が止める",
+    path: "src/rpc/Probe148.ts",
+    source: "export const r = (api: { signOut(): void }) => api.signOut();",
+    expectedRules: ["taimei(stale-session-only-in-session-check)"],
+  },
+  {
+    name: "古い session の判定 (revision の比較) は session-check.ts だけ: src/rpc に書くと lint が止める",
+    path: "src/rpc/Probe149.ts",
+    source:
+      "export const r = (s: { user: { revision: number } }, user: { revision: number }) => s.user.revision !== user.revision;",
+    expectedRules: ["taimei(stale-session-only-in-session-check)"],
+  },
+  {
+    name: "古い session の判定は session-check.ts だけ: src では lint が止めない",
+    path: "src/session-check.ts",
+    source:
+      "export const r = (api: { signOut(): void }, user: { revision: number }) => [api.signOut(), user.revision];",
+    expectedRules: [],
+  },
+  {
     name: "better-auth の APIError の形を読むのは auth-wiring.ts だけ (member): src/membership に書くと lint が止める",
     path: "src/membership/Probe062.ts",
     source: "export const code = (cause: { body: { code: string } }) => cause.body.code;",

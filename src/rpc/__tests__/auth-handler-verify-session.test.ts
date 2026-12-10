@@ -198,17 +198,6 @@ describe("verifySession outcome", () => {
     expect(res.outcome.value.session?.sessionKind).toBe("user");
   });
 
-  test("revision 導入前の session (cached revision が undefined) は照合せず ok を返す (一斉ログアウトの loop にしない)", async () => {
-    const res = await run(
-      Layer.mergeAll(
-        authLayer(() => sessionOf({ id: "u1" })),
-        userRepoLayer([userRow(5)]),
-      ),
-    );
-    expect(res.outcome.case).toBe("ok");
-    expect(mockSignOut).not.toHaveBeenCalled();
-  });
-
   test("signOut throws → still returns REVISION_OUTDATED and records the cause to Sentry", async () => {
     const cause = new Error("ttl store down");
     mockSignOut.mockRejectedValue(cause);

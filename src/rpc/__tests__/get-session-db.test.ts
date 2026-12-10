@@ -40,7 +40,7 @@ describe("GetSession の一覧", () => {
         const signedIn = authLayer(
           () =>
             ({
-              user: { id: caller.id },
+              user: { id: caller.id, revision: 0 },
               session: { id: `${P}s`, expiresAt: new Date("2030-01-01") },
             }) as unknown as Session,
         );
@@ -61,7 +61,7 @@ const signedInAs = (userId: string) =>
   authLayer(
     () =>
       ({
-        user: { id: userId },
+        user: { id: userId, revision: 0 },
         session: { id: `${P}s-${userId}`, expiresAt: new Date("2030-01-01") },
       }) as unknown as Session,
   );

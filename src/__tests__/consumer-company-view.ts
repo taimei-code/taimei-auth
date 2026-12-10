@@ -10,7 +10,7 @@ const signedInAs = (prefix: string, userId: string) =>
   authLayer(
     () =>
       ({
-        user: { id: userId },
+        user: { id: userId, revision: 0 },
         session: { id: `${prefix}s-${userId}`, expiresAt: new Date("2030-01-01") },
       }) as unknown as Session,
   );

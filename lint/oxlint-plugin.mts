@@ -1157,7 +1157,6 @@ const ROWS: readonly Row[] = [
     allowedIn: [
       "src/handlers/spa-http-api.ts",
       "src/handlers/auth-entry-redirect.ts",
-      "src/rpc/auth-handler.ts",
       "src/rpc/company-handler.ts",
       "src/rpc/user-handler.ts",
     ],
@@ -1289,8 +1288,8 @@ const ROWS: readonly Row[] = [
       "src/membership/guard/core.ts",
       "src/mfa/disable-attempt-budget.ts",
       "src/mfa/totp/login-challenge.ts",
-      "src/rpc/auth-handler.ts",
       "src/sentry.ts",
+      "src/session-check.ts",
     ],
     matchers: [{ kind: "identifier", names: ["captureCause"], callOnly: true }],
     message:
@@ -1508,6 +1507,17 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "member", paths: [".getSession"] }],
     message:
       "有効な session の判定 (AuthApi.getSession) を呼ぶのは session-check.ts だけ (入口・SPA の guard・RPC が同じ判定を使う)",
+  },
+  {
+    name: "stale-session-only-in-session-check",
+    within: ["src/**"],
+    allowedIn: ["src/auth-wiring.ts", "src/session-check.ts"],
+    matchers: [
+      { kind: "member", paths: [".signOut"], callOnly: true },
+      { kind: "member", paths: ["user.revision"] },
+    ],
+    message:
+      "session の user の revision を比べて古い session を終える (AuthApi.signOut) のは session-check.ts の verifiedSessionOf だけ",
   },
   {
     name: "api-error-shape-only-in-auth-wiring",

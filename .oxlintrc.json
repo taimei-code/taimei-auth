@@ -102,6 +102,7 @@
     "taimei/webauthn-call-only-in-passkey-webauthn": "error",
     "taimei/no-webauthn-package-in-web": "error",
     "taimei/get-session-only-in-session-check": "error",
+    "taimei/stale-session-only-in-session-check": "error",
     "taimei/api-error-shape-only-in-auth-wiring": "error",
     "taimei/db-import-in-src-tests-only-in-test-db": "error",
     "taimei/db-import-in-e2e-only-db-testing": "error",
