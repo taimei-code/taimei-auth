@@ -209,6 +209,10 @@ _Avoid_: RBAC (一般語で実体を指さない), authorization (より広義),
 **共通画面 SPA** が呼ぶ API の、endpoint、受け取る値、成功の応答、失敗をまとめた宣言。**auth ホスト** と **共通画面 SPA** は同じ宣言を読み、画面は失敗の種類ごとに文言を選ぶ。CSRF の検査と **試行枠** も、宣言した endpoint に付いて動く。詳細: ADR-0017「SPA の API 契約」。
 _Avoid_: API 定義, schema (一般語で、別の schema と紛らわしい), 契約 (単独では他の契約と区別できない)
 
+**consumer の API 契約**:
+consumer app が **auth ホスト** に問い合わせる API の、endpoint、受け取る値、成功の応答、失敗をまとめた宣言。auth-client が配り、**auth ホスト** と consumer app は同じ宣言を読む。**auth ホスト** はこの API を consumer app からの呼び出しだけで受け、インターネットからは受けない。詳細: ADR-0035。
+_Avoid_: RPC (Connect で提供していた頃の呼び名), 契約 (単独では **SPA の API 契約** と区別できない)
+
 **audit log**:
 user が意図した操作 (ログイン、退会など) を、追記だけで記録する履歴。**sign-out** は記録しない。**session revoke** などの内部の状態の変化も記録しない (操作の結果から推定できる)。調査に使うことを想定し、IP と userAgent も残す。
 _Avoid_: event log (より広義), activity log
