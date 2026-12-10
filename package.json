@@ -37,7 +37,7 @@
     "@taimei-code/auth-client": "workspace:*",
     "@taimei-code/auth-client-non-production": "workspace:*",
     "@vercel/blob": "^2.3.3",
-    "better-auth": "^1.7.12",
+    "better-auth": "^1.7.28",
     "drizzle-orm": "^0.45.2",
     "effect": "4.1.5",
     "hono": "^4.12.25",
