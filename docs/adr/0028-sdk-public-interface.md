@@ -12,7 +12,7 @@ root の境界は consumer から SDK への向きを制限する。逆向きの
 
 ## Decision
 
-1. SDK の src が import できる外部 package は、`packages/auth-client/package.json` の `peerDependencies` だけである。lint の行が型だけの import も含めて止める (型は `.d.ts` に出る)。import できる package を決める一覧は `peerDependencies` の 1 つだけにする
+1. SDK の src が import できる外部 package は、`packages/auth-client/package.json` の `peerDependencies` だけである。lint の行が型だけの import も含めて止める (型は `.d.ts` に出る)。import できる package を決める一覧は `peerDependencies` の 1 つだけにする (2026-12-10 改訂: SDK は taimei-code/taimei-auth#685 から `effect` に依存し、`effect` を `peerDependencies` に入れる。理由と版の書き方は [ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md) の Decision 5 にある。この Decision の仕組みと、consumer の web framework と runtime に依存させない判断は変えない)
 2. SDK の build (`tsconfig.build.json`) は `"types": []`・`"lib": ["ES2023", "DOM"]` で行う。`process`・`Buffer`・`Bun`・`node:*` は型エラーになる。`fetch` と `URL` を使うので DOM は要る
 3. 公開の `.d.ts` (`gen/` を除く) の写しを `packages/auth-client/api/` に commit する。SDK の test が `dist` と比べ、違えば落ちる。`bun run --cwd packages/auth-client api` で写しを更新すると、公開 interface の差分が PR の diff に出る。`api/` は publish しない。`gen/` の形は `buf breaking` が見る
 4. `api/` の差分は次の 5 層で読む
