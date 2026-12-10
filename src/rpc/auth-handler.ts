@@ -4,10 +4,7 @@ import { buildSessionCookieHeader } from "@taimei-code/auth-client";
 import { Effect } from "effect";
 import type { CurrentCompany } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
-import { UserRepo } from "../account/ports";
 import type { Session } from "../auth";
-import { AuthApi } from "../auth-service";
-import type { AuthApiError, DbError } from "../errors";
 import {
   AuthService,
   GetSessionOkSchema,
@@ -22,8 +19,7 @@ import {
   VerifySessionResponseSchema,
 } from "../gen/auth/v1/auth_pb";
 import { currentCompanyMembersOf, currentCompanyOf } from "../membership/current-company";
-import { captureCause, type SentryService } from "../sentry";
-import { checkSession } from "../session-check";
+import { verifiedSessionOf } from "../session-check";
 import { toProtoCompanyMember, toProtoRole, toProtoSession, toProtoUser } from "./mappers";
 import { runRpc } from "./run-rpc";
 
@@ -35,34 +31,12 @@ const verifySessionError = (reason: Result) =>
     },
   });
 
-type SessionCheck =
-  | { readonly _tag: "Verified"; readonly user: UserRow; readonly session: Session["session"] }
-  | { readonly _tag: "Rejected"; readonly reason: Result };
-
-const verifySessionUser = Effect.fnUntraced(function* (
-  sessionToken: string,
-  handler: string,
-): Effect.fn.Return<SessionCheck, AuthApiError | DbError, AuthApi | UserRepo | SentryService> {
-  const headers = new Headers({ cookie: buildSessionCookieHeader(sessionToken) });
-  const status = yield* checkSession(headers);
-  if (status._tag === "NoSession") {
-    return { _tag: "Rejected", reason: Result.SESSION_NOT_FOUND };
-  }
-  if (status._tag === "UserDeleted") {
-    return { _tag: "Rejected", reason: Result.USER_DELETED };
-  }
-
-  const { session, user } = status;
-  const cachedRevision: number | undefined = session.user.revision;
-  if (cachedRevision !== undefined && user.revision !== cachedRevision) {
-    yield* AuthApi.use((authApi) => authApi.signOut(headers)).pipe(
-      Effect.catch(captureCause({ tags: { handler } })),
-    );
-    return { _tag: "Rejected", reason: Result.REVISION_OUTDATED };
-  }
-
-  return { _tag: "Verified", user, session: session.session };
-});
+const verifySessionUser = (sessionToken: string, handler: string) =>
+  verifiedSessionOf(new Headers({ cookie: buildSessionCookieHeader(sessionToken) }), handler).pipe(
+    Effect.map((check) =>
+      check._tag === "Verified" ? check : { _tag: check._tag, reason: Result[check.reason] },
+    ),
+  );
 
 const sessionSeenByConsumer = (
   user: UserRow,

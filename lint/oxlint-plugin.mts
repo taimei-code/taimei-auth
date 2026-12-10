@@ -1157,7 +1157,6 @@ const ROWS: readonly Row[] = [
     allowedIn: [
       "src/handlers/spa-http-api.ts",
       "src/handlers/auth-entry-redirect.ts",
-      "src/rpc/auth-handler.ts",
       "src/rpc/company-handler.ts",
       "src/rpc/user-handler.ts",
     ],
@@ -1289,8 +1288,8 @@ const ROWS: readonly Row[] = [
       "src/membership/guard/core.ts",
       "src/mfa/disable-attempt-budget.ts",
       "src/mfa/totp/login-challenge.ts",
-      "src/rpc/auth-handler.ts",
       "src/sentry.ts",
+      "src/session-check.ts",
     ],
     matchers: [{ kind: "identifier", names: ["captureCause"], callOnly: true }],
     message:
