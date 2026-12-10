@@ -190,7 +190,7 @@ _Avoid_: session token (署名を除いた、**TTL store** の鍵の方), sessio
 _Avoid_: logout (英語との混在を避ける), session 終了 (より広義)
 
 **session revoke**:
-user 自身の意思とは独立に、**session** を **TTL store** から消して無効にする操作。**sign-out** (ユーザーの自発) と対比される。契機は **多要素認証 (MFA)** の有効化と無効化 (操作した session 以外が対象) と、アカウントの削除 (退会と、所属が 0 件になったアカウントの削除。手順: ADR-0010)。アカウントの削除では、user の削除を確定した後に session を消す。消えた session は、consumer app からは存在しない session に見える。
+user 自身の意思とは独立に、**session** を **TTL store** から消して無効にする操作。**sign-out** (ユーザーの自発) と対比される。契機は **多要素認証 (MFA)** の有効化と無効化 (操作した session 以外が対象) と、アカウントの削除 (退会と、所属が 0 件になったアカウントの削除。手順: ADR-0010) と、consumer app からの session の確認で、session の発行の後に user の名前、email、email を確かめたかどうか、画像、パスワードのどれかが変わっていたと分かった時 (この時は session を消せなかった場合も含めて、consumer app に拒否を返す)。アカウントの削除では、user の削除を確定した後に session を消す。消えた session は、consumer app からは存在しない session に見える。
 _Avoid_: invalidate (より広義), terminate, kill
 
 **再認証**:
