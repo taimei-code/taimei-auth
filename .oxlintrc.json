@@ -92,6 +92,7 @@
     "taimei/last-used-company-write-only-in-current-company": "error",
     "taimei/last-used-company-column-only-in-listed-files": "error",
     "taimei/settle-cause-only-in-adapters": "error",
+    "taimei/error-reporter-only-in-reporter-http-api": "error",
     "taimei/auth-api-layer-only-in-run-route": "error",
     "taimei/auth-module-import-only-in-entry-files": "error",
     "taimei/auth-instance-import-only-in-app-and-auth-wiring": "error",

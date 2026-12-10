@@ -1400,6 +1400,14 @@ const ROWS: readonly Row[] = [
       "failure と defect を client-facing の応答と Sentry への報告に分けるのは adapter (run-route・run-rpc)、HttpApi の reporter (reporter-http-api.ts)、better-auth の結線 (auth.ts・app.ts) だけ",
   },
   {
+    name: "error-reporter-only-in-reporter-http-api",
+    within: ["src/**"],
+    allowedIn: ["src/handlers/reporter-http-api.ts"],
+    matchers: [{ kind: "identifier", names: ["ErrorReporter"] }],
+    message:
+      "HttpApi の handler は Sentry への報告を httpApiErrorReporterLayer (reporter-http-api.ts) で登録する。ErrorReporter を直に使うと、元の失敗を Error に作り直す reporter (ErrorReporter.make) や、Sentry に送らない reporter を登録できてしまう",
+  },
+  {
     name: "auth-api-layer-only-in-run-route",
     within: ["src/**"],
     allowedIn: ["src/handlers/run-route.ts"],
