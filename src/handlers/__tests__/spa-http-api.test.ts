@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { Hono } from "hono";
 import { partial } from "../../__tests__/live-runner";
@@ -65,14 +65,26 @@ describe("Hono に載せた SPA の HttpApi", () => {
     expect(captured.map(([e, ctx]) => [e, ctx?.level])).toEqual([[dbCause, "warning"]]);
   });
 
-  test("Sentry の記録に、失敗した endpoint の method と path を付ける", async () => {
-    await signedInApp(membershipRepoFailing(dbCause)).request(
-      "/api/account/companies/co_1/members?x=1",
-      { headers: SESSION_COOKIE_HEADER },
-    );
-    expect(captured.map(([, ctx]) => ctx?.extra)).toEqual([
-      { method: "GET", path: "/api/account/companies/co_1/members" },
-    ]);
+  test("Sentry と console の記録に、spaApi の名前と、失敗した endpoint の method と path を付ける", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await signedInApp(membershipRepoFailing(dbCause)).request(
+        "/api/account/companies/co_1/members?x=1",
+        { headers: SESSION_COOKIE_HEADER },
+      );
+      expect(captured.map(([, ctx]) => ctx)).toEqual([
+        {
+          tags: { handler: "spaApi" },
+          extra: { method: "GET", path: "/api/account/companies/co_1/members" },
+          level: "warning",
+        },
+      ]);
+      expect(consoleError.mock.calls.map(([label]) => label)).toEqual([
+        "[spaApi] GET /api/account/companies/co_1/members",
+      ]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   test("宣言した失敗 (所属の無い人の一覧の 403) は Sentry に送らず、宣言の無い失敗は 1 件送る", async () => {

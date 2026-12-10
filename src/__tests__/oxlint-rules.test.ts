@@ -1796,6 +1796,12 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "settleCause / captureThrown は adapter と better-auth の結線だけ: SPA の API の file に書くと lint が止める",
+    path: "src/handlers/spa-http-api.ts",
+    source: "export const r = settleCause(1);",
+    expectedRules: ["taimei(settle-cause-only-in-adapters)"],
+  },
+  {
     name: "authApiLayer は run-route.ts だけ (識別子): src/handlers に書くと lint が止める",
     path: "src/handlers/Probe051.ts",
     source: "export const layer = authApiLayer;",

@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, ErrorReporter, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import type { Hono } from "hono";
@@ -17,13 +17,13 @@ import { SpaApi } from "../spa-contract";
 import { spaEndpointTable } from "../spa-contract-table";
 import { AccountHandlers } from "./account-http-api";
 import { AttemptBudgetsLive } from "./attempt-budget-http-api";
-import { parseClientFacingError, settleCause } from "./client-facing-error";
 import { CompanyHandlers } from "./company-http-api";
 import { FeatureGateLive, ReleasedFeaturesHandlers } from "./feature-flag-http-api";
 import { InvitationHandlers } from "./invitation-http-api";
 import { MembershipHandlers } from "./membership-http-api";
 import { MfaChallengeHandlers, MfaHandlers } from "./mfa-http-api";
 import { PasskeyHandlers, PasskeySignInHandlers } from "./passkey-http-api";
+import { httpApiErrorReporterLayer } from "./reporter-http-api";
 import { headersOf } from "./request-http-api";
 
 const AuthenticatedLive = Layer.effect(
@@ -72,33 +72,6 @@ const ReauthenticatedLive = Layer.effect(
   }),
 );
 
-const reported = new WeakSet<object>();
-
-const markReportable = (reason: Cause.Reason<unknown>) => {
-  if (reason._tag === "Interrupt") return false;
-  const value = reason._tag === "Fail" ? reason.error : reason.defect;
-  if (typeof value !== "object" || value === null) return true;
-  if (reported.has(value) || ErrorReporter.isIgnored(value)) return false;
-  reported.add(value);
-  return true;
-};
-
-const sentryReporter: ErrorReporter.ErrorReporter = {
-  [ErrorReporter.TypeId]: ErrorReporter.TypeId,
-  report: ({ cause, fiber }) => {
-    const reportable = cause.reasons.filter(markReportable);
-    if (reportable.length === 0) return;
-    const request = Context.getOrUndefined(fiber.context, HttpServerRequest.HttpServerRequest);
-    const method = request?.method;
-    const path = request && new URL(request.url, "http://localhost").pathname;
-    settleCause(Cause.fromReasons(reportable), parseClientFacingError, {
-      label: `[spaApi] ${method} ${path}`,
-      tags: { handler: "spaApi" },
-      extra: { method, path },
-    });
-  },
-};
-
 const makeSpaApiHandler = (services: Layer.Layer<AppServices>) =>
   HttpRouter.toWebHandler(
     HttpApiBuilder.layer(SpaApi).pipe(
@@ -116,7 +89,7 @@ const makeSpaApiHandler = (services: Layer.Layer<AppServices>) =>
       Layer.provide([AuthenticatedLive, AttemptBudgetsLive, ReauthenticatedLive, FeatureGateLive]),
       HttpRouter.provideRequest(services),
       Layer.provide(services),
-      Layer.provide(ErrorReporter.layer([sentryReporter])),
+      Layer.provide(httpApiErrorReporterLayer("spaApi")),
       Layer.provide(HttpServer.layerServices),
     ),
     { disableLogger: true },
