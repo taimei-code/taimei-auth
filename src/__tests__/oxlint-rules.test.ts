@@ -3514,10 +3514,65 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "SDK が effect を import すると、lint が止める",
+    name: "SDK の consumer-api.ts 以外が effect を import すると、lint が止める (peerDependencies の範囲でも)",
     path: "packages/auth-client/src/EffectProbe.ts",
     source: 'import { Option } from "effect";\nexport const o = Option;',
-    expectedRules: ["taimei(sdk-import-only-peer-dependencies)"],
+    expectedRules: ["taimei(sdk-effect-only-in-consumer-api)"],
+  },
+  {
+    name: "SDK の root が ./consumer-api を re-export すると、lint が止める",
+    path: "packages/auth-client/src/index.ts",
+    source: 'export { ConsumerApi } from "./consumer-api";',
+    expectedRules: ["taimei(sdk-effect-only-in-consumer-api)"],
+  },
+  {
+    name: "SDK の root が拡張子付きの ./consumer-api.js を re-export しても、lint が止める",
+    path: "packages/auth-client/src/index.ts",
+    source: 'export * from "./consumer-api.js";',
+    expectedRules: ["taimei(sdk-effect-only-in-consumer-api)"],
+  },
+  {
+    name: "SDK の下の階層の file が ../consumer-api を import すると、lint が止める",
+    path: "packages/auth-client/src/nested/probe.ts",
+    source: 'import { ConsumerApi } from "../consumer-api";\nexport const c = ConsumerApi;',
+    expectedRules: ["taimei(sdk-effect-only-in-consumer-api)"],
+  },
+  {
+    name: "SDK の試験は effect を import できる (試験は配らない)",
+    path: "packages/auth-client/src/__tests__/EffectProbe.test.ts",
+    source: 'import { Option } from "effect";\nexport const o = Option;',
+    expectedRules: [],
+  },
+  {
+    name: "consumer の API 契約が ./types を型で import すると、lint が止める",
+    path: "packages/auth-client/src/consumer-api.ts",
+    source: 'import type { SessionData } from "./types";\nexport type S = SessionData;',
+    expectedRules: ["taimei(consumer-api-imports-only-effect)"],
+  },
+  {
+    name: "consumer の API 契約が @connectrpc/connect を import すると、lint が止める",
+    path: "packages/auth-client/src/consumer-api.ts",
+    source: 'import { Code } from "@connectrpc/connect";\nexport const c = Code;',
+    expectedRules: ["taimei(consumer-api-imports-only-effect)"],
+  },
+  {
+    name: "consumer の API 契約は effect・effect の subpath・./company-id を import できる",
+    path: "packages/auth-client/src/consumer-api.ts",
+    source:
+      'import { Schema } from "effect";\nimport { HttpApi } from "effect/http-api";\nimport { COMPANY_ID_PATTERN } from "./company-id";\nexport const x = [Schema, HttpApi, COMPANY_ID_PATTERN];',
+    expectedRules: [],
+  },
+  {
+    name: "consumer の API 契約が ./auth-host を import すると、lint が止める (auth-host は ./types を読む)",
+    path: "packages/auth-client/src/consumer-api.ts",
+    source: 'import { AUTH_RPC_PATH } from "./auth-host";\nexport const p = AUTH_RPC_PATH;',
+    expectedRules: ["taimei(consumer-api-imports-only-effect)"],
+  },
+  {
+    name: "consumer の API 契約が読む company-id.ts が ./types を型で import すると、lint が止める",
+    path: "packages/auth-client/src/company-id.ts",
+    source: 'import type { Role } from "./types";\nexport type R = Role;',
+    expectedRules: ["taimei(consumer-api-imports-only-effect)"],
   },
   {
     name: "SDK が hono を型で import すると、lint が止める",
@@ -4476,6 +4531,7 @@ const RULES_STOPPING_IMPORTS_FOR_OTHER_REASONS = new Set([
   "taimei(no-effect-in-db)",
   "taimei(no-react-outside-web)",
   "taimei(scripts-import-only-node-builtins)",
+  "taimei(sdk-effect-only-in-consumer-api)",
   "taimei(sdk-import-only-peer-dependencies)",
 ]);
 

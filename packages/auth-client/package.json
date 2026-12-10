@@ -23,6 +23,10 @@
     "./cookie": {
       "types": "./dist/cookie.d.ts",
       "default": "./dist/cookie.js"
+    },
+    "./consumer-api": {
+      "types": "./dist/consumer-api.d.ts",
+      "default": "./dist/consumer-api.js"
     }
   },
   "files": [
@@ -36,7 +40,13 @@
   },
   "peerDependencies": {
     "@bufbuild/protobuf": "^2.0.0",
-    "@connectrpc/connect": "^2.0.0"
+    "@connectrpc/connect": "^2.0.0",
+    "effect": "^4.1.5"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "typescript": "7.0.2"
