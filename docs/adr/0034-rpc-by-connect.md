@@ -4,6 +4,8 @@
 
 Accepted (2026-03-21)。判断主体は maintainer。導入は commit `eb7e524e4` と `96d00d497`。判断の理由は残っていなかったので、2026-12-09 に maintainer に確かめて書き起こした。[ADR-0001](./0001-rpc-proxy-content-length.md)・[ADR-0011](./0011-cloudflare-workers-migration.md)・[ADR-0028](./0028-sdk-public-interface.md) の前提である。
 
+(2026-12-10 追記) この ADR は [ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md) が置き換えた。移行の間はこの ADR の Connect と `/rpc` が動き続ける (ADR-0035 の Status)。
+
 ## Context
 
 consumer のバックエンドは、taimei-auth に session の検証や user の取得を問い合わせる。consumer は TypeScript とは限らない。SDK (`@taimei-code/auth-client`) は TypeScript だけで提供する。
