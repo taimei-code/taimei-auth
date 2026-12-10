@@ -1509,6 +1509,17 @@ const ROWS: readonly Row[] = [
       "有効な session の判定 (AuthApi.getSession) を呼ぶのは session-check.ts だけ (入口・SPA の guard・RPC が同じ判定を使う)",
   },
   {
+    name: "stale-session-only-in-session-check",
+    within: ["src/**"],
+    allowedIn: ["src/auth-wiring.ts", "src/session-check.ts"],
+    matchers: [
+      { kind: "member", paths: [".signOut"], callOnly: true },
+      { kind: "member", paths: ["user.revision"] },
+    ],
+    message:
+      "session の user の revision を比べて古い session を終える (AuthApi.signOut) のは session-check.ts の verifiedSessionOf だけ",
+  },
+  {
     name: "api-error-shape-only-in-auth-wiring",
     within: ["src/**"],
     allowedIn: ["src/auth-wiring.ts"],
