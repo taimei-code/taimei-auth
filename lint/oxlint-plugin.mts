@@ -2729,6 +2729,24 @@ const ROWS: readonly Row[] = [
       "SDK が import できる外部 package は packages/auth-client/package.json の peerDependencies だけ (型の import も .d.ts に出る)。consumer の framework (Next.js・React・Node) と transport に依存させない (ADR-0028)",
   },
   {
+    name: "consumer-api-imports-only-effect",
+    within: ["packages/auth-client/src/consumer-api.ts", "packages/auth-client/src/company-id.ts"],
+    matchers: [importOrTypeImport(/^(?!effect(\/|$)|\.\/company-id$)/)],
+    message:
+      "consumer の API 契約 (consumer-api.ts) が import できるのは effect と ./company-id だけで、company-id.ts は何も import しない (型の import も .d.ts に出る)。consumer app が ./consumer-api を読む時に、proto の型 (./types) や transport (@connectrpc/connect) を引き込ませない (ADR-0035)",
+  },
+  {
+    name: "sdk-effect-only-in-consumer-api",
+    within: ["packages/auth-client/src/**"],
+    allowedIn: [
+      "packages/auth-client/src/consumer-api.ts",
+      "packages/auth-client/src/__tests__/**",
+    ],
+    matchers: [importOrTypeImport(/^effect(\/|$)|^\.{1,2}\/(.*\/)?consumer-api(\.[jt]s)?$/)],
+    message:
+      "SDK で effect に依存するのは consumer の API 契約 (./consumer-api) だけ。ほかの file が effect か ./consumer-api を import すると、effect を入れていない consumer の . などの subpath が読めなくなる (README の「consumer の API 契約だけが effect に依存する」)",
+  },
+  {
     name: "non-production-package-imports-sdk-only-as-types",
     within: ["packages/auth-client-non-production/src/**"],
     matchers: [

@@ -69,7 +69,11 @@
       "peerDependencies": {
         "@bufbuild/protobuf": "^2.0.0",
         "@connectrpc/connect": "^2.0.0",
+        "effect": "^4.1.5",
       },
+      "optionalPeers": [
+        "effect",
+      ],
     },
     "packages/auth-client-non-production": {
       "name": "@taimei-code/auth-client-non-production",
