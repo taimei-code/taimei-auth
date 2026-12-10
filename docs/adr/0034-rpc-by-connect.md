@@ -26,6 +26,6 @@ consumer のバックエンドは、taimei-auth に session の検証や user �
 
 ## Consequences
 
-- RPC の形を変える時は `auth.proto` を変え、`bun run generate` で `src/gen/` と `packages/auth-client/src/gen/` を作り直す。互換性は `buf breaking` を走らせて確かめ、SDK の CHANGELOG に書く。`buf breaking` は CI に入っていない
+- RPC の形を変える時は `auth.proto` を変え、`bun run generate` で `src/gen/` と `packages/auth-client/src/gen/` を作り直す。互換性は CI が確かめる。CI は `scripts/check-sdk-breaking.sh` で `buf breaking` を走らせ、壊れていて SDK の major が上がっていなければ落ちる。壊れた変更は SDK の CHANGELOG に書く
 - Bun で動かしていた頃は、Connect を内部ポート (`RPC_INTERNAL_PORT`) で立て、Hono から proxy していた (ADR-0001)。Decision 2 の形になったのは、Workers に移り、Connect を fetch handler として Hono に載せてからである (ADR-0011)
 - TypeScript 以外の consumer が増えたら、SDK の手書きの部分 (Decision 4) をその言語で書くかどうかを、その時に決める
