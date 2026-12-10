@@ -119,10 +119,8 @@ describe("verifiedSessionOf は確かめた user と session か、拒んだ理�
     expect(await verify(session, users)).toEqual({ _tag: "Rejected", reason });
   });
 
-  test.each([
-    ["revision が同じ", sessionWithRevision(7)],
-    ["session に revision が無い", sessionOf("u1")],
-  ] as const)("%s時は session を終えずに、Verified で user 行と session を返す", async (_, session) => {
+  test("revision が同じ時は session を終えずに、Verified で user 行と session を返す", async () => {
+    const session = sessionWithRevision(7);
     const signOut = mock((_: Headers) => Effect.succeed(new Headers()));
 
     expect(await verify(session, [userRow], signOut)).toEqual({

@@ -37,7 +37,7 @@ const signOut = () =>
     catch: (cause) => new AuthApiError({ cause }),
   });
 
-const signedInWithRevision = (revision?: number): Layer.Layer<AuthApi> =>
+const signedInWithRevision = (revision: number): Layer.Layer<AuthApi> =>
   sharedAuthLayer(
     () =>
       ({
@@ -159,16 +159,6 @@ describe("ListCurrentCompanyMembers のセッションの判定", () => {
       Result.REVISION_OUTDATED,
     );
     expect(mockSignOut).toHaveBeenCalledTimes(1);
-  });
-
-  test("payload に revision が無ければ照合せずに ok を返す", async () => {
-    const exit = await runListMembers(
-      signedInWithRevision(undefined),
-      [userRow("c1", 5)],
-      membershipRepoLayer(membershipsOfC1AndC2),
-    );
-    expect(Exit.isSuccess(exit) && exit.value.outcome.case).toBe("ok");
-    expect(mockSignOut).not.toHaveBeenCalled();
   });
 
   test("getSession が失敗したら outcome を返さずに失敗する", async () => {

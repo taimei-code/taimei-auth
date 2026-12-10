@@ -33,7 +33,7 @@ export type Membership = {
 export const sessionOf = (userId: string, id = `s-${userId}`): Session =>
   ({
     session: { id, userId, expiresAt: new Date("2030-01-01"), createdAt: new Date() },
-    user: { id: userId },
+    user: { id: userId, revision: 0 },
   }) as unknown as Session;
 
 export const userOf = (id: string, email: string): UserRow =>

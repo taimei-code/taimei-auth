@@ -33,7 +33,7 @@ const signOut = () =>
     catch: (cause) => new AuthApiError({ cause }),
   });
 
-const signedInWithRevision = (revision?: number): Layer.Layer<AuthApi> =>
+const signedInWithRevision = (revision: number): Layer.Layer<AuthApi> =>
   sharedAuthLayer(
     () =>
       ({
@@ -133,16 +133,6 @@ describe("GetSession のセッションの判定", () => {
     );
     expect(captured.length).toBe(before + 1);
     expect(captured.at(-1)?.[1]).toMatchObject({ tags: { handler: "getSession" } });
-  });
-
-  test("payload に revision が無ければ照合せずに ok を返す", async () => {
-    const exit = await runGetSession(
-      signedInWithRevision(undefined),
-      [userRow("c1", 5)],
-      membershipRepoLayer(membershipsOfC1AndC2),
-    );
-    expect(Exit.isSuccess(exit) && exit.value.outcome.case).toBe("ok");
-    expect(mockSignOut).not.toHaveBeenCalled();
   });
 
   test("better-auth の getSession が失敗したら outcome を返さずに失敗する", async () => {

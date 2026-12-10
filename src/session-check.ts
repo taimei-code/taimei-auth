@@ -35,8 +35,7 @@ export const verifiedSessionOf = Effect.fnUntraced(function* (
   if (status._tag === "UserDeleted") return { _tag: "Rejected", reason: "USER_DELETED" };
 
   const { session, user } = status;
-  const cachedRevision: number | undefined = session.user.revision;
-  if (cachedRevision !== undefined && user.revision !== cachedRevision) {
+  if (user.revision !== session.user.revision) {
     yield* AuthApi.use((authApi) => authApi.signOut(headers)).pipe(
       Effect.catch(captureCause({ tags: { handler } })),
     );
