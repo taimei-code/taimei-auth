@@ -2,7 +2,7 @@
 
 taimei-auth (認証サービス) を consumer の server から使うための SDK。session の確認、現在の事業所のメンバー一覧、taimei-auth の画面の URL、taimei-auth が決める値を提供する。
 
-SDK は framework と runtime に依存しない。transport は consumer が組み立てて渡し、redirect と cookie の読み出しは consumer が行う。
+SDK は runtime に依存しない。transport は consumer が組み立てて渡し、redirect と cookie の読み出しは consumer が行う。consumer の API 契約 (`./consumer-api`) だけが、peerDependencies の `effect` に依存する。
 
 ## 導入
 
@@ -13,7 +13,7 @@ GitHub Packages で公開している。`.npmrc` に registry と、`read:packag
 //npm.pkg.github.com/:_authToken=${NPM_TOKEN}
 ```
 
-peerDependencies の `@bufbuild/protobuf` (^2) と `@connectrpc/connect` (^2) に加えて、transport を 1 つ入れる。fetch で動く `@connectrpc/connect-web` は Node、Cloudflare Workers、Bun、Deno のどれでも使える。
+peerDependencies の `@bufbuild/protobuf` (^2) と `@connectrpc/connect` (^2) に加えて、transport を 1 つ入れる。fetch で動く `@connectrpc/connect-web` は Node、Cloudflare Workers、Bun、Deno のどれでも使える。`./consumer-api` を使う時は `effect` (^4.1.5) も入れる。
 
 ## 組み立て
 
@@ -103,6 +103,49 @@ taimei-auth が変えた時に SDK の版上げで届くよう、次の値を co
   - `companyActive` (`ACTIVE` の時だけ true) は deprecated で、削除済みと記録の無い事業所を区別しない。
   - RPC の失敗を「事業所が無い」と扱わない。
 - `userService.findUserByEmail({ email })`: メールアドレスで user を引く。いなければ `user` は `undefined` である。
+
+## consumer の API 契約
+
+`@taimei-code/auth-client/consumer-api` は、auth ホストが consumer に提供する API の宣言を配る。`ConsumerApi` は Effect の `HttpApi` で、auth ホストと consumer が同じ宣言を読む。client は `HttpApiClient` で作る。
+
+```ts
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { ConsumerApi } from "@taimei-code/auth-client/consumer-api";
+
+const client = Effect.runSync(
+  HttpApiClient.make(ConsumerApi, { baseUrl: authBaseUrl }).pipe(
+    Effect.provide(FetchHttpClient.layer),
+  ),
+);
+
+const checkSession = (cookie: string | undefined) =>
+  client.consumer
+    .session({ headers: { cookie } })
+    .pipe(Effect.catchTag("NotSignedIn", () => Effect.succeed(undefined)));
+```
+
+- `authBaseUrl` は auth ホストの origin である。endpoint の path は `ConsumerApi` が持つので、`baseUrl` に足さない。
+- client は 1 度作って使い回す。request ごとに作らない。
+- `session` は cookie header を渡すと `SessionAnswer` を返す。cookie の無い要求も `cookie: undefined` で送れる。
+- `checkMemberships` は `{ companyId, userIds }` を受けて `MembershipAnswer` を返す。`userIds` は `MAX_CHECKED_USER_IDS` 件ずつに分けて送る。`companyId` は `Schema.decodeUnknownSync(CompanyId)(value)` で作る。
+- 通信は `HttpClient` が行う。`FetchHttpClient.layer` が使う fetch は、`Effect.provideService(FetchHttpClient.Fetch, fetchOfYours)` で差し替えられる。
+- 失敗のうち、`NotSignedIn` (`session` だけが返す) だけが「sign in していない」を表す。`HttpClientError` (通信の失敗、auth ホストの障害) と `SchemaError` (応答や入力の形が契約に合わない) は「確かめられなかった」として扱い、「sign in していない」や「事業所が無い」にしない。
+
+export は次のとおりである。値の形は `dist/consumer-api.d.ts` にある。
+
+| export | 内容 |
+|---|---|
+| `ConsumerApi` | consumer の API 契約 (`HttpApi`) |
+| `CONSUMER_API_PATH` | endpoint の path の接頭辞 |
+| `SessionAnswer` | `session` の成功の schema |
+| `Member` | `SessionAnswer` の `members` の要素の schema |
+| `MembershipAnswer` | `checkMemberships` の成功の schema |
+| `MAX_CHECKED_USER_IDS` | `checkMemberships` に 1 回で渡せる `userIds` の上限 |
+| `CompanyId` | 事業所 id の schema |
+| `Role` | role の schema |
+| `NotSignedIn` | `session` の失敗。sign in していない |
 
 ## 本番以外 (試験の環境、開発環境、開発者ホーム、試験 API)
 
