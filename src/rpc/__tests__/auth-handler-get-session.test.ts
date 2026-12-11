@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Effect, Exit, Layer } from "effect";
 import type { UserRow } from "@/db/repositories/user";
 import type { UserRepo } from "../../account/ports";
-import type { Session } from "../../auth";
 import type { AuthApi } from "../../auth-service";
 import { AuthApiError } from "../../errors";
 import type { MembershipRepo } from "../../membership/ports";
@@ -13,7 +12,9 @@ import {
   membershipRepoFailingOnMembers,
   membershipRepoLayer,
   authLayer as sharedAuthLayer,
+  sessionOf,
   userRepoLayer,
+  userRowOf,
 } from "../../membership/__tests__/test-layers";
 import { type GetSessionResponse, Role as ProtoRole, Result } from "../../gen/auth/v1/auth_pb";
 import { SentryLive } from "../../sentry";
@@ -34,27 +35,7 @@ const signOut = () =>
   });
 
 const signedInWithRevision = (revision: number): Layer.Layer<AuthApi> =>
-  sharedAuthLayer(
-    () =>
-      ({
-        user: { id: "u1", revision },
-        session: { id: "s1", expiresAt: new Date("2030-01-01") },
-      }) as unknown as Session,
-    signOut,
-  );
-
-const userRow = (lastUsedCompanyId: string | null, revision = 7): UserRow =>
-  ({
-    id: "u1",
-    name: "n",
-    email: "e",
-    emailVerified: true,
-    image: null,
-    revision,
-    lastUsedCompanyId,
-    createdAt: new Date("2025-01-01"),
-    updatedAt: new Date("2025-01-01"),
-  }) as unknown as UserRow;
+  sharedAuthLayer(() => sessionOf("u1", { revision }), signOut);
 
 const runGetSession = (
   auth: Layer.Layer<AuthApi>,
@@ -82,7 +63,11 @@ const outcomeOf = <C extends "ok" | "error">(
 
 const okOf = async (lastUsedCompanyId: string | null, memberships: Layer.Layer<MembershipRepo>) =>
   outcomeOf(
-    await runGetSession(signedInWithRevision(7), [userRow(lastUsedCompanyId)], memberships),
+    await runGetSession(
+      signedInWithRevision(7),
+      [userRowOf("u1", { revision: 7, lastUsedCompanyId })],
+      memberships,
+    ),
     "ok",
   );
 
@@ -114,13 +99,17 @@ describe("GetSession のセッションの判定", () => {
   });
 
   test("revision が違えば一覧を読まずに REVISION_OUTDATED を返す", async () => {
-    expect(await reasonOf(signedInWithRevision(3), [userRow("c1", 5)])).toBe(
-      Result.REVISION_OUTDATED,
-    );
+    expect(
+      await reasonOf(signedInWithRevision(3), [
+        userRowOf("u1", { revision: 5, lastUsedCompanyId: "c1" }),
+      ]),
+    ).toBe(Result.REVISION_OUTDATED);
   });
 
   test("revision が違えば signOut を 1 回呼ぶ", async () => {
-    await reasonOf(signedInWithRevision(3), [userRow("c1", 5)]);
+    await reasonOf(signedInWithRevision(3), [
+      userRowOf("u1", { revision: 5, lastUsedCompanyId: "c1" }),
+    ]);
     expect(mockSignOut).toHaveBeenCalledTimes(1);
   });
 
@@ -128,9 +117,11 @@ describe("GetSession のセッションの判定", () => {
     mockSignOut.mockRejectedValue(new Error("ttl store down"));
     const before = captured.length;
 
-    expect(await reasonOf(signedInWithRevision(3), [userRow("c1", 5)])).toBe(
-      Result.REVISION_OUTDATED,
-    );
+    expect(
+      await reasonOf(signedInWithRevision(3), [
+        userRowOf("u1", { revision: 5, lastUsedCompanyId: "c1" }),
+      ]),
+    ).toBe(Result.REVISION_OUTDATED);
     expect(captured.length).toBe(before + 1);
     expect(captured.at(-1)?.[1]).toMatchObject({ tags: { handler: "getSession" } });
   });
@@ -138,7 +129,7 @@ describe("GetSession のセッションの判定", () => {
   test("better-auth の getSession が失敗したら outcome を返さずに失敗する", async () => {
     const exit = await runGetSession(
       authFailing(new Error("auth down")),
-      [userRow("c1")],
+      [userRowOf("u1", { revision: 7, lastUsedCompanyId: "c1" })],
       membershipRepoLayer(membershipsOfC1AndC2),
     );
     expect(Exit.isFailure(exit)).toBe(true);
@@ -177,7 +168,7 @@ describe("GetSession の現在の事業所と一覧", () => {
   test("一覧の読み取りが失敗したら、ok を返さずに失敗する", async () => {
     const exit = await runGetSession(
       signedInWithRevision(7),
-      [userRow("c1")],
+      [userRowOf("u1", { revision: 7, lastUsedCompanyId: "c1" })],
       membershipRepoFailing(new Error("db down")),
     );
     expect(Exit.isFailure(exit)).toBe(true);

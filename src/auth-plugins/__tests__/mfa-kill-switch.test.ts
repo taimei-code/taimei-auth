@@ -4,8 +4,8 @@ import { auth } from "../../auth";
 import { cleanupIssuedChallenges, enableMfaFor } from "../../mfa/__tests__/helpers";
 import { browserCookieHeaders } from "../../__tests__/session-helpers";
 import { attemptsKey, challengeKey, peekLoginChallenge } from "../../mfa/totp/login-challenge";
-import { type AppRuntime, getRuntime } from "../../runtime";
-import { auditRowsFor, dbTest, partial, withSpy } from "../../__tests__/live-runner";
+import { getRuntime } from "../../runtime";
+import { auditRowsFor, dbTest, withSpy, runtimeWith } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { testKvStore } from "../../__tests__/test-ttl-store";
 import { nextKillSwitchReportWindow } from "../../__tests__/kill-switch-report-window";
@@ -126,7 +126,7 @@ const hookWithRuntimeDown = (session: { token: string }, user: { id: string }) =
       runPrimaryAuthHook(
         session,
         user,
-        partial<AppRuntime>({ runPromise: () => Promise.reject(new Error("runtime down")) }),
+        runtimeWith({ runPromise: () => Promise.reject(new Error("runtime down")) }),
       ),
   );
 

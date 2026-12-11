@@ -9,7 +9,7 @@ import { AuthApi } from "../../auth-service";
 import { requestHeaders } from "../../__tests__/session-helpers";
 import { authApiWith } from "../../__tests__/test-layers";
 import { testKvStore } from "../../__tests__/test-ttl-store";
-import { signedIn } from "../../membership/__tests__/test-layers";
+import { sessionOf, signedIn } from "../../membership/__tests__/test-layers";
 import {
   savePasskey,
   signedAuthentication,
@@ -28,8 +28,6 @@ export const TEST_PREFIX = "mig-test-";
 
 export type StubActor = { id: string; email: string } | null;
 
-type Session = NonNullable<Effect.Success<ReturnType<AuthApi["Service"]["getSession"]>>>;
-
 export const SESSION_COOKIE_HEADER = { cookie: "__Secure-better-auth.session_token=stub-session" };
 
 export const stubAuthApi = (
@@ -40,14 +38,10 @@ export const stubAuthApi = (
     getSession: (headers) =>
       Effect.succeed(
         actor &&
-          ({
-            session: {
-              id: `stub-${actor.id}-${sessionCookieOf(headers)}`,
-              userId: actor.id,
-              createdAt: new Date(),
-            },
-            user: { id: actor.id, email: actor.email },
-          } as unknown as Session),
+          sessionOf(actor.id, {
+            id: `stub-${actor.id}-${sessionCookieOf(headers)}`,
+            email: actor.email,
+          }),
       ),
     ...overrides,
   }));

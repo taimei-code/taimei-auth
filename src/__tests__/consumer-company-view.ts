@@ -1,19 +1,12 @@
 import { expect } from "bun:test";
 import { Effect } from "effect";
-import type { Session } from "../auth";
 import { Role as ProtoRole } from "../gen/auth/v1/auth_pb";
-import { authLayer } from "../membership/__tests__/test-layers";
+import { authLayer, sessionOf } from "../membership/__tests__/test-layers";
 import { MembershipRepo } from "../membership/ports";
 import { getSessionProgram, verifySessionProgram } from "../rpc/auth-handler";
 
 const signedInAs = (prefix: string, userId: string) =>
-  authLayer(
-    () =>
-      ({
-        user: { id: userId, revision: 0 },
-        session: { id: `${prefix}s-${userId}`, expiresAt: new Date("2030-01-01") },
-      }) as unknown as Session,
-  );
+  authLayer(() => sessionOf(userId, { id: `${prefix}s-${userId}` }));
 
 export const companySeenByConsumer = (prefix: string, userId: string) =>
   Effect.gen(function* () {

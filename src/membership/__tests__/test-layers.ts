@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
 import type { InvitationRow } from "@/db/repositories/invitation";
 import type { MemberRow, MembershipRow } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
@@ -30,14 +30,65 @@ export type Membership = {
   joinedAt?: Date;
 };
 
-export const sessionOf = (userId: string, id = `s-${userId}`): Session =>
-  ({
-    session: { id, userId, expiresAt: new Date("2030-01-01"), createdAt: new Date() },
-    user: { id: userId, revision: 0 },
-  }) as unknown as Session;
+type SessionFixture = {
+  readonly id?: string;
+  readonly revision?: number;
+  readonly email?: string;
+};
 
-export const userOf = (id: string, email: string): UserRow =>
-  ({ id, email, lastUsedCompanyId: null }) as unknown as UserRow;
+const BETTER_AUTH_DEFAULT_SESSION_LIFETIME = Duration.days(7);
+
+export const sessionOf = (
+  userId: string,
+  { id = `s-${userId}`, revision = 0, email = `${userId}@example.com` }: SessionFixture = {},
+): Session => {
+  const createdAt = new Date();
+  return {
+    session: {
+      id,
+      token: `token-${id}`,
+      userId,
+      createdAt,
+      updatedAt: createdAt,
+      expiresAt: new Date(
+        createdAt.getTime() + Duration.toMillis(BETTER_AUTH_DEFAULT_SESSION_LIFETIME),
+      ),
+    },
+    user: {
+      id: userId,
+      email,
+      emailVerified: true,
+      name: userId,
+      revision,
+      createdAt,
+      updatedAt: createdAt,
+    },
+  };
+};
+
+type UserRowFixture = {
+  readonly email?: string;
+  readonly revision?: number;
+  readonly lastUsedCompanyId?: string | null;
+};
+
+export const userRowOf = (
+  id: string,
+  { email = `${id}@example.com`, revision = 0, lastUsedCompanyId = null }: UserRowFixture = {},
+): UserRow => {
+  const createdAt = new Date();
+  return {
+    id,
+    name: id,
+    email,
+    emailVerified: true,
+    image: null,
+    revision,
+    lastUsedCompanyId,
+    createdAt,
+    updatedAt: createdAt,
+  };
+};
 
 export const authLayer = (
   getSession: (headers: Headers) => Effect.Effect<Session | null, AuthApiError> | Session | null,
@@ -136,11 +187,19 @@ export const invitationRepoLayer = (rows: InvitationRow[]): Layer.Layer<Invitati
     }),
   );
 
-export const signedIn = (userId = "u1", email = "u1@example.com") =>
-  Layer.mergeAll(
-    authLayer((headers) => sessionOf(userId, `s-${userId}-${sessionCookieOf(headers)}`)),
-    userRepoLayer([userOf(userId, email)]),
+export const signedIn = (userId = "u1", email = "u1@example.com") => {
+  const user = userRowOf(userId, { email });
+  return Layer.mergeAll(
+    authLayer((headers) =>
+      sessionOf(userId, {
+        id: `s-${userId}-${sessionCookieOf(headers)}`,
+        email,
+        revision: user.revision,
+      }),
+    ),
+    userRepoLayer([user]),
   );
+};
 
 export const signedOut = () =>
   Layer.mergeAll(

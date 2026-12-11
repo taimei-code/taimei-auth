@@ -5,8 +5,7 @@ import { buildApp } from "../../app";
 import { dbTest } from "../../__tests__/live-runner";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
-import type { Session } from "../../auth";
-import { authLayer } from "../../membership/__tests__/test-layers";
+import { authLayer, sessionOf } from "../../membership/__tests__/test-layers";
 import { Role as ProtoRole } from "../../gen/auth/v1/auth_pb";
 import {
   getSessionProgram,
@@ -37,13 +36,7 @@ describe("GetSession の一覧", () => {
     run(
       Effect.gen(function* () {
         const caller = yield* seedCompanyWithThreeMembers;
-        const signedIn = authLayer(
-          () =>
-            ({
-              user: { id: caller.id, revision: 0 },
-              session: { id: `${P}s`, expiresAt: new Date("2030-01-01") },
-            }) as unknown as Session,
-        );
+        const signedIn = authLayer(() => sessionOf(caller.id, { id: `${P}s` }));
 
         const got = yield* getSessionProgram({ sessionToken: "db" }).pipe(Effect.provide(signedIn));
         const listed = yield* listCurrentCompanyMembersProgram({ sessionToken: "db" }).pipe(
@@ -58,13 +51,7 @@ describe("GetSession の一覧", () => {
 });
 
 const signedInAs = (userId: string) =>
-  authLayer(
-    () =>
-      ({
-        user: { id: userId, revision: 0 },
-        session: { id: `${P}s-${userId}`, expiresAt: new Date("2030-01-01") },
-      }) as unknown as Session,
-  );
+  authLayer(() => sessionOf(userId, { id: `${P}s-${userId}` }));
 
 const seenByConsumer = (userId: string) =>
   Effect.gen(function* () {

@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { Effect, Layer, Predicate } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { withWaitUntil } from "../background";
-import { type AppServices, appLayer } from "../runtime";
+import { type AppRuntime, type AppServices, appLayer } from "../runtime";
 import { Transaction, TransactionLive } from "../transaction";
 import { TestDb, testDbLayer, testDbMigrations } from "./test-db";
 import { testTtlStore } from "./test-ttl-store";
@@ -113,13 +113,20 @@ export const withSpy = <S extends { mockRestore(): void }, A, E, R>(
     Effect.sync(() => spy.mockRestore()),
   );
 
-export const partial = <T extends object>(impl: Partial<T>): T =>
+const stubOf = <T extends object>(impl: Partial<T>): T =>
   new Proxy(impl, {
     get: (target, key) =>
       key in target
         ? target[key as keyof T]
         : () => Effect.die(new Error(`test Layer: ${String(key)} は未実装`)),
   }) as T;
+
+export const partial = <T extends Record<keyof T, ((...args: never[]) => unknown) | undefined>>(
+  impl: Partial<T>,
+): T => stubOf(impl);
+
+export const runtimeWith = (impl: Pick<AppRuntime, "runPromise">): AppRuntime =>
+  stubOf<AppRuntime>(impl);
 
 export const expectLiveMiss = async <A, E, R>(
   lookup: Effect.Effect<A, E, R>,

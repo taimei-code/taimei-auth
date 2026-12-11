@@ -11,7 +11,9 @@ import {
   membershipRepoFailing,
   membershipRepoLayer,
   authLayer as sharedAuthLayer,
+  sessionOf,
   userRepoLayer,
+  userRowOf,
 } from "../../membership/__tests__/test-layers";
 import { Role as ProtoRole, Result, type VerifySessionResponse } from "../../gen/auth/v1/auth_pb";
 import { SentryLive } from "../../sentry";
@@ -33,25 +35,6 @@ const signOut = () =>
 const authLayer = (getSession: () => Session | null): Layer.Layer<AuthApi> =>
   sharedAuthLayer(getSession, signOut);
 
-const sessionOf = (user: Record<string, unknown> | undefined, sessionId = "s1"): Session =>
-  ({
-    user,
-    session: { id: sessionId, expiresAt: new Date("2030-01-01") },
-  }) as unknown as Session;
-
-const userRow = (revision: number, lastUsedCompanyId: string | null = null): UserRow =>
-  ({
-    id: "u1",
-    name: "n",
-    email: "e",
-    emailVerified: true,
-    image: null,
-    revision,
-    lastUsedCompanyId,
-    createdAt: new Date("2025-01-01"),
-    updatedAt: new Date("2025-01-01"),
-  }) as unknown as UserRow;
-
 const run = (
   layers: Layer.Layer<AuthApi | UserRepo>,
   membershipRepo: Layer.Layer<MembershipRepo> = membershipRepoLayer([]),
@@ -66,7 +49,7 @@ const run = (
 const currentRoleOf = async (user: UserRow, memberships: Membership[]) => {
   const res = await run(
     Layer.mergeAll(
-      authLayer(() => sessionOf({ id: "u1", revision: 7 })),
+      authLayer(() => sessionOf("u1", { revision: 7 })),
       userRepoLayer([user]),
     ),
     membershipRepoLayer(memberships),
@@ -77,7 +60,7 @@ const currentRoleOf = async (user: UserRow, memberships: Membership[]) => {
 
 describe("verifySession currentRole", () => {
   test("returns the role in the user's current company", async () => {
-    const role = await currentRoleOf(userRow(7, "c1"), [
+    const role = await currentRoleOf(userRowOf("u1", { revision: 7, lastUsedCompanyId: "c1" }), [
       { userId: "u1", companyId: "c2", role: "OWNER" },
       { userId: "u1", companyId: "c1", role: "ADMIN" },
     ]);
@@ -85,14 +68,14 @@ describe("verifySession currentRole", () => {
   });
 
   test("leaves currentRole empty when the user has no current company", async () => {
-    const role = await currentRoleOf(userRow(7), [
+    const role = await currentRoleOf(userRowOf("u1", { revision: 7 }), [
       { userId: "u1", companyId: "c1", role: "ADMIN" },
     ]);
     expect(role).toBeUndefined();
   });
 
   test("leaves currentRole empty when the membership is gone after the user row was read", async () => {
-    const role = await currentRoleOf(userRow(7, "c1"), []);
+    const role = await currentRoleOf(userRowOf("u1", { revision: 7, lastUsedCompanyId: "c1" }), []);
     expect(role).toBeUndefined();
   });
 });
@@ -100,8 +83,8 @@ describe("verifySession currentRole", () => {
 describe("verifySession currentRole の前提と失敗", () => {
   const userInCompany = () =>
     Layer.mergeAll(
-      authLayer(() => sessionOf({ id: "u1", revision: 7 })),
-      userRepoLayer([userRow(7, "c1")]),
+      authLayer(() => sessionOf("u1", { revision: 7 })),
+      userRepoLayer([userRowOf("u1", { revision: 7, lastUsedCompanyId: "c1" })]),
     );
 
   test("Session.company_id は空のまま返す (SDK は companyId を session.companyId 優先で決めるので、埋めると currentRole と別の事業所を指す)", async () => {
@@ -125,15 +108,15 @@ describe("verifySession currentRole の前提と失敗", () => {
     const failing = membershipRepoFailing(new Error("must not be read"));
     const deleted = await run(
       Layer.mergeAll(
-        authLayer(() => sessionOf({ id: "u1", revision: 0 })),
+        authLayer(() => sessionOf("u1")),
         userRepoLayer([]),
       ),
       failing,
     );
     const outdated = await run(
       Layer.mergeAll(
-        authLayer(() => sessionOf({ id: "u1", revision: 3 })),
-        userRepoLayer([userRow(5, "c1")]),
+        authLayer(() => sessionOf("u1", { revision: 3 })),
+        userRepoLayer([userRowOf("u1", { revision: 5, lastUsedCompanyId: "c1" })]),
       ),
       failing,
     );
@@ -161,7 +144,7 @@ describe("verifySession outcome", () => {
   test("returns USER_DELETED when DB user is gone", async () => {
     const res = await run(
       Layer.mergeAll(
-        authLayer(() => sessionOf({ id: "u1", revision: 0 })),
+        authLayer(() => sessionOf("u1")),
         userRepoLayer([]),
       ),
     );
@@ -174,8 +157,8 @@ describe("verifySession outcome", () => {
     mockSignOut.mockResolvedValue(undefined);
     const res = await run(
       Layer.mergeAll(
-        authLayer(() => sessionOf({ id: "u1", revision: 3 })),
-        userRepoLayer([userRow(5)]),
+        authLayer(() => sessionOf("u1", { revision: 3 })),
+        userRepoLayer([userRowOf("u1", { revision: 5 })]),
       ),
     );
     expect(res.outcome.case).toBe("error");
@@ -187,8 +170,8 @@ describe("verifySession outcome", () => {
   test("returns ok with user/session when revision matches", async () => {
     const res = await run(
       Layer.mergeAll(
-        authLayer(() => sessionOf({ id: "u1", revision: 7 })),
-        userRepoLayer([userRow(7)]),
+        authLayer(() => sessionOf("u1", { revision: 7 })),
+        userRepoLayer([userRowOf("u1", { revision: 7 })]),
       ),
     );
     expect(res.outcome.case).toBe("ok");
@@ -204,8 +187,8 @@ describe("verifySession outcome", () => {
     const before = captured.length;
     const res = await run(
       Layer.mergeAll(
-        authLayer(() => sessionOf({ id: "u1", revision: 3 })),
-        userRepoLayer([userRow(5)]),
+        authLayer(() => sessionOf("u1", { revision: 3 })),
+        userRepoLayer([userRowOf("u1", { revision: 5 })]),
       ),
     );
     expect(res.outcome.case).toBe("error");
