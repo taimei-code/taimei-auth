@@ -293,6 +293,26 @@ const TYPE_ASSERTION_NODES = ["TSAsExpression", "TSTypeAssertion"] as const;
 const onTypeAssertion = (check: (node: AstNode) => void): Visitors =>
   Object.fromEntries(TYPE_ASSERTION_NODES.map((nodeType) => [nodeType, check]));
 
+const isConstAssertion = (node: AstNode) =>
+  node.typeAnnotation?.type === "TSTypeReference" && node.typeAnnotation.typeName?.name === "const";
+
+const isWidenedForAnotherCast = (node: AstNode | undefined): boolean =>
+  node?.type === "TSNonNullExpression" || node?.type === "TSSatisfiesExpression"
+    ? isWidenedForAnotherCast(node.expression)
+    : node !== undefined &&
+      TYPE_ASSERTION_NODES.some((nodeType) => nodeType === node.type) &&
+      !isConstAssertion(node);
+
+const stackedAssertion: Matcher = {
+  kind: "custom",
+  visitors: (report, _path, context) =>
+    onTypeAssertion((node) => {
+      if (node.typeAnnotation !== undefined && isWidenedForAnotherCast(node.expression)) {
+        report(node, context.sourceCode.getText(node.typeAnnotation));
+      }
+    }),
+};
+
 const importOrTypeImport = (source: RegExp): Matcher => ({
   kind: "valueImport",
   source,
@@ -2112,6 +2132,35 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "typeAssertion", typeName: /^DisplayText/ }],
     message:
       "メールの表示名は DisplayText を通す。DisplayText への cast は sanitize.ts の toDisplayText だけ",
+  },
+  {
+    name: "no-session-or-user-row-cast",
+    within: ["src/**", "testing/**"],
+    includesTestFiles: true,
+    matchers: [{ kind: "typeAssertion", typeName: /^(Session|UserRow)$/ }],
+    message:
+      "Session・UserRow への cast は、本物の値に無い形を型検査に通す。試験の値は src/membership/__tests__/test-layers.ts の sessionOf・userRowOf で作る",
+  },
+  {
+    name: "no-double-cast",
+    within: ["src/**", "testing/**"],
+    includesTestFiles: true,
+    allowedMatches: {
+      "src/feature-flag-contract.ts": ["HttpApiEndpoint.Top"],
+      "src/auth-plugins/__tests__/session-issuing-paths.test.ts": [
+        "RegisteredPlugin[]",
+        "Record<string, { path?: string }>",
+      ],
+      "src/__tests__/api-auth-mount.test.ts": [
+        "Record<string, { options?: { method?: string | string[] } }>",
+      ],
+      "src/__tests__/ttl-store.test.ts": ["KvStoreNamespace"],
+      "src/__tests__/passkey-spa-registration.test.ts": ["typeof globalThis.fetch"],
+      "src/handlers/__tests__/run-route.test.ts": ["NotFound"],
+    },
+    matchers: [stackedAssertion],
+    message:
+      "cast を重ねる書き方 (unknown・object などへ広げてから狭める) は、型検査が無関係と止めた変換を通す。値は型どおりに作り、外部の値は schema で parse する",
   },
   {
     name: "health-ping-only-in-probe",
