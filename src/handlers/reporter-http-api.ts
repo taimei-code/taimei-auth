@@ -20,7 +20,7 @@ const httpApiErrorReporter = (handler: string): ErrorReporter.ErrorReporter => (
     if (reportable.length === 0) return;
     const request = Context.getOrUndefined(fiber.context, HttpServerRequest.HttpServerRequest);
     const method = request?.method;
-    const path = request && new URL(request.url, "http://localhost").pathname;
+    const path = request && URL.parse(request.url, "http://localhost")?.pathname;
     settleCause(Cause.fromReasons(reportable), parseClientFacingError, {
       label: `[${handler}] ${method} ${path}`,
       tags: { handler },

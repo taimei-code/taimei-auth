@@ -66,7 +66,11 @@ const toInternal = (e: unknown) =>
 
 const send = ({ error, level }: ReturnType<typeof toInternal>, { label, ...context }: Report) => {
   console.error(label, error);
-  Sentry.captureException(error, { ...context, level });
+  try {
+    Sentry.captureException(error, { ...context, level });
+  } catch (reportError) {
+    console.error(`${label} failed to report to Sentry`, reportError);
+  }
 };
 
 export function settleCause<W>(
@@ -93,9 +97,5 @@ export function settleCause<W>(
 }
 
 export function captureThrown(error: unknown, component: string): void {
-  try {
-    send(toInternal(error), { label: `[${component}]`, tags: { component } });
-  } catch (reportError) {
-    console.error(`[${component}] failed to report to Sentry`, reportError);
-  }
+  send(toInternal(error), { label: `[${component}]`, tags: { component } });
 }

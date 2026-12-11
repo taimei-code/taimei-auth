@@ -36,4 +36,14 @@ describe("httpApiErrorReporterLayer", () => {
     await reportUnder("consumerApi", defect);
     expect(captured.map(([e, ctx]) => [e, ctx?.tags])).toEqual([[defect, { handler: "spaApi" }]]);
   });
+
+  test("1 つの cause に同じ失敗が failure と defect で入っていても、Sentry には 1 回だけ送る", async () => {
+    const error = new Error("twice");
+    await Effect.runPromise(
+      ErrorReporter.report(Cause.combine(Cause.fail(error), Cause.die(error))).pipe(
+        Effect.provide(httpApiErrorReporterLayer("spaApi")),
+      ),
+    );
+    expect(captured.map(([e]) => e)).toEqual([error]);
+  });
 });

@@ -149,7 +149,7 @@ describe("失敗の class の応答への直列化", () => {
 });
 
 describe("settleCause", () => {
-  const { exceptions: captured } = recordSentry();
+  const { exceptions: captured, failNextCapture } = recordSentry();
   const report = { label: "[t]", tags: { handler: "t" } };
   let spy: ReturnType<typeof spyOn>;
   beforeEach(() => {
@@ -188,6 +188,24 @@ describe("settleCause", () => {
     );
     expect(settled.failure?.tag).toBe("Forbidden");
     expect(settled.reported).toEqual([]);
+  });
+
+  test("Sentry への送信が例外を投げても外に漏らさず、client-facing の失敗を返し、残りの失敗は送り、送れなかったことを console に残す", () => {
+    const reportDown = new Error("sentry down");
+    failNextCapture(reportDown);
+    const [lost, sent] = [new Error("lost"), new Error("sent")];
+    const settled = settleCause(
+      Cause.combine(Cause.die(lost), Cause.combine(Cause.die(sent), Cause.fail(new Forbidden()))),
+      parseClientFacingError,
+      report,
+    );
+    expect(settled.failure?.tag).toBe("Forbidden");
+    expect(captured.map(([e]) => e)).toEqual([sent]);
+    expect(spy.mock.calls).toEqual([
+      ["[t]", lost],
+      ["[t] failed to report to Sentry", reportDown],
+      ["[t]", sent],
+    ]);
   });
 
   test("interrupt だけの Cause は Cause.pretty の Error を 1 件送る", () => {
