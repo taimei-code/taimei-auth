@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { Cause, Effect, ErrorReporter } from "effect";
+import { Cause, Effect, ErrorReporter, Schema } from "effect";
+import { failure } from "../../failure";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { httpApiErrorReporterLayer } from "../reporter-http-api";
+
+class Counted extends failure<Counted>()("Counted", { count: Schema.Finite }, 400) {}
 
 const { exceptions: captured } = recordSentry();
 let consoleError: ReturnType<typeof spyOn>;
@@ -45,5 +48,15 @@ describe("httpApiErrorReporterLayer", () => {
       ),
     );
     expect(captured.map(([e]) => e)).toEqual([error]);
+  });
+
+  test("宣言した失敗は、応答の body に encode できない値でも、報告の中で encode せずに Sentry に送らない", async () => {
+    const unencodable = Object.assign(new Counted({ count: 1 }), { count: "not a number" });
+    await Effect.runPromise(
+      ErrorReporter.report(Cause.fail(unencodable)).pipe(
+        Effect.provide(httpApiErrorReporterLayer("spaApi")),
+      ),
+    );
+    expect(captured).toEqual([]);
   });
 });

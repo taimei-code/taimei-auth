@@ -28,12 +28,13 @@ export type ClientFacing = {
   readonly failure: object;
   readonly tag: string;
   readonly status: WireStatus;
-  readonly body: unknown;
+  readonly codec: Schema.Codec<unknown>;
 };
 
 export const JSON_HEADERS = { "content-type": "application/json" } as const;
 
-export function clientFacingErrorResponse({ status, body }: ClientFacing): Response {
+export function clientFacingErrorResponse({ failure, status, codec }: ClientFacing): Response {
+  const body = Schema.encodeUnknownSync(codec)(failure);
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 }
 
@@ -49,12 +50,7 @@ export const parseClientFacingError = (e: unknown): ClientFacing | undefined => 
   if (!Schema.isSchema(schema)) return undefined;
   const status = schema.ast.annotations?.httpApiStatus;
   if (!isWireStatus(status)) return undefined;
-  return {
-    failure: e,
-    tag: e._tag,
-    status,
-    body: Schema.encodeUnknownSync(schema as Schema.Codec<unknown>)(e),
-  };
+  return { failure: e, tag: e._tag, status, codec: schema as Schema.Codec<unknown> };
 };
 
 type Report = Pick<CaptureContext, "tags" | "extra"> & { label: string };
