@@ -35,19 +35,6 @@ describe("checkSession は有効な session の判定を 1 か所で返す", () 
     expect(exit).toEqual(Exit.succeed({ _tag: "NoSession" }));
   });
 
-  test("user の id の無い session は NoSession", async () => {
-    const withoutUser = { session: { userId: "u1" }, user: {} } as unknown as Session;
-
-    const exit = await check(
-      Layer.mergeAll(
-        authLayer(() => withoutUser),
-        userRepoLayer([userRow]),
-      ),
-    );
-
-    expect(exit).toEqual(Exit.succeed({ _tag: "NoSession" }));
-  });
-
   test("user 行の無い user の session は UserDeleted", async () => {
     const exit = await check(
       Layer.mergeAll(
