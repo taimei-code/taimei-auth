@@ -28,6 +28,7 @@ type AstNode = {
   readonly typeAnnotation?: AstNode;
   readonly expression?: AstNode;
   readonly typeName?: AstNode;
+  readonly qualifier?: AstNode | null;
   readonly discriminant?: AstNode;
   readonly declaration?: AstNode | null;
   readonly id?: AstNode;
@@ -62,7 +63,7 @@ type Matcher =
   | { readonly kind: "member"; readonly paths: readonly string[]; readonly callOnly?: true }
   | { readonly kind: "valueImport"; readonly source: RegExp; readonly includesTypeImports?: true }
   | { readonly kind: "importTarget"; readonly target: RegExp; readonly includesTypeImports?: true }
-  | { readonly kind: "typeAssertion"; readonly typePrefix: string }
+  | { readonly kind: "typeAssertion"; readonly typeName: RegExp }
   | { readonly kind: "literal"; readonly pattern: RegExp }
   | {
       readonly kind: "custom";
@@ -287,6 +288,11 @@ const namedImport = (source: string, names: readonly string[]): Matcher => ({
   },
 });
 
+const TYPE_ASSERTION_NODES = ["TSAsExpression", "TSTypeAssertion"] as const;
+
+const onTypeAssertion = (check: (node: AstNode) => void): Visitors =>
+  Object.fromEntries(TYPE_ASSERTION_NODES.map((nodeType) => [nodeType, check]));
+
 const importOrTypeImport = (source: RegExp): Matcher => ({
   kind: "valueImport",
   source,
@@ -363,13 +369,11 @@ const visitorsOf = (
       return { Literal: check, TemplateLiteral: check };
     }
     case "typeAssertion":
-      return {
-        TSAsExpression: (node) => {
-          if (typeReferenceNameOf(node).startsWith(matcher.typePrefix)) {
-            report(node);
-          }
-        },
-      };
+      return onTypeAssertion((node) => {
+        if (typeReferenceNamesIn(node.typeAnnotation).some((name) => matcher.typeName.test(name))) {
+          report(node);
+        }
+      });
     case "custom":
       return matcher.visitors(report, path, context);
   }
@@ -408,8 +412,29 @@ const isArrowIgnoringArgument = (node: AstNode | undefined) =>
   ((node.params ?? []).length === 0 ||
     ((node.params ?? []).length === 1 && (node.params?.[0]?.name ?? "").startsWith("_")));
 
-const typeReferenceNameOf = (node: AstNode) =>
-  node.typeAnnotation?.type === "TSTypeReference" ? (node.typeAnnotation.typeName?.name ?? "") : "";
+const isAstNode = (value: unknown): value is AstNode =>
+  typeof value === "object" && value !== null && "type" in value && typeof value.type === "string";
+
+const childNodesOf = (node: AstNode): AstNode[] =>
+  Object.entries(node)
+    .filter(([key]) => key !== "parent")
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .filter(isAstNode);
+
+const lastNameOf = (node: AstNode | undefined): string | undefined =>
+  node?.type === "TSQualifiedName" ? lastNameOf(node.right) : node?.name;
+
+const typeReferenceNamesIn = (node: AstNode | undefined): string[] =>
+  node === undefined
+    ? []
+    : [
+        ...(node.type === "TSTypeReference" || node.type === "TSImportType"
+          ? [lastNameOf(node.typeName ?? node.qualifier ?? undefined)].filter(
+              (name) => name !== undefined,
+            )
+          : []),
+        ...childNodesOf(node).flatMap(typeReferenceNamesIn),
+      ];
 
 const LINE_DIRECTIVES = [
   /^\/\s*<reference/,
@@ -2025,7 +2050,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["src/membership/guard/**"],
     matchers: [
       { kind: "identifier", names: ["verified"], callOnly: true },
-      { kind: "typeAssertion", typePrefix: "Verified" },
+      { kind: "typeAssertion", typeName: /^Verified/ },
     ],
     message: "guard を通った印 (Verified) を付けられるのは guard (src/membership/guard/) だけ",
   },
@@ -2084,7 +2109,7 @@ const ROWS: readonly Row[] = [
     name: "display-text-cast-only-in-sanitize",
     within: ["src/**"],
     allowedIn: ["src/email/sanitize.ts"],
-    matchers: [{ kind: "typeAssertion", typePrefix: "DisplayText" }],
+    matchers: [{ kind: "typeAssertion", typeName: /^DisplayText/ }],
     message:
       "メールの表示名は DisplayText を通す。DisplayText への cast は sanitize.ts の toDisplayText だけ",
   },

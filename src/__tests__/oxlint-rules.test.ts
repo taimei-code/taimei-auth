@@ -2344,6 +2344,24 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(verified-only-in-guard)"],
   },
   {
+    name: "Verified への cast は guard の中だけ: Verified<object> | undefined の union も src/company に書くと lint が止める",
+    path: "src/company/VerifiedUnionCastProbe.ts",
+    source: "export const v = {} as Verified<object> | undefined;",
+    expectedRules: ["taimei(verified-only-in-guard)"],
+  },
+  {
+    name: "Verified への cast は guard の中だけ: 角括弧の <Verified> も src/company に書くと lint が止める",
+    path: "src/company/VerifiedAngleCastProbe.ts",
+    source: "export const v = <Verified<object>>{};",
+    expectedRules: ["taimei(verified-only-in-guard)"],
+  },
+  {
+    name: "Verified への cast は guard の中だけ: Verified で始まる別の型 (VerifiedMember) への cast も lint が止める",
+    path: "src/company/VerifiedMemberCastProbe.ts",
+    source: "export const v = {} as VerifiedMember;",
+    expectedRules: ["taimei(verified-only-in-guard)"],
+  },
+  {
     name: "Verified への cast は guard の中だけ: src/membership/guard では lint が止めない",
     path: "src/membership/guard/Probe098.ts",
     source: "export const v = {} as Verified<object>;",
@@ -2458,6 +2476,12 @@ const CASES: readonly Case[] = [
     name: "DisplayText への cast は sanitize.ts の toDisplayText だけ: src/email に書くと lint が止める",
     path: "src/email/Probe107.ts",
     source: 'export const t = "raw" as DisplayText;',
+    expectedRules: ["taimei(display-text-cast-only-in-sanitize)"],
+  },
+  {
+    name: "DisplayText への cast は sanitize.ts の toDisplayText だけ: 角括弧の <DisplayText> も src/email に書くと lint が止める",
+    path: "src/email/DisplayTextAngleCastProbe.ts",
+    source: 'export const t = <DisplayText>"raw";',
     expectedRules: ["taimei(display-text-cast-only-in-sanitize)"],
   },
   {
