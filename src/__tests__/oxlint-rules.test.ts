@@ -1796,6 +1796,31 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "settleCause / captureThrown は adapter と better-auth の結線だけ: SPA の API の file に書くと lint が止める",
+    path: "src/handlers/spa-http-api.ts",
+    source: "export const r = settleCause(1);",
+    expectedRules: ["taimei(settle-cause-only-in-adapters)"],
+  },
+  {
+    name: "HttpApi の reporter を ErrorReporter.make で作ると lint が止める",
+    path: "src/handlers/Probe687.ts",
+    source: "export const r = ErrorReporter.make(() => {});",
+    expectedRules: ["taimei(error-reporter-only-in-reporter-http-api)"],
+  },
+  {
+    name: "handler が ErrorReporter.layer で reporter を登録すると lint が止める",
+    path: "src/handlers/spa-http-api.ts",
+    source: "export const l = ErrorReporter.layer([]);",
+    expectedRules: ["taimei(error-reporter-only-in-reporter-http-api)"],
+  },
+  {
+    name: "reporter-http-api.ts は ErrorReporter で reporter を組んで登録できる",
+    path: "src/handlers/reporter-http-api.ts",
+    source:
+      "export const l = ErrorReporter.layer([{ [ErrorReporter.TypeId]: ErrorReporter.TypeId }]);",
+    expectedRules: [],
+  },
+  {
     name: "authApiLayer は run-route.ts だけ (識別子): src/handlers に書くと lint が止める",
     path: "src/handlers/Probe051.ts",
     source: "export const layer = authApiLayer;",

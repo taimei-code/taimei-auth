@@ -8,13 +8,16 @@ export function recordSentry(): {
   messages: SentryMessage[];
   auditFailureEvents(): unknown[];
   warnings(): Array<[unknown, CaptureContext | undefined]>;
+  failNextCapture(error: unknown): void;
   reset(): void;
 } {
   const exceptions: Array<[unknown, CaptureContext | undefined]> = [];
   const messages: SentryMessage[] = [];
+  const failures: unknown[] = [];
   beforeAll(() => {
     setSentryBackend({
       captureException: (error, context) => {
+        if (failures.length > 0) throw failures.shift();
         exceptions.push([error, context]);
       },
       captureMessage: (message, context) => {
@@ -31,9 +34,13 @@ export function recordSentry(): {
         .filter(([, context]) => context?.tags?.component === "audit-log")
         .map(([, context]) => context?.tags?.event),
     warnings: () => exceptions.filter(([, context]) => context?.level === "warning"),
+    failNextCapture: (error) => {
+      failures.push(error);
+    },
     reset: () => {
       exceptions.length = 0;
       messages.length = 0;
+      failures.length = 0;
     },
   };
 }
