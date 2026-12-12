@@ -34,6 +34,7 @@ export const featureGatesOf = <R extends FlagRegistry>(registry: R) => {
   function gate(flag: FlagsFor<R, "companies">): Gated<CompanyFeatureGate>;
   function gate(flag: FlagOf<R>) {
     return (endpoint: HttpApiEndpoint.Constraint) => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- gate が受ける endpoint は HttpApiEndpoint.make が作った値で、Constraint の型には annotations・middleware が無い
       const top = endpoint as unknown as HttpApiEndpoint.Top;
       const gatedAlready = Context.getOrUndefined(top.annotations, GatedBy);
       if (gatedAlready !== undefined) {

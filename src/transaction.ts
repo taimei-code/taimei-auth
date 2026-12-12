@@ -19,13 +19,15 @@ const runThroughCallback = <A, E, R>(
     const context = yield* Effect.context<R>();
     const inside = async (program: Effect.Effect<A, E, R>): Promise<Exit.Exit<A, E>> => {
       const exit = await Effect.runPromiseExitWith(context)(program);
-      if (Exit.isFailure(exit)) throw new RollbackSignal(exit as Exit.Exit<never, E>);
+      if (Exit.isFailure(exit)) throw new RollbackSignal(Exit.failCause(exit.cause));
       return exit;
     };
     const exit = yield* tryDb(() => open(inside)).pipe(
       Effect.catchIf(
         (failure) => failure.cause instanceof RollbackSignal,
-        (failure) => Effect.succeed((failure.cause as RollbackSignal<E>).exit as Exit.Exit<A, E>),
+        (failure) =>
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- RollbackSignal を投げるのは inside だけで、運ぶのはこの program の E の失敗
+          Effect.succeed((failure.cause as RollbackSignal<E>).exit),
       ),
     );
     return yield* exit;

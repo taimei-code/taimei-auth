@@ -8,8 +8,8 @@ export function initCloudflareSentry(dsn?: string): void {
   }
   setSentryBackend({
     captureException: (error, context?: CaptureContext) =>
-      SentryCloudflare.captureException(error, context as never),
+      SentryCloudflare.captureException(error, context),
     captureMessage: (message, context?: CaptureContext) =>
-      SentryCloudflare.captureMessage(message, context as never),
+      SentryCloudflare.captureMessage(message, context),
   });
 }

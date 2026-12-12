@@ -15,8 +15,8 @@ export function initBunSentry(): void {
   });
   setSentryBackend({
     captureException: (error, context?: CaptureContext) =>
-      SentryBun.captureException(error, context as never),
+      SentryBun.captureException(error, context),
     captureMessage: (message, context?: CaptureContext) =>
-      SentryBun.captureMessage(message, context as never),
+      SentryBun.captureMessage(message, context),
   });
 }

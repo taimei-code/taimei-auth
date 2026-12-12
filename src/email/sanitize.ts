@@ -16,6 +16,7 @@ const isInvisibleOrDirectional = (cp: number): boolean =>
   );
 
 export const toDisplayText = (s: string): DisplayText =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- DisplayText の印は見えない文字を除く toDisplayText だけが付ける
   Array.from(s)
     .filter((ch) => !isInvisibleOrDirectional(ch.codePointAt(0) ?? 0))
     .join("")
