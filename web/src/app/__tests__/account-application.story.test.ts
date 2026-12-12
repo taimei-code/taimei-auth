@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 import {
   expect as expectScene,
   given as givenScene,
@@ -1102,6 +1102,11 @@ describe("事業所の設定の送信中の切り替え", () => {
     CurrentCompany.Message.SelectedCompany({ companyId: COMPANY_B.companyId }),
   );
 
+  const RefreshCompanyStateArgs = Schema.Struct({
+    refreshNumber: Schema.Int,
+    texts: Schema.Struct({ maybeDoneText: Schema.Option(Schema.String) }),
+  });
+
   const savedAndRefreshed = (): Model => {
     const submitting = saving();
     const saved = update(
@@ -1110,21 +1115,18 @@ describe("事業所の設定の送信中の切り替え", () => {
         CompanySettings.Message.SucceededUpdateCompany({ visit: submitting.pageVisit }),
       ),
     );
-    const refresh = (saved.commands ?? []).find(
-      (command) => command.name === CurrentCompany.RefreshCompanyState.name,
-    ) as unknown as {
-      readonly args: {
-        readonly refreshNumber: number;
-        readonly texts: { readonly maybeDoneText: Option.Option<string> };
-      };
-    };
+    const refresh = Schema.decodeUnknownSync(RefreshCompanyStateArgs)(
+      (saved.commands ?? []).find(
+        (command) => command.name === CurrentCompany.RefreshCompanyState.name,
+      )?.args,
+    );
     return update(
       saved.model,
       currentCompanyMessage(
         CurrentCompany.Message.SucceededRefreshCompanyState({
-          refreshNumber: refresh.args.refreshNumber,
+          refreshNumber: refresh.refreshNumber,
           state: stateWithCurrent(COMPANY_A.companyId),
-          maybeDoneText: refresh.args.texts.maybeDoneText,
+          maybeDoneText: refresh.texts.maybeDoneText,
         }),
       ),
     ).model;
@@ -1249,6 +1251,11 @@ describe("メンバーの画面の送信中の切り替え", () => {
 
   const ROLE_CHANGED_TEXT = "メンバー太郎 の役割を管理者に変更しました。";
 
+  const LoadMembersArgs = Schema.Struct({
+    visit: Schema.Int,
+    reload: Members.Message.SucceededLoadMembers.fields.reload,
+  });
+
   const roleChangeSucceeded = (model: Model): Model => {
     const changed = update(
       model,
@@ -1259,21 +1266,16 @@ describe("メンバーの画面の送信中の切り替え", () => {
         }),
       ),
     );
-    const reload = (changed.commands ?? []).find(
-      (command) => command.name === Members.LoadMembers.name,
-    ) as unknown as {
-      readonly args: {
-        readonly visit: number;
-        readonly reload: Parameters<typeof Members.Message.SucceededLoadMembers>[0]["reload"];
-      };
-    };
+    const reload = Schema.decodeUnknownSync(LoadMembersArgs)(
+      (changed.commands ?? []).find((command) => command.name === Members.LoadMembers.name)?.args,
+    );
     return update(
       changed.model,
       membersMessage(
         Members.Message.SucceededLoadMembers({
-          visit: reload.args.visit,
+          visit: reload.visit,
           members: [{ ...MEMBER, role: "ADMIN" }],
-          reload: reload.args.reload,
+          reload: reload.reload,
         }),
       ),
     ).model;

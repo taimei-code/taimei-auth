@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { auth } from "../auth";
 import { AuthApi } from "../auth-service";
 import { sentLinkIn } from "../../testing/local-delivery-log";
+import { decodeStoredSession, withSessionTimestamps } from "../../testing/session-age";
 import { TtlStore } from "../ttl-store-service";
 import type { Actor } from "../account/actor-contract";
 import { observing } from "./live-runner";
@@ -181,13 +182,15 @@ export const ageStoredSession = (
   token: string,
   age: { readonly sinceCreatedMs: number; readonly sinceUpdatedMs?: number },
 ) =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
     const key = betterAuthKeyOf(token);
-    const stored = JSON.parse(testKvStore.get(key) ?? "null");
+    const stored = yield* decodeStoredSession(testKvStore.get(key));
     const now = Date.now();
-    stored.session.createdAt = new Date(now - age.sinceCreatedMs).toISOString();
-    stored.session.updatedAt = new Date(now - (age.sinceUpdatedMs ?? 0)).toISOString();
-    testKvStore.set(key, JSON.stringify(stored), 60 * 60);
+    const aged = withSessionTimestamps(stored, {
+      createdAt: new Date(now - age.sinceCreatedMs).toISOString(),
+      updatedAt: new Date(now - (age.sinceUpdatedMs ?? 0)).toISOString(),
+    });
+    testKvStore.set(key, JSON.stringify(aged), 60 * 60);
   });
 
 const MINUTE_MS = 60 * 1000;

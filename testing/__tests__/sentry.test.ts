@@ -117,7 +117,7 @@ describe("initBunSentry", () => {
     try {
       initBunSentry();
 
-      expect(warn.mock.calls.map(([message]) => message)).toContain(
+      expect(warn.mock.calls.map(([message]: unknown[]) => message)).toContain(
         "[sentry] SENTRY_DSN is not set, using console fallback",
       );
     } finally {

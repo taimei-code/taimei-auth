@@ -64,13 +64,10 @@ const countSettledCreations = () => {
 };
 
 const settledCreations = (page: Page): Promise<number> =>
-  page.evaluate(
-    () =>
-      (window as unknown as { __settledCreations: { settled: number } }).__settledCreations.settled,
-  );
+  page.evaluate(() => window.__settledCreations.settled);
 
 const screenFeedback = (page: Page): Promise<string[]> =>
-  page.evaluate(() => [...(window as unknown as { __screenFeedback: string[] }).__screenFeedback]);
+  page.evaluate(() => [...window.__screenFeedback]);
 
 const newJapanesePage = async (browser: Browser) => {
   const context = await browser.newContext({
@@ -84,7 +81,10 @@ const newJapanesePage = async (browser: Browser) => {
 const shortenBrowserCeremony = (page: Page) =>
   routeEndpoint(page, "passkey.registrationOptions", async (route) => {
     const response = await route.fetch();
-    const options = (await response.json()) as object;
+    const options: unknown = await response.json();
+    if (typeof options !== "object" || options === null) {
+      throw new Error("passkey.registrationOptions の応答が object でない");
+    }
     await route.fulfill({
       response,
       json: { ...options, timeout: BROWSER_CEREMONY_TIMEOUT_MS },

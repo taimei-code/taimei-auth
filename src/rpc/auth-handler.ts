@@ -19,6 +19,7 @@ import {
   VerifySessionResponseSchema,
 } from "../gen/auth/v1/auth_pb";
 import { currentCompanyMembersOf, currentCompanyOf } from "../membership/current-company";
+import type { SentryHandlerTag } from "../sentry";
 import { verifiedSessionOf } from "../session-check";
 import { toProtoCompanyMember, toProtoRole, toProtoSession, toProtoUser } from "./mappers";
 import { runRpc } from "./run-rpc";
@@ -31,7 +32,7 @@ const verifySessionError = (reason: Result) =>
     },
   });
 
-const verifySessionUser = (sessionToken: string, handler: string) =>
+const verifySessionUser = (sessionToken: string, handler: SentryHandlerTag) =>
   verifiedSessionOf(new Headers({ cookie: buildSessionCookieHeader(sessionToken) }), handler).pipe(
     Effect.map((check) =>
       check._tag === "Verified" ? check : { _tag: check._tag, reason: Result[check.reason] },

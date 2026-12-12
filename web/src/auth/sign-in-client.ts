@@ -13,7 +13,7 @@ type SignInClientOptions = BetterAuthClientOptions & {
 export const signInClient: AuthClient<SignInClientOptions> = createAuthClient<SignInClientOptions>({
   baseURL: typeof window !== "undefined" ? `${window.location.origin}/api/auth` : "",
   plugins: [magicLinkClient()],
-  // oxlint-disable-next-line taimei/no-fetch-in-web
+  // oxlint-disable-next-line taimei/no-fetch-in-web -- better-auth の client の通信を呼び出し時の fetch で行い、試験が失敗の応答に差し替えられるようにする
   fetchOptions: { customFetchImpl: (input, init) => fetch(input, init) },
 });
 

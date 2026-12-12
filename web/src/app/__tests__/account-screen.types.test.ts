@@ -36,12 +36,12 @@ export const rejected = (): void => {
   const pageRequired: Screen = { _tag: "Profile", route: profileRoute };
 
   // @ts-expect-error route は読み込み中の entry か画面が持ち、Model に別の field としては置かない
-  const separateRoute = (model: Model) => model.route;
+  type _SeparateRoute = Model["route"];
 
   // @ts-expect-error page は画面が持ち、Model に別の field としては置かない
-  const separatePage = (model: Model) => model.maybePage;
+  type _SeparatePage = Model["maybePage"];
 
-  void [checkingWithPage, mismatchedRoute, pageMissing, pageRequired, separateRoute, separatePage];
+  void [checkingWithPage, mismatchedRoute, pageMissing, pageRequired];
 };
 
 test("アカウント管理画面を開いた直後は、URL の route だけを持つ読み込み中である", () => {

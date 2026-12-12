@@ -1,7 +1,24 @@
 import { Context, Effect, Layer } from "effect";
+
+const TRANSPORT_HANDLER_TAGS = ["spaApi", "runRoute", "runMiddleware", "runRpc"] as const;
+
+const OPERATION_HANDLER_TAGS = [
+  "verifySession",
+  "listCurrentCompanyMembers",
+  "getSession",
+  "health",
+  "loginShortcut",
+  "authEntryRedirect",
+  "accountInvitation",
+] as const;
+
+export type SentryHandlerTag =
+  | (typeof TRANSPORT_HANDLER_TAGS)[number]
+  | (typeof OPERATION_HANDLER_TAGS)[number];
+
 export type CaptureContext = {
   level?: "fatal" | "error" | "warning" | "info" | "debug";
-  tags?: Record<string, string | undefined>;
+  tags?: { readonly handler?: SentryHandlerTag; readonly [key: string]: string | undefined };
   extra?: Record<string, unknown>;
 };
 

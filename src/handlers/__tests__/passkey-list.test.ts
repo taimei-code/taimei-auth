@@ -80,7 +80,7 @@ describe("パスキーの一覧の API の応答", () => {
     });
 
     const body = await res.json<{ passkeys: Array<Record<string, unknown>> }>();
-    expect(body.passkeys.map((item) => Object.values(item))).toEqual([
+    expect(body.passkeys.map((item) => Object.values(item))).toEqual<unknown>([
       expect.arrayContaining(["Google パスワードマネージャー"]),
     ]);
   });

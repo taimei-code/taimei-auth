@@ -72,7 +72,7 @@ describe("SPA の document と API の応答の security の header", () => {
     const directives = directivesOf(
       (await documentResponse()).headers.get("Content-Security-Policy"),
     );
-    expect(directives).toEqual(
+    expect(directives).toEqual<unknown>(
       expect.arrayContaining(["script-src 'self'", "object-src 'none'", "base-uri 'none'"]),
     );
   });

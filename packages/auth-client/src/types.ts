@@ -2,7 +2,6 @@ import type { Result } from "./gen/auth/v1/auth_pb";
 
 export type Role = "OWNER" | "ADMIN" | "MEMBER";
 
-// IdP の内部表現をここに増やさない。
 export type SessionData = {
   user: {
     id: string;

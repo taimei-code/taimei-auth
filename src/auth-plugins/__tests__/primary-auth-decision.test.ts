@@ -24,6 +24,8 @@ import { authApiWith } from "../../__tests__/test-layers";
 import {
   CHALLENGE_PAGE_PATH,
   CONSUMER_CALLBACK,
+  challengeLoginCookie,
+  challengeLoginCookieNamed,
   cleanupTrackedChallenges,
   pathnameOf,
   runPrimaryAuthHook,
@@ -184,13 +186,10 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
             authApiRecording(deleted),
           ),
         );
-        expect(exit).toEqual(
+        expect(exit).toEqual<unknown>(
           Exit.succeed({
             _tag: "Challenge" as const,
-            cookie: expect.objectContaining({
-              name: "__Host-mfa_login_challenge",
-              value: expect.stringMatching(/.+/),
-            }),
+            cookie: challengeLoginCookie,
           }),
         );
         expect(deleted).toEqual(["token-decision"]);
@@ -216,10 +215,10 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
             authApiRecording(deleted),
           ),
         );
-        expect(exit).toEqual(
+        expect(exit).toEqual<unknown>(
           Exit.succeed({
             _tag: "Challenge" as const,
-            cookie: expect.objectContaining({ name: "__Host-mfa_login_challenge" }),
+            cookie: challengeLoginCookieNamed,
           }),
         );
         expect(deleted).toEqual(["token-decision"]);
@@ -288,16 +287,42 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
   const runtimeDown = runtimeWith({
     runPromise: () => Promise.reject(new Error("runtime down")),
   });
-  const hookWithRuntimeDown = (user: { id: string }, session: { token: string }) => {
+  const runtimeThrowingAtCall = runtimeWith({
+    runPromise: () => {
+      throw new Error("runtime down");
+    },
+  });
+  const hookWithRuntimeDown = (
+    user: { id: string },
+    session: { token: string },
+    runtime = runtimeDown,
+  ) => {
     const errors: unknown[][] = [];
     return withSpy(
       () =>
         spyOn(console, "error").mockImplementation((...args: unknown[]) => {
           errors.push(args);
         }),
-      () => runPrimaryAuthHook({ session, user }, { runtime: runtimeDown }),
+      () => runPrimaryAuthHook({ session, user }, { runtime }),
     ).pipe(Effect.map((outcome) => ({ outcome, errors })));
   };
+
+  test("runtime の呼び出しがその場で投げても、kill switch が止めていなければ、302 で /auth/mfa へ移し session は残さない", () =>
+    run(
+      Effect.gen(function* () {
+        const { user, enabled } = yield* mfaEnabledUser("dec-down-sync");
+        const { outcome, errors } = yield* hookWithRuntimeDown(
+          user,
+          enabled.session,
+          runtimeThrowingAtCall,
+        );
+
+        expect(outcome.redirectStatus).toBe(302);
+        mapsToChallengePage(outcome.redirectedTo);
+        expect(outcome.newSessionUpdates).toEqual([null]);
+        expect(errors.map(([message]) => message)).toEqual(["[mfa-challenge] runtime unavailable"]);
+      }),
+    ));
 
   test("runtime が使えず kill switch が止めていなければ、302 で /auth/mfa へ移し、cookie 無しで session は残さず、Sentry には送らない", () =>
     run(
@@ -324,6 +349,21 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
 
           expect(outcome.redirectStatus).toBeUndefined();
           expect(outcome.newSessionUpdates).toEqual([]);
+        }),
+      ),
+    ));
+
+  test("kill switch が止めている時に runtime が使えなければ、判定と sign_in の記帳の失敗を両方 console に残す", () =>
+    run(
+      withKillSwitchOff(
+        Effect.gen(function* () {
+          const { user, enabled } = yield* mfaEnabledUser("dec-off-down-log");
+          const { errors } = yield* hookWithRuntimeDown(user, enabled.session);
+
+          expect(errors.map(([message]) => message)).toEqual([
+            "[mfa-challenge] runtime unavailable",
+            "[sign-in-observer] runtime unavailable",
+          ]);
         }),
       ),
     ));

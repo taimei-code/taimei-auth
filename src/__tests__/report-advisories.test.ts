@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { Schema } from "effect";
 import {
-  decodeJson,
+  readPackageJson,
   readWorkflow,
   REPO_ROOT,
   workflowFileNames,
@@ -101,7 +101,7 @@ describe("scripts/report-advisories.ts (ADR-0009 §H の毎日の report)", () =
       audit(["a", "GHSA-1111-1111-1111", "low"], ["b", "GHSA-1111-1111-1111", "low"]),
     );
 
-    expect(commentsIn(github.writes).map(({ body }) => body.body)).toEqual([
+    expect(commentsIn(github.writes).map(({ body }) => body.body)).toEqual<unknown>([
       expect.stringContaining(" b (low)"),
     ]);
   });
@@ -208,8 +208,6 @@ const Workflow = Schema.Struct({
 });
 type Workflow = typeof Workflow.Type;
 
-const PackageScripts = Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) });
-
 const AUDIT_PIPE = /bun audit --json\s*\|\s*(.+)$/m;
 
 const writesIssues = (workflow: Workflow) =>
@@ -297,10 +295,7 @@ describe("high 未満の advisory が、毎日走る workflow から issue に�
 
 describe("CI の依存の audit (ADR-0009 §B)", () => {
   test("check job の依存の audit は high 以上で落ち、--ignore は GHSA-vfj7-8cjw-p6xm と GHSA-fc5q-39xc-vjpf だけ", () => {
-    const { scripts } = decodeJson(
-      PackageScripts,
-      readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
-    );
+    const { scripts = {} } = readPackageJson();
     const resolve = (run: string) => {
       const viaScript = run.trim().match(/^bun run (\S+)$/);
       return viaScript?.[1] === undefined ? run : (scripts[viaScript[1]] ?? run);

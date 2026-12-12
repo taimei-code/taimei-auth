@@ -59,8 +59,10 @@
     "testing/feature-flags.ts",
     "testing/testing-contract.ts",
     "testing/local-delivery-log.ts",
+    "testing/session-age.ts",
     "testing/redirect-hosts.ts",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "drizzle.config.ts"
   ],
   "exclude": ["node_modules", "dist", "packages"]
 }

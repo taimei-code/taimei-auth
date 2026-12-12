@@ -2,19 +2,20 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Cause, Effect, ErrorReporter, Schema } from "effect";
 import { failure } from "../../failure";
 import { recordSentry } from "../../__tests__/sentry-recorder";
+import type { SentryHandlerTag } from "../../sentry";
 import { httpApiErrorReporterLayer } from "../reporter-http-api";
 
 class Counted extends failure<Counted>()("Counted", { count: Schema.Finite }, 400) {}
 
 const { exceptions: captured } = recordSentry();
-let consoleError: ReturnType<typeof spyOn>;
+let consoleError: ReturnType<typeof spyOn<Console, "error">>;
 beforeEach(() => {
   captured.length = 0;
   consoleError = spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => consoleError.mockRestore());
 
-const reportUnder = (handler: string, defect: unknown) =>
+const reportUnder = (handler: SentryHandlerTag, defect: unknown) =>
   Effect.runPromise(
     ErrorReporter.report(Cause.die(defect)).pipe(
       Effect.provide(httpApiErrorReporterLayer(handler)),
@@ -24,19 +25,17 @@ const reportUnder = (handler: string, defect: unknown) =>
 describe("httpApiErrorReporterLayer", () => {
   test("渡した handler の名前を、console の label と Sentry の tag に付ける", async () => {
     const defect = new Error("bug");
-    await reportUnder("consumerApi", defect);
+    await reportUnder("spaApi", defect);
     expect(consoleError.mock.calls.map(([label]: unknown[]) => label)).toEqual([
-      expect.stringMatching(/^\[consumerApi\] /),
+      expect.stringMatching(/^\[spaApi\] /),
     ]);
-    expect(captured.map(([e, ctx]) => [e, ctx?.tags])).toEqual([
-      [defect, { handler: "consumerApi" }],
-    ]);
+    expect(captured.map(([e, ctx]) => [e, ctx?.tags])).toEqual([[defect, { handler: "spaApi" }]]);
   });
 
   test("報告済みの失敗は、別の reporter から報告されても Sentry に 2 回送らない", async () => {
     const defect = new Error("once");
     await reportUnder("spaApi", defect);
-    await reportUnder("consumerApi", defect);
+    await reportUnder("runRoute", defect);
     expect(captured.map(([e, ctx]) => [e, ctx?.tags])).toEqual([[defect, { handler: "spaApi" }]]);
   });
 

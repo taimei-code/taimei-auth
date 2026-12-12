@@ -27,6 +27,7 @@
     "../../src/services.ts",
     "../../src/sign-in-params.ts",
     "../../src/spa-contract-schemas.ts",
+    "../../src/spa-contract-table.ts",
     "../../src/spa-contract.ts",
     "../../src/url-allowlist.ts",
     "../../db/active-company.ts",

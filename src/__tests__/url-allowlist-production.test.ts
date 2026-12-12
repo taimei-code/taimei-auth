@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { Schema } from "effect";
+import { decodeJson } from "./config-invariant-helpers";
 import { REPO_ROOT } from "./source-scan";
+
+const Results = Schema.Struct({
+  prodApp: Schema.Boolean,
+  prodAuth: Schema.Boolean,
+  localHostname: Schema.Boolean,
+  localhost: Schema.Boolean,
+  httpProdAuth: Schema.Boolean,
+  httpProdApp: Schema.Boolean,
+});
 
 const CHECK_SCRIPT = `
 import { validateRedirectUrl } from "./src/url-allowlist";
@@ -19,7 +30,7 @@ describe("本番の redirect 先の定数 (bun test は bunfig の preload で�
     const proc = Bun.spawnSync(["bun", "-e", CHECK_SCRIPT], { cwd: REPO_ROOT, env: process.env });
 
     expect(proc.exitCode).toBe(0);
-    const results = JSON.parse(proc.stdout.toString().trim().split("\n").at(-1) ?? "{}");
+    const results = decodeJson(Results, proc.stdout.toString().trim().split("\n").at(-1) ?? "{}");
     expect(results).toEqual({
       prodApp: true,
       prodAuth: true,

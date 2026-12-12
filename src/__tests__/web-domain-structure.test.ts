@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { effectTsgo, TYPECHECK_TIMEOUT_MS } from "./config-invariant-helpers";
+import { Schema } from "effect";
+import { decodeJson, effectTsgo, TYPECHECK_TIMEOUT_MS } from "./config-invariant-helpers";
 import { REPO_ROOT, repoFiles } from "./source-scan";
 import {
   analyzeWebStructure,
@@ -178,6 +179,10 @@ afterAll(() => {
   for (const directory of probeDirectories) rmSync(directory, { recursive: true, force: true });
 });
 
+const DomainProject = Schema.Struct({
+  references: Schema.Array(Schema.Struct({ path: Schema.String })),
+});
+
 const typecheckInDomainProject = (project: string, importedFile: string) => {
   const directory = mkdtempSync(join(tmpdir(), "web-domain-boundary-"));
   probeDirectories.push(directory);
@@ -189,9 +194,7 @@ const typecheckInDomainProject = (project: string, importedFile: string) => {
     `import * as imported from "${join(REPO_ROOT, importedFile)}";\nexport { imported };\n`,
   );
   const projectFile = join(REPO_ROOT, "web/domain-projects", `${project}.json`);
-  const { references }: { references: ReadonlyArray<{ path: string }> } = JSON.parse(
-    readFileSync(projectFile, "utf8"),
-  );
+  const { references } = decodeJson(DomainProject, readFileSync(projectFile, "utf8"));
   writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({

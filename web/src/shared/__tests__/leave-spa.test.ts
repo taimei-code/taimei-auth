@@ -21,17 +21,21 @@ afterEach(() => {
 
 const stubWindow = (path: { pathname: string; search?: string; hash?: string }) => {
   const replaced: string[] = [];
-  globalThis.window = {
-    location: {
-      origin: ORIGIN,
-      pathname: path.pathname,
-      search: path.search ?? "",
-      hash: path.hash ?? "",
-      replace: (url: string) => {
-        replaced.push(url);
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    writable: true,
+    value: {
+      location: {
+        origin: ORIGIN,
+        pathname: path.pathname,
+        search: path.search ?? "",
+        hash: path.hash ?? "",
+        replace: (url: string) => {
+          replaced.push(url);
+        },
       },
     },
-  } as unknown as typeof globalThis.window;
+  });
   return replaced;
 };
 

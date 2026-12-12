@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect as expectBun, test } from "bun:test";
-import { DateTime, Effect, Fiber, Option, Redacted } from "effect";
+import { DateTime, Effect, Fiber, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { click, Command, expect, given, Mount, role, scene, text } from "foldkit/scene";
 
@@ -12,6 +12,7 @@ import {
   FIRST_DIALOG_OPENING_RESOLVERS,
   pendingDialogTransitionResolvers,
 } from "../../shared/__tests__/dialog-resolvers";
+import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { Dialog } from "../../shared/ui/dialog-view";
 import { init, Message, type Model, update, view } from "../pages/Security";
 
@@ -325,13 +326,14 @@ const ENROLLMENT = {
 const enrollment = (message: MfaEnrollment.Message): Message =>
   Message.GotMfaEnrollmentMessage({ message });
 
+const RequestedIds = Schema.Struct({ visit: Schema.Int, requestNumber: Schema.Int });
+
 const requestedEnrollMfa = (commands: ReadonlyArray<{ name: string; args?: unknown }>) => {
   const found = commands.find((command) => command.name === MfaEnrollment.EnrollMfa.name);
   if (found === undefined) {
     throw new Error("EnrollMfa was not requested");
   }
-  const { visit, requestNumber } = found.args as { visit: number; requestNumber: number };
-  return { visit, requestNumber };
+  return Schema.decodeUnknownSync(RequestedIds)(found.args);
 };
 
 const DIALOG_TITLE = "多要素認証 (MFA) を有効にする";
@@ -366,13 +368,11 @@ describe("MFA の有効化の dialog を閉じる animation", () => {
   });
 });
 
-type Running = { model: Model; waits: Array<Fiber.Fiber<unknown, unknown>> };
+type Running = { model: Model; waits: Array<Fiber.Fiber<Message>> };
 
-type AnyCommand = {
-  name: string;
-  args?: unknown;
-  effect: Effect.Effect<unknown, unknown, unknown>;
-};
+type AnyCommand = NonNullable<ReturnType<typeof update>["commands"]>[number];
+
+const wire = replyingSpaHttpClient();
 
 const COPIED = "コピーしました";
 const NOT_COPIED = "コピーできませんでした";
@@ -383,16 +383,14 @@ const send = (
 ): Effect.Effect<{ running: Running; commands: ReadonlyArray<AnyCommand> }, unknown, never> =>
   Effect.gen(function* () {
     const result = update(running.model, message);
-    const commands = (result.commands ?? []) as ReadonlyArray<AnyCommand>;
+    const commands = result.commands ?? [];
     let next: Running = { model: result.model, waits: running.waits };
     for (const command of commands) {
       if (command.name === CopyResult.WaitBeforeHidingCopyResult.name) {
-        const fiber = yield* Effect.forkChild(
-          command.effect as Effect.Effect<unknown, unknown, never>,
-        );
+        const fiber = yield* Effect.forkChild(Effect.provide(command.effect, wire.layer));
         next = { ...next, waits: [...next.waits, fiber] };
       } else if (command.name === CopyResult.CopyText.name) {
-        const copied = (yield* command.effect as Effect.Effect<unknown, unknown, never>) as Message;
+        const copied = yield* Effect.provide(command.effect, wire.layer);
         next = (yield* send(next, copied)).running;
       }
     }
@@ -406,7 +404,7 @@ const deliverFinishedWaits = (running: Running): Effect.Effect<Running, unknown,
     for (const fiber of running.waits) {
       if (fiber.pollUnsafe() !== undefined) {
         next = { ...next, waits: next.waits.filter((each) => each !== fiber) };
-        const message = (yield* Fiber.join(fiber)) as Message;
+        const message = yield* Fiber.join(fiber);
         next = (yield* send(next, message)).running;
       }
     }
@@ -493,8 +491,7 @@ const requestedActivation = (commands: ReadonlyArray<AnyCommand>) => {
   if (found === undefined) {
     throw new Error("ActivateMfa was not requested");
   }
-  const { visit, requestNumber } = found.args as { visit: number; requestNumber: number };
-  return { visit, requestNumber };
+  return Schema.decodeUnknownSync(RequestedIds)(found.args);
 };
 
 const runWithTestClock = <A>(effect: Effect.Effect<A, unknown, never>): Promise<A> =>

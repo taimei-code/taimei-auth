@@ -3,13 +3,24 @@ import { FetchHttpClient } from "effect/http";
 
 import { SpaHttpClient } from "../spa-http-client";
 
+export const fetchStub = (
+  impl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+): typeof fetch => Object.assign(impl, { preconnect: globalThis.fetch.preconnect });
+
+const layerOver = (fetch: typeof globalThis.fetch) =>
+  SpaHttpClient.layer("http://localhost").pipe(
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+  );
+
+export const answeringSpaHttpClient = (answer: (url: URL) => Response) =>
+  layerOver(
+    fetchStub(async (input) => answer(new URL(input instanceof Request ? input.url : input))),
+  );
+
 export const replyingSpaHttpClient = () => {
   let reply: () => Promise<Response> = () => Promise.resolve(new Response(null, { status: 500 }));
-  const replyingFetch = (() => reply()) as unknown as typeof globalThis.fetch;
   return {
-    layer: SpaHttpClient.layer("http://localhost").pipe(
-      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, replyingFetch)),
-    ),
+    layer: layerOver(fetchStub(() => reply())),
     answerWith: (status: number, body?: unknown) => {
       reply = () =>
         Promise.resolve(

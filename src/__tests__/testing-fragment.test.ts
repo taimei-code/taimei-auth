@@ -514,8 +514,8 @@ describe("consumer は本番以外の package の上書きの file を 2 つ目�
 
     expect(target).toBeDefined();
     expect(externalNetworkNames.length).toBeGreaterThan(0);
-    expect(relayNetworkNames).toEqual(expect.arrayContaining(externalNetworkNames));
-    expect(targetNetworkNames).toEqual(expect.arrayContaining(externalNetworkNames));
+    expect(relayNetworkNames).toEqual<unknown>(expect.arrayContaining(externalNetworkNames));
+    expect(targetNetworkNames).toEqual<unknown>(expect.arrayContaining(externalNetworkNames));
     expect(String(target?.environment?.PORT)).toBe(port);
   });
 });
@@ -606,7 +606,7 @@ describe("publish の workflow が生成した断片を、本番以外の packag
     expect(run(["bun", "run", "prepublishOnly"], nonProductionDir).exitCode).toBe(0);
     const paths = packedPaths(nonProductionDir);
 
-    expect(paths).toEqual(
+    expect(paths).toEqual<unknown>(
       expect.arrayContaining([
         "compose.yml",
         "compose.development.yml",

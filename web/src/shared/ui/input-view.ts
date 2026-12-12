@@ -168,7 +168,7 @@ const textareaAttributes = <Message>(
 ): ReadonlyArray<TextareaAttribute<Message>> =>
   attributes.filter(
     (attribute): attribute is TextareaAttribute<Message> =>
-      // oxlint-disable-next-line taimei/no-tag-comparison-in-web
+      // oxlint-disable-next-line taimei/no-tag-comparison-in-web -- Foldkit の Attribute は _tag でしか見分けられず、textarea に InnerHTML を渡さないための絞り込み
       attribute._tag !== "InnerHTML",
   );
 

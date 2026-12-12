@@ -5,13 +5,23 @@ import { deleteSessionCookie } from "better-auth/cookies";
 import { mfaChallengeSwitchFromEnv } from "../mfa/kill-switch";
 import type { AppRuntime } from "../runtime";
 import {
-  type ChallengeDecision,
   decideWhenRuntimeUnavailable,
   enforceChallenge,
   MFA_CHALLENGE_PAGE,
 } from "./mfa-challenge";
 import { isPrimaryAuthRoute, parsePrimaryAuthRoute } from "./primary-auth-routes";
 import { observeSignInProgram } from "./sign-in-observer";
+
+const runOrFallBack = async <A>(
+  run: () => Promise<A>,
+  fallBack: (error: unknown) => A,
+): Promise<A> => {
+  try {
+    return await run();
+  } catch (error) {
+    return fallBack(error);
+  }
+};
 
 const afterPrimaryAuth = (runtime: AppRuntime) =>
   createAuthMiddleware(async (ctx) => {
@@ -20,24 +30,31 @@ const afterPrimaryAuth = (runtime: AppRuntime) =>
     const route = parsePrimaryAuthRoute(ctx.path, ctx.params);
     const killSwitch = mfaChallengeSwitchFromEnv();
 
-    let decision: ChallengeDecision;
-    try {
-      decision = await runtime.runPromise(
-        enforceChallenge({
-          userId: issued.user.id,
-          sessionToken: issued.session.token,
-          route,
-          location: ctx.context.responseHeaders?.get("location"),
-          killSwitch,
-        }),
-      );
-    } catch (error) {
-      console.error("[mfa-challenge] runtime unavailable", error);
-      decision = decideWhenRuntimeUnavailable(killSwitch);
-    }
+    const decision = await runOrFallBack(
+      () =>
+        runtime.runPromise(
+          enforceChallenge({
+            userId: issued.user.id,
+            sessionToken: issued.session.token,
+            route,
+            location: ctx.context.responseHeaders?.get("location"),
+            killSwitch,
+          }),
+        ),
+      (error) => {
+        console.error("[mfa-challenge] runtime unavailable", error);
+        return decideWhenRuntimeUnavailable(killSwitch);
+      },
+    );
     if (decision._tag === "Pass") {
-      await runtime.runPromise(
-        observeSignInProgram({ user: issued.user, route, headers: ctx.headers }),
+      await runOrFallBack(
+        () =>
+          runtime.runPromise(
+            observeSignInProgram({ user: issued.user, route, headers: ctx.headers }),
+          ),
+        (error) => {
+          console.error("[sign-in-observer] runtime unavailable", error);
+        },
       );
       return;
     }

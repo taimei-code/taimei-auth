@@ -79,7 +79,7 @@ describe("Hono に載せた SPA の HttpApi", () => {
           level: "warning",
         },
       ]);
-      expect(consoleError.mock.calls.map(([label]) => label)).toEqual([
+      expect(consoleError.mock.calls.map(([label]: unknown[]) => label)).toEqual([
         "[spaApi] GET /api/account/companies/co_1/members",
       ]);
     } finally {
@@ -173,7 +173,7 @@ describe("Hono に載せた SPA の HttpApi", () => {
         "/api/account/avatar/upload-token",
         signedPost({ type: "blob.generate-client-token", payload: { pathname: "avatar.png" } }),
       );
-      expect([res.status, await res.json()]).toEqual([
+      expect([res.status, await res.json<unknown>()]).toEqual<unknown>([
         200,
         {
           type: "blob.generate-client-token",

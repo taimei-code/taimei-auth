@@ -45,6 +45,12 @@
     "typescript/no-unsafe-enum-comparison": "error",
     "typescript/no-mixed-enums": "error",
     "typescript/restrict-plus-operands": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-call": "error",
     "typescript/unbound-method": "off",
     "typescript/no-useless-default-assignment": "off",
     "taimei/no-fetch-in-web": "error",
@@ -148,7 +154,7 @@
     "taimei/delete-user-sessions-only-in-delete-sessions": "error",
     "taimei/route-literals-only-in-primary-auth-routes": "error",
     "taimei/display-text-cast-only-in-sanitize": "error",
-    "taimei/unsafe-cast-exception-only-in-listed-places": "error",
+    "taimei/unsafe-type-exception-only-in-listed-places": "error",
     "taimei/unknown-record-schema-only-in-config-invariant-helpers": "error",
     "taimei/fetch-stub-only-in-live-runner": "error",
     "taimei/health-ping-only-in-probe": "error",
@@ -243,12 +249,6 @@
     "taimei/no-direct-application-start": "error"
   },
   "overrides": [
-    {
-      "files": ["src/**", "testing/**"],
-      "rules": {
-        "typescript/no-unsafe-type-assertion": "error"
-      }
-    },
     {
       "files": ["web/src/**"],
       "excludeFiles": ["web/src/**/__tests__/**"],

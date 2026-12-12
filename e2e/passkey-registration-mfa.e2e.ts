@@ -25,9 +25,7 @@ const countCreationCalls = () => {
 };
 
 const creationCalls = (page: Page): Promise<number> =>
-  page.evaluate(
-    () => (window as unknown as { __creationCalls: { calls: number } }).__creationCalls.calls,
-  );
+  page.evaluate(() => window.__creationCalls.calls);
 
 const openSecurityWithMfa = async (page: Page) => {
   await page.addInitScript(countCreationCalls);

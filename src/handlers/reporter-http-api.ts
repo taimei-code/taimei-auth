@@ -1,6 +1,7 @@
 import { Cause, Context, ErrorReporter } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { parseClientFacingError, settleCause } from "./client-facing-error";
+import type { SentryHandlerTag } from "../sentry";
 
 const reported = new WeakSet<object>();
 
@@ -13,7 +14,7 @@ const markReportable = (reason: Cause.Reason<unknown>) => {
   return true;
 };
 
-const httpApiErrorReporter = (handler: string): ErrorReporter.ErrorReporter => ({
+const httpApiErrorReporter = (handler: SentryHandlerTag): ErrorReporter.ErrorReporter => ({
   [ErrorReporter.TypeId]: ErrorReporter.TypeId,
   report: ({ cause, fiber }) => {
     const reportable = cause.reasons.filter(markReportable);
@@ -29,5 +30,5 @@ const httpApiErrorReporter = (handler: string): ErrorReporter.ErrorReporter => (
   },
 });
 
-export const httpApiErrorReporterLayer = (handler: string) =>
+export const httpApiErrorReporterLayer = (handler: SentryHandlerTag) =>
   ErrorReporter.layer([httpApiErrorReporter(handler)]);

@@ -21,7 +21,7 @@ const workflowPinning = (version: string | undefined) =>
 describe("Bun の版の固定", () => {
   test("Dockerfile と GitHub Actions の workflow と action は、同じ Bun の版を固定している", () => {
     const pins = bunVersionPinsInRepo();
-    expect(pins.map((pin) => pin.place)).toEqual(
+    expect(pins.map((pin) => pin.place)).toEqual<unknown>(
       expect.arrayContaining(["Dockerfile", ".github/actions/prepare-staging/action.yml"]),
     );
     expect(bunVersionPinViolations(pins)).toEqual([]);

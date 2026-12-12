@@ -54,7 +54,11 @@ describe("パスキーを使った事実の記録", () => {
         return { hit, missed, counters: rows.map(({ counter }) => counter) };
       }),
     );
-    expect(outcome).toEqual({ hit: { id: expect.any(String) }, missed: undefined, counters: [8] });
+    expect(outcome).toEqual<unknown>({
+      hit: { id: expect.any(String) },
+      missed: undefined,
+      counters: [8],
+    });
   });
 
   const savedCredential = (userId: string, counter: number) => {
@@ -134,7 +138,7 @@ describe("パスキーを使った事実の記録", () => {
       }),
     );
 
-    expect(observed.ownerAfter).toEqual(
+    expect(observed.ownerAfter).toEqual<unknown>(
       observed.ownerBefore.map((row) =>
         row.credentialId === observed.usedId
           ? { ...row, counter: 9, lastUsedAt: expect.any(Date) }

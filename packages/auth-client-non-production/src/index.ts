@@ -31,7 +31,28 @@ export type SignedInUser = {
 
 export type SetCurrentCompanyRequest = { userId: string; companyId: string };
 
-const post = async <T>(authBaseUrl: string, path: string, body: unknown): Promise<T> => {
+const fieldOf = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Object.getOwnPropertyDescriptor(value, key)?.value
+    : undefined;
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const isSignedInUser = (value: unknown): value is SignedInUser =>
+  typeof fieldOf(value, "userId") === "string" &&
+  typeof fieldOf(value, "email") === "string" &&
+  isStringArray(fieldOf(value, "companyIds")) &&
+  typeof fieldOf(value, "loginUrl") === "string";
+
+const isOk = (value: unknown): value is { ok: true } => fieldOf(value, "ok") === true;
+
+const post = async <T>(
+  authBaseUrl: string,
+  path: string,
+  body: unknown,
+  isExpected: (value: unknown) => value is T,
+): Promise<T> => {
   const response = await fetch(new URL(`${TESTING_PATH}${path}`, authBaseUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -40,12 +61,16 @@ const post = async <T>(authBaseUrl: string, path: string, body: unknown): Promis
   if (!response.ok) {
     throw new Error(`taimei-auth testing ${path} failed with ${response.status}`);
   }
-  return (await response.json()) as T;
+  const parsed: unknown = await response.json();
+  if (!isExpected(parsed)) {
+    throw new Error(`taimei-auth testing ${path} returned an unexpected body`);
+  }
+  return parsed;
 };
 
 export const createTestingClient = (authBaseUrl: string) => ({
   createSignedInUser: (request: SignedInUserRequest) =>
-    post<SignedInUser>(authBaseUrl, "/signed-in-users", request),
+    post(authBaseUrl, "/signed-in-users", request, isSignedInUser),
   setCurrentCompany: (request: SetCurrentCompanyRequest) =>
-    post<{ ok: true }>(authBaseUrl, "/current-company", request),
+    post(authBaseUrl, "/current-company", request, isOk),
 });

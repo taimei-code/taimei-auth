@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { argv, exit } from "node:process";
+import { annotate, fieldOf } from "./ci-script";
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const REGISTRY_TIMEOUT_MS = 30_000;
@@ -13,29 +14,26 @@ function ensure(condition: unknown, message: string): asserts condition {
   }
 }
 
-const annotate = (message: string) =>
-  `::error::${message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`;
-
 const git = (args: readonly string[]) => {
   const ran = Bun.spawnSync(["git", ...args], { stderr: "pipe" });
   ensure(ran.exitCode === 0, `git ${args.join(" ")} が失敗した: ${ran.stderr.toString().trim()}`);
   return ran.stdout.toString();
 };
 
+const isPositiveFinite = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+
 const readInstall = async (root: string) => {
-  const { install } = Bun.TOML.parse(await Bun.file(join(root, "bunfig.toml")).text()) as {
-    install?: Record<string, unknown>;
-  };
+  const install = fieldOf(
+    Bun.TOML.parse(await Bun.file(join(root, "bunfig.toml")).text()),
+    "install",
+  );
   ensure(install, "bunfig.toml に [install] が無い");
-  const {
-    minimumReleaseAge,
-    minimumReleaseAgeExcludes = [],
-    registry = DEFAULT_REGISTRY,
-  } = install;
+  const minimumReleaseAge = fieldOf(install, "minimumReleaseAge");
+  const minimumReleaseAgeExcludes = fieldOf(install, "minimumReleaseAgeExcludes") ?? [];
+  const registry = fieldOf(install, "registry") ?? DEFAULT_REGISTRY;
   ensure(
-    typeof minimumReleaseAge === "number" &&
-      Number.isFinite(minimumReleaseAge) &&
-      minimumReleaseAge > 0,
+    isPositiveFinite(minimumReleaseAge),
     "bunfig.toml の minimumReleaseAge が正の有限の数でない",
   );
   ensure(Array.isArray(minimumReleaseAgeExcludes), "minimumReleaseAgeExcludes が配列でない");
@@ -48,9 +46,12 @@ const readInstall = async (root: string) => {
 };
 
 const lockEntries = (text: string, source: string) => {
-  const { packages } = Bun.JSONC.parse(text) as { packages?: Record<string, LockEntry> };
-  ensure(packages, `${source} に packages が無い`);
-  return Object.values(packages);
+  const packages = fieldOf(Bun.JSONC.parse(text), "packages");
+  ensure(typeof packages === "object" && packages !== null, `${source} に packages が無い`);
+  return Object.values(packages).map((entry: unknown): LockEntry => {
+    ensure(Array.isArray(entry), `${source} の packages に配列でない entry がある`);
+    return entry;
+  });
 };
 
 const idOf = (entry: LockEntry) => {
@@ -77,8 +78,8 @@ const publishTimes = async (registry: string, name: string) => {
     },
   );
   ensure(response.ok, `${url} が ${response.status} を返した`);
-  const { time } = (await response.json()) as { time?: Record<string, unknown> };
-  ensure(time, `${url} の応答に time が無い`);
+  const time = fieldOf(await response.json(), "time");
+  ensure(typeof time === "object" && time !== null, `${url} の応答に time が無い`);
   return [name, time] as const;
 };
 
@@ -110,7 +111,7 @@ const tooYoungVersions = async (baseRef: string | undefined) => {
 
   const now = Date.now();
   const checked = [...added.values()].map(({ id, name, version }) => {
-    const publishedAt = Date.parse(String(timesByName.get(name)?.[version]));
+    const publishedAt = Date.parse(String(fieldOf(timesByName.get(name), version)));
     ensure(!Number.isNaN(publishedAt), `${id} の公開日時が registry に無い`);
     return { id, publishedAt, eligibleAt: publishedAt + minimumAgeMs };
   });

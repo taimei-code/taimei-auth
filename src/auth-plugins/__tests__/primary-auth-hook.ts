@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import type { BetterAuthPlugin } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { Effect } from "effect";
 import { auth } from "../../auth";
@@ -12,8 +13,24 @@ export const CHALLENGE_PAGE_PATH = "/auth/mfa";
 export const CONSUMER_CALLBACK = "https://app.example.com/dashboard";
 const AUTH_ORIGIN = "http://localhost:3100";
 
-export const hookContextOf = (authContext: object, overrides: object = {}) =>
-  Object.assign(Object.create(Object.getPrototypeOf(authContext)), authContext, overrides);
+const nonEmptyString = expect.stringMatching(/.+/);
+export const challengeLoginCookie = expect.objectContaining({
+  name: "__Host-mfa_login_challenge",
+  value: nonEmptyString,
+});
+export const challengeLoginCookieNamed = expect.objectContaining({
+  name: "__Host-mfa_login_challenge",
+});
+
+type AuthHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["after"]>[number];
+type HookContext = Parameters<AuthHook["matcher"]>[0]["context"];
+
+export const hookContextOf = (
+  authContext: Awaited<typeof auth.$context>,
+  overrides: object = {},
+): HookContext =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- better-auth の AuthContext は betterAuth の option ごとに型が変わり、auth.$context の型は hook が受ける既定の option の型に代入できない
+  ({ ...authContext, ...overrides }) as HookContext;
 
 export const pathnameOf = (url: string | null) => url && new URL(url).pathname;
 
@@ -76,7 +93,10 @@ export const runPrimaryAuthHook = (
 
       const thrown = await Promise.resolve(afterHook.handler(ctx)).then(
         () => undefined,
-        (error: unknown) => (isAPIError(error) ? error : undefined),
+        (error: unknown) => {
+          if (isAPIError(error)) return error;
+          throw error;
+        },
       );
       return {
         redirectStatus: thrown?.statusCode,

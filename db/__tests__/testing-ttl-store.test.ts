@@ -11,6 +11,18 @@ const database = requireLocalDatabase(process.env.DATABASE_URL);
 
 const openStore = () => postgresTtlStore(database, mergeSessionIndex);
 
+const tokenOf = (entry: unknown): string => {
+  if (
+    typeof entry === "object" &&
+    entry !== null &&
+    "token" in entry &&
+    typeof entry.token === "string"
+  ) {
+    return entry.token;
+  }
+  throw new Error("session index の entry に token が無い");
+};
+
 beforeAll(() => prepareNonProductionTables(database));
 
 const expire = (key: string) =>
@@ -128,9 +140,9 @@ describe("試験用の entry の TTL store は、container を作り直しても
       ),
     ]);
 
-    const tokens = (JSON.parse((await store.get(listKey)) ?? "[]") as { token: string }[])
-      .map(({ token }) => token)
-      .sort();
+    const stored: unknown = JSON.parse((await store.get(listKey)) ?? "[]");
+    if (!Array.isArray(stored)) throw new Error("session index が配列でない");
+    const tokens = stored.map(tokenOf).sort();
     expect(tokens).toEqual(["s0", "s1", "s2"]);
   });
 });

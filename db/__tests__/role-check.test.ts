@@ -3,6 +3,7 @@ import { is, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { db } from "../client";
 import { ORG_CODES, ROLES } from "../enums";
+import { failureOf } from "./failure-text";
 import * as schema from "../schema";
 import { readInvitation, readMembership } from "../testing/read";
 import { createSeed } from "../testing/seed";
@@ -15,12 +16,9 @@ const insertMembershipRaw = (userId: string, companyId: string, role: string) =>
   );
 
 const expectCheckViolation = async (run: () => PromiseLike<unknown>, constraint: string) => {
-  const err = await run().then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-  expect(err).toBeDefined();
-  expect(String((err as { cause?: unknown }).cause ?? err)).toContain(constraint);
+  const failure = await failureOf(run);
+  expect(failure).toBeDefined();
+  expect(failure).toContain(constraint);
 };
 
 describe("role CHECK constraint (ADR-0018)", () => {

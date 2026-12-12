@@ -14,6 +14,8 @@
     "src/**/*.tsx",
     "non-production/**/*.ts",
     "non-production/**/*.tsx",
-    "vite.config.ts"
+    "vite.config.ts",
+    "tailwind.config.ts",
+    "postcss.config.ts"
   ]
 }

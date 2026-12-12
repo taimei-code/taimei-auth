@@ -36,20 +36,12 @@ export const rejected = (): void => {
   const pageNotAllowed: Screen = { _tag: "NotFound", route: notFoundRoute, model: mfaModel };
 
   // @ts-expect-error route は画面が持ち、Model に別の field としては置かない
-  const separateRoute = (model: Model) => model.route;
+  type _SeparateRoute = Model["route"];
 
   // @ts-expect-error page は画面が持ち、Model に別の field としては置かない
-  const separatePage = (model: Model) => model.maybePage;
+  type _SeparatePage = Model["maybePage"];
 
-  void [
-    mismatchedRoute,
-    mismatchedPage,
-    pageMissing,
-    pageRequired,
-    pageNotAllowed,
-    separateRoute,
-    separatePage,
-  ];
+  void [mismatchedRoute, mismatchedPage, pageMissing, pageRequired, pageNotAllowed];
 };
 
 test("MFA チャレンジの URL を開くと、その route と page の model を持つ 1 つの画面になる", () => {

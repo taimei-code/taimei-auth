@@ -29,7 +29,7 @@ const ALLOWED_DEV_DEPENDENCIES: Record<string, string> = {
   "@foldkit/vite-plugin": "build-tool: web/vite.config.ts が読む Foldkit の build plugin",
   "@tailwindcss/forms": "build-tool: tailwind.config.ts が読む PostCSS 時の plugin",
   alchemy: "build-tool: infra/alchemy.run.ts が宣言する IaC の CLI (staging の deploy)",
-  autoprefixer: "build-tool: postcss.config.js が読む build 時 plugin",
+  autoprefixer: "build-tool: postcss.config.ts が読む build 時 plugin",
   "drizzle-kit": "build-tool: migration 生成 CLI (host の bun run db:generate)",
   oxlint: "build-tool: lint CLI。server コードから import しない",
   "oxlint-tsgolint":

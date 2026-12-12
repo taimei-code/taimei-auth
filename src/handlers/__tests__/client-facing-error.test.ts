@@ -86,10 +86,13 @@ describe("parseClientFacingError", () => {
 describe("失敗の宣言", () => {
   test("失敗の module が export する Schema の class は、どれも次の httpApiStatus を持つ", () => {
     const classes = [failures, membershipErrors, companyErrors, invitationErrors, mfaErrors]
-      .flatMap((module) => Object.values(module))
+      .flatMap((module): unknown[] => Object.values(module))
       .filter(Schema.isSchema);
-    const statusByTag = Object.fromEntries(
-      classes.map((cls) => [cls.ast.annotations?.identifier, cls.ast.annotations?.httpApiStatus]),
+    const statusByTag = Object.fromEntries<unknown>(
+      classes.map((cls) => [
+        Schema.decodeUnknownSync(Schema.String)(cls.ast.annotations?.identifier),
+        cls.ast.annotations?.httpApiStatus,
+      ]),
     );
     expect(statusByTag).toStrictEqual({
       AlreadyOwner: 400,
@@ -151,8 +154,8 @@ describe("失敗の class の応答への直列化", () => {
 
 describe("settleCause", () => {
   const { exceptions: captured, failNextCapture } = recordSentry();
-  const report = { label: "[t]", tags: { handler: "t" } };
-  let spy: ReturnType<typeof spyOn>;
+  const report = { label: "[t]", tags: { handler: "runRoute" } } as const;
+  let spy: ReturnType<typeof spyOn<Console, "error">>;
   beforeEach(() => {
     captured.length = 0;
     spy = spyOn(console, "error").mockImplementation(() => {});

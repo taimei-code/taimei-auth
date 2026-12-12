@@ -27,13 +27,21 @@ export const UnknownRecord = Schema.Record(Schema.String, Schema.Unknown);
 
 export const decodeUnknownRecord = Schema.decodeUnknownSync(UnknownRecord);
 
+const RuleSetting = Schema.Union([Schema.String, Schema.Finite, Schema.Array(Schema.Unknown)]);
+
+export type RuleSetting = typeof RuleSetting.Type;
+
+const RuleSettings = Schema.Record(Schema.String, RuleSetting);
+
 const OxlintConfig = Schema.Struct({
-  rules: Schema.optionalKey(UnknownRecord),
+  ignorePatterns: Schema.optionalKey(Schema.Array(Schema.String)),
+  categories: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  rules: Schema.optionalKey(RuleSettings),
   overrides: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
         files: Schema.Array(Schema.String),
-        rules: Schema.optionalKey(UnknownRecord),
+        rules: Schema.optionalKey(RuleSettings),
       }),
     ),
   ),
@@ -306,6 +314,7 @@ export function typecheckFixture({
 }
 
 const PackageDependencies = Schema.Struct({
+  scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });

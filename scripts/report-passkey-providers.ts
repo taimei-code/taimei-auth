@@ -1,6 +1,8 @@
 import { ok as ensure } from "node:assert";
-import { env, exit, stdin } from "node:process";
+import { stdin } from "node:process";
 import { text } from "node:stream/consumers";
+import { fieldOf, runReport } from "./ci-script";
+import { syncLabeledIssue } from "./github-issue";
 
 const LABEL = "passkey-providers";
 const TITLE = "パスキーの提供元の表の点検 (出どころと、表に無い aaguid)";
@@ -21,24 +23,8 @@ export type SourcePage = Readonly<{ status: number; text: string }>;
 
 export type Finding = Readonly<{ key: string; kind: "source" | "candidate"; line: string }>;
 
-type Issue = Readonly<{ number: number; body: string | null; pull_request?: unknown }>;
-
-const annotate = (message: string) =>
-  `::error::${message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`;
-
-const requiredEnv = (name: string) => {
-  const value = env[name];
-  ensure(value !== undefined && value !== "", `環境変数 ${name} が無い`);
-  return value;
-};
-
 export const asInlineCode = (value: string) =>
   `\`${value.replaceAll("`", "'").replaceAll(/\s+/g, " ").trim().slice(0, NAME_MAX_LENGTH)}\``;
-
-const fieldOf = (value: unknown, field: string): unknown =>
-  typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)[field]
-    : undefined;
 
 export const parseTable = (output: string): ReadonlyArray<Provider> => {
   const parsed: unknown = JSON.parse(output);
@@ -164,32 +150,6 @@ const fetchCommunityList = async () => {
   return parseCommunityList(await response.json());
 };
 
-const github = (apiUrl: string, repository: string, token: string) => {
-  const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-    const response = await fetch(`${apiUrl}/repos/${repository}${path}`, {
-      method,
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    ensure(response.ok, `${method} ${path} が ${response.status} で失敗した`);
-    return response.json();
-  };
-  return {
-    openIssues: async () =>
-      ((await call("GET", `/issues?labels=${LABEL}&state=open&per_page=100`)) as Issue[]).filter(
-        (issue) => issue.pull_request === undefined,
-      ),
-    create: (body: string) => call("POST", "/issues", { title: TITLE, body, labels: [LABEL] }),
-    update: (number: number, body: string) => call("PATCH", `/issues/${number}`, { body }),
-    comment: (number: number, body: string) => call("POST", `/issues/${number}/comments`, { body }),
-  };
-};
-
 const report = async () => {
   const providers = parseTable(await text(stdin));
   const sources = [...new Set(providers.map(({ source }) => source))];
@@ -200,32 +160,13 @@ const report = async () => {
     ...sourceFindings(providers, pages),
     ...candidateFindings(providers, await fetchCommunityList()),
   ];
-  const body = renderBody(findings);
-  const api = github(
-    requiredEnv("GITHUB_API_URL"),
-    requiredEnv("GITHUB_REPOSITORY"),
-    requiredEnv("GITHUB_TOKEN"),
-  );
-  const issues = await api.openIssues();
-  ensure(issues.length <= 1, `label ${LABEL} の open の issue が ${issues.length} 件ある`);
-  const [issue] = issues;
-  if (issue === undefined) {
-    await api.create(body);
-    return;
-  }
-  const known = keysIn(issue.body);
-  const added = findings.filter(({ key }) => !known.has(key));
-  if (added.length > 0) {
-    await api.comment(issue.number, addedComment(added));
-  }
-  if (issue.body !== body) {
-    await api.update(issue.number, body);
-  }
+  await syncLabeledIssue({ label: LABEL, title: TITLE }, renderBody(findings), (previousBody) => {
+    const known = keysIn(previousBody);
+    const added = findings.filter(({ key }) => !known.has(key));
+    return added.length === 0 ? undefined : addedComment(added);
+  });
 };
 
 if (import.meta.main) {
-  await report().catch((error: unknown) => {
-    console.log(annotate(String(error)));
-    exit(1);
-  });
+  await runReport(report);
 }

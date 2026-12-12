@@ -144,3 +144,31 @@ describe("開発環境のフィーチャーフラグの確認は、開発環境�
     ).toBe(true);
   });
 });
+
+const CODE_NAME_REFERENCE = /`([\w./-]+\.(?:ts|mts|tsx))` の `([A-Za-z_]\w*)`/g;
+
+const unresolvedCodeNames = (document: string) =>
+  [...document.matchAll(CODE_NAME_REFERENCE)]
+    .map(([, path = "", name = ""]) => ({ path, name }))
+    .filter(
+      ({ path, name }) =>
+        !trackedFiles.includes(path) ||
+        !new RegExp(`\\b(?:const|type|function|class|interface)\\s+${name}\\b`).test(
+          readFileSync(join(REPO_ROOT, path), "utf8"),
+        ),
+    )
+    .map(({ path, name }) => `${path} の ${name}`);
+
+describe("手動回帰の手順が名指す code の名前は、その file に定義があり、改名で古びない", () => {
+  test("手順の「`path` の `名前`」は、どれもその file で定義されている", () => {
+    const document = readFileSync(join(REPO_ROOT, MANUAL_REGRESSION), "utf8");
+    expect([...document.matchAll(CODE_NAME_REFERENCE)].length).toBeGreaterThan(0);
+    expect(unresolvedCodeNames(document)).toEqual([]);
+  });
+
+  test("file に定義の無い名前と、追跡していない file は、古くなった参照として報告される", () => {
+    expect(
+      unresolvedCodeNames("`src/sentry.ts` の `RENAMED_AWAY`、`gone/away.ts` の `TAGS`"),
+    ).toEqual(["src/sentry.ts の RENAMED_AWAY", "gone/away.ts の TAGS"]);
+  });
+});

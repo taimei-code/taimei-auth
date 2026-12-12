@@ -23,11 +23,10 @@ const foldkitRulesOf = (rules: Readonly<Record<string, unknown>> | undefined) =>
   Object.fromEntries(Object.entries(rules ?? {}).filter(([rule]) => rule.startsWith("foldkit/")));
 
 const repoOverrideRules = (files: readonly string[]) =>
-  Object.assign(
-    {},
-    ...repoConfig.overrides
+  Object.fromEntries(
+    repoConfig.overrides
       .filter((override) => override.files.join() === files.join())
-      .map((override) => foldkitRulesOf(override.rules)),
+      .flatMap((override) => Object.entries(foldkitRulesOf(override.rules))),
   );
 
 const recommendedOverride = (glob: string) => {

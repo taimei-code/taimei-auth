@@ -22,9 +22,10 @@ const unknownRefusal = (): ChallengeDecision => ({
 
 const allHandled = () =>
   Match.valueTags(decision, { Pass: () => 0, Challenge: () => 1, Refuse: () => 2 });
-const refuseUnhandled = () =>
+const refuseUnhandled = () => {
   // @ts-expect-error 決定の 3 種類のうち 1 つを扱わない分岐は書けない
   Match.valueTags(decision, { Pass: () => 0, Challenge: () => 1 });
+};
 
 test("決定の 3 状態は、cookie の無い Challenge と決まっていない理由と扱い忘れを書けない (型の検査は typecheck が行う)", () => {
   expect([challengeWithCookie, challengeWithoutCookie, knownRefusal, unknownRefusal]).toBeArray();

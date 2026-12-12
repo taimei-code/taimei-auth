@@ -24,18 +24,15 @@ test("事業所を切り替えた後、前の事業所の遅れて届いた一�
   const list = page.getByRole("region", { name: "メンバー一覧" });
   await expect(list.getByText("E2E SwitchBMate")).toBeVisible();
   await page.evaluate(() => {
-    const w = window as unknown as { __staleRows: number };
-    w.__staleRows = 0;
+    window.__staleRows = 0;
     new MutationObserver(() => {
-      if (document.body.textContent?.includes("E2E SwitchAMate")) w.__staleRows += 1;
+      if (document.body.textContent?.includes("E2E SwitchAMate")) window.__staleRows += 1;
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   });
   await page.waitForTimeout(2_500);
 
   expect(delayed).toBe(true);
-  expect(
-    await page.evaluate(() => (window as unknown as { __staleRows: number }).__staleRows),
-  ).toBe(0);
+  expect(await page.evaluate(() => window.__staleRows)).toBe(0);
   await expect(list.getByText("E2E SwitchAMate")).toHaveCount(0);
   await expect(list.getByText("E2E SwitchBMate")).toBeVisible();
 });

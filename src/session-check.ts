@@ -4,7 +4,7 @@ import { UserRepo } from "./account/ports";
 import type { Session } from "./auth";
 import { AuthApi } from "./auth-service";
 import type { AuthApiError, DbError } from "./errors";
-import { captureCause, type SentryService } from "./sentry";
+import { captureCause, type SentryHandlerTag, type SentryService } from "./sentry";
 
 type SessionStatus =
   | { readonly _tag: "NoSession" }
@@ -28,7 +28,7 @@ type VerifiedSession =
 
 export const verifiedSessionOf = Effect.fnUntraced(function* (
   headers: Headers,
-  handler: string,
+  handler: SentryHandlerTag,
 ): Effect.fn.Return<VerifiedSession, AuthApiError | DbError, AuthApi | UserRepo | SentryService> {
   const status = yield* checkSession(headers);
   if (status._tag === "NoSession") return { _tag: "Rejected", reason: "SESSION_NOT_FOUND" };
