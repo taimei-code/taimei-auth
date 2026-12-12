@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Effect, Exit, Layer } from "effect";
 import type { UserRow } from "@/db/repositories/user";
 import type { UserRepo } from "../../account/ports";
-import type { Session } from "../../auth";
 import type { AuthApi } from "../../auth-service";
 import { AuthApiError } from "../../errors";
 import type { MembershipRepo } from "../../membership/ports";
@@ -13,7 +12,9 @@ import {
   membershipRepoFailingOnMembers,
   membershipRepoLayer,
   authLayer as sharedAuthLayer,
+  sessionOf,
   userRepoLayer,
+  userRowOf,
 } from "../../membership/__tests__/test-layers";
 import {
   type ListCurrentCompanyMembersResponse,
@@ -38,17 +39,7 @@ const signOut = () =>
   });
 
 const signedInWithRevision = (revision: number): Layer.Layer<AuthApi> =>
-  sharedAuthLayer(
-    () =>
-      ({
-        user: { id: "u1", revision },
-        session: { id: "s1", expiresAt: new Date("2030-01-01") },
-      }) as unknown as Session,
-    signOut,
-  );
-
-const userRow = (lastUsedCompanyId: string | null, revision = 7): UserRow =>
-  ({ id: "u1", revision, lastUsedCompanyId }) as unknown as UserRow;
+  sharedAuthLayer(() => sessionOf("u1", { revision }), signOut);
 
 const runListMembers = (
   auth: Layer.Layer<AuthApi>,
@@ -76,7 +67,11 @@ const outcomeOf = <C extends "ok" | "error">(
 
 const okOf = async (lastUsedCompanyId: string | null, memberships: Layer.Layer<MembershipRepo>) =>
   outcomeOf(
-    await runListMembers(signedInWithRevision(7), [userRow(lastUsedCompanyId)], memberships),
+    await runListMembers(
+      signedInWithRevision(7),
+      [userRowOf("u1", { revision: 7, lastUsedCompanyId })],
+      memberships,
+    ),
     "ok",
   );
 
@@ -119,7 +114,7 @@ describe("ListCurrentCompanyMembers の一覧", () => {
   test("一覧の読み取りが失敗したら、空の ok にせず失敗する", async () => {
     const exit = await runListMembers(
       signedInWithRevision(7),
-      [userRow("c1")],
+      [userRowOf("u1", { revision: 7, lastUsedCompanyId: "c1" })],
       membershipRepoFailing(new Error("db down")),
     );
     expect(Exit.isFailure(exit)).toBe(true);
@@ -134,9 +129,11 @@ describe("ListCurrentCompanyMembers のセッションの判定", () => {
     mockSignOut.mockRejectedValue(cause);
     const before = captured.length;
 
-    expect(await reasonOf(signedInWithRevision(3), [userRow("c1", 5)])).toBe(
-      Result.REVISION_OUTDATED,
-    );
+    expect(
+      await reasonOf(signedInWithRevision(3), [
+        userRowOf("u1", { revision: 5, lastUsedCompanyId: "c1" }),
+      ]),
+    ).toBe(Result.REVISION_OUTDATED);
     expect(captured.length).toBe(before + 1);
     expect(captured.at(-1)?.[1]).toMatchObject({ tags: { handler: "listCurrentCompanyMembers" } });
   });
@@ -155,16 +152,18 @@ describe("ListCurrentCompanyMembers のセッションの判定", () => {
   });
 
   test("revision が違えば signOut して REVISION_OUTDATED を返す", async () => {
-    expect(await reasonOf(signedInWithRevision(3), [userRow("c1", 5)])).toBe(
-      Result.REVISION_OUTDATED,
-    );
+    expect(
+      await reasonOf(signedInWithRevision(3), [
+        userRowOf("u1", { revision: 5, lastUsedCompanyId: "c1" }),
+      ]),
+    ).toBe(Result.REVISION_OUTDATED);
     expect(mockSignOut).toHaveBeenCalledTimes(1);
   });
 
   test("getSession が失敗したら outcome を返さずに失敗する", async () => {
     const exit = await runListMembers(
       authFailing(new Error("auth down")),
-      [userRow("c1")],
+      [userRowOf("u1", { revision: 7, lastUsedCompanyId: "c1" })],
       membershipRepoLayer(membershipsOfC1AndC2),
     );
     expect(Exit.isFailure(exit)).toBe(true);

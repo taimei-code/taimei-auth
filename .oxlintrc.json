@@ -148,6 +148,8 @@
     "taimei/delete-user-sessions-only-in-delete-sessions": "error",
     "taimei/route-literals-only-in-primary-auth-routes": "error",
     "taimei/display-text-cast-only-in-sanitize": "error",
+    "taimei/no-session-or-user-row-cast": "error",
+    "taimei/no-double-cast": "error",
     "taimei/health-ping-only-in-probe": "error",
     "taimei/no-catch-in-health-drivers": "error",
     "taimei/health-route-only-in-health-handler": "error",

@@ -24,7 +24,7 @@ import { withWaitUntil } from "../../background";
 import { type AppRuntime, getRuntime } from "../../runtime";
 import { TtlStore } from "../../ttl-store-service";
 import { SentryService } from "../../sentry";
-import { auditRowsFor, partial, dbTest, withSpy } from "../../__tests__/live-runner";
+import { auditRowsFor, partial, dbTest, withSpy, runtimeWith } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import {
   type ChallengeRefusal,
@@ -313,7 +313,7 @@ describe("チャレンジ強制プラグイン", () => {
       () =>
         runOAuthCallbackHook(
           ISSUED,
-          partial<AppRuntime>({ runPromise: () => Promise.reject(new Error("runtime down")) }),
+          runtimeWith({ runPromise: () => Promise.reject(new Error("runtime down")) }),
         ),
     );
 
@@ -349,7 +349,7 @@ describe("チャレンジ強制プラグイン", () => {
           const live = getRuntime();
           const background: Promise<unknown>[] = [];
           let calls = 0;
-          const failsOnce = partial<AppRuntime>({
+          const failsOnce = runtimeWith({
             runPromise: ((effect: Parameters<AppRuntime["runPromise"]>[0]) =>
               calls++ === 0
                 ? Promise.reject(new Error("runtime down"))
@@ -389,7 +389,7 @@ describe("チャレンジ強制プラグイン", () => {
             }),
           ),
         );
-        const runtime = partial<AppRuntime>({
+        const runtime = runtimeWith({
           runPromise: ((effect: Parameters<AppRuntime["runPromise"]>[0]) =>
             withWaitUntil(
               (promise) => background.push(promise),

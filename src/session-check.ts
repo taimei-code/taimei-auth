@@ -15,7 +15,7 @@ export const checkSession = Effect.fnUntraced(function* (
   headers: Headers,
 ): Effect.fn.Return<SessionStatus, AuthApiError | DbError, AuthApi | UserRepo> {
   const session = yield* AuthApi.use((authApi) => authApi.getSession(headers));
-  if (!session?.session || !session.user?.id) return { _tag: "NoSession" };
+  if (!session) return { _tag: "NoSession" };
   const user = yield* UserRepo.use((users) => users.findUserById(session.user.id));
   return user ? { _tag: "Active", session, user } : { _tag: "UserDeleted" };
 });

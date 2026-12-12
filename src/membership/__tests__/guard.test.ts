@@ -12,7 +12,7 @@ import {
   sessionOf,
   signedIn,
   signedOut,
-  userOf,
+  userRowOf,
   userRepoFailing,
   userRepoLayer,
 } from "./test-layers";
@@ -50,7 +50,7 @@ describe("requireActor", () => {
         ...issued,
         session: { ...issued.session, createdAt, updatedAt: new Date() },
       })),
-      userRepoLayer([userOf("u1", "a@x.jp")]),
+      userRepoLayer([userRowOf("u1", { email: "a@x.jp" })]),
     );
     const { session } = await runOk(requireActor(headers).pipe(Effect.provide(layer)));
     expect(session.issuedAt).toEqual(createdAt);

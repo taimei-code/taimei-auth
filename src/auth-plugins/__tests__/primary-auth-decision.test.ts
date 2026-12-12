@@ -16,10 +16,10 @@ import {
   peekLoginChallenge,
   readLoginChallengeState,
 } from "../../mfa/totp/login-challenge";
-import { type AppRuntime, getRuntime } from "../../runtime";
+import { getRuntime } from "../../runtime";
 import { TtlStore } from "../../ttl-store-service";
 import { SentryService } from "../../sentry";
-import { auditRowsFor, partial, dbTest, withSpy } from "../../__tests__/live-runner";
+import { auditRowsFor, partial, dbTest, withSpy, runtimeWith } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { parseMfaChallengeSwitch } from "../../mfa/kill-switch";
 import { MfaTotpRepo } from "../../mfa/totp/ports";
@@ -342,7 +342,7 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
       }),
     ));
 
-  const runtimeDown = partial<AppRuntime>({
+  const runtimeDown = runtimeWith({
     runPromise: () => Promise.reject(new Error("runtime down")),
   });
   const hookWithRuntimeDown = (user: { id: string }, session: { token: string }) => {
