@@ -18,11 +18,15 @@ function requireCurrentPool(): Pool {
   return pool;
 }
 
+const routedQuery = (...args: Parameters<Pool["query"]>) => requireCurrentPool().query(...args);
+const routedConnect = (...args: Parameters<Pool["connect"]>) =>
+  requireCurrentPool().connect(...args);
+
 class RoutingPool extends Pool {
-  override query = ((...args: Parameters<Pool["query"]>) =>
-    requireCurrentPool().query(...args)) as Pool["query"];
-  override connect = ((...args: Parameters<Pool["connect"]>) =>
-    requireCurrentPool().connect(...args)) as Pool["connect"];
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Pool.query の 7 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない
+  override query = routedQuery as Pool["query"];
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Pool.connect の 2 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない
+  override connect = routedConnect as Pool["connect"];
 }
 
 export const db: Db = drizzle(new RoutingPool(), { schema });

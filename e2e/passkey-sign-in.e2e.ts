@@ -27,9 +27,7 @@ const countSettledGets = () => {
 };
 
 const settledGets = (page: Page): Promise<number> =>
-  page.evaluate(
-    () => (window as unknown as { __settledGets: { settled: number } }).__settledGets.settled,
-  );
+  page.evaluate(() => window.__settledGets.settled);
 
 const registerPasskey = async (page: Page) => {
   await signInWithMagicLink(page, PASSKEY_EMAIL);

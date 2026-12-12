@@ -3,6 +3,7 @@ import { createFetchClient } from "@connectrpc/connect/protocol";
 import { createTransport } from "@connectrpc/connect/protocol-connect";
 import { createAuthGuard } from "../guard";
 import { createAuthClient } from "../server";
+import { fetchStub } from "./fake-auth-client";
 
 const verifySessionOk = {
   ok: {
@@ -11,24 +12,25 @@ const verifySessionOk = {
   },
 };
 
-const oldAuthHostFetch = (requestedPaths: string[]) => async (input: RequestInfo | URL) => {
-  const { pathname } = new URL(input instanceof Request ? input.url : input);
-  requestedPaths.push(pathname);
-  if (pathname.endsWith("/VerifySession")) {
-    return Response.json(verifySessionOk);
-  }
-  if (pathname.endsWith("/ListCurrentCompanyMembers")) {
-    return Response.json({ ok: { companyId: "cmp_1", members: [] } });
-  }
-  return Response.json({ _tag: "NotFound" }, { status: 404 });
-};
+const oldAuthHostFetch = (requestedPaths: string[]) =>
+  fetchStub(async (input) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    requestedPaths.push(pathname);
+    if (pathname.endsWith("/VerifySession")) {
+      return Response.json(verifySessionOk);
+    }
+    if (pathname.endsWith("/ListCurrentCompanyMembers")) {
+      return Response.json({ ok: { companyId: "cmp_1", members: [] } });
+    }
+    return Response.json({ _tag: "NotFound" }, { status: 404 });
+  });
 
 describe("GetSession を持たない auth ホスト", () => {
   test("HTTP 404 は Connect の client で Unimplemented になり、getSession は VerifySession と ListCurrentCompanyMembers へ送り直して ok を返す", async () => {
     const requestedPaths: string[] = [];
     const transport = createTransport({
       baseUrl: "http://auth.test/rpc",
-      httpClient: createFetchClient(oldAuthHostFetch(requestedPaths) as typeof fetch),
+      httpClient: createFetchClient(oldAuthHostFetch(requestedPaths)),
       useBinaryFormat: false,
       interceptors: [],
       acceptCompression: [],
@@ -61,14 +63,14 @@ describe("GetSession を持たない auth ホストの現在の事業所", () =>
     },
   };
 
-  const fetchOfHostWithRole = (async (input: RequestInfo | URL) => {
+  const fetchOfHostWithRole = fetchStub(async (input) => {
     const { pathname } = new URL(input instanceof Request ? input.url : input);
     if (pathname.endsWith("/VerifySession")) return Response.json(verifySessionWithRole);
     if (pathname.endsWith("/ListCurrentCompanyMembers")) {
       return Response.json({ ok: { companyId: "cmp_1", members: [] } });
     }
     return Response.json({ _tag: "NotFound" }, { status: 404 });
-  }) as typeof fetch;
+  });
 
   test("VerifySession と ListCurrentCompanyMembers へ送り直した結果も、事業所と role の組を currentCompany に返す", async () => {
     const guard = createAuthGuard({

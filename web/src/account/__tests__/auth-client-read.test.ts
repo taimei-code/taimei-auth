@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Effect, Exit } from "effect";
 
+import { fetchStub } from "../../shared/__tests__/replying-spa-http-client";
 import { listLinkedAccounts, listSessions } from "../auth-client-read";
 
 const originalFetch = globalThis.fetch;
@@ -10,13 +11,12 @@ afterEach(() => {
 });
 
 const respondWith = (status: number, body: unknown) => {
-  globalThis.fetch = Object.assign(
+  globalThis.fetch = fetchStub(
     async () =>
       new Response(JSON.stringify(body), {
         status,
         headers: { "Content-Type": "application/json" },
       }),
-    { preconnect: originalFetch.preconnect },
   );
 };
 

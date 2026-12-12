@@ -1,14 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Predicate, Schema } from "effect";
 
 const PACKAGE_ROOT = join(import.meta.dir, "../..");
 
-const packageJson = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as {
-  name: string;
-  version: string;
-  exports: Record<string, unknown>;
-};
+const PackageJson = Schema.Struct({
+  name: Schema.String,
+  version: Schema.String,
+  exports: Schema.Record(Schema.String, Schema.Unknown),
+});
+
+const packageJson = Schema.decodeUnknownSync(PackageJson)(
+  JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")),
+);
 
 const readPackageFile = (name: string) => readFileSync(join(PACKAGE_ROOT, name), "utf8");
 
@@ -17,7 +22,11 @@ const firstChangelogVersion = (changelog: string): string | undefined =>
 
 const runtimeExportsOf = async (subpath: string): Promise<string[]> => {
   const specifier = subpath === "." ? packageJson.name : `${packageJson.name}/${subpath.slice(2)}`;
-  return Object.keys(await import(specifier));
+  const loaded: unknown = await import(specifier);
+  if (!Predicate.isObject(loaded)) {
+    throw new Error(`${specifier} is not a module object`);
+  }
+  return Object.keys(loaded);
 };
 
 const CODE_IN_MARKDOWN = /```[\s\S]*?```|`[^`\n]+`/g;
@@ -121,14 +130,17 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
   });
 });
 
+const PackDryRun = Schema.Tuple([
+  Schema.Struct({ files: Schema.Array(Schema.Struct({ path: Schema.String })) }),
+]);
+
 const packedPaths = (): string[] => {
   const result = Bun.spawnSync(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: PACKAGE_ROOT,
   });
   expect(result.exitCode).toBe(0);
-  return (JSON.parse(result.stdout.toString()) as [{ files: { path: string }[] }])[0].files.map(
-    ({ path }) => path,
-  );
+  const [pack] = Schema.decodeUnknownSync(PackDryRun)(JSON.parse(result.stdout.toString()));
+  return pack.files.map(({ path }) => path);
 };
 
 describe("SDK は consumer の本番のコードが使うものだけを配る", () => {
@@ -170,5 +182,46 @@ describe("SDK は consumer の本番のコードが使うものだけを配る",
     expect(section).toMatch(/^### Breaking changes$/m);
     expect(section).toMatch(/^### 移行$/m);
     expect(section).toContain("@taimei-code/auth-client-non-production");
+  });
+});
+
+const SDK_DOCUMENTATION = /\/\*\*[\s\S]*?\*\//g;
+
+const sourceFilesOf = (dir: string): string[] =>
+  readdirSync(join(PACKAGE_ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory())
+      return entry.name === "__tests__" || entry.name === "gen" ? [] : sourceFilesOf(path);
+    return entry.name.endsWith(".ts") ? [path] : [];
+  });
+
+const undocumentedInApi = (sources: readonly string[], api: string) =>
+  sources
+    .flatMap((source) => source.match(SDK_DOCUMENTATION) ?? [])
+    .filter((doc) => !api.includes(doc));
+
+describe("SDK の JSDoc は consumer に見せる説明だけ", () => {
+  test("source の JSDoc は、どれも公開の型 (api/*.d.ts) に出る", () => {
+    const api = readdirSync(join(PACKAGE_ROOT, "api"))
+      .map((name) => readPackageFile(join("api", name)))
+      .join("\n");
+    const sources = sourceFilesOf("src").map(readPackageFile);
+    expect(
+      sources.flatMap((source) => source.match(SDK_DOCUMENTATION) ?? []).length,
+    ).toBeGreaterThan(0);
+    expect(undocumentedInApi(sources, api)).toEqual([]);
+  });
+
+  test("declare const の unique symbol の印は宣言の file に出ないので、guard の印の名前は公開の型 (api/guard.d.ts) に無い", () => {
+    const guardApi = readPackageFile("api/guard.d.ts");
+    expect(
+      ["externalTokenBrand", "internalSessionBrand"].filter((name) => guardApi.includes(name)),
+    ).toEqual([]);
+  });
+
+  test("公開の型に出ない JSDoc は、出ない説明として報告される", () => {
+    expect(undocumentedInApi(["/** 内部の事情 */\nconst x = 1;"], "export {};")).toEqual([
+      "/** 内部の事情 */",
+    ]);
   });
 });

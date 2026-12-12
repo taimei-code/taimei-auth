@@ -4,6 +4,7 @@ import {
   addVirtualAuthenticator,
   BASE_URL,
   enableMfaViaApi,
+  fieldOf,
   MFA_EMAIL,
   PASSKEY_EMAIL,
   passkeyItems,
@@ -12,6 +13,7 @@ import {
   reseedFixture,
   sendMagicLinkFromForm,
   signInWithMagicLink,
+  stringFieldOf,
 } from "./helpers";
 
 const SIGN_IN_EMAIL = "e2e-signin@example.com";
@@ -34,9 +36,9 @@ const signInUrl = () => {
 
 const sessionIdOf = async (page: Page): Promise<string> => {
   const response = await page.request.get("/api/auth/get-session");
-  const body = (await response.json()) as { session: { id: string } } | null;
-  if (body === null) throw new Error("session が無い");
-  return body.session.id;
+  const session = fieldOf(await response.json(), "session");
+  if (session === undefined || session === null) throw new Error("session が無い");
+  return stringFieldOf(session, "id");
 };
 
 const signedIn = async (page: Page, email: string): Promise<string> => {

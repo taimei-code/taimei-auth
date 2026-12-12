@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { Data, DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Option } from "effect";
 
-import type { PasskeyListResponse } from "@core/passkey/passkey-contract";
 import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/dialog-resolvers";
+import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
+import { SpaHttpClient } from "../../shared/spa-http-client";
 import {
   DeletePasskey,
   init,
@@ -23,38 +24,41 @@ const registering = (): Model => clicked().model;
 
 const CURRENT = { visit: VISIT, requestNumber: 1 };
 
-class HttpClientError extends Data.TaggedError("HttpClientError") {}
+const wire = replyingSpaHttpClient();
 
-const listedBy = (list: Effect.Effect<PasskeyListResponse, HttpClientError>) =>
-  Effect.runPromise(loadPasskeyList({ list: () => list } as never));
+const listed = () =>
+  Effect.runPromise(
+    SpaHttpClient.use((client) => loadPasskeyList(client.passkey)).pipe(Effect.provide(wire.layer)),
+  );
 
 describe("一覧を読む", () => {
   test("1 本以上なら、一覧を出す状態になる", async () => {
-    const list = await listedBy(
-      Effect.succeed({
-        passkeys: [
-          {
-            id: "p1",
-            created_at: DateTime.makeUnsafe("2026-01-02T03:04:05.000Z"),
-            last_used_at: null,
-            provider_name: null,
-          },
-        ],
-      }),
-    );
+    wire.answerWith(200, {
+      passkeys: [
+        {
+          id: "p1",
+          created_at: "2026-01-02T03:04:05.000Z",
+          last_used_at: null,
+          provider_name: null,
+        },
+      ],
+    });
+    const list = await listed();
     expect(list).toMatchObject({ _tag: "Shown", registrable: false });
   });
 
   test("WebAuthn の無い browser では、0 本でも一覧を出し、登録の操作を出さない状態になる", async () => {
     Reflect.deleteProperty(globalThis, "PublicKeyCredential");
-    expect(await listedBy(Effect.succeed({ passkeys: [] }))).toMatchObject({
+    wire.answerWith(200, { passkeys: [] });
+    expect(await listed()).toMatchObject({
       _tag: "Shown",
       registrable: false,
     });
   });
 
   test("通信に失敗して読めない時は、取得できなかった状態になり、画面全体を失敗にしない", async () => {
-    expect((await listedBy(Effect.fail(new HttpClientError())))._tag).toBe("Failed");
+    wire.failToConnect();
+    expect((await listed())._tag).toBe("Failed");
   });
 });
 

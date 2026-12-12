@@ -1,14 +1,25 @@
 import { describe, expect, mock, test } from "bun:test";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { createAuthGuard } from "../guard";
-import { Result, Role as ProtoRole } from "../gen/auth/v1/auth_pb";
+import {
+  type GetSessionResponse,
+  GetSessionResponseSchema,
+  Result,
+  Role as ProtoRole,
+  UserSchema,
+  VerifySessionResponseSchema,
+} from "../gen/auth/v1/auth_pb";
+import {
+  errorGetSessionResponse,
+  fakeAuthClient,
+  okGetSessionResponse,
+  UNKNOWN_ROLE,
+} from "./fake-auth-client";
 
-type SessionTokenArgs = { sessionToken: string };
+type SessionTokenArgs = { sessionToken?: string | undefined };
 
-function makeClient(getSession: (args: SessionTokenArgs) => Promise<unknown>) {
-  return {
-    authService: { getSession },
-    userService: {},
-  } as unknown as Parameters<typeof createAuthGuard>[0]["client"];
+function makeClient(getSession: (args: SessionTokenArgs) => Promise<GetSessionResponse>) {
+  return fakeAuthClient({ getSession });
 }
 
 const validUser = {
@@ -28,22 +39,14 @@ const validSession = {
   sessionKind: "user",
 };
 
-const okResponse = {
-  outcome: {
-    case: "ok" as const,
-    value: { user: validUser, session: validSession, members: [] },
-  },
-};
+const okResponse = okGetSessionResponse({ user: validUser, session: validSession, members: [] });
 
 describe("createAuthGuard.getSession", () => {
   test("token があれば GetSession をその token で 1 回呼び、VerifySession は呼ばない", async () => {
     const getSession = mock(async (_: SessionTokenArgs) => okResponse);
-    const verifySession = mock(async (_: SessionTokenArgs) => okResponse);
+    const verifySession = mock(async (_: SessionTokenArgs) => create(VerifySessionResponseSchema));
     const guard = createAuthGuard({
-      client: {
-        authService: { getSession, verifySession },
-        userService: {},
-      } as unknown as Parameters<typeof createAuthGuard>[0]["client"],
+      client: fakeAuthClient({ getSession, verifySession }),
       getSessionToken: async () => "valid-token",
     });
 
@@ -89,7 +92,10 @@ describe("createAuthGuard.getSession", () => {
   test("RPC が遅延後 reject (timeout 相当) → UNSPECIFIED", async () => {
     const guard = createAuthGuard({
       client: makeClient(
-        () => new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 10)),
+        () =>
+          new Promise<GetSessionResponse>((_, reject) =>
+            setTimeout(() => reject(new Error("timeout")), 10),
+          ),
       ),
       getSessionToken: async () => "valid-token",
     });
@@ -102,9 +108,7 @@ describe("createAuthGuard.getSession", () => {
 
   test("outcome.case === 'error' → reason をそのまま返す", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: { case: "error", value: { reason: Result.REVISION_OUTDATED } },
-      })),
+      client: makeClient(async () => errorGetSessionResponse(Result.REVISION_OUTDATED)),
       getSessionToken: async () => "valid-token",
     });
 
@@ -116,9 +120,7 @@ describe("createAuthGuard.getSession", () => {
 
   test("outcome.case === 'ok' で user/session が欠落 → UNSPECIFIED", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: { case: "ok", value: { user: undefined, session: undefined } },
-      })),
+      client: makeClient(async () => okGetSessionResponse({ user: undefined, session: undefined })),
       getSessionToken: async () => "valid-token",
     });
 
@@ -130,9 +132,7 @@ describe("createAuthGuard.getSession", () => {
 
   test("ok で user だけが欠けていれば UNSPECIFIED を返す", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: { case: "ok", value: { session: validSession, members: [] } },
-      })),
+      client: makeClient(async () => okGetSessionResponse({ session: validSession, members: [] })),
       getSessionToken: async () => "valid-token",
     });
 
@@ -141,9 +141,7 @@ describe("createAuthGuard.getSession", () => {
 
   test("ok で session だけが欠けていれば UNSPECIFIED を返す", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: { case: "ok", value: { user: validUser, members: [] } },
-      })),
+      client: makeClient(async () => okGetSessionResponse({ user: validUser, members: [] })),
       getSessionToken: async () => "valid-token",
     });
 
@@ -152,17 +150,14 @@ describe("createAuthGuard.getSession", () => {
 
   test("default_company_id と current_role を持つ ok から、companyId・role・user・session をそろえた SessionData を返す", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: {
-          case: "ok",
-          value: {
-            user: validUser,
-            session: validSession,
-            currentRole: ProtoRole.ADMIN,
-            members: [],
-          },
-        },
-      })),
+      client: makeClient(async () =>
+        okGetSessionResponse({
+          user: validUser,
+          session: validSession,
+          currentRole: ProtoRole.ADMIN,
+          members: [],
+        }),
+      ),
       getSessionToken: async () => "valid-token",
     });
 
@@ -188,7 +183,7 @@ describe("createAuthGuard.getSession", () => {
 
   test("outcome が未設定なら UNSPECIFIED を返す", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({ outcome: { case: undefined } })),
+      client: makeClient(async () => create(GetSessionResponseSchema)),
       getSessionToken: async () => "valid-token",
     });
 
@@ -212,7 +207,7 @@ describe("createAuthGuard.getSession", () => {
   });
 
   test("user.defaultCompanyId も session.companyId も無ければ companyId は undefined", async () => {
-    const userWithoutCompany = {
+    const userWithoutCompany: MessageInitShape<typeof UserSchema> = {
       id: "user-2",
       name: "Bob",
       email: "bob@example.com",
@@ -221,16 +216,11 @@ describe("createAuthGuard.getSession", () => {
       createdAt: "2026-01-01T00:00:00Z",
       updatedAt: "2026-01-02T00:00:00Z",
     };
-    const responseWithoutCompany = {
-      outcome: {
-        case: "ok" as const,
-        value: {
-          user: userWithoutCompany,
-          session: { id: "sess-2", expiresAt: "2026-12-31T00:00:00Z", sessionKind: "user" },
-          members: [],
-        },
-      },
-    };
+    const responseWithoutCompany = okGetSessionResponse({
+      user: userWithoutCompany,
+      session: { id: "sess-2", expiresAt: "2026-12-31T00:00:00Z", sessionKind: "user" },
+      members: [],
+    });
     const guard = createAuthGuard({
       client: makeClient(async () => responseWithoutCompany),
       getSessionToken: async () => "valid-token",
@@ -255,12 +245,14 @@ describe("createAuthGuard.getSession", () => {
   test("currentRole を role に変換し、空と UNSPECIFIED は undefined にする", async () => {
     const roleOf = async (currentRole?: ProtoRole) => {
       const guard = createAuthGuard({
-        client: makeClient(async () => ({
-          outcome: {
-            case: "ok" as const,
-            value: { user: validUser, session: validSession, currentRole, members: [] },
-          },
-        })),
+        client: makeClient(async () =>
+          okGetSessionResponse({
+            user: validUser,
+            session: validSession,
+            currentRole,
+            members: [],
+          }),
+        ),
         getSessionToken: async () => "valid-token",
       });
       const result = await guard.getSession();
@@ -318,17 +310,14 @@ describe("createAuthGuard.getSession", () => {
 
 describe("現在の事業所の組 (currentCompany)", () => {
   const resultOf = async (
-    user: Record<string, unknown>,
+    user: MessageInitShape<typeof UserSchema>,
     currentRole: ProtoRole | undefined,
-    members: unknown[] = [],
+    members: Parameters<typeof okGetSessionResponse>[0]["members"] = [],
   ) =>
     createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: {
-          case: "ok" as const,
-          value: { user, session: validSession, currentRole, members },
-        },
-      })),
+      client: makeClient(async () =>
+        okGetSessionResponse({ user, session: validSession, currentRole, members }),
+      ),
       getSessionToken: async () => "valid-token",
     }).getSession();
 
@@ -363,17 +352,14 @@ describe("現在の事業所の組 (currentCompany)", () => {
   test("session.companyId が user.defaultCompanyId と違っても、currentCompany は defaultCompanyId と role の組で、companyId は今までの値を返す", async () => {
     const SESSION_COMPANY_ID = "cmp_zyxwvutsrqponmlkjihgfedc";
     const result = await createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: {
-          case: "ok" as const,
-          value: {
-            user: validUser,
-            session: { ...validSession, companyId: SESSION_COMPANY_ID },
-            currentRole: ProtoRole.ADMIN,
-            members: [],
-          },
-        },
-      })),
+      client: makeClient(async () =>
+        okGetSessionResponse({
+          user: validUser,
+          session: { ...validSession, companyId: SESSION_COMPANY_ID },
+          currentRole: ProtoRole.ADMIN,
+          members: [],
+        }),
+      ),
       getSessionToken: async () => "valid-token",
     }).getSession();
 
@@ -410,12 +396,14 @@ describe("現在の事業所の組 (currentCompany)", () => {
 
   test("事業所があり role が SDK の知らない値の応答は、currentCompany を持たず、role は undefined のまま ok を返し、listMembers も ok になる", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: {
-          case: "ok" as const,
-          value: { user: validUser, session: validSession, currentRole: 99, members: [] },
-        },
-      })),
+      client: makeClient(async () =>
+        okGetSessionResponse({
+          user: validUser,
+          session: validSession,
+          currentRole: UNKNOWN_ROLE,
+          members: [],
+        }),
+      ),
       getSessionToken: async () => "valid-token",
     });
 
@@ -432,7 +420,7 @@ describe("現在の事業所の組 (currentCompany)", () => {
 
 describe("MFA チャレンジ保留中の consumer 表面", () => {
   const userWithMfaEnabled = {
-    ...validUser,
+    ...create(UserSchema, validUser),
     twoFactorEnabled: true,
     twoFactorSecret: "should-not-leak",
   };
@@ -457,9 +445,7 @@ describe("MFA チャレンジ保留中の consumer 表面", () => {
 
   test("破棄済み token が残っていても SESSION_NOT_FOUND を未認証として返す", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: { case: "error", value: { reason: Result.SESSION_NOT_FOUND } },
-      })),
+      client: makeClient(async () => errorGetSessionResponse(Result.SESSION_NOT_FOUND)),
       getSessionToken: async () => "stale-token-from-dropped-cookie",
     });
 
@@ -472,12 +458,9 @@ describe("MFA チャレンジ保留中の consumer 表面", () => {
 
   test("SessionData の shape は MFA 導入前と同一で MFA 由来のフィールドが増えない", async () => {
     const guard = createAuthGuard({
-      client: makeClient(async () => ({
-        outcome: {
-          case: "ok" as const,
-          value: { user: userWithMfaEnabled, session: validSession, members: [] },
-        },
-      })),
+      client: makeClient(async () =>
+        okGetSessionResponse({ user: userWithMfaEnabled, session: validSession, members: [] }),
+      ),
       getSessionToken: async () => "valid-token",
     });
 

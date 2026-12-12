@@ -14,13 +14,13 @@ const model: Model = init({
 }).model;
 
 // @ts-expect-error 経路ごとの送信の field は無く、動いている経路は attempt の 1 つの値で読む
-const _magicLink = model.magicLink;
+type _MagicLink = Model["magicLink"];
 
 // @ts-expect-error 経路ごとの送信の field は無く、動いている経路は attempt の 1 つの値で読む
-const _gitHub = model.gitHub;
+type _GitHub = Model["gitHub"];
 
 // @ts-expect-error Magic Link を送り終えた表示も attempt の値で、別の form の field は無い
-const _form = model.form;
+type _Form = Model["form"];
 
 // @ts-expect-error Magic Link の送信中は経路の literal で表し、2 つ同時に動く値は書けない
 const _twoRoutes: Model["attempt"] = { _tag: "Submitting", route: ["MagicLink", "GitHub"] };

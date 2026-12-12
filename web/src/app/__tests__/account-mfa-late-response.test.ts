@@ -1,6 +1,6 @@
 import { describe, test } from "bun:test";
+import { NOTHING_RELEASED } from "@core/feature-flag-contract";
 import { Effect, Exit, Option } from "effect";
-import type { Command } from "foldkit";
 import {
   Command as SceneCommand,
   expect as expectScene,
@@ -16,6 +16,7 @@ import * as MfaDisabling from "../../mfa/mfa-disabling";
 import * as MfaEnrollment from "../../mfa/mfa-enrollment";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { FIRST_DIALOG_OPENING_RESOLVERS } from "../../shared/__tests__/dialog-resolvers";
+import { answeringSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { Dialog } from "../../shared/ui/dialog-view";
 import { init, Message, type Model, update, view } from "../account/main";
 
@@ -29,7 +30,7 @@ const INVALID_CODE_TEXT = "入力されたコードが正しくありません�
 const urlOf = (href: string) =>
   Option.getOrThrowWith(fromString(href), () => new Error(`URL として読めない: ${href}`));
 
-type AnyCommand = Command.Command<Message, unknown, unknown>;
+type AnyCommand = NonNullable<ReturnType<typeof update>["commands"]>[number];
 type Step = { model: Model; commands: ReadonlyArray<AnyCommand> };
 
 const COMPANY = {
@@ -37,6 +38,8 @@ const COMPANY = {
   company_name: "事業所A",
   company_org_code: "CORPORATE",
   role: "OWNER",
+  id: "membership-a",
+  joined_at: "2026-01-01T00:00:00.000Z",
 };
 
 const ENROLLMENT = {
@@ -45,38 +48,42 @@ const ENROLLMENT = {
   recovery_codes: ["recovery-1"],
 };
 
-const clientWith = (mfaEnabled: boolean) => ({
-  account: {
-    memberships: () =>
-      Effect.succeed({ current_company_id: COMPANY.company_id, memberships: [COMPANY] }),
-  },
-  passkey: {
-    list: () => Effect.succeed({ passkeys: [] }),
-  },
-  mfa: {
-    status: () =>
-      Effect.succeed(
-        mfaEnabled ? { enabled: true, recovery_codes_remaining: 8 } : { enabled: false },
-      ),
-    enroll: () => Effect.succeed(ENROLLMENT),
-    disable: () => Effect.void,
-  },
-});
+type Host = { readonly mfaEnabled: boolean; readonly rejectsDisable: boolean };
 
-const rejectingDisable = {
-  ...clientWith(true),
-  mfa: {
-    ...clientWith(true).mfa,
-    disable: () => Effect.fail({ _tag: "InvalidCode" }),
-  },
+const hostWith = (mfaEnabled: boolean): Host => ({ mfaEnabled, rejectsDisable: false });
+
+const rejectingDisable: Host = { mfaEnabled: true, rejectsDisable: true };
+
+const answerOf = (host: Host, pathname: string): Response => {
+  switch (pathname) {
+    case "/api/released-features":
+      return Response.json(NOTHING_RELEASED);
+    case "/api/account/memberships":
+      return Response.json({ current_company_id: COMPANY.company_id, memberships: [COMPANY] });
+    case "/api/account/passkeys":
+      return Response.json({ passkeys: [] });
+    case "/api/account/mfa":
+      return Response.json(
+        host.mfaEnabled
+          ? { enabled: true, recovery_codes_remaining: 8 }
+          : { enabled: false, recovery_codes_remaining: 0 },
+      );
+    case "/api/account/mfa/enroll":
+      return Response.json(ENROLLMENT);
+    case "/api/account/mfa/disable":
+      return host.rejectsDisable
+        ? Response.json({ _tag: "InvalidCode" }, { status: 400 })
+        : Response.json({ ok: true });
+    default:
+      return new Response(null, { status: 404 });
+  }
 };
 
-type FakeClient = ReturnType<typeof clientWith> | typeof rejectingDisable;
-
-const executed = async (command: AnyCommand, client: FakeClient) => {
+const executed = async (command: AnyCommand, host: Host) => {
+  const effect: Effect.Effect<Message, never, SpaHttpClient> = command.effect;
   const exit = await Effect.runPromiseExit(
-    (command.effect as Effect.Effect<Message, unknown, SpaHttpClient>).pipe(
-      Effect.provideService(SpaHttpClient, client as never),
+    effect.pipe(
+      Effect.provide(answeringSpaHttpClient((url) => answerOf(host, url.pathname))),
       Effect.timeout("200 millis"),
     ),
   );
@@ -85,36 +92,33 @@ const executed = async (command: AnyCommand, client: FakeClient) => {
 
 const dispatch = (model: Model, message: Message): Step => {
   const result = update(model, message);
-  return { model: result.model, commands: (result.commands ?? []) as ReadonlyArray<AnyCommand> };
+  return { model: result.model, commands: result.commands ?? [] };
 };
 
-const settled = async (step: Step, client: FakeClient, depth = 4): Promise<Model> => {
+const settled = async (step: Step, host: Host, depth = 4): Promise<Model> => {
   let model = step.model;
   for (const command of step.commands) {
-    const maybeMessage = await executed(command, client);
+    const maybeMessage = await executed(command, host);
     if (Option.isSome(maybeMessage)) {
       const next = dispatch(model, maybeMessage.value);
-      model = depth > 0 ? await settled(next, client, depth - 1) : next.model;
+      model = depth > 0 ? await settled(next, host, depth - 1) : next.model;
     }
   }
   return model;
 };
 
-const deliver = (model: Model, held: ReadonlyArray<AnyCommand>, client: FakeClient) =>
-  settled({ model, commands: held }, client);
+const deliver = (model: Model, held: ReadonlyArray<AnyCommand>, host: Host) =>
+  settled({ model, commands: held }, host);
 
-const securityPage = async (client: FakeClient) => {
+const securityPage = async (host: Host) => {
   const opened = init(urlOf(SECURITY));
-  return settled(
-    { model: opened.model, commands: opened.commands as ReadonlyArray<AnyCommand> },
-    client,
-  );
+  return settled({ model: opened.model, commands: opened.commands ?? [] }, host);
 };
 
-const rebuiltByBackAndForward = async (model: Model, client: FakeClient) => {
+const rebuiltByBackAndForward = async (model: Model, host: Host) => {
   const back = dispatch(model, Message.ChangedUrl({ url: urlOf(PROFILE) }));
-  const atProfile = await settled(back, client);
-  return settled(dispatch(atProfile, Message.ChangedUrl({ url: urlOf(SECURITY) })), client);
+  const atProfile = await settled(back, host);
+  return settled(dispatch(atProfile, Message.ChangedUrl({ url: urlOf(SECURITY) })), host);
 };
 
 const enrollment = (message: MfaEnrollment.Message) =>
@@ -162,26 +166,26 @@ const expectHidden = (model: Model, label: string) =>
 
 describe("MFA の dialog が、作り直す前の page の応答を受けない", () => {
   test("有効化の要求の後に「戻る」「進む」でセキュリティを作り直し、新しい page で有効化を要求した後に前の page の応答が届いても、新しい dialog は QR コードの段に進まない", async () => {
-    const client = clientWith(false);
-    const first = requestEnrollment(await securityPage(client));
-    const rebuilt = await rebuiltByBackAndForward(first.model, client);
+    const host = hostWith(false);
+    const first = requestEnrollment(await securityPage(host));
+    const rebuilt = await rebuiltByBackAndForward(first.model, host);
     const second = requestEnrollment(rebuilt);
 
-    expectHidden(await deliver(second.model, first.commands, client), QR_STEP_TEXT);
+    expectHidden(await deliver(second.model, first.commands, host), QR_STEP_TEXT);
   });
 
   test("同じ page で要求した有効化の応答が届くと、dialog は QR コードの段に進む", async () => {
-    const client = clientWith(false);
-    const first = requestEnrollment(await securityPage(client));
-    const rebuilt = await rebuiltByBackAndForward(first.model, client);
+    const host = hostWith(false);
+    const first = requestEnrollment(await securityPage(host));
+    const rebuilt = await rebuiltByBackAndForward(first.model, host);
     const second = requestEnrollment(rebuilt);
 
-    expectShown(await deliver(second.model, second.commands, client), QR_STEP_TEXT);
+    expectShown(await deliver(second.model, second.commands, host), QR_STEP_TEXT);
   });
 
   test("無効化を送った後に「戻る」「進む」でセキュリティを作り直し、新しい page で無効化を送った後に前の page の失敗の応答が届いても、新しい dialog に誤りの文言は出ない", async () => {
     const first = submitDisabling(await securityPage(rejectingDisable));
-    const rebuilt = await rebuiltByBackAndForward(first.model, clientWith(true));
+    const rebuilt = await rebuiltByBackAndForward(first.model, hostWith(true));
     const second = submitDisabling(rebuilt);
 
     expectHidden(await deliver(second.model, first.commands, rejectingDisable), INVALID_CODE_TEXT);

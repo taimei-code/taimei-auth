@@ -1,14 +1,45 @@
 import { describe, expect, test } from "bun:test";
-import type { UnaryRequest, UnaryResponse } from "@connectrpc/connect";
+import { create } from "@bufbuild/protobuf";
+import {
+  createContextValues,
+  type Transport,
+  type UnaryRequest,
+  type UnaryResponse,
+} from "@connectrpc/connect";
+import {
+  AuthService,
+  GetSessionRequestSchema,
+  GetSessionResponseSchema,
+} from "../gen/auth/v1/auth_pb";
 import { createAuthClient, createServiceKeyInterceptor } from "../server";
 
 function makeFakeReq(): UnaryRequest {
   return {
+    stream: false,
+    service: AuthService,
+    method: AuthService.method.getSession,
+    requestMethod: "POST",
+    url: "http://auth.test/rpc/auth.v1.AuthService/GetSession",
+    signal: new AbortController().signal,
     header: new Headers(),
-  } as unknown as UnaryRequest;
+    contextValues: createContextValues(),
+    message: create(GetSessionRequestSchema),
+  };
 }
 
-const fakeResponse = {} as UnaryResponse;
+const fakeResponse: UnaryResponse = {
+  stream: false,
+  service: AuthService,
+  method: AuthService.method.getSession,
+  header: new Headers(),
+  trailer: new Headers(),
+  message: create(GetSessionResponseSchema),
+};
+
+const unusedTransport: Transport = {
+  unary: () => Promise.reject(new Error("unused")),
+  stream: () => Promise.reject(new Error("unused")),
+};
 
 describe("createServiceKeyInterceptor", () => {
   test("interceptor 経由のリクエストで X-Service-Key header が set される", async () => {
@@ -23,35 +54,24 @@ describe("createServiceKeyInterceptor", () => {
 
   test("S1.b: interceptor は next(req) の返り値を素通しする", async () => {
     const interceptor = createServiceKeyInterceptor("secret123");
-    const sentinel = {} as UnaryResponse;
 
-    const wrapped = interceptor(async (_req) => sentinel);
+    const wrapped = interceptor(async (_req) => fakeResponse);
     const res = await wrapped(makeFakeReq());
 
-    expect(res).toBe(sentinel);
+    expect(res).toBe(fakeResponse);
   });
 });
 
 describe("createAuthClient", () => {
   test("transport を直接渡せば authService / userService 両方が生える", () => {
-    const transport = {
-      unary: async () => ({}),
-      stream: async () => ({}),
-    } as unknown as Parameters<typeof createAuthClient>[0]["transport"];
-
-    const client = createAuthClient({ transport });
+    const client = createAuthClient({ transport: unusedTransport });
 
     expect(client.authService).toBeDefined();
     expect(client.userService).toBeDefined();
   });
 
   test("companyService.checkMemberships が生える", () => {
-    const transport = {
-      unary: async () => ({}),
-      stream: async () => ({}),
-    } as unknown as Parameters<typeof createAuthClient>[0]["transport"];
-
-    const client = createAuthClient({ transport });
+    const client = createAuthClient({ transport: unusedTransport });
 
     expect(typeof client.companyService.checkMemberships).toBe("function");
   });

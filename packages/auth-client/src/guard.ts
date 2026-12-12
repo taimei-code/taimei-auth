@@ -19,7 +19,6 @@ const ROLE_BY_PROTO: Partial<Record<ProtoRole, Role>> = {
   [ProtoRole.MEMBER]: "MEMBER",
 } satisfies Record<Exclude<ProtoRole, ProtoRole.UNSPECIFIED>, Role>;
 
-// React.cache をそのまま渡せる形 (react は import しない)。
 type CacheFn = <Args extends readonly unknown[], R>(
   fn: (...args: Args) => R,
 ) => (...args: Args) => R;
@@ -27,11 +26,9 @@ type CacheFn = <Args extends readonly unknown[], R>(
 type GuardOptions = {
   client: AuthClient;
   getSessionToken: () => Promise<string | undefined>;
-  // 1 request 内の重複呼び出しをまとめる (Next.js では React.cache)。省略時は毎回 RPC。
   cache?: CacheFn;
 };
 
-// declare const の unique symbol は dist/guard.d.ts に出ず consumer に漏れない。
 declare const externalTokenBrand: unique symbol;
 declare const internalSessionBrand: unique symbol;
 
@@ -40,7 +37,9 @@ type InternalSession = SessionData & { readonly [internalSessionBrand]: true };
 
 const identity: CacheFn = (fn) => fn;
 
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 印は declare した unique symbol の型だけで実行時に値を持たないので、印の型を付けられるのはこの cast だけ
 const asExternalToken = (raw: string): ExternalToken => ({ raw }) as ExternalToken;
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 印は declare した unique symbol の型だけで実行時に値を持たないので、印の型を付けられるのはこの cast だけ
 const asInternalSession = (data: SessionData): InternalSession => data as InternalSession;
 
 const failure = (reason: Result): { ok: false; reason: Result } => ({ ok: false, reason });

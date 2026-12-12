@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { db } from "../client";
+import { failureOf } from "./failure-text";
 import { readCompany } from "../testing/read";
 import { createSeed } from "../testing/seed";
 
@@ -33,12 +34,6 @@ const updateRaw = (companyId: string, c: Combination) =>
   );
 
 const CHECK_VIOLATION = /new row for relation "company" violates check constraint "company_\w+"/;
-
-const failureOf = async (run: () => PromiseLike<unknown>) =>
-  run().then(
-    () => undefined,
-    (e: unknown) => String((e as { cause?: unknown }).cause ?? e),
-  );
 
 const countRawCompanies = async () => {
   const { rows } = await db.execute<{ n: number }>(

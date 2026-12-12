@@ -173,6 +173,17 @@ export const expectSignInLanding = async (page: Page): Promise<void> => {
   await expect(page.getByRole("button", { name: "Magic Link を送信" })).toBeVisible();
 };
 
+export const fieldOf = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Object.getOwnPropertyDescriptor(value, key)?.value
+    : undefined;
+
+export const stringFieldOf = (value: unknown, key: string): string => {
+  const field = fieldOf(value, key);
+  if (typeof field !== "string") throw new Error(`応答の ${key} が文字列でない`);
+  return field;
+};
+
 export const signInWithMagicLink = async (
   page: Page,
   email: string,
@@ -182,7 +193,7 @@ export const signInWithMagicLink = async (
     data: { email, returnTo },
   });
   expect(response.status()).toBe(200);
-  const { loginUrl } = (await response.json()) as { loginUrl: string };
+  const loginUrl = stringFieldOf(await response.json(), "loginUrl");
   await page.goto(loginUrl);
   return loginUrl;
 };
@@ -310,22 +321,25 @@ export const enableMfaViaApi = async (page: Page): Promise<EnabledMfa> => {
     headers: { "content-type": "application/json" },
   });
   expect(enrolled.status()).toBe(200);
-  const enrollment = (await enrolled.json()) as {
-    totp_uri: string;
-    recovery_codes: string[];
-    enrollment_id: string;
-  };
+  const enrollment: unknown = await enrolled.json();
+  const recoveryCodes = fieldOf(enrollment, "recovery_codes");
+  if (
+    !Array.isArray(recoveryCodes) ||
+    !recoveryCodes.every((code: unknown): code is string => typeof code === "string")
+  ) {
+    throw new Error("応答の recovery_codes が文字列の配列でない");
+  }
 
-  const secret = secretFromTotpUri(enrollment.totp_uri);
+  const secret = secretFromTotpUri(stringFieldOf(enrollment, "totp_uri"));
   const activated = await page.request.post("/api/account/mfa/activate", {
     data: {
       code: await totpCode(secret, PREVIOUS_STEP_LEAVING_CURRENT_UNUSED),
-      enrollment_id: enrollment.enrollment_id,
+      enrollment_id: stringFieldOf(enrollment, "enrollment_id"),
     },
   });
   expect(activated.status()).toBe(200);
 
-  return { secret, recoveryCodes: enrollment.recovery_codes };
+  return { secret, recoveryCodes };
 };
 
 export const TIMED_OUT = "時間切れ";

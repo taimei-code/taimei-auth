@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 
+import { spaEndpointTable } from "@core/spa-contract-table";
+
 import { DeleteAccount } from "../../account/account-deletion";
 import { LoadSecuritySettings } from "../../account/pages/Security";
 import { RefreshCompanyState, SwitchCompany } from "../../account/current-company";
@@ -46,17 +48,20 @@ import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-
 import { LoadReleasedFeatures } from "../../shared/released-features";
 import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../../shared/spa-http-client";
 
-const declaredFailureFrom = (tag: string) => {
-  const endpoint = () => Effect.fail({ _tag: tag });
-  const group = new Proxy({}, { get: () => endpoint });
-  return Layer.succeed(
-    SpaHttpClient,
-    new Proxy({}, { get: () => group }) as unknown as SpaHttpClient["Service"],
-  );
-};
-
 const wire = replyingSpaHttpClient();
 const { answerWith, failToConnect } = wire;
+
+const DECLARED_FAILURE_STATUSES = new Map(
+  spaEndpointTable().flatMap((endpoint) => [...endpoint.failures]),
+);
+
+const declaredFailureStatusOf = (tag: string) => {
+  const status = DECLARED_FAILURE_STATUSES.get(tag);
+  if (status === undefined) {
+    throw new Error(`契約が宣言していない失敗: ${tag}`);
+  }
+  return status;
+};
 
 const VISIT = 1;
 const REQUEST_NUMBER = 2;
@@ -179,8 +184,10 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
 ];
 
 const runWith = <A>(command: { readonly effect: Effect.Effect<A, never, SpaHttpClient> }) => ({
-  declaredFailure: (tag: string) =>
-    Effect.runPromise(command.effect.pipe(Effect.provide(declaredFailureFrom(tag)))),
+  declaredFailure: (tag: string) => {
+    answerWith(declaredFailureStatusOf(tag), { _tag: tag });
+    return Effect.runPromise(command.effect.pipe(Effect.provide(wire.layer)));
+  },
   overTheWire: () => Effect.runPromise(command.effect.pipe(Effect.provide(wire.layer))),
 });
 

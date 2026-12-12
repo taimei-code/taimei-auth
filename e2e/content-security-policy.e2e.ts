@@ -9,7 +9,7 @@ import {
   signInWithMagicLink,
 } from "./helpers";
 
-type Violation = { directive: string; blockedURI: string; disposition: string; source: string };
+type Violation = Window["__cspViolations"][number];
 
 const collectViolations = async (page: Page) => {
   await page.addInitScript(() => {
@@ -24,8 +24,7 @@ const collectViolations = async (page: Page) => {
       });
     });
   });
-  return () =>
-    page.evaluate(() => (window as unknown as { __cspViolations: Violation[] }).__cspViolations);
+  return () => page.evaluate(() => window.__cspViolations);
 };
 
 const ACCOUNT_PATHS = [

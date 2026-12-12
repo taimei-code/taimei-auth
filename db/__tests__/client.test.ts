@@ -3,8 +3,10 @@ import { sql } from "drizzle-orm";
 import { db, runWithRequestPool } from "../client";
 
 const backendPid = async (run: typeof db.execute) => {
-  const result = await run(sql`SELECT pg_backend_pid() AS pid`);
-  return (result.rows[0] as { pid: number }).pid;
+  const result = await run<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+  const row = result.rows[0];
+  if (row === undefined) throw new Error("pg_backend_pid() の行が返らなかった");
+  return row.pid;
 };
 
 describe("db の RoutingPool は drizzle に pool と認識される", () => {
