@@ -481,7 +481,7 @@ describe("パスキーの登録の API を、保存した行と challenge の寿
       statuses.push((await requestRegistrationOptions(session)).status);
     const exceeded = await requestRegistrationOptions(session);
 
-    expect(statuses).toEqual(Array(ATTEMPTS_PER_MINUTE).fill(200));
+    expect(statuses).toEqual(Array<number>(ATTEMPTS_PER_MINUTE).fill(200));
     expect(statusAndBody(exceeded)).toEqual(RATE_LIMITED);
   });
 

@@ -1,6 +1,6 @@
 import type { Cause, Layer } from "effect";
 import { Effect, Exit } from "effect";
-import type { Context, Next } from "hono";
+import type { Next } from "hono";
 import type { AuthApi } from "../auth-service";
 import { type AppServices, getRuntime } from "../runtime";
 import {
@@ -17,16 +17,22 @@ declare module "hono" {
   }
 }
 
+type RouteContext = {
+  readonly req: { readonly method: string; readonly path: string };
+  readonly get: (key: "authApiLayer") => Layer.Layer<AuthApi> | undefined;
+  readonly newResponse: (body: Response["body"], init: Response) => Response;
+};
+
 export type RouteEffect<A> = Effect.Effect<A, RouteError, AppServices>;
 
-const runToExit = <A>(c: Context, program: RouteEffect<A>) => {
+const runToExit = <A>(c: RouteContext, program: RouteEffect<A>) => {
   const authApiLayer = c.get("authApiLayer");
   return getRuntime().runPromiseExit(
     authApiLayer ? Effect.provide(program, authApiLayer) : program,
   );
 };
 
-export async function runRoute(c: Context, program: RouteEffect<Response>): Promise<Response> {
+export async function runRoute(c: RouteContext, program: RouteEffect<Response>): Promise<Response> {
   const exit = await runToExit(c, program);
   if (Exit.isSuccess(exit)) return exit.value;
   return causeToResponse(c, exit.cause, "runRoute");
@@ -44,7 +50,7 @@ export const respondWith = (response: Response): MiddlewareDecision => ({
 });
 
 export async function runMiddleware(
-  c: Context,
+  c: RouteContext,
   next: Next,
   program: RouteEffect<MiddlewareDecision>,
 ): Promise<Response | void> {
@@ -56,7 +62,11 @@ export async function runMiddleware(
 
 type Adapter = "runRoute" | "runMiddleware";
 
-function causeToResponse(c: Context, cause: Cause.Cause<RouteError>, adapter: Adapter): Response {
+function causeToResponse(
+  c: RouteContext,
+  cause: Cause.Cause<RouteError>,
+  adapter: Adapter,
+): Response {
   const { failure } = settleCause(cause, parseClientFacingError, {
     label: `[${adapter}] ${c.req.method} ${c.req.path}`,
     tags: { handler: adapter },

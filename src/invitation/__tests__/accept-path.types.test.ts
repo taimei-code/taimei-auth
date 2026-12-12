@@ -8,10 +8,10 @@ const ordinary: Extract<SignInPurpose, { type: "Ordinary" }> = {
 };
 
 // @ts-expect-error 通常のログインの値は invitation_token を持たない
-const _token = ordinary.invitation_token;
+type _Token = (typeof ordinary)["invitation_token"];
 
 // @ts-expect-error 戻り先の組は必須の key で、渡さない書き方は書けない
-const _withoutTarget = acceptInvitationPath({ invitation_token: "tok" });
+const _withoutTarget: Parameters<typeof acceptInvitationPath>[0] = { invitation_token: "tok" };
 
 test("受諾画面の path は、組が無いことを undefined で明示して組み立てる (型の検査は typecheck が行う)", () => {
   expect(acceptInvitationPath({ invitation_token: "tok", target: undefined })).toBe(

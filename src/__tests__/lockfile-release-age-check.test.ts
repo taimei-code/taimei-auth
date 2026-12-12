@@ -121,7 +121,7 @@ describe("bun.lock の公開日時の検査は、bunfig.toml の minimumReleaseA
     "inf",
     "-inf",
   ])("minimumReleaseAge が %s なら、bun が bunfig.toml を読まない下の directory から走らせても、理由を出して落ちる", (minimumReleaseAge) => {
-    expect(checkFromSubdirectoryWith(minimumReleaseAge)).toEqual({
+    expect(checkFromSubdirectoryWith(minimumReleaseAge)).toEqual<unknown>({
       exitCode: 1,
       output: expect.stringContaining("minimumReleaseAge が正の有限の数でない"),
     });
@@ -368,7 +368,7 @@ describe("CI の bun.lock の step は、bun.lock に入った公開から 7 日
         head: packages.map(registryEntry),
         registry: answeringRegistry(packages),
       });
-      expect(observed).toEqual(PASSED);
+      expect(observed).toEqual<unknown>(PASSED);
     },
     SPAWN_TIMEOUT_MS,
   );
@@ -381,7 +381,7 @@ describe("CI の bun.lock の step は、bun.lock に入った公開から 7 日
         head: [registryEntry(OLD)],
         registry: answeringRegistry([OLD]),
       });
-      expect(observed).toEqual(PASSED);
+      expect(observed).toEqual<unknown>(PASSED);
     },
     SPAWN_TIMEOUT_MS,
   );
@@ -396,7 +396,7 @@ describe("CI の bun.lock の step は、bun.lock に入った公開から 7 日
         registry: answeringRegistry(packages),
         excludes: [YOUNG.name],
       });
-      expect(observed).toEqual(PASSED);
+      expect(observed).toEqual<unknown>(PASSED);
     },
     SPAWN_TIMEOUT_MS,
   );
@@ -451,7 +451,7 @@ describe("bun.lock の公開日時の検査は、registry 以外から入れる 
         registry: failingRegistry(),
         excludes: [name],
       });
-      expect(observed).toEqual(PASSED);
+      expect(observed).toEqual<unknown>(PASSED);
     },
     SPAWN_TIMEOUT_MS,
   );
@@ -492,7 +492,7 @@ describe("bun.lock の公開日時の検査は、registry 以外から入れる 
         head: [registryEntry(OLD), registryEntry(SCOPED_OLD)],
         registry: answeringRegistry([OLD, SCOPED_OLD]),
       });
-      expect(observed).toEqual(PASSED);
+      expect(observed).toEqual<unknown>(PASSED);
     },
     SPAWN_TIMEOUT_MS,
   );
@@ -525,7 +525,7 @@ describe("bun.lock の公開日時の検査は、registry 以外から入れる 
         },
         "subdirectory",
       );
-      expect(observed).toEqual(PASSED);
+      expect(observed).toEqual<unknown>(PASSED);
     },
     SPAWN_TIMEOUT_MS,
   );

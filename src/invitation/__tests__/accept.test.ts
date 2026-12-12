@@ -49,6 +49,9 @@ const membershipRowsOf = (userId: string, companyId: string) =>
 const withWarnSpy = <A, E, R>(use: (warn: Mock<typeof console.warn>) => Effect.Effect<A, E, R>) =>
   withSpy(() => spyOn(console, "warn").mockImplementation(() => {}), use);
 
+const warnCallsOf = (warn: Mock<typeof console.warn>): unknown[][] =>
+  warn.mock.calls.map((call): unknown[] => Array.from(call));
+
 describe("acceptInvitation", () => {
   beforeEach(cleanup);
   afterAll(cleanup);
@@ -153,7 +156,7 @@ describe("acceptInvitation", () => {
                 }),
               ),
             );
-            return { e, warnCalls: warn.mock.calls.map((c) => Array.from(c)) };
+            return { e, warnCalls: warnCallsOf(warn) };
           }),
         );
         expectFailure(e, ExpiredOrUsed);
@@ -177,7 +180,8 @@ describe("acceptInvitation", () => {
         expect(warnCalls.length).toBeGreaterThanOrEqual(1);
         const call = warnCalls.at(-1);
         expect(call?.[0]).toBe("invitation_accept_rejected");
-        expect(String(call?.[1] ?? "")).toContain(`"invitation_id":"${inv.id}"`);
+        const detail = call?.[1];
+        expect(typeof detail === "string" ? detail : "").toContain(`"invitation_id":"${inv.id}"`);
       }),
     ));
 
@@ -213,7 +217,7 @@ describe("acceptInvitation", () => {
                 }),
               ).pipe(Effect.provide(failingAudit)),
             );
-            return { e, warnCalls: warn.mock.calls.map((c) => Array.from(c)) };
+            return { e, warnCalls: warnCallsOf(warn) };
           }),
         );
 

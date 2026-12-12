@@ -49,6 +49,7 @@ export const liftAll = <M extends object>(module: M): LiftedModule<M> =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- key ごとの関数の型は Object.fromEntries を通ると型検査が追えない
   Object.fromEntries(
     Object.entries(module).flatMap(([key, value]): [string, unknown][] =>
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- 実行時に確かめられるのは関数かどうかだけで、Promise を返す関数の型は M の key ごとの型からしか決まらない
       typeof value === "function" ? [[key, liftDb(value)]] : [],
     ),
   ) as LiftedModule<M>;
