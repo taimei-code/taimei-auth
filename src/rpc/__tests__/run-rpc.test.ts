@@ -13,7 +13,8 @@ const rejectsWith = async (p: Promise<unknown>) => {
   try {
     await p;
   } catch (e) {
-    return e as ConnectError;
+    if (e instanceof ConnectError) return e;
+    throw e;
   }
   throw new Error("expected rejection");
 };
@@ -53,7 +54,10 @@ describe("runRpc", () => {
     ) {}
     captured.length = 0;
     const internalOnly = new InternalOnly();
-    const e = await rejectsWith(runRpc(Effect.fail(internalOnly) as Effect.Effect<never>));
+    const e = await rejectsWith(
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- catalog の外の status の failure が届いた時の守りを試すため、型の外の値を RouteError として渡す
+      runRpc(Effect.fail(internalOnly) as Effect.Effect<never>),
+    );
     expect(e.code).toBe(Code.Unknown);
     expect(captured.map(([e]) => e)).toEqual([internalOnly]);
   });

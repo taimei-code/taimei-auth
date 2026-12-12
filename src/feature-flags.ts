@@ -3,7 +3,6 @@ import { type Actor, CurrentActor } from "./account/actor-contract";
 import {
   CompanyFeatureGate,
   FeatureGate,
-  type FlagOf,
   type FlagRegistry,
   GatedBy,
 } from "./feature-flag-contract";
@@ -80,7 +79,7 @@ export const releasedFeatures = <R extends FlagRegistry>(
       Record.map(registry, (_, flag) => flags.isOn(flag, contextFor(registry, flag, actor))),
       { concurrency: "unbounded" },
     ),
-  ) as Effect.Effect<Record<FlagOf<R>, boolean>, never, FeatureFlags>;
+  );
 
 type GatedEndpoint = {
   readonly endpoint: {

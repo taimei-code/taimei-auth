@@ -33,9 +33,9 @@ type Lifted<F extends (...args: never[]) => Promise<unknown>> = (
 ) => Effect.Effect<Awaited<ReturnType<F>>, DbError>;
 
 const liftDb =
-  <F extends (...args: never[]) => Promise<unknown>>(fn: F): Lifted<F> =>
-  (...args) =>
-    tryDb(() => fn(...args) as Promise<Awaited<ReturnType<F>>>);
+  (fn: (...args: never[]) => Promise<unknown>) =>
+  (...args: never[]) =>
+    tryDb(() => fn(...args));
 
 export type LiftedModule<M> = {
   [K in keyof M as M[K] extends (...args: never[]) => Promise<unknown> ? K : never]: M[K] extends (
@@ -46,11 +46,10 @@ export type LiftedModule<M> = {
 };
 
 export const liftAll = <M extends object>(module: M): LiftedModule<M> =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- key ごとの関数の型は Object.fromEntries を通ると型検査が追えない
   Object.fromEntries(
-    Object.entries(module).flatMap(([key, value]) =>
-      typeof value === "function"
-        ? [[key, liftDb(value as (...args: never[]) => Promise<unknown>)]]
-        : [],
+    Object.entries(module).flatMap(([key, value]): [string, unknown][] =>
+      typeof value === "function" ? [[key, liftDb(value)]] : [],
     ),
   ) as LiftedModule<M>;
 

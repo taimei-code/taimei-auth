@@ -50,7 +50,13 @@ export const parseClientFacingError = (e: unknown): ClientFacing | undefined => 
   if (!Schema.isSchema(schema)) return undefined;
   const status = schema.ast.annotations?.httpApiStatus;
   if (!isWireStatus(status)) return undefined;
-  return { failure: e, tag: e._tag, status, codec: schema as Schema.Codec<unknown> };
+  return {
+    failure: e,
+    tag: e._tag,
+    status,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- httpApiStatus の注釈を持つ failure の class は services を要らない schema で、Schema.isSchema は services の型まで絞れない
+    codec: schema as Schema.Codec<unknown>,
+  };
 };
 
 type Report = Pick<CaptureContext, "tags" | "extra"> & { label: string };

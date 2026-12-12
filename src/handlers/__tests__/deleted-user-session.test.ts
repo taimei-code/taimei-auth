@@ -1,9 +1,12 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { UnknownRecord } from "../../__tests__/config-invariant-helpers";
+import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
 import { dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { buildTestApp, requestApp, responseJson } from "./helpers";
+
+const CompanyCreated = Schema.Struct({ membership: Schema.Struct({ role: Schema.String }) });
 
 const P = "dus-test-";
 const { run, cleanup } = dbTest(P);
@@ -26,7 +29,7 @@ describe("削除済み user の session actor (session は退会の commit 後�
         const res = yield* postCompany(buildTestApp(ghost));
 
         expect(res.status).toBe(401);
-        expect(yield* responseJson(res)).toEqual({ _tag: "Unauthorized" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "Unauthorized" });
       }),
     ));
 
@@ -39,7 +42,7 @@ describe("削除済み user の session actor (session は退会の commit 後�
         const res = yield* postCompany(buildTestApp(actor));
 
         expect(res.status).toBe(200);
-        const body = (yield* responseJson(res)) as { membership: { role: string } };
+        const body = yield* responseJson(res, CompanyCreated);
         expect(body.membership.role).toBe("OWNER");
       }),
     ));

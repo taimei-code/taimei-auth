@@ -33,7 +33,7 @@ const CredentialDescriptor = Schema.Struct({
   transports: Transports,
 });
 
-const RegistrationOptions = Schema.Struct({
+export const RegistrationOptions = Schema.Struct({
   rp: Schema.Struct({ name: Schema.String, id: Schema.optional(Schema.String) }),
   user: Schema.Struct({ id: Schema.String, name: Schema.String, displayName: Schema.String }),
   challenge: Schema.String,

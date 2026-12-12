@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
+import { decodeUnknownRecord } from "../../__tests__/config-invariant-helpers";
 import { NotFound } from "../../failures";
-import { dbTest, expectFailure, auditRowsFor } from "../../__tests__/live-runner";
+import { auditPayloadOf, auditRowsFor, dbTest, expectFailure } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { updateCompanyInfo } from "../update";
 import { memberForTest } from "../../membership/__tests__/verified-for-test";
@@ -102,12 +103,10 @@ describe("updateCompanyInfo", () => {
         expect(result.company.name).toBe(`${P}h12-renamed`);
 
         const after = yield* db.readCompany(co);
-        const payload = (yield* auditRowsFor(owner.id, "company_updated"))[0]?.payload as Record<
-          string,
-          unknown
-        >;
-        expect((payload.after as Record<string, unknown>).name).toBe(after?.name);
-        expect((payload.after as Record<string, unknown>).org_code).toBe(after?.orgCode);
+        const audit = (yield* auditRowsFor(owner.id, "company_updated"))[0];
+        const payloadAfter = decodeUnknownRecord(auditPayloadOf(audit).after);
+        expect(payloadAfter.name).toBe(after?.name);
+        expect(payloadAfter.org_code).toBe(after?.orgCode);
       }),
     ));
 });

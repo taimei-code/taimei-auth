@@ -4,6 +4,7 @@ import type { DbTx } from "@/db/transaction";
 import { withWaitUntil } from "../background";
 import { type AppRuntime, type AppServices, appLayer } from "../runtime";
 import { Transaction, TransactionLive } from "../transaction";
+import { decodeUnknownRecord } from "./config-invariant-helpers";
 import { TestDb, testDbLayer, testDbMigrations } from "./test-db";
 import { testTtlStore } from "./test-ttl-store";
 import { fakeFlagship } from "../../testing/feature-flags";
@@ -61,6 +62,15 @@ export const dbTest = (prefix: string) => {
 export const auditRowsFor = (userId: string, eventType: string) =>
   TestDb.use((db) => db.readAuditRows(userId, eventType));
 
+export const auditPayloadOf = (row: { readonly payload: unknown } | undefined) => {
+  if (row === undefined) throw new Error("監査の行が無い");
+  return decodeUnknownRecord(row.payload);
+};
+
+export const fetchStub = (
+  impl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+): typeof fetch => Object.assign(impl, { preconnect: globalThis.fetch.preconnect });
+
 export const expectFailure = (e: unknown, cls: new () => { readonly _tag: string }): void => {
   expect(e).toBeInstanceOf(cls);
 };
@@ -114,10 +124,11 @@ export const withSpy = <S extends { mockRestore(): void }, A, E, R>(
   );
 
 const stubOf = <T extends object>(impl: Partial<T>): T =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 試験の service の偽物は、渡していない method を呼ぶと die する Proxy で、method だけの型に限る
   new Proxy(impl, {
     get: (target, key) =>
       key in target
-        ? target[key as keyof T]
+        ? Reflect.get(target, key)
         : () => Effect.die(new Error(`test Layer: ${String(key)} は未実装`)),
   }) as T;
 

@@ -1,6 +1,6 @@
 import { Duration, Effect, Layer } from "effect";
 import type { InvitationRow } from "@/db/repositories/invitation";
-import type { MemberRow, MembershipRow } from "@/db/repositories/membership";
+import type { MemberRow, MembershipRow, Role } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
 import { UserRepo } from "../../account/ports";
 import type { Session } from "../../auth";
@@ -14,9 +14,7 @@ import { SentryLive, type SentryService } from "../../sentry";
 import { sessionCookieOf } from "../../session-cookie";
 
 export const run = <A, E>(p: Effect.Effect<A, E, SentryService>) =>
-  Effect.runPromise(Effect.flip(Effect.provide(p, SentryLive))) as Promise<
-    E & { _tag: string; error?: string; status?: number }
-  >;
+  Effect.runPromise(Effect.flip(Effect.provide(p, SentryLive)));
 
 export const runOk = <A, E>(p: Effect.Effect<A, E, SentryService>) =>
   Effect.runPromise(Effect.provide(p, SentryLive));
@@ -24,7 +22,7 @@ export const runOk = <A, E>(p: Effect.Effect<A, E, SentryService>) =>
 export type Membership = {
   userId: string;
   companyId: string;
-  role: string;
+  role: Role;
   userName?: string;
   userEmail?: string;
   joinedAt?: Date;
@@ -120,14 +118,29 @@ export const userRepoFailing = (cause: unknown): Layer.Layer<UserRepo> =>
     partial<UserRepo["Service"]>({ findUserById: () => Effect.fail(new DbError({ cause })) }),
   );
 
+const DEFAULT_JOINED_AT = new Date("2026-01-01");
+
 const memberRowOf = (r: Membership): MemberRow => ({
   membershipId: `mbr_${r.userId}`,
   userId: r.userId,
   userName: r.userName ?? "",
   userEmail: r.userEmail ?? `${r.userId}@example.com`,
-  role: r.role as MemberRow["role"],
-  joinedAt: r.joinedAt ?? new Date("2026-01-01"),
+  role: r.role,
+  joinedAt: r.joinedAt ?? DEFAULT_JOINED_AT,
 });
+
+const membershipRowOf = (r: Membership): MembershipRow => {
+  const joinedAt = r.joinedAt ?? DEFAULT_JOINED_AT;
+  return {
+    id: `mbr_${r.userId}`,
+    userId: r.userId,
+    companyId: r.companyId,
+    role: r.role,
+    joinedAt,
+    createdAt: joinedAt,
+    updatedAt: joinedAt,
+  };
+};
 
 export const membershipRepoLayer = (rows: Membership[]): Layer.Layer<MembershipRepo> =>
   Layer.succeed(
@@ -135,9 +148,7 @@ export const membershipRepoLayer = (rows: Membership[]): Layer.Layer<MembershipR
     partial<MembershipRepo["Service"]>({
       findCurrentCompanyOfUser: (userId, companyId) => {
         const found = rows.find((r) => r.userId === userId && r.companyId === companyId);
-        return Effect.succeed(
-          found && { companyId: found.companyId, role: found.role as MembershipRow["role"] },
-        );
+        return Effect.succeed(found && { companyId: found.companyId, role: found.role });
       },
       findCurrentCompanyMembers: (userId, companyId) =>
         Effect.succeed(
@@ -145,12 +156,10 @@ export const membershipRepoLayer = (rows: Membership[]): Layer.Layer<MembershipR
             ? rows.filter((r) => r.companyId === companyId).map(memberRowOf)
             : [],
         ),
-      findMembership: (userId, companyId) =>
-        Effect.succeed(
-          rows.find((r) => r.userId === userId && r.companyId === companyId) as
-            | MembershipRow
-            | undefined,
-        ),
+      findMembership: (userId, companyId) => {
+        const found = rows.find((r) => r.userId === userId && r.companyId === companyId);
+        return Effect.succeed(found && membershipRowOf(found));
+      },
       findMembersByCompanyId: (companyId) =>
         Effect.succeed(rows.filter((r) => r.companyId === companyId).map(memberRowOf)),
     }),

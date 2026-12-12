@@ -3,6 +3,8 @@ import { Option, Schema } from "effect";
 const SessionIndexEntry = Schema.Struct({ token: Schema.String, expiresAt: Schema.Finite });
 type SessionIndexEntry = typeof SessionIndexEntry.Type;
 
+export const SessionIndexJson = Schema.fromJsonString(Schema.Array(SessionIndexEntry));
+
 const decodeStoredItems = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.Unknown)),
 );

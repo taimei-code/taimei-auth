@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { dbTest, expectFailure, auditRowsFor } from "../../__tests__/live-runner";
+import { auditPayloadOf, auditRowsFor, dbTest, expectFailure } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { addCompany, createSignupCompany } from "../create";
 import { AlreadyExists } from "../errors";
@@ -12,10 +12,7 @@ const seedUser = (suffix: string) =>
 
 const countCompanyCreatedAudit = (userId: string, companyId: string) =>
   auditRowsFor(userId, "company_created").pipe(
-    Effect.map(
-      (rows) =>
-        rows.filter((r) => (r.payload as { company_id?: string }).company_id === companyId).length,
-    ),
+    Effect.map((rows) => rows.filter((r) => auditPayloadOf(r).company_id === companyId).length),
   );
 
 const activeMemberships = (userId: string) =>

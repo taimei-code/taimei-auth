@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { UnknownRecord } from "../../src/__tests__/config-invariant-helpers";
 import { CLIENT_IP_HEADER } from "../../src/client-ip";
 import { requestApp, responseJson } from "../../src/handlers/__tests__/helpers";
 import { createSessionFor } from "../../src/__tests__/session-helpers";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { startBunServer } from "../bun-server";
 import { fakeFlagship } from "../feature-flags";
 import { dbTest } from "../../src/__tests__/live-runner";
@@ -15,6 +16,8 @@ const { app } = startBunServer({
   featureFlags: fakeFlagship().layer,
   proxyTrust: { _tag: "Direct" },
 });
+
+const CurrentSession = Schema.Struct({ user: Schema.Struct({ id: Schema.String }) });
 
 const P = "enum-test-";
 const { run } = dbTest(P);
@@ -127,11 +130,9 @@ describe("Magic Link の user enumeration 防止 (ADR-0007)", () => {
         const unregistered = yield* send(`${P}unregistered@example.com`);
 
         expect(registered.status).toBe(unregistered.status);
-        const registeredBody = yield* Effect.promise(() => registered.json());
-        const unregisteredBody = yield* Effect.promise(() => unregistered.json());
-        expect(Object.keys(registeredBody as object).sort()).toEqual(
-          Object.keys(unregisteredBody as object).sort(),
-        );
+        const registeredBody = yield* responseJson(registered, UnknownRecord);
+        const unregisteredBody = yield* responseJson(unregistered, UnknownRecord);
+        expect(Object.keys(registeredBody).sort()).toEqual(Object.keys(unregisteredBody).sort());
         expect(registeredBody).toEqual(unregisteredBody);
 
         yield* db.cleanup();
@@ -150,7 +151,7 @@ describe("better-auth の退会 endpoint", () => {
         const current = yield* request("http://localhost/api/auth/get-session", {
           headers: session,
         });
-        expect(((yield* responseJson(current)) as { user: { id: string } }).user.id).toBe(user.id);
+        expect((yield* responseJson(current, CurrentSession)).user.id).toBe(user.id);
 
         const res = yield* request("http://localhost/api/auth/delete-user", {
           method: "POST",

@@ -2,15 +2,15 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Schema } from "effect";
+import { UnknownRecord } from "./config-invariant-helpers";
 import { REPO_ROOT } from "./source-scan";
 
-const RuleSettings = Schema.Record(Schema.String, Schema.Unknown);
 const Override = Schema.Struct({
   files: Schema.Array(Schema.String),
-  rules: Schema.optional(RuleSettings),
+  rules: Schema.optional(UnknownRecord),
 });
 const Config = Schema.fromJsonString(
-  Schema.Struct({ rules: Schema.optional(RuleSettings), overrides: Schema.Array(Override) }),
+  Schema.Struct({ rules: Schema.optional(UnknownRecord), overrides: Schema.Array(Override) }),
 );
 
 const readConfig = (file: string) =>

@@ -26,7 +26,14 @@ export type TtlStoreBackend = TtlStorage & {
 
 export type KvStoreNamespace = DurableObjectNamespace<KvStore>;
 
-export function durableObjectBackend(ns: KvStoreNamespace): TtlStoreBackend {
+type KvStoreStub = Pick<
+  KvStore,
+  "get" | "set" | "delete" | "getAndDelete" | "mergeSessionIndex" | "incrementWindow"
+>;
+
+export function durableObjectBackend(ns: {
+  getByName(name: string): KvStoreStub;
+}): TtlStoreBackend {
   if (!ns)
     throw new Error(
       "durableObjectBackend: Workers では KV_STORE binding が必須 (in-memory へは落とさない)",

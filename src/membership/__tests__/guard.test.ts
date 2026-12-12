@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Role } from "@/db/repositories/membership";
 import { Effect, Layer } from "effect";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { tryAuthApi } from "../../errors";
@@ -119,7 +120,7 @@ describe("requireActor", () => {
 const actor = { id: "u1", email: "u1@example.com", lastUsedCompanyId: null };
 
 describe("requireMembershipOf", () => {
-  const rows = (role: string) => membershipRepoLayer([{ userId: "u1", companyId: "c1", role }]);
+  const rows = (role: Role) => membershipRepoLayer([{ userId: "u1", companyId: "c1", role }]);
 
   test("非所属 → Forbidden (403)", async () => {
     const e = await run(
@@ -167,7 +168,10 @@ describe("requireMembershipOf", () => {
 
   test("minRole 指定 + 想定外 role 文字列 → Forbidden (fail-closed)", async () => {
     const e = await run(
-      requireMembershipOf(actor, "c1", "MEMBER").pipe(Effect.provide(rows("SUPERUSER"))),
+      requireMembershipOf(actor, "c1", "MEMBER").pipe(
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- DB に Role の外の文字列が入った時に fail-closed になることを試すため、型の外の値を Role として渡す
+        Effect.provide(rows("SUPERUSER" as Role)),
+      ),
     );
     expect(e._tag).toBe("Forbidden");
   });

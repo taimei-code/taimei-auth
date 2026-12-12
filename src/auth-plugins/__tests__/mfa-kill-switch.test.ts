@@ -1,24 +1,22 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
-import { auth } from "../../auth";
 import { cleanupIssuedChallenges, enableMfaFor } from "../../mfa/__tests__/helpers";
-import { browserCookieHeaders } from "../../__tests__/session-helpers";
-import { attemptsKey, challengeKey, peekLoginChallenge } from "../../mfa/totp/login-challenge";
-import { getRuntime } from "../../runtime";
 import { auditRowsFor, dbTest, withSpy, runtimeWith } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
-import { testKvStore } from "../../__tests__/test-ttl-store";
 import { nextKillSwitchReportWindow } from "../../__tests__/kill-switch-report-window";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { KILL_SWITCH_REPORT_INTERVAL_MS } from "../mfa-challenge";
-import { primaryAuth } from "../primary-auth";
+import {
+  CHALLENGE_PAGE_PATH,
+  cleanupTrackedChallenges,
+  type PrimaryAuthHookOutcome,
+  pathnameOf,
+  runPrimaryAuthHook,
+} from "./primary-auth-hook";
 
 const { run } = dbTest("mfa-kill-switch-");
 const sentry = recordSentry();
 
-const CHALLENGE_PAGE_PATH = "/auth/mfa";
-const CONSUMER_CALLBACK = "https://app.example.com/dashboard";
-const AUTH_ORIGIN = "http://localhost:3100";
 const CLOCK_BEFORE_ANY_KILL_SWITCH_REPORT = 1;
 const STOPPED_MESSAGE = "mfa: challenge enforcement disabled by kill switch";
 
@@ -47,70 +45,14 @@ const atClock = <A, E, R>(at: number, body: Effect.Effect<A, E, R>) =>
     () => body,
   );
 
-const issuedIds: string[] = [];
-const trackChallengeFrom = (headers: Headers) =>
-  peekLoginChallenge(headers).pipe(
-    Effect.flatMap((opened) =>
-      Effect.sync(() => {
-        if (opened) issuedIds.push(opened.challengeId);
-      }),
-    ),
-  );
-
 const cleanupAll = () =>
   run(
     Effect.gen(function* () {
-      yield* Effect.sync(() => {
-        for (const key of issuedIds.flatMap((id) => [challengeKey(id), attemptsKey(id)]))
-          testKvStore.delete(key);
-        issuedIds.length = 0;
-      });
+      yield* cleanupTrackedChallenges;
       yield* cleanupIssuedChallenges();
       yield* (yield* TestDb).cleanup();
     }),
   );
-
-const runPrimaryAuthHook = (
-  session: { token: string },
-  user: { id: string },
-  runtime = getRuntime(),
-) =>
-  Effect.gen(function* () {
-    const outcome = yield* Effect.promise(async () => {
-      const authContext = await auth.$context;
-      const responseHeaders = new Headers();
-      responseHeaders.set("location", CONSUMER_CALLBACK);
-      const newSessionUpdates: unknown[] = [];
-      const ctx = {
-        path: "/callback/:id",
-        params: { id: "github" },
-        responseHeaders,
-        context: Object.assign(Object.create(Object.getPrototypeOf(authContext)), authContext, {
-          newSession: { session, user },
-          setNewSession: (value: unknown) => newSessionUpdates.push(value),
-          responseHeaders,
-          baseURL: AUTH_ORIGIN,
-        }),
-        setCookie: (name: string, value: string) => {
-          responseHeaders.append("set-cookie", `${name}=${encodeURIComponent(value)}`);
-        },
-      };
-      const afterHook = primaryAuth(runtime).hooks?.after?.[0];
-      if (!afterHook) throw new Error("primary-auth plugin has no after hook");
-      const thrown = await Promise.resolve(afterHook.handler(ctx as never)).then(
-        () => undefined,
-        (error: unknown) => error as { statusCode?: number; headers?: Headers },
-      );
-      return {
-        redirectStatus: thrown?.statusCode,
-        redirectedTo: thrown?.headers?.get("location") ?? null,
-        newSessionUpdates,
-        browserHeaders: browserCookieHeaders(new Response(null, { headers: responseHeaders })),
-      };
-    });
-    yield* trackChallengeFrom(outcome.browserHeaders);
-    return outcome;
-  });
 
 const mfaEnabledUser = (label: string) =>
   Effect.gen(function* () {
@@ -124,19 +66,14 @@ const hookWithRuntimeDown = (session: { token: string }, user: { id: string }) =
     () => spyOn(console, "error").mockImplementation(() => {}),
     () =>
       runPrimaryAuthHook(
-        session,
-        user,
-        runtimeWith({ runPromise: () => Promise.reject(new Error("runtime down")) }),
+        { session, user },
+        { runtime: runtimeWith({ runPromise: () => Promise.reject(new Error("runtime down")) }) },
       ),
   );
 
-const expectMovedToChallengePage = (outcome: {
-  redirectStatus: number | undefined;
-  redirectedTo: string | null;
-  newSessionUpdates: unknown[];
-}) => {
+const expectMovedToChallengePage = (outcome: PrimaryAuthHookOutcome) => {
   expect(outcome.redirectStatus).toBe(302);
-  expect(new URL(outcome.redirectedTo as string).pathname).toBe(CHALLENGE_PAGE_PATH);
+  expect(pathnameOf(outcome.redirectedTo)).toBe(CHALLENGE_PAGE_PATH);
   expect(outcome.newSessionUpdates).toEqual([null]);
 };
 
@@ -165,7 +102,7 @@ describe("MFA の kill switch の設定値の読み方", () => {
         const { user, session } = yield* mfaEnabledUser(`ks-enforced-${raw ?? "unset"}`);
         const outcome = yield* withKillSwitchValue(
           raw,
-          atClock(nextKillSwitchReportWindow(), runPrimaryAuthHook(session, user)),
+          atClock(nextKillSwitchReportWindow(), runPrimaryAuthHook({ session, user })),
         );
 
         expectMovedToChallengePage(outcome);
@@ -179,7 +116,7 @@ describe("MFA の kill switch の設定値の読み方", () => {
         const { user, session } = yield* mfaEnabledUser("ks-stopped");
         const outcome = yield* withKillSwitchValue(
           "false",
-          atClock(CLOCK_BEFORE_ANY_KILL_SWITCH_REPORT, runPrimaryAuthHook(session, user)),
+          atClock(CLOCK_BEFORE_ANY_KILL_SWITCH_REPORT, runPrimaryAuthHook({ session, user })),
         );
 
         expect(outcome.redirectStatus).toBeUndefined();
@@ -195,7 +132,7 @@ describe("MFA の kill switch の設定値の読み方", () => {
         const { user, session } = yield* mfaEnabledUser(`ks-unreadable-${raw.trim()}`);
         const outcome = yield* withKillSwitchValue(
           raw,
-          atClock(nextKillSwitchReportWindow(), runPrimaryAuthHook(session, user)),
+          atClock(nextKillSwitchReportWindow(), runPrimaryAuthHook({ session, user })),
         );
 
         expectMovedToChallengePage(outcome);
@@ -211,7 +148,7 @@ describe("MFA の kill switch の設定値の読み方", () => {
         const { user, session } = yield* mfaEnabledUser(`ks-report-${raw.trim()}`);
         yield* withKillSwitchValue(
           raw,
-          atClock(nextKillSwitchReportWindow(), runPrimaryAuthHook(session, user)),
+          atClock(nextKillSwitchReportWindow(), runPrimaryAuthHook({ session, user })),
         );
 
         expect(killSwitchReports().length).toBe(1);
@@ -232,7 +169,7 @@ describe("MFA の kill switch の設定値の読み方", () => {
         const reportsAt = (offset: number) =>
           withKillSwitchValue(
             "fasle",
-            atClock(start + offset, runPrimaryAuthHook(session, user)),
+            atClock(start + offset, runPrimaryAuthHook({ session, user })),
           ).pipe(Effect.map(() => killSwitchReports().length));
 
         expect(yield* reportsAt(0)).toBe(1);

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { dbTest, auditRowsFor, expectFailure } from "../../__tests__/live-runner";
+import { auditPayloadOf, auditRowsFor, dbTest, expectFailure } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { NotFound } from "../../failures";
 import { transferOwnership } from "../transfer-ownership";
@@ -121,7 +121,8 @@ describe("transferOwnership", () => {
         );
         const audits = yield* auditRowsFor(owner.id, "ownership_transferred");
         const finalOwnerId = (yield* db.readMembership(to.id, co))?.role === "OWNER" ? to.id : null;
-        const payload = audits[0]?.payload as Record<string, unknown>;
+        const audit = audits[0];
+        const payload = auditPayloadOf(audit);
         expect(payload.to_user_id).toBe(finalOwnerId);
       }),
     ));

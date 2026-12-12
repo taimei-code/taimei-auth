@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SpaHttpClient } from "../../web/src/shared/spa-http-client";
 import { createPasskey } from "../../web/src/passkey/webauthn";
 import {
@@ -16,10 +16,10 @@ import {
   signedRegistrationFor,
   listedPasskeyIds,
 } from "../handlers/__tests__/helpers";
-import type { RegistrationOptions } from "../passkey/passkey-contract";
+import { RegistrationOptions } from "../passkey/passkey-contract";
 import { passkeysOf } from "../passkey/__tests__/helpers";
 import { spaEndpointTable } from "../spa-contract-table";
-import { dbTest } from "./live-runner";
+import { dbTest, fetchStub } from "./live-runner";
 import { TestDb } from "./test-db";
 
 const CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
@@ -94,6 +94,8 @@ const restoreBrowser = (): void => {
   globalThis.fetch = originalFetch;
 };
 
+const MESSAGE_BY_TAG: { readonly [tag: string]: string | undefined } = PASSKEY_FAILURE_MESSAGES;
+
 type RegistrationOutcome =
   | { readonly kind: "registered" }
   | { readonly kind: "cancelled" }
@@ -101,7 +103,7 @@ type RegistrationOutcome =
 
 let active: { readonly session: SignedInSession; readonly requested: string[] } | undefined;
 
-const fetchToActiveApp = (async (input: RequestInfo | URL, init?: RequestInit) => {
+const fetchToActiveApp = fetchStub(async (input, init) => {
   if (active === undefined) throw new Error("登録の手順を走らせていない");
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -114,7 +116,7 @@ const fetchToActiveApp = (async (input: RequestInfo | URL, init?: RequestInit) =
     headers,
     ...(request.method === "GET" ? {} : { body: await request.text() }),
   });
-}) as unknown as typeof globalThis.fetch;
+});
 
 const registrationThroughSpa = async (session: SignedInSession) => {
   const requested: string[] = [];
@@ -132,9 +134,7 @@ const registrationThroughSpa = async (session: SignedInSession) => {
       ),
       Effect.catch((failure) => {
         const tag = "_tag" in failure ? String(failure._tag) : "";
-        const text = passkeyFailureText(
-          tag in PASSKEY_TAGS ? (tag as keyof typeof PASSKEY_TAGS) : "Unexpected",
-        );
+        const text = MESSAGE_BY_TAG[tag] ?? passkeyFailureText("Unexpected");
         return Effect.succeed<RegistrationOutcome>({ kind: "failed", tag, text });
       }),
       Effect.provide(SpaHttpClient.layer("http://localhost:3100")),
@@ -142,14 +142,6 @@ const registrationThroughSpa = async (session: SignedInSession) => {
   );
   return { ...outcome, requested };
 };
-
-const PASSKEY_TAGS = {
-  RateLimited: true,
-  PasskeyRejected: true,
-  PasskeyAlreadyRegistered: true,
-  PasskeyLimitReached: true,
-  NotFound: true,
-} as const satisfies Record<keyof typeof PASSKEY_FAILURE_MESSAGES, true>;
 
 describe("画面の登録の手順を、実際の登録の API につなげる", () => {
   const { run, cleanup } = dbTest("passkey-spa-registration-test-");
@@ -169,7 +161,9 @@ describe("画面の登録の手順を、実際の登録の API につなげる",
   test("server の options を渡すと browser が作った JSON が返り、それを登録の API に送ると本人の credential が保存される", async () => {
     const owner = await createUser("creator");
     const session = signedInSession(owner);
-    const options = (await requestRegistrationOptions(session)).body as RegistrationOptions;
+    const options = Schema.decodeUnknownSync(RegistrationOptions)(
+      (await requestRegistrationOptions(session)).body,
+    );
     const browser = installBrowser("sign");
 
     const created = await Effect.runPromise(createPasskey(options));
@@ -219,7 +213,6 @@ describe("画面の登録の手順を、実際の登録の API につなげる",
 });
 
 test("SPA の API 契約がパスキーの API に宣言する失敗の種類 (未ログインと再認証が要る失敗を除く) のそれぞれに、空でない文言がある", () => {
-  const texts: { readonly [tag: string]: string | undefined } = PASSKEY_FAILURE_MESSAGES;
   const tags = [
     ...new Set(
       spaEndpointTable()
@@ -231,6 +224,6 @@ test("SPA の API 契約がパスキーの API に宣言する失敗の種類 (�
     .toSorted();
   expect(tags.length).toBeGreaterThan(0);
   for (const tag of tags) {
-    expect({ tag, text: (texts[tag] ?? "").length > 0 }).toEqual({ tag, text: true });
+    expect({ tag, text: (MESSAGE_BY_TAG[tag] ?? "").length > 0 }).toEqual({ tag, text: true });
   }
 });

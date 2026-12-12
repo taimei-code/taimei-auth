@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
 import {
   buildTestApp,
@@ -8,6 +8,7 @@ import {
   TEST_PREFIX,
 } from "../../handlers/__tests__/helpers";
 import {
+  auditPayloadOf,
   auditRowsFor,
   dbTest,
   drained,
@@ -27,6 +28,7 @@ import { ATTEMPT_BUDGETS, attemptBudgetKey } from "../../attempt-budget";
 import { inviteGrantForTest } from "../../membership/__tests__/verified-for-test";
 
 const { run, cleanup } = dbTest(TEST_PREFIX);
+const Reused = Schema.Struct({ reused: Schema.Boolean });
 const INVITATION_HOURLY_LIMIT_DEFAULT = "50";
 
 const invitationRowsByEmail = (companyId: string, email: string) =>
@@ -369,7 +371,7 @@ describe("createInvitation (use-case)", () => {
         );
         const persisted = yield* db.readPendingInvitation(co, email);
         const audit = (yield* auditRowsFor(owner.id, "invitation_sent"))[0];
-        const payload = audit?.payload as Record<string, unknown>;
+        const payload = auditPayloadOf(audit);
         expect(payload.invitation_id).toBe(persisted?.id);
         expect(payload.invitation_id).toBe(result.invitation.id);
       }),
@@ -417,7 +419,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         );
 
         expect(res.status).toBe(200);
-        const body = (yield* responseJson(res)) as { reused: boolean };
+        const body = yield* responseJson(res, Reused);
         expect(body.reused).toBe(false);
         expect(magicLinks.sentTo).toEqual([email]);
       }),
@@ -473,7 +475,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         );
 
         expect(res.status).toBe(200);
-        const body = (yield* responseJson(res)) as { reused: boolean };
+        const body = yield* responseJson(res, Reused);
         expect(body.reused).toBe(true);
         expect(magicLinks.sentTo).toEqual([email]);
       }),
@@ -600,7 +602,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
           { redirect_target: REDIRECT_TARGET },
         );
 
-        const body = (yield* responseJson(res)) as { reused: boolean };
+        const body = yield* responseJson(res, Reused);
         expect(body.reused).toBe(true);
         const [callbackURL] = magicLinks.callbackURLs;
         expect(callbackURL?.searchParams.get("service_name")).toBe(REDIRECT_TARGET.service_name);

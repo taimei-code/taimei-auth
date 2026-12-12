@@ -8,6 +8,14 @@ import { recordingEmailSender, takeSentLink } from "../sent-links";
 
 const EMAIL = "sent-links-test@example.com";
 const RETURN_TO = "http://localhost:3000/after-sign-in";
+const invitationTo = (url: string): InvitationEmailParams => ({
+  inviteeEmail: EMAIL,
+  url,
+  companyName: toDisplayText("Acme"),
+  inviterName: toDisplayText("Owner"),
+  inviterEmail: toDisplayText("owner@example.com"),
+  roleLabel: "メンバー",
+});
 const magicLinkTo = (callbackURL: string, token = "t") =>
   `http://localhost:3100/api/auth/magic-link/verify?${new URLSearchParams({ token, callbackURL })}`;
 
@@ -19,10 +27,7 @@ describe("試験の環境で送ったメールの URL を、宛先と戻り先�
       Effect.gen(function* () {
         const sender = yield* EmailSender;
         yield* sender.sendMagicLink(EMAIL, loginUrl);
-        yield* sender.sendInvitation({
-          inviteeEmail: EMAIL,
-          url: invitationUrl,
-        } as InvitationEmailParams);
+        yield* sender.sendInvitation(invitationTo(invitationUrl));
         return yield* takeSentLink(EMAIL, RETURN_TO);
       }).pipe(Effect.provide(recordingEmailSender)),
     );
@@ -36,10 +41,7 @@ describe("試験の環境で送ったメールの URL を、宛先と戻り先�
       Effect.gen(function* () {
         const sender = yield* EmailSender;
         yield* sender.sendMagicLink(EMAIL, magicLinkTo(RETURN_TO));
-        yield* sender.sendInvitation({
-          inviteeEmail: EMAIL,
-          url: invitationUrl,
-        } as InvitationEmailParams);
+        yield* sender.sendInvitation(invitationTo(invitationUrl));
         yield* takeSentLink(EMAIL, RETURN_TO);
         return yield* takeSentLink(EMAIL, invitationReturnTo);
       }).pipe(Effect.provide(recordingEmailSender)),
@@ -86,10 +88,7 @@ test("記録用の sender は本番のメールの送信を呼ばない", async 
         const sender = yield* EmailSender;
         yield* sender.sendWelcome(EMAIL, toDisplayText("Someone"));
         yield* sender.sendMagicLink(EMAIL, magicLinkTo(RETURN_TO));
-        yield* sender.sendInvitation({
-          inviteeEmail: EMAIL,
-          url: magicLinkTo(RETURN_TO),
-        } as InvitationEmailParams);
+        yield* sender.sendInvitation(invitationTo(magicLinkTo(RETURN_TO)));
         yield* sender.sendMfaEnabled(EMAIL);
         yield* sender.sendMfaDisabled(EMAIL);
         yield* sender.sendPasskeyChanged({

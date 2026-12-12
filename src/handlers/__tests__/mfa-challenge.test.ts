@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { UnknownRecord } from "../../__tests__/config-invariant-helpers";
 import { buildAppWith, requestApp, responseJson } from "./helpers";
 import { auth } from "../../auth";
 import { AuthApiError } from "../../errors";
@@ -70,7 +71,9 @@ describe("MFA チャレンジ API", () => {
         });
 
         expect(res.status).toBe(200);
-        expect(yield* responseJson(res)).toEqual({ redirect_url: "/account/security" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({
+          redirect_url: "/account/security",
+        });
         const setCookieNames = res.headers.getSetCookie().map((c) => c.split("=")[0]);
         expect(setCookieNames.sort()).toEqual([
           "__Host-mfa_login_challenge",
@@ -138,7 +141,7 @@ describe("MFA チャレンジ API", () => {
 
         expect(res.status).toBe(401);
         expect(res.headers.get("content-type")).toBe("application/json");
-        expect(yield* responseJson(res)).toEqual({ _tag: "ChallengeExpired" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "ChallengeExpired" });
         expect(res.headers.getSetCookie()).toEqual([]);
       }),
     ));
@@ -169,9 +172,9 @@ describe("MFA チャレンジ API", () => {
         });
 
         expect(verifyRes.status).toBe(401);
-        expect(yield* responseJson(verifyRes)).toEqual({ _tag: "ChallengeExpired" });
+        expect(yield* responseJson(verifyRes, UnknownRecord)).toEqual({ _tag: "ChallengeExpired" });
         expect(verifyRes.headers.getSetCookie()).toEqual([]);
-        expect(yield* responseJson(statusRes)).toEqual({ pending: false });
+        expect(yield* responseJson(statusRes, UnknownRecord)).toEqual({ pending: false });
       }),
     ));
 
@@ -194,7 +197,7 @@ describe("MFA チャレンジ API", () => {
         });
 
         expect(res.status).toBe(401);
-        expect(yield* responseJson(res)).toEqual({ _tag: "ChallengeExpired" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "ChallengeExpired" });
         expect(res.headers.getSetCookie()).toEqual([]);
       }),
     ));
@@ -234,7 +237,9 @@ describe("MFA チャレンジ API", () => {
 
         expect(exhausted.status).toBe(401);
         expect(exhausted.status).toBe(vanished.status);
-        expect(yield* responseJson(exhausted)).toEqual(yield* responseJson(vanished));
+        expect(yield* responseJson(exhausted, UnknownRecord)).toEqual(
+          yield* responseJson(vanished, UnknownRecord),
+        );
         expect(exhausted.headers.getSetCookie()).toEqual([]);
         expect(vanished.headers.getSetCookie()).toEqual([]);
       }),
@@ -257,7 +262,7 @@ describe("MFA チャレンジ API", () => {
         });
 
         expect(res.status).toBe(200);
-        expect(yield* responseJson(res)).toEqual({ pending: true });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ pending: true });
       }),
     ));
 });

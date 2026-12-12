@@ -12,7 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
-import { REPO_ROOT } from "./config-invariant-helpers";
+import { Schema } from "effect";
+import { decodeJson, REPO_ROOT } from "./config-invariant-helpers";
 
 const SDK_NAME = "@taimei-code/auth-client";
 const NON_PRODUCTION_NAME = "@taimei-code/auth-client-non-production";
@@ -23,12 +24,18 @@ const DEPENDENCY_FIELDS = [
   "optionalDependencies",
 ] as const;
 
-type PackageJson = { version: string } & Partial<
-  Record<(typeof DEPENDENCY_FIELDS)[number], Record<string, string>>
->;
+const Dependencies = Schema.optionalKey(Schema.Record(Schema.String, Schema.String));
+
+const PackageJson = Schema.Struct({
+  version: Schema.String,
+  dependencies: Dependencies,
+  devDependencies: Dependencies,
+  peerDependencies: Dependencies,
+  optionalDependencies: Dependencies,
+});
 
 const readPackageJsonOf = (dir: string) =>
-  JSON.parse(readFileSync(join(REPO_ROOT, "packages", dir, "package.json"), "utf8")) as PackageJson;
+  decodeJson(PackageJson, readFileSync(join(REPO_ROOT, "packages", dir, "package.json"), "utf8"));
 
 const sdkPackageJson = () => readPackageJsonOf("auth-client");
 const nonProductionPackageJson = () => readPackageJsonOf("auth-client-non-production");

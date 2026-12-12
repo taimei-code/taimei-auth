@@ -11,12 +11,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { Schema } from "effect";
 import { AUTH_SECRET_MIN_LENGTH } from "../auth-secret";
 import {
+  decodeJson,
+  decodeYaml,
   indexOfStepRunning,
   REPO_ROOT,
   readEnvFile,
   readWorkflow,
+  UnknownRecord,
 } from "./config-invariant-helpers";
 import { repoFiles } from "./source-scan";
 import { TEST_AUTH_SECRET, TEST_MFA_TOTP_ENCRYPTION_KEYS } from "./test-env";
@@ -31,12 +35,101 @@ const EXPECTED_IMAGE_FORM = "expected ghcr.io/taimei-code/taimei-auth-testing@sh
 
 const template = () => readFileSync(join(REPO_ROOT, TEMPLATE_PATH), "utf8");
 
+const ComposeServices = Schema.Struct({
+  services: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      env_file: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+      platform: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+
 const composeService = (composePath: string, service: string) =>
-  (
-    Bun.YAML.parse(readFileSync(join(REPO_ROOT, composePath), "utf8")) as {
-      services: Record<string, { env_file?: string | string[]; platform?: string }>;
-    }
-  ).services[service] ?? {};
+  decodeYaml(ComposeServices, readFileSync(join(REPO_ROOT, composePath), "utf8")).services[
+    service
+  ] ?? {};
+
+const PackedFiles = Schema.Tuple([
+  Schema.Struct({ files: Schema.Array(Schema.Struct({ path: Schema.String })) }),
+]);
+
+const TemplatedAuthHost = Schema.Struct({
+  services: Schema.Struct({
+    "taimei-auth": Schema.Struct({ image: Schema.optionalKey(Schema.String) }),
+  }),
+});
+
+const TemplatedPostgres = Schema.Struct({
+  services: Schema.Struct({
+    "taimei-auth-postgres": Schema.Struct({
+      volumes: Schema.optionalKey(Schema.Array(Schema.String)),
+      tmpfs: Schema.optionalKey(Schema.Unknown),
+    }),
+  }),
+  volumes: Schema.optionalKey(UnknownRecord),
+});
+
+const ResolvedConsumerCompose = Schema.Struct({
+  services: Schema.Struct({
+    "taimei-auth": Schema.Struct({
+      environment: Schema.Struct({ AUTH_SECRET: Schema.optionalKey(Schema.String) }),
+    }),
+  }),
+});
+
+const DevelopmentOverlay = Schema.Struct({
+  services: Schema.Record(
+    Schema.String,
+    Schema.StructWithRest(
+      Schema.Struct({
+        command: Schema.optionalKey(Schema.Array(Schema.String)),
+        networks: Schema.optionalKey(UnknownRecord),
+        platform: Schema.optionalKey(Schema.String),
+      }),
+      [UnknownRecord],
+    ),
+  ),
+  networks: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        name: Schema.optionalKey(Schema.String),
+        external: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+  ),
+});
+
+const DevEnvironmentCompose = Schema.Struct({
+  services: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      networks: Schema.optionalKey(
+        Schema.Union([Schema.mutable(Schema.Array(Schema.String)), UnknownRecord]),
+      ),
+      environment: Schema.optionalKey(UnknownRecord),
+    }),
+  ),
+  networks: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.NullOr(Schema.Struct({ name: Schema.optionalKey(Schema.String) })),
+    ),
+  ),
+});
+
+const PublishWorkflow = Schema.Struct({
+  jobs: Schema.Struct({
+    publish: Schema.optionalKey(
+      Schema.Struct({
+        steps: Schema.optionalKey(
+          Schema.Array(Schema.Struct({ run: Schema.optionalKey(Schema.String) })),
+        ),
+      }),
+    ),
+  }),
+});
 
 const run = (command: string[], cwd = REPO_ROOT) => {
   const result = Bun.spawnSync(command, { cwd });
@@ -80,9 +173,7 @@ const nonProductionPackageDir = () => {
 const packedPaths = (dir: string) => {
   const result = run(["npm", "pack", "--dry-run", "--json", "--ignore-scripts"], dir);
   expect(result.exitCode).toBe(0);
-  return (JSON.parse(result.stdout) as [{ files: { path: string }[] }])[0].files.map(
-    ({ path }) => path,
-  );
+  return decodeJson(PackedFiles, result.stdout)[0].files.map(({ path }) => path);
 };
 
 describe("断片の生成は、digest で固定した試験用の image だけを受ける", () => {
@@ -95,9 +186,7 @@ describe("断片の生成は、digest で固定した試験用の image だけ�
   });
 
   test("template の auth ホストの image は、生成が置き換える placeholder である (smoke は image を override で与えるので、placeholder の崩れを見ない)", () => {
-    const fragment = Bun.YAML.parse(template()) as {
-      services: { "taimei-auth": { image?: string } };
-    };
+    const fragment = decodeYaml(TemplatedAuthHost, template());
 
     expect(fragment.services["taimei-auth"].image).toBe(PLACEHOLDER);
   });
@@ -161,10 +250,7 @@ describe("consumer が書く設定は TAIMEI_AUTH_* だけで、DB は断片の�
   });
 
   test("断片の Postgres は data を名前付き volume に置くので、down の後の up でも DB が残り、down -v で消える", () => {
-    const fragment = Bun.YAML.parse(template()) as {
-      services: { "taimei-auth-postgres": { volumes?: string[]; tmpfs?: unknown } };
-      volumes?: Record<string, unknown>;
-    };
+    const fragment = decodeYaml(TemplatedPostgres, template());
     const postgres = fragment.services["taimei-auth-postgres"];
 
     expect(postgres.volumes).toEqual(["taimei-auth-postgres-data:/var/lib/postgresql/data"]);
@@ -291,11 +377,8 @@ const resolveConsumerCompose = (variables: Record<string, string>) => {
     stderr: result.stderr,
     authSecret:
       result.exitCode === 0
-        ? (
-            JSON.parse(result.stdout) as {
-              services: { "taimei-auth": { environment: { AUTH_SECRET?: string } } };
-            }
-          ).services["taimei-auth"].environment.AUTH_SECRET
+        ? decodeJson(ResolvedConsumerCompose, result.stdout).services["taimei-auth"].environment
+            .AUTH_SECRET
         : undefined,
   };
 };
@@ -362,21 +445,23 @@ describe("断片は repo の試験の値を使う", () => {
 const DEVELOPMENT_OVERLAY_FILE = "compose.development.yml";
 const DEVELOPMENT_OVERLAY_PATH = `packages/auth-client-non-production/${DEVELOPMENT_OVERLAY_FILE}`;
 
-type ComposeNetworks = string[] | Record<string, unknown>;
-type DevelopmentOverlay = {
-  services: Record<string, Record<string, unknown>>;
-  networks?: Record<string, { name?: string; external?: boolean }>;
-};
-type DevEnvironmentCompose = {
-  services: Record<string, { networks?: ComposeNetworks; environment?: Record<string, unknown> }>;
-  networks?: Record<string, { name?: string }>;
-};
+type ComposeNetworks = (typeof DevEnvironmentCompose.Type.services)[string]["networks"];
 
 const developmentOverlayText = () =>
   readFileSync(join(REPO_ROOT, DEVELOPMENT_OVERLAY_PATH), "utf8");
-const developmentOverlay = () => Bun.YAML.parse(developmentOverlayText()) as DevelopmentOverlay;
+const developmentOverlay = () => decodeYaml(DevelopmentOverlay, developmentOverlayText());
 const networkKeys = (networks: ComposeNetworks | undefined) =>
   Array.isArray(networks) ? networks : Object.keys(networks ?? {});
+const networkNames = (
+  keys: readonly string[],
+  networks: Readonly<Record<string, { readonly name?: string } | null>> = {},
+) => keys.map((key) => networks[key]?.name ?? key);
+const RELAY_ADDRESS = /^(.+):(\d+)$/;
+const relayAddressOf = (overlay: typeof DevelopmentOverlay.Type) => {
+  const [, host = "", port = ""] =
+    RELAY_ADDRESS.exec(overlay.services["taimei-auth"]?.command?.at(-1) ?? "") ?? [];
+  return { host, port };
+};
 
 describe("consumer は本番以外の package の上書きの file を 2 つ目の -f で足し、taimei-auth を開発環境への中継に差し替える", () => {
   test("上書きの file は git の対象である", () => {
@@ -406,29 +491,26 @@ describe("consumer は本番以外の package の上書きの file を 2 つ目�
         ["environment", "env_file", "healthcheck"].includes(key),
       ),
     ).toEqual([]);
-    expect(
-      Object.keys((relay?.networks as Record<string, unknown> | undefined) ?? {}),
-    ).not.toContain("default");
+    expect(Object.keys(relay?.networks ?? {})).not.toContain("default");
   });
 
   test("中継の宛先は、開発環境の compose が上書きの file と同じ名前の network に置いた service で、port はその service が待ち受ける port である (host の port に渡すと、同じ port で動く別の auth に黙ってつながる)", () => {
     const overlay = developmentOverlay();
-    const command = overlay.services["taimei-auth"]?.command as string[];
-    const [, host = "", port = ""] = /^(.+):(\d+)$/.exec(command.at(-1) ?? "") ?? [];
-    const devCompose = Bun.YAML.parse(
+    const { host, port } = relayAddressOf(overlay);
+    const devCompose = decodeYaml(
+      DevEnvironmentCompose,
       readFileSync(join(REPO_ROOT, "docker-compose.yml"), "utf8"),
-    ) as DevEnvironmentCompose;
-    const target = devCompose.services[host];
-    const targetNetworkNames = networkKeys(target?.networks).map(
-      (key) => devCompose.networks?.[key]?.name ?? key,
     );
+    const target = devCompose.services[host];
+    const targetNetworkNames = networkNames(networkKeys(target?.networks), devCompose.networks);
     const externalNetworkNames = Object.values(overlay.networks ?? {})
       .filter((network) => network.external === true)
       .map((network) => network.name);
 
-    const relayNetworkNames = Object.keys(
-      (overlay.services["taimei-auth"]?.networks as Record<string, unknown> | undefined) ?? {},
-    ).map((key) => overlay.networks?.[key]?.name ?? key);
+    const relayNetworkNames = networkNames(
+      Object.keys(overlay.services["taimei-auth"]?.networks ?? {}),
+      overlay.networks,
+    );
 
     expect(target).toBeDefined();
     expect(externalNetworkNames.length).toBeGreaterThan(0);
@@ -492,9 +574,7 @@ describe("arm64 の host の docker も、断片のとおりに試験用の imag
 });
 
 const fragmentPathOfPublishWorkflow = () => {
-  const steps =
-    readWorkflow<{ jobs: { publish?: { steps?: { run?: string }[] } } }>("publish-auth-client.yml")
-      .jobs.publish?.steps ?? [];
+  const steps = readWorkflow("publish-auth-client.yml", PublishWorkflow).jobs.publish?.steps ?? [];
   const generation = steps[indexOfStepRunning(steps, "generate-testing-fragment.sh")];
   return /> (\S+)\s*$/.exec(generation?.run ?? "")?.[1] ?? "";
 };

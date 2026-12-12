@@ -16,9 +16,11 @@ describe("AuthApiLive", () => {
     const cause = new Error("sync throw simulating expired session lookup");
     const program = withSpy(
       () =>
-        spyOn(auth.api, "getSession").mockImplementation((() => {
-          throw cause;
-        }) as never),
+        spyOn(auth.api, "getSession").mockImplementation(
+          Object.assign(() => {
+            throw cause;
+          }, auth.api.getSession),
+        ),
       () => AuthApi.use((authApi) => authApi.getSession(new Headers())).pipe(Effect.flip),
     );
     const failure = await Effect.runPromise(Effect.provide(program, AuthApiLive));
@@ -29,7 +31,7 @@ describe("AuthApiLive", () => {
   test("signInMagicLink は email と callbackURL を better-auth へそのまま渡す", async () => {
     const input = { email: "invitee@example.com", callbackURL: "http://localhost/auth/accept" };
     const program = withSpy(
-      () => spyOn(auth.api, "signInMagicLink").mockResolvedValue({ status: true } as never),
+      () => spyOn(auth.api, "signInMagicLink").mockResolvedValue({ status: true }),
       (spy) =>
         AuthApi.use((authApi) => authApi.signInMagicLink(input)).pipe(
           Effect.map(() => spy.mock.calls.map(([request]) => request)),
@@ -49,20 +51,23 @@ describe("AuthApiLive.revokeOtherSessions", () => {
     expect(failure).toBeInstanceOf(SessionRejected);
   });
 
-  const revokeWithBetterAuthMock = <T>(impl: () => Promise<T>) =>
-    withSpy(
-      () => spyOn(auth.api, "revokeOtherSessions").mockImplementation(impl as never),
-      () => Effect.exit(revoke),
-    ).pipe(Effect.provide(AuthApiLive), Effect.runPromise);
+  const spyOnRevoke = () => spyOn(auth.api, "revokeOtherSessions");
 
-  const failureWithBetterAuthMock = async <T>(impl: () => Promise<T>) =>
-    Effect.runSync(Effect.flip(await revokeWithBetterAuthMock(impl)));
+  const exitWithRevoke = (mock: (spy: ReturnType<typeof spyOnRevoke>) => unknown) =>
+    withSpy(spyOnRevoke, (spy) => {
+      mock(spy);
+      return Effect.exit(revoke);
+    }).pipe(Effect.provide(AuthApiLive), Effect.runPromise);
+
+  const failureWhenRevokeRejects = async (thrown: unknown) =>
+    Effect.runSync(Effect.flip(await exitWithRevoke((spy) => spy.mockRejectedValue(thrown))));
 
   test("plain Error の throw は AuthApiError のまま、cause も同じ", async () => {
     const down = new Error("down");
-    const failure = await failureWithBetterAuthMock(() => Promise.reject(down));
+    const failure = await failureWhenRevokeRejects(down);
     expect(failure).toBeInstanceOf(AuthApiError);
-    expect((failure as AuthApiError).cause).toBe(down);
+    if (!(failure instanceof AuthApiError)) throw failure;
+    expect(failure.cause).toBe(down);
   });
 
   test.each([
@@ -71,21 +76,22 @@ describe("AuthApiLive.revokeOtherSessions", () => {
     ["body が無い", { body: undefined }],
     ["null", null],
   ])("%s の throw は AuthApiError のまま", async (_label, thrown) => {
-    const failure = await failureWithBetterAuthMock(() => Promise.reject(thrown));
+    const failure = await failureWhenRevokeRejects(thrown);
     expect(failure).toBeInstanceOf(AuthApiError);
   });
 
   test("成功時は返った headers をそのまま返す", async () => {
     const revoked = new Headers({ "set-cookie": "a=1" });
+    const withReturnedHeaders = { status: true, headers: revoked };
     const headers = Effect.runSync(
-      await revokeWithBetterAuthMock(() => Promise.resolve({ headers: revoked })),
+      await exitWithRevoke((spy) => spy.mockResolvedValue(withReturnedHeaders)),
     );
     expect(headers.getSetCookie()).toEqual(["a=1"]);
   });
 
   test("成功して headers が無ければ空の Headers を返す", async () => {
     const headers = Effect.runSync(
-      await revokeWithBetterAuthMock(() => Promise.resolve({ headers: undefined })),
+      await exitWithRevoke((spy) => spy.mockResolvedValue({ status: true })),
     );
     expect(headers).toBeInstanceOf(Headers);
     expect(headers.getSetCookie()).toEqual([]);

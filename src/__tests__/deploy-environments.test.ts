@@ -1,33 +1,68 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Predicate, Schema } from "effect";
 import {
+  decodeYaml,
   indexOfStepRunning,
   REPO_ROOT,
   readWorkflow,
   workflowFileNames,
+  UnknownRecord,
 } from "./config-invariant-helpers";
 
-type Step = {
-  name?: string;
-  run?: string;
-  uses?: string;
-  with?: Record<string, string>;
-  env?: Record<string, string>;
-};
-type Job = {
-  if?: string;
-  environment?: string;
-  needs?: string | string[];
-  concurrency?: { group?: string };
-  env?: Record<string, string>;
-  steps?: Step[];
-};
-type Workflow = {
-  on?: Record<string, { inputs?: unknown } | null>;
-  env?: Record<string, string>;
-  jobs?: Record<string, Job>;
-};
+const Step = Schema.StructWithRest(
+  Schema.Struct({
+    name: Schema.optionalKey(Schema.String),
+    run: Schema.optionalKey(Schema.String),
+    uses: Schema.optionalKey(Schema.String),
+    with: Schema.optionalKey(UnknownRecord),
+    env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    "working-directory": Schema.optionalKey(Schema.String),
+  }),
+  [UnknownRecord],
+);
+type Step = typeof Step.Type;
+
+const Job = Schema.StructWithRest(
+  Schema.Struct({
+    if: Schema.optionalKey(Schema.String),
+    environment: Schema.optionalKey(Schema.String),
+    needs: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+    concurrency: Schema.optionalKey(
+      Schema.StructWithRest(Schema.Struct({ group: Schema.optionalKey(Schema.String) }), [
+        UnknownRecord,
+      ]),
+    ),
+    env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    steps: Schema.optionalKey(Schema.Array(Step)),
+  }),
+  [UnknownRecord],
+);
+type Job = typeof Job.Type;
+
+const Workflow = Schema.StructWithRest(
+  Schema.Struct({
+    on: Schema.optionalKey(UnknownRecord),
+    env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    jobs: Schema.optionalKey(Schema.Record(Schema.String, Job)),
+  }),
+  [UnknownRecord],
+);
+type Workflow = typeof Workflow.Type;
+
+const GateDeployAction = Schema.Struct({
+  inputs: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      required: Schema.optionalKey(Schema.Boolean),
+      default: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  runs: Schema.Struct({ steps: Schema.Array(Step) }),
+});
+
+const PrepareStagingAction = Schema.Struct({ runs: Schema.Struct({ steps: Schema.Array(Step) }) });
 
 const DEPLOY_WORKFLOWS = [
   "deploy.yml",
@@ -37,7 +72,7 @@ const DEPLOY_WORKFLOWS = [
 ];
 
 const workflows = (): [string, Workflow][] =>
-  workflowFileNames().map((name) => [name, readWorkflow<Workflow>(name)]);
+  workflowFileNames().map((name) => [name, readWorkflow(name, Workflow)]);
 
 const jobsIn = (entries: readonly [string, Workflow][]) =>
   entries.flatMap(([name, workflow]) =>
@@ -72,30 +107,25 @@ const placesWithSecretsInSharedEnv = (entries: readonly [string, Workflow][]) =>
   ];
 };
 
-const deploy = () => readWorkflow<Workflow>("deploy.yml");
-const stagingFull = () => readWorkflow<Workflow>("deploy-staging-full.yml");
+const deploy = () => readWorkflow("deploy.yml", Workflow);
+const stagingFull = () => readWorkflow("deploy-staging-full.yml", Workflow);
 
 const PREPARE_STAGING = "./.github/actions/prepare-staging";
 const GATE_DEPLOY = "./.github/actions/gate-deploy";
 
-type ActionInput = { required?: boolean; default?: string };
-
 const gateDeployAction = () =>
-  Bun.YAML.parse(
+  decodeYaml(
+    GateDeployAction,
     readFileSync(join(REPO_ROOT, ".github/actions/gate-deploy/action.yml"), "utf8"),
-  ) as {
-    inputs: Record<string, ActionInput>;
-    runs: { steps: (Step & { "working-directory"?: string })[] };
-  };
+  );
 
 const gateDeployInputs = (workflow: Workflow, jobName: string) =>
   (workflow.jobs?.[jobName]?.steps ?? []).find(({ uses }) => uses === GATE_DEPLOY)?.with;
 
 const prepareStagingSteps = () =>
-  (
-    Bun.YAML.parse(
-      readFileSync(join(REPO_ROOT, ".github/actions/prepare-staging/action.yml"), "utf8"),
-    ) as { runs: { steps: Step[] } }
+  decodeYaml(
+    PrepareStagingAction,
+    readFileSync(join(REPO_ROOT, ".github/actions/prepare-staging/action.yml"), "utf8"),
   ).runs.steps;
 
 const indexOfStepUsing = (steps: readonly Step[], action: string) =>
@@ -188,7 +218,7 @@ describe("本番の deploy は、staging の deploy が通った時だけ進む"
   });
 
   test("手動の起動に入力欄が無い (staging を飛ばす経路を作らない)", () => {
-    expect(deploy().on?.workflow_dispatch?.inputs).toBeUndefined();
+    expect(Predicate.hasProperty(deploy().on?.workflow_dispatch, "inputs")).toBe(false);
   });
 });
 

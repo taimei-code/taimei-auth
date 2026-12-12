@@ -106,6 +106,7 @@ describe("runRoute", () => {
 
   test("catalog 外の形の failure は fail-open (200) にせず 500 + Sentry", async () => {
     captured.length = 0;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- catalog の外の failure が届いた時の守りを試すため、型の外の値を RouteError として渡す
     const rogue = { _tag: "Rogue" } as unknown as NotFound;
     const app = new Hono();
     app.get("/rogue", (c) => runRoute(c, Effect.fail(rogue)));

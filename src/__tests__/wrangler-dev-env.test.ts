@@ -1,9 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseJsonc, REPO_ROOT, symmetricDifference } from "./config-invariant-helpers";
+import { Schema } from "effect";
+import {
+  decodeJsonc,
+  REPO_ROOT,
+  symmetricDifference,
+  UnknownRecord,
+} from "./config-invariant-helpers";
 import { grepLines, repoFiles } from "./source-scan";
 import { SECRET_BINDING_NAMES } from "../secret-bindings";
+
+const WranglerVars = Schema.Struct({
+  vars: Schema.optionalKey(UnknownRecord),
+});
 
 const WRANGLER_DEV_SCRIPT = "scripts/wrangler-dev.sh";
 
@@ -17,9 +27,7 @@ const namesInScript = (arrayName: string): string[] => {
 const overrideAlways = () => namesInScript("OVERRIDE_ALWAYS");
 
 function wranglerVarKeys(configPath: string): string[] {
-  const config = parseJsonc(readFileSync(join(REPO_ROOT, configPath), "utf8")) as {
-    vars?: Record<string, unknown>;
-  };
+  const config = decodeJsonc(WranglerVars, readFileSync(join(REPO_ROOT, configPath), "utf8"));
   return Object.keys(config.vars ?? {});
 }
 

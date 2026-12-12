@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { UnknownRecord } from "../../__tests__/config-invariant-helpers";
 import { dbTest, partial } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { CLIENT_IP_HEADER } from "../../client-ip";
 import { signedIn, signedOut } from "../../membership/__tests__/test-layers";
 import { passkeyToSave } from "../../passkey/__tests__/helpers";
@@ -10,6 +11,7 @@ import { JSON_HEADERS } from "../client-facing-error";
 import {
   buildAppWith,
   freshSessionCookie,
+  PasskeyListBody,
   postPasskeyDeletion,
   restoreKvStoreAfterEach,
   type SignedInSession,
@@ -35,6 +37,12 @@ const passkeyRepoWith = (rows: (typeof USED)[]) =>
     PasskeyRepo,
     partial<PasskeyRepo["Service"]>({ listPasskeys: () => Effect.succeed(rows) }),
   );
+
+const decodePasskeyList = Schema.decodeUnknownSync(Schema.fromJsonString(PasskeyListBody));
+
+const decodePasskeyItems = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ passkeys: Schema.Array(UnknownRecord) })),
+);
 
 describe("パスキーの一覧の API の応答", () => {
   test("使ったパスキーは最後に使った日時を ISO 8601 の文字列で、未使用のパスキーは null で返す", async () => {
@@ -199,11 +207,7 @@ describe("パスキーの一覧の API の応答を、保存したパスキー�
     const bodyText = await response.text();
     const passkeys =
       response.status === 200
-        ? (
-            JSON.parse(bodyText) as {
-              passkeys: Array<{ id: string; created_at: string; last_used_at: string | null }>;
-            }
-          ).passkeys.map((item) => ({
+        ? decodePasskeyList(bodyText).passkeys.map((item) => ({
             id: item.id,
             registeredAt: new Date(item.created_at),
             lastUsedAt: item.last_used_at === null ? null : new Date(item.last_used_at),
@@ -262,8 +266,7 @@ describe("パスキーの一覧の API の応答を、保存したパスキー�
     const outcome = await read(signedInSession(owner));
 
     expect(outcome.status).toBe(200);
-    const listed = (JSON.parse(outcome.bodyText) as { passkeys: Array<Record<string, unknown>> })
-      .passkeys;
+    const listed = decodePasskeyItems(outcome.bodyText).passkeys;
     expect(listed.flatMap((item) => Object.values(item))).toContain(
       "Google パスワードマネージャー",
     );

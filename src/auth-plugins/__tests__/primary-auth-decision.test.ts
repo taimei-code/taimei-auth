@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Effect, Exit, Layer } from "effect";
-import { auth } from "../../auth";
 import { DbError, TtlStoreError } from "../../errors";
 import { cleanupIssuedChallenges, enableMfaFor } from "../../mfa/__tests__/helpers";
 import {
@@ -10,13 +9,7 @@ import {
   loginWithMagicLink,
   requestMagicLink,
 } from "../../__tests__/session-helpers";
-import {
-  attemptsKey,
-  challengeKey,
-  peekLoginChallenge,
-  readLoginChallengeState,
-} from "../../mfa/totp/login-challenge";
-import { getRuntime } from "../../runtime";
+import { readLoginChallengeState } from "../../mfa/totp/login-challenge";
 import { TtlStore } from "../../ttl-store-service";
 import { SentryService } from "../../sentry";
 import { auditRowsFor, partial, dbTest, withSpy, runtimeWith } from "../../__tests__/live-runner";
@@ -24,11 +17,18 @@ import { TestDb } from "../../__tests__/test-db";
 import { parseMfaChallengeSwitch } from "../../mfa/kill-switch";
 import { MfaTotpRepo } from "../../mfa/totp/ports";
 import { type ChallengeRefusal, enforceChallenge } from "../mfa-challenge";
-import { primaryAuth } from "../primary-auth";
 import type { PrimaryAuthRoute } from "../primary-auth-routes";
-import { testKvStore, testTtlStore } from "../../__tests__/test-ttl-store";
+import { testTtlStore } from "../../__tests__/test-ttl-store";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { authApiWith } from "../../__tests__/test-layers";
+import {
+  CHALLENGE_PAGE_PATH,
+  CONSUMER_CALLBACK,
+  cleanupTrackedChallenges,
+  pathnameOf,
+  runPrimaryAuthHook,
+  trackChallengeFrom,
+} from "./primary-auth-hook";
 
 const { run } = dbTest("primary-auth-decision-");
 const sentry = recordSentry();
@@ -52,76 +52,16 @@ const withKillSwitchOff = <A, E, R>(body: Effect.Effect<A, E, R>) =>
       }),
   );
 
-const CHALLENGE_PAGE_PATH = "/auth/mfa";
-const CONSUMER_CALLBACK = "https://app.example.com/dashboard";
-const AUTH_ORIGIN = "http://localhost:3100";
 const CLOCK_BEFORE_ANY_KILL_SWITCH_REPORT = 1;
-
-const issuedIds: string[] = [];
-const trackChallengeFrom = (headers: Headers) =>
-  peekLoginChallenge(headers).pipe(
-    Effect.flatMap((opened) =>
-      Effect.sync(() => {
-        if (opened) issuedIds.push(opened.challengeId);
-      }),
-    ),
-  );
 
 const cleanupAll = () =>
   run(
     Effect.gen(function* () {
-      yield* Effect.sync(() => {
-        for (const key of issuedIds.flatMap((id) => [challengeKey(id), attemptsKey(id)]))
-          testKvStore.delete(key);
-        issuedIds.length = 0;
-      });
+      yield* cleanupTrackedChallenges;
       yield* cleanupIssuedChallenges();
       yield* (yield* TestDb).cleanup();
     }),
   );
-
-const runPrimaryAuthHook = (
-  providerId: string,
-  session: { token: string },
-  user: { id: string },
-  runtime = getRuntime(),
-) =>
-  Effect.gen(function* () {
-    const outcome = yield* Effect.promise(async () => {
-      const authContext = await auth.$context;
-      const responseHeaders = new Headers();
-      responseHeaders.set("location", CONSUMER_CALLBACK);
-      const newSessionUpdates: unknown[] = [];
-      const ctx = {
-        path: "/callback/:id",
-        params: { id: providerId },
-        responseHeaders,
-        context: Object.assign(Object.create(Object.getPrototypeOf(authContext)), authContext, {
-          newSession: { session, user },
-          setNewSession: (value: unknown) => newSessionUpdates.push(value),
-          responseHeaders,
-          baseURL: AUTH_ORIGIN,
-        }),
-        setCookie: (name: string, value: string) => {
-          responseHeaders.append("set-cookie", `${name}=${encodeURIComponent(value)}`);
-        },
-      };
-      const afterHook = primaryAuth(runtime).hooks?.after?.[0];
-      if (!afterHook) throw new Error("primary-auth plugin has no after hook");
-      const thrown = await Promise.resolve(afterHook.handler(ctx as never)).then(
-        () => undefined,
-        (error: unknown) => error as { statusCode?: number; headers?: Headers },
-      );
-      return {
-        redirectStatus: thrown?.statusCode,
-        redirectedTo: thrown?.headers?.get("location") ?? null,
-        newSessionUpdates,
-        browserHeaders: browserCookieHeaders(new Response(null, { headers: responseHeaders })),
-      };
-    });
-    yield* trackChallengeFrom(outcome.browserHeaders);
-    return outcome;
-  });
 
 const withTtlStoreRejectingChallenges = <A, E, R>(body: () => Effect.Effect<A, E, R>) => {
   const originalSet = testTtlStore.set.bind(testTtlStore);
@@ -179,7 +119,7 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
       return { user, enabled: yield* enableMfaFor(user) };
     });
   const mapsToChallengePage = (redirectedTo: string | null) =>
-    expect(new URL(redirectedTo as string).pathname).toBe(CHALLENGE_PAGE_PATH);
+    expect(pathnameOf(redirectedTo)).toBe(CHALLENGE_PAGE_PATH);
 
   test("対応表に無い経路は、チャレンジを作らず理由 UnmappedRoute で拒否し、session を破棄して Sentry に warning を 1 件通報する", () =>
     run(
@@ -330,7 +270,10 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
     run(
       Effect.gen(function* () {
         const { user, enabled } = yield* mfaEnabledUser("dec-unmapped-http");
-        const outcome = yield* runPrimaryAuthHook("gitlab", enabled.session, user);
+        const outcome = yield* runPrimaryAuthHook(
+          { session: enabled.session, user },
+          { providerId: "gitlab" },
+        );
 
         expect(outcome.redirectStatus).toBe(302);
         mapsToChallengePage(outcome.redirectedTo);
@@ -352,7 +295,7 @@ describe("一次認証の後の MFA チャレンジの決定", () => {
         spyOn(console, "error").mockImplementation((...args: unknown[]) => {
           errors.push(args);
         }),
-      () => runPrimaryAuthHook("github", session, user, runtimeDown),
+      () => runPrimaryAuthHook({ session, user }, { runtime: runtimeDown }),
     ).pipe(Effect.map((outcome) => ({ outcome, errors })));
   };
 

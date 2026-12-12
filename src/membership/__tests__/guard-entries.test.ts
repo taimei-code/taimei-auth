@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { Role } from "@/db/repositories/membership";
 import { Effect, Layer } from "effect";
-import type { InvitationRow } from "@/db/repositories/invitation";
 import { DbError } from "../../errors";
 import {
   type Actor,
@@ -17,6 +17,7 @@ import {
   run,
   runOk,
 } from "./test-layers";
+import { invitationRowOf } from "./verified-for-test";
 
 const actorOf = (id = "u1", email = "u1@example.com"): Actor => ({
   id,
@@ -26,7 +27,7 @@ const actorOf = (id = "u1", email = "u1@example.com"): Actor => ({
 
 const actor = actorOf();
 
-const members = (...rows: Array<[string, string, string]>) =>
+const members = (...rows: Array<[string, string, Role]>) =>
   membershipRepoLayer(rows.map(([userId, companyId, role]) => ({ userId, companyId, role })));
 
 describe("requireRoleChange (403 → 404 → 403)", () => {
@@ -197,21 +198,6 @@ describe("requireTransferOwnership (400 self → 403 → 404 → 400 already_own
   });
 });
 
-const invitationOf = (over: Partial<InvitationRow>): InvitationRow =>
-  ({
-    id: "inv1",
-    token: "tok",
-    email: "u1@example.com",
-    companyId: "c1",
-    role: "MEMBER",
-    invitedByUserId: "owner",
-    status: "PENDING",
-    expiresAt: new Date(Date.now() + 60_000),
-    usedAt: null,
-    revokedAt: null,
-    ...over,
-  }) as InvitationRow;
-
 describe("requireInvitationAccept (404 (token) → 403 (email) → reused → 410)", () => {
   const accept = (token: string, who: Actor = actor) =>
     requireInvitationAccept({ actor: who, token });
@@ -226,7 +212,7 @@ describe("requireInvitationAccept (404 (token) → 403 (email) → reused → 41
   test("token を持っていても招待先と別の email の人は受諾できない → 403 email_mismatch (大文字小文字は区別しない)", async () => {
     const layer = Layer.mergeAll(
       members(),
-      invitationRepoLayer([invitationOf({ email: "other@example.com" })]),
+      invitationRepoLayer([invitationRowOf({ email: "other@example.com" })]),
     );
     const e = await run(accept("tok", actorOf("u1", "U1@example.com")).pipe(Effect.provide(layer)));
     expect(e._tag).toBe("EmailMismatch");
@@ -235,7 +221,7 @@ describe("requireInvitationAccept (404 (token) → 403 (email) → reused → 41
   test("email が大文字小文字だけ違う → 一致とみなし先へ進む", async () => {
     const layer = Layer.mergeAll(
       members(["u1", "c1", "MEMBER"]),
-      invitationRepoLayer([invitationOf({})]),
+      invitationRepoLayer([invitationRowOf({})]),
     );
     const r = await runOk(
       accept("tok", actorOf("u1", "U1@EXAMPLE.com")).pipe(Effect.provide(layer)),
@@ -244,7 +230,7 @@ describe("requireInvitationAccept (404 (token) → 403 (email) → reused → 41
   });
 
   test("既所属短絡 (期限切れ invitation でも既所属なら reused=200)", async () => {
-    const expired = invitationOf({ expiresAt: new Date(Date.now() - 60_000) });
+    const expired = invitationRowOf({ expiresAt: new Date(Date.now() - 60_000) });
     const layer = Layer.mergeAll(members(["u1", "c1", "MEMBER"]), invitationRepoLayer([expired]));
     const r = await runOk(accept("tok").pipe(Effect.provide(layer)));
     expect(r).toEqual({ mode: "reused", companyId: "c1" });
@@ -256,21 +242,21 @@ describe("requireInvitationAccept (404 (token) → 403 (email) → reused → 41
   ] as const)("既所属短絡 (%s の invitation でも既所属なら reused=200)", async (status) => {
     const layer = Layer.mergeAll(
       members(["u1", "c1", "MEMBER"]),
-      invitationRepoLayer([invitationOf({ status })]),
+      invitationRepoLayer([invitationRowOf({ status })]),
     );
     const r = await runOk(accept("tok").pipe(Effect.provide(layer)));
     expect(r).toEqual({ mode: "reused", companyId: "c1" });
   });
 
   test("期限切れ + 未所属 → 410 (isAcceptable の最後)", async () => {
-    const expired = invitationOf({ expiresAt: new Date(Date.now() - 60_000) });
+    const expired = invitationRowOf({ expiresAt: new Date(Date.now() - 60_000) });
     const layer = Layer.mergeAll(members(), invitationRepoLayer([expired]));
     const e = await run(accept("tok").pipe(Effect.provide(layer)));
     expect(e._tag).toBe("ExpiredOrUsed");
   });
 
   test("valid + 未所属 → proceed", async () => {
-    const inv = invitationOf({});
+    const inv = invitationRowOf({});
     const layer = Layer.mergeAll(members(), invitationRepoLayer([inv]));
     const r = await runOk(accept("tok").pipe(Effect.provide(layer)));
     expect(r).toMatchObject({ mode: "proceed", actor: { id: "u1" }, invitation: inv });
@@ -286,6 +272,7 @@ describe("MembershipRepo の DbError は伝播する (fail-closed の対象は s
       ),
     );
     expect(e).toBeInstanceOf(DbError);
-    expect((e as DbError).cause).toBe(cause);
+    if (!(e instanceof DbError)) throw new Error("expected DbError");
+    expect(e.cause).toBe(cause);
   });
 });

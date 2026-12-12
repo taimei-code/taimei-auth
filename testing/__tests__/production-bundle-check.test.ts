@@ -2,13 +2,19 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Schema } from "effect";
 import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import {
   NON_PRODUCTION_ENTRY_NAME,
   NON_PRODUCTION_SCRIPT_FILE,
   NON_PRODUCTION_STYLESHEET_FILE,
 } from "../../web/non-production/assets";
-import { REPO_ROOT } from "../../src/__tests__/config-invariant-helpers";
+import {
+  indexOfStepRunning,
+  readWorkflow,
+  REPO_ROOT,
+  UnknownRecord,
+} from "../../src/__tests__/config-invariant-helpers";
 
 const CHECK_SCRIPT = join(REPO_ROOT, "scripts/check-production-bundle.sh");
 const WORKER_WITH_TESTING_API = `app.post("${TESTING_PATH}/signed-in-users")`;
@@ -219,21 +225,25 @@ describe("本番の bundle の検査は、検査できない時に通さない",
   });
 });
 
-type WorkflowStep = { readonly run?: string; readonly uses?: string };
+const WorkflowStep = Schema.StructWithRest(
+  Schema.Struct({
+    run: Schema.optionalKey(Schema.String),
+    uses: Schema.optionalKey(Schema.String),
+  }),
+  [UnknownRecord],
+);
+type WorkflowStep = typeof WorkflowStep.Type;
 
-const deploySteps = (): WorkflowStep[] => {
-  const workflow = Bun.YAML.parse(
-    readFileSync(join(REPO_ROOT, ".github/workflows/deploy.yml"), "utf8"),
-  ) as { jobs: { deploy: { steps: WorkflowStep[] } } };
-  return workflow.jobs.deploy.steps;
-};
+const DeployWorkflow = Schema.Struct({
+  jobs: Schema.Struct({ deploy: Schema.Struct({ steps: Schema.Array(WorkflowStep) }) }),
+});
+
+const deploySteps = (): readonly WorkflowStep[] =>
+  readWorkflow("deploy.yml", DeployWorkflow).jobs.deploy.steps;
 
 const PRODUCTION_TREE_SCRIPT = "scripts/build-production-tree.sh";
 
 const isProductionTreeStep = ({ run = "" }: WorkflowStep) => run.includes(PRODUCTION_TREE_SCRIPT);
-
-const indexOfStepRunning = (steps: readonly WorkflowStep[], fragment: string) =>
-  steps.findIndex(({ run = "" }) => run.includes(fragment));
 
 describe("deploy の workflow は、本番の状態を変える前に本番の bundle を検査する", () => {
   test("除外した tree で本番を build する script は、dry-run で出した bundle と web の build の出力を検査して終わる", () => {

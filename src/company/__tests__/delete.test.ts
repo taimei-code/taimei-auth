@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Effect, Exit, Ref } from "effect";
+import { Effect, Exit, Ref, Schema } from "effect";
 import { Forbidden } from "../../failures";
-import { dbTest, expectFailure, auditRowsFor } from "../../__tests__/live-runner";
+import { auditRowsFor, dbTest, expectFailure } from "../../__tests__/live-runner";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { TestDb } from "../../__tests__/test-db";
 import { auditLogWith, authApiWith, failingSessionDeletion } from "../../__tests__/test-layers";
@@ -10,6 +10,10 @@ import { DbError } from "../../errors";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { deleteCompany } from "../delete";
 import { memberForTest } from "../../membership/__tests__/verified-for-test";
+
+const decodeRevokedPayload = Schema.decodeUnknownSync(
+  Schema.Struct({ invitation_id: Schema.String }),
+);
 
 const P = "delco-test-";
 const { run, cleanup } = dbTest(P);
@@ -207,7 +211,7 @@ describe("deleteCompany", () => {
         ]).toEqual(["REVOKED", "REVOKED", "ACCEPTED"]);
         expect(
           (yield* auditRowsFor(ownerId, "invitation_revoked"))
-            .map((r) => (r.payload as { invitation_id: string }).invitation_id)
+            .map((r) => decodeRevokedPayload(r.payload).invitation_id)
             .toSorted(),
         ).toEqual([expired.id, valid.id].toSorted());
       }),

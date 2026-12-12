@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { auth } from "../auth";
 import { CLIENT_IP_HEADER } from "../client-ip";
 import { sessionCookieOf } from "../session-cookie";
+import { UnknownRecord } from "./config-invariant-helpers";
 import { dbTest } from "./live-runner";
 import {
   ageStoredSession,
@@ -23,23 +24,37 @@ const CALLBACK = "http://localhost:3100/account";
 
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
+const decodeStored = Schema.decodeUnknownSync(Schema.fromJsonString(UnknownRecord));
+const decodeSessionEnvelope = Schema.decodeUnknownSync(Schema.Struct({ session: UnknownRecord }));
+const decodeSessionTimes = Schema.decodeUnknownSync(
+  Schema.Struct({ createdAt: Schema.String, updatedAt: Schema.String, expiresAt: Schema.String }),
+);
+
 const storedSessionTimes = (token: string) =>
-  Effect.sync(() => {
-    const stored = JSON.parse(testKvStore.get(betterAuthKeyOf(token)) ?? "null") as {
-      session: { createdAt: string; updatedAt: string };
-    };
-    return stored.session;
-  });
+  Effect.sync(() =>
+    decodeSessionTimes(
+      decodeSessionEnvelope(decodeStored(testKvStore.get(betterAuthKeyOf(token)) ?? "null"))
+        .session,
+    ),
+  );
 
 const issuedTwoDaysAgo = (token: string) =>
   Effect.sync(() => {
     const key = betterAuthKeyOf(token);
-    const stored = JSON.parse(testKvStore.get(key) ?? "null");
+    const stored = decodeStored(testKvStore.get(key) ?? "null");
+    const { session } = decodeSessionEnvelope(stored);
+    const times = decodeSessionTimes(session);
     const shift = (iso: string) => new Date(Date.parse(iso) - TWO_DAYS_MS).toISOString();
-    stored.session.createdAt = shift(stored.session.createdAt);
-    stored.session.updatedAt = shift(stored.session.updatedAt);
-    stored.session.expiresAt = shift(stored.session.expiresAt);
-    testKvStore.set(key, JSON.stringify(stored), 60 * 60);
+    const aged = {
+      ...stored,
+      session: {
+        ...session,
+        createdAt: shift(times.createdAt),
+        updatedAt: shift(times.updatedAt),
+        expiresAt: shift(times.expiresAt),
+      },
+    };
+    testKvStore.set(key, JSON.stringify(aged), 60 * 60);
   });
 
 describe("better-auth の既定に頼らず、auth の設定が前提を言い切る", () => {

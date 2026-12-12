@@ -12,27 +12,51 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
+import { Schema } from "effect";
 
 import { REPO_ROOT } from "./source-scan";
 
 export { REPO_ROOT };
 
 export const readEnvFile = (path: string) =>
-  parseEnv(readFileSync(path, "utf8")) as Record<string, string>;
+  Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.String))(
+    parseEnv(readFileSync(path, "utf8")),
+  );
 
-type OxlintRuleSeverities = Readonly<Record<string, unknown>>;
+export const UnknownRecord = Schema.Record(Schema.String, Schema.Unknown);
 
-export interface OxlintOverride {
-  files: string[];
-  rules?: OxlintRuleSeverities;
-}
+export const decodeUnknownRecord = Schema.decodeUnknownSync(UnknownRecord);
 
-export interface OxlintConfig {
-  rules?: OxlintRuleSeverities;
-  overrides?: OxlintOverride[];
-}
+const OxlintConfig = Schema.Struct({
+  rules: Schema.optionalKey(UnknownRecord),
+  overrides: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        files: Schema.Array(Schema.String),
+        rules: Schema.optionalKey(UnknownRecord),
+      }),
+    ),
+  ),
+});
 
-export function parseJsonc(text: string): unknown {
+export type OxlintConfig = typeof OxlintConfig.Type;
+
+type Decoder = Schema.ConstraintDecoder<unknown>;
+
+const decodeParsed =
+  (parse: (text: string) => unknown) =>
+  <S extends Decoder>(schema: S, text: string): S["Type"] =>
+    Schema.decodeUnknownSync(schema)(parse(text));
+
+export const decodeJson = decodeParsed(JSON.parse);
+
+export const decodeJsonc = decodeParsed((text) => parseJsonc(text));
+
+export const decodeYaml = decodeParsed(Bun.YAML.parse);
+
+export const decodeToml = decodeParsed(Bun.TOML.parse);
+
+function parseJsonc(text: string): unknown {
   const withoutComments = text
     .replace(/"(?:[^"\\]|\\.)*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (match) =>
       match.startsWith('"') ? match : " ",
@@ -127,16 +151,12 @@ function normalizeCopyPath(token: string): string {
 
 function copyInstructions(stage: string): CopyInstruction[] {
   return stage.split("\n").flatMap((line) => {
-    const match = /^COPY\s+(.+)$/.exec(line.trim());
-    if (match === null) return [];
-    const tokens = (match[1] as string).split(/\s+/).filter((token) => !token.startsWith("--"));
-    if (tokens.length < 2) return [];
-    return [
-      {
-        sources: tokens.slice(0, -1).map(normalizeCopyPath),
-        dest: normalizeCopyPath(tokens.at(-1) as string),
-      },
-    ];
+    const args = /^COPY\s+(.+)$/.exec(line.trim())?.[1];
+    if (args === undefined) return [];
+    const tokens = args.split(/\s+/).filter((token) => !token.startsWith("--"));
+    const dest = tokens.at(-1);
+    if (tokens.length < 2 || dest === undefined) return [];
+    return [{ sources: tokens.slice(0, -1).map(normalizeCopyPath), dest: normalizeCopyPath(dest) }];
   });
 }
 
@@ -223,7 +243,7 @@ export function symmetricDifference(a: string[], b: string[]): string[] {
 }
 
 export function readOxlintConfig(): OxlintConfig {
-  return parseJsonc(readFileSync(join(REPO_ROOT, ".oxlintrc.json"), "utf8")) as OxlintConfig;
+  return decodeJsonc(OxlintConfig, readFileSync(join(REPO_ROOT, ".oxlintrc.json"), "utf8"));
 }
 
 let effectTsgoExecutable: string | undefined;
@@ -285,11 +305,13 @@ export function typecheckFixture({
   }
 }
 
-export function readPackageJson(): {
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-} {
-  return JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
+const PackageDependencies = Schema.Struct({
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+});
+
+export function readPackageJson(): typeof PackageDependencies.Type {
+  return decodeJson(PackageDependencies, readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
 }
 
 export function workflowFileNames(): string[] {
@@ -307,23 +329,34 @@ export const NON_PRODUCTION_DIRS = ["db/testing", "testing", "web/non-production
 
 export const DEVELOPMENT_REFERENCE_DIRS = ["repos"];
 
-export const readWorkflow = <Workflow>(name: string): Workflow =>
-  Bun.YAML.parse(readFileSync(join(REPO_ROOT, ".github/workflows", name), "utf8")) as Workflow;
+export const readWorkflow = <S extends Decoder>(name: string, schema: S): S["Type"] =>
+  decodeYaml(schema, readFileSync(join(REPO_ROOT, ".github/workflows", name), "utf8"));
 
 export const indexOfStepRunning = (steps: readonly { run?: string }[], fragment: string): number =>
   steps.findIndex(({ run = "" }) => run.includes(fragment));
 
 type BunVersionPin = { readonly place: string; readonly version: unknown };
 
-type SetupStep = { readonly uses?: string; readonly with?: Record<string, unknown> };
+const SetupSteps = Schema.Struct({
+  steps: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        uses: Schema.optionalKey(Schema.String),
+        with: Schema.optionalKey(UnknownRecord),
+      }),
+    ),
+  ),
+});
 
-type StepsFile = {
-  readonly jobs?: Record<string, { readonly steps?: readonly SetupStep[] }>;
-  readonly runs?: { readonly steps?: readonly SetupStep[] };
-};
+const StepsFile = Schema.NullishOr(
+  Schema.Struct({
+    jobs: Schema.optionalKey(Schema.Record(Schema.String, SetupSteps)),
+    runs: Schema.optionalKey(SetupSteps),
+  }),
+);
 
 export function setupBunPins(yaml: string, place: string): BunVersionPin[] {
-  const parsed = (Bun.YAML.parse(yaml) ?? {}) as StepsFile;
+  const parsed = decodeYaml(StepsFile, yaml) ?? {};
   const steps = [
     ...Object.values(parsed.jobs ?? {}).flatMap((job) => job.steps ?? []),
     ...(parsed.runs?.steps ?? []),

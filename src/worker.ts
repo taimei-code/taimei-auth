@@ -24,8 +24,6 @@ type Env = SentryEnv &
     ASSETS: { fetch: (req: Request) => Promise<Response> };
   };
 
-type ExecutionCtx = { waitUntil: (promise: Promise<unknown>) => void };
-
 const VITE_BASE = "/auth";
 
 type WorkerOptions = {
@@ -55,6 +53,7 @@ const bootstrapOnce = (options: WorkerOptions) => {
       mountStatic: (app) => {
         options.extendBeforeStatic?.(app);
         app.all("*", (c) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- c.env は worker の fetch が app.fetch に渡した Env で、どの runtime でも同じ app を作る Hono の型は Bindings を持たない
           const requestEnv = c.env as Env;
           const url = new URL(c.req.url);
           if (url.pathname.startsWith(`${VITE_BASE}/`)) {
@@ -75,7 +74,7 @@ export const createWorker = (options: WorkerOptions = {}) => {
     options.beforeFirstRequest ?? (() => Promise.resolve()),
   );
   const handler = {
-    async fetch(req: Request, env: Env, ctx: ExecutionCtx): Promise<Response> {
+    async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
       const app = bootstrap(env);
       const backgroundPromises: Promise<unknown>[] = [];
       return runWithRequestPool(env.HYPERDRIVE.connectionString, async (pool) => {
@@ -85,12 +84,7 @@ export const createWorker = (options: WorkerOptions = {}) => {
             (promise) => {
               backgroundPromises.push(promise);
             },
-            () =>
-              app.fetch(
-                withClientIp(req, resolveCloudflareClientIp(req.headers)),
-                env,
-                ctx as never,
-              ),
+            () => app.fetch(withClientIp(req, resolveCloudflareClientIp(req.headers)), env, ctx),
           );
         } finally {
           ctx.waitUntil(Promise.allSettled(backgroundPromises).then(() => pool.end()));

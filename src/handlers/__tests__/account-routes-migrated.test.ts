@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
 import { dbTest } from "../../__tests__/live-runner";
 import { tryAuthApi } from "../../errors";
@@ -11,7 +11,9 @@ import { TestDb } from "../../__tests__/test-db";
 import { testKvStore } from "../../__tests__/test-ttl-store";
 import { ATTEMPT_BUDGETS, attemptBudgetKey } from "../../attempt-budget";
 import {
+  bodyOf,
   buildTestApp,
+  decodeNormalizedResponse,
   normalizeResponse,
   requestApp,
   TEST_PREFIX,
@@ -28,7 +30,7 @@ function loadOrCapture(name: string, actual: NormalizedResponse): NormalizedResp
     writeFileSync(path, `${JSON.stringify(actual, null, 2)}\n`);
     return actual;
   }
-  return JSON.parse(readFileSync(path, "utf8")) as NormalizedResponse;
+  return decodeNormalizedResponse(JSON.parse(readFileSync(path, "utf8")));
 }
 
 function normalizeIds(input: unknown, replacements: Record<string, string>): unknown {
@@ -45,6 +47,20 @@ function normalizeTimestamps(input: unknown): unknown {
   const out = json.replace(/"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z"/g, '"__TIMESTAMP__"');
   return JSON.parse(out) as unknown;
 }
+
+const CompanyWithMembership = Schema.Struct({
+  company: Schema.Struct({ id: Schema.String }),
+  membership: Schema.Struct({ id: Schema.String }),
+});
+const MembersBody = Schema.Struct({
+  members: Schema.Array(Schema.Struct({ membership_id: Schema.String, user_id: Schema.String })),
+});
+const InvitationBody = Schema.Struct({
+  invitation: Schema.Struct({ id: Schema.String, email: Schema.String }),
+});
+const InvitationIdsBody = Schema.Struct({
+  invitations: Schema.Array(Schema.Struct({ id: Schema.String })),
+});
 
 const invoke = (
   app: Hono,
@@ -64,7 +80,9 @@ function assertMatchesFixture(
   name: string,
   idReplacements: Record<string, string> = {},
 ): void {
-  const stable = normalizeTimestamps(normalizeIds(actual, idReplacements)) as NormalizedResponse;
+  const stable = decodeNormalizedResponse(
+    normalizeTimestamps(normalizeIds(actual, idReplacements)),
+  );
   const expected = loadOrCapture(name, stable);
   expect(stable).toEqual(expected);
 }
@@ -102,10 +120,7 @@ describe("account routes migration snapshot", () => {
             name: `${TEST_PREFIX}signup-created`,
             org_code: "CORPORATE",
           });
-          const created = actual.body as {
-            company: { id: string };
-            membership: { id: string; company_id: string };
-          };
+          const created = bodyOf(actual, CompanyWithMembership);
           const companyId = created.company.id;
           const membershipId = created.membership.id;
           assertMatchesFixture(actual, "success-signup-company", {
@@ -127,10 +142,7 @@ describe("account routes migration snapshot", () => {
             name: `${TEST_PREFIX}add-created`,
             org_code: "PERSONAL",
           });
-          const created = actual.body as {
-            company: { id: string };
-            membership: { id: string };
-          };
+          const created = bodyOf(actual, CompanyWithMembership);
           assertMatchesFixture(actual, "success-add-company", {
             [created.company.id]: "__COMPANY_ID__",
             [created.membership.id]: "__MEMBERSHIP_ID__",
@@ -163,8 +175,7 @@ describe("account routes migration snapshot", () => {
           yield* db.seedMembership(owner.id, co, "OWNER");
           const app = buildTestApp(owner);
           const actual = yield* invoke(app, "GET", `/api/account/companies/${co}/members`);
-          const listed = (actual.body as { members: { membership_id: string; user_id: string }[] })
-            .members[0];
+          const listed = bodyOf(actual, MembersBody).members[0];
           assertMatchesFixture(actual, "success-members-list", {
             [co]: "__COMPANY_ID__",
             [owner.id]: "__USER_ID__",
@@ -208,7 +219,7 @@ describe("account routes migration snapshot", () => {
             email: `${TEST_PREFIX}new-invitee@example.com`,
             role: "MEMBER",
           });
-          const created = actual.body as { invitation: { id: string } };
+          const created = bodyOf(actual, InvitationBody);
           assertMatchesFixture(actual, "success-invitation-create", {
             [created.invitation.id]: "__INVITATION_ID__",
           });
@@ -363,7 +374,7 @@ describe("account routes migration snapshot", () => {
             `/api/account/companies/${co}/invitations`,
             { email: `${TEST_PREFIX}Mixed-Case@Example.com`, role: "MEMBER" },
           );
-          const created = actual.body as { invitation: { email: string } };
+          const created = bodyOf(actual, InvitationBody);
           expect(created.invitation.email).toBe(`${TEST_PREFIX}mixed-case@example.com`);
         }),
       ));
@@ -1141,7 +1152,7 @@ describe("GET /api/account/companies/:companyId/members の並び", () => {
           `/api/account/companies/${co}/members`,
         );
 
-        const body = actual.body as { members: { user_id: string }[] };
+        const body = bodyOf(actual, MembersBody);
         expect(body.members.map((member) => member.user_id)).toEqual([
           first.id,
           second.id,
@@ -1182,14 +1193,17 @@ describe("GET /api/account/companies/:companyId/invitations の期限", () => {
         );
 
         expect(actual.status).toBe(200);
-        const body = actual.body as { invitations: { id: string }[] };
+        const body = bodyOf(actual, InvitationIdsBody);
         expect(body.invitations.map((inv) => inv.id)).toEqual([valid.id]);
         expect(body.invitations.map((inv) => inv.id)).not.toContain(expired.id);
       }),
     ));
 });
 
-type MembershipsBody = { current_company_id: string | null; memberships: { company_id: string }[] };
+const MembershipsBody = Schema.Struct({
+  current_company_id: Schema.NullOr(Schema.String),
+  memberships: Schema.Array(Schema.Struct({ company_id: Schema.String })),
+});
 
 describe("GET /api/account/memberships の current_company_id", () => {
   beforeEach(cleanup);
@@ -1205,11 +1219,11 @@ describe("GET /api/account/memberships の current_company_id", () => {
         yield* db.seedMembership(actor.id, second, "MEMBER");
 
         const listed = yield* invoke(buildTestApp(actor), "GET", "/api/account/memberships");
-        const notFirst = (listed.body as MembershipsBody).memberships.at(-1)?.company_id ?? "";
+        const notFirst = bodyOf(listed, MembershipsBody).memberships.at(-1)?.company_id ?? "";
         yield* db.setLastUsedCompany(actor.id, notFirst);
         const actual = yield* invoke(buildTestApp(actor), "GET", "/api/account/memberships");
 
-        const body = actual.body as MembershipsBody;
+        const body = bodyOf(actual, MembershipsBody);
         expect(actual.status).toBe(200);
         expect(body.memberships[0]?.company_id).not.toBe(notFirst);
         expect(body.current_company_id).toBe(notFirst);
@@ -1228,7 +1242,7 @@ describe("GET /api/account/memberships の current_company_id", () => {
 
         const actual = yield* invoke(buildTestApp(actor), "GET", "/api/account/memberships");
 
-        const body = actual.body as MembershipsBody;
+        const body = bodyOf(actual, MembershipsBody);
         expect(actual.status).toBe(200);
         expect(body.memberships).toHaveLength(1);
         expect(body.current_company_id).toBeNull();

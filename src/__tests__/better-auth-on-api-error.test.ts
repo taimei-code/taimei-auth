@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type AuthContext,
-  betterAuth,
-  type BetterAuthOptions,
-  type BetterAuthPlugin,
-} from "better-auth";
+import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { auth } from "../auth";
@@ -12,6 +7,12 @@ import { DbError } from "../errors";
 import { recordSentry } from "./sentry-recorder";
 
 const thrown = new Error("boom");
+const contextOptions: BetterAuthOptions = {
+  baseURL: "http://localhost:3000",
+  secret: "test-secret-test-secret-test-secret-1234",
+  database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+};
+const authContext = await betterAuth(contextOptions).$context;
 
 function buildThrowingAuth(phase: "hook" | "onRequest" | "endpoint-5xx" = "hook") {
   const calls: unknown[] = [];
@@ -93,7 +94,7 @@ describe("better-auth の router は hook の throw を onAPIError.onError に�
 
 describe("src/auth.ts の onAPIError.onError", () => {
   const { exceptions: captured } = recordSentry();
-  const ctx = {} as AuthContext;
+  const ctx = authContext;
   const onAPIError = (auth.options as BetterAuthOptions).onAPIError;
   const onError = (error: unknown): unknown => {
     if (!onAPIError?.onError) throw new Error("src/auth.ts に onAPIError.onError が無い");

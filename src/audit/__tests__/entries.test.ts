@@ -1,7 +1,13 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
 import type { AuditLogEntry } from "@/db/repositories/audit-log";
-import { auditRowsFor, dbTest, drained, withSpy } from "../../__tests__/live-runner";
+import {
+  auditPayloadOf,
+  auditRowsFor,
+  dbTest,
+  drained,
+  withSpy,
+} from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { deleteAccountUnlessLastOwner } from "../../account/delete-account";
 import { switchCurrentCompany } from "../../membership/current-company";
@@ -320,7 +326,7 @@ describe("監査ログの payload の key 集合", () => {
       Effect.gen(function* () {
         const userId = yield* drive;
         const rows = yield* auditRowsFor(userId, eventType);
-        expect(rows.map((row) => sortedKeys(Object.keys(row.payload as object)))).toEqual([
+        expect(rows.map((row) => sortedKeys(Object.keys(auditPayloadOf(row))))).toEqual([
           sortedKeys(keys),
         ]);
       }),

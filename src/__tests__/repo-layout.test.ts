@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { Schema } from "effect";
+import { decodeJson } from "./config-invariant-helpers";
 import { REPO_ROOT, repoFiles } from "./source-scan";
 
-type Journal = { readonly entries: ReadonlyArray<{ readonly tag: string }> };
+const Journal = Schema.Struct({ entries: Schema.Array(Schema.Struct({ tag: Schema.String })) });
 
 const journalTags = (): string[] =>
-  (
-    JSON.parse(readFileSync(join(REPO_ROOT, "drizzle/meta/_journal.json"), "utf8")) as Journal
-  ).entries
-    .map(({ tag }) => tag)
+  decodeJson(Journal, readFileSync(join(REPO_ROOT, "drizzle/meta/_journal.json"), "utf8"))
+    .entries.map(({ tag }) => tag)
     .toSorted();
 
 const MANUAL_SQL_NAME = /^\d{4}_[a-z0-9_]+\.sql$/;

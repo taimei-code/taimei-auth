@@ -8,20 +8,32 @@ import {
   flagshipFeatureFlags,
 } from "../feature-flags";
 
-type Call = { readonly defaultValue: boolean; readonly context: Record<string, unknown> };
-
-const bindingAnswering = (answer: () => Promise<{ value: boolean; errorCode?: string }>) => {
-  const calls: Call[] = [];
-  const binding = {
-    getBooleanDetails: (_key: string, defaultValue: boolean, context: Record<string, unknown>) => {
-      calls.push({ defaultValue, context });
-      return answer();
-    },
-  };
-  return { calls, env: { [FEATURE_FLAGS_BINDING]: binding } as never };
+type Call = {
+  readonly defaultValue: boolean;
+  readonly context: FlagshipEvaluationContext | undefined;
 };
 
-const evaluate = async (env: never, context: FlagContext = {}) => {
+const bindingAnswering = (
+  answer: () => Promise<Omit<FlagshipEvaluationDetails<boolean>, "flagKey">>,
+) => {
+  const calls: Call[] = [];
+  const binding = {
+    getBooleanDetails: (
+      flagKey: string,
+      defaultValue: boolean,
+      context: FlagshipEvaluationContext | undefined,
+    ) => {
+      calls.push({ defaultValue, context });
+      return answer().then((details) => ({ flagKey, ...details }));
+    },
+  };
+  return { calls, env: { [FEATURE_FLAGS_BINDING]: binding } };
+};
+
+const evaluate = async (
+  env: Parameters<typeof flagshipFeatureFlags>[0],
+  context: FlagContext = {},
+) => {
   let warnings = 0;
   const countWarnings = Logger.make((options) => {
     if (options.logLevel === "Warn") warnings++;

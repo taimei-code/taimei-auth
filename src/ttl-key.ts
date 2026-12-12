@@ -23,6 +23,7 @@ export const OWN_KEY_PREFIXES = [
 export type OwnKeyPrefix = (typeof OWN_KEY_PREFIXES)[number];
 
 export const ownKey = (prefix: OwnKeyPrefix, subject: string): TtlKey =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 自前の key の印は ownKey だけが付ける
   `${prefix}:${subject}` as TtlKey;
 
 export const HEALTH_PING_KEY = ownKey("health", "ping");
@@ -42,7 +43,8 @@ export const betterAuthKey = (key: string): TtlKey | null =>
   isSessionToken(key) ||
   hasSubjectAfter(key, SESSION_INDEX_PREFIX) ||
   hasSubjectAfter(key, VERIFICATION_PREFIX)
-    ? (key as TtlKey)
+    ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- better-auth の key の印は形を確かめた betterAuthKey だけが付ける
+      (key as TtlKey)
     : null;
 
 export const isSessionIndexKey = (key: TtlKey): boolean => key.startsWith(SESSION_INDEX_PREFIX);

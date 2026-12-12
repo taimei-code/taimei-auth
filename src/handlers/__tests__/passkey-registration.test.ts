@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { Effect, Layer } from "effect";
+import { UnknownRecord } from "../../__tests__/config-invariant-helpers";
+import { Effect, Layer, Schema } from "effect";
 import { auditRowsFor, dbTest, partial } from "../../__tests__/live-runner";
 import { fakeFlagship } from "../../../testing/feature-flags";
 import { recordSentry } from "../../__tests__/sentry-recorder";
@@ -25,6 +26,7 @@ import { PasskeyRepo } from "../../passkey/ports";
 import { JSON_HEADERS } from "../client-facing-error";
 import {
   awaitingBackground,
+  bodyOf,
   buildAppWith,
   challengeOf,
   defectDuringPasskeyMail,
@@ -51,6 +53,7 @@ import {
   signedInSession,
   signedRegistrationFor,
   statusAndBody,
+  TaggedBody,
 } from "./helpers";
 
 const clientData = Buffer.from(
@@ -213,11 +216,16 @@ const CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
 const ONE_SECOND_MS = 1000;
 const OTHER_ORIGIN = "https://evil.example.net";
 
+const decodeJsonObject = Schema.decodeUnknownSync(Schema.fromJsonString(UnknownRecord));
+
+const RegistrationOptionsBody = Schema.Struct({
+  excludeCredentials: Schema.Array(Schema.Struct({ id: Schema.String })),
+});
+
 const expectKnownClientFailure = (outcome: Outcome) => {
   expect(outcome.status).toBeGreaterThanOrEqual(400);
   expect(outcome.status).toBeLessThan(500);
-  expect(outcome.body).toHaveProperty("_tag");
-  expect(typeof (outcome.body as { _tag: unknown })._tag).toBe("string");
+  expect(Schema.is(TaggedBody)(outcome.body)).toBe(true);
 };
 
 describe("パスキーの登録の API を、保存した行と challenge の寿命から確かめる", () => {
@@ -256,9 +264,9 @@ describe("パスキーの登録の API を、保存した行と challenge の寿
     response: ReturnType<typeof signedRegistrationFor>["response"],
     challenge: unknown,
   ) => {
-    const clientDataJson = JSON.parse(
+    const clientDataJson = decodeJsonObject(
       Buffer.from(response.response.clientDataJSON, "base64url").toString("utf8"),
-    ) as Record<string, unknown>;
+    );
     return {
       ...response,
       response: {
@@ -457,9 +465,9 @@ describe("パスキーの登録の API を、保存した行と challenge の寿
     const outcome = await requestRegistrationOptions(signedInSession(owner));
 
     expect(outcome.status).toBe(200);
-    const excluded = (
-      outcome.body as { excludeCredentials: ReadonlyArray<{ readonly id: string }> }
-    ).excludeCredentials.map(({ id }) => id);
+    const excluded = bodyOf(outcome, RegistrationOptionsBody).excludeCredentials.map(
+      ({ id }) => id,
+    );
     expect(excluded.toSorted()).toEqual(own.toSorted());
     expect(excluded).not.toContain(others);
   });

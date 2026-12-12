@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Layer } from "effect";
 import type { AuditLogEntry } from "@/db/repositories/audit-log";
+import { partial } from "../../__tests__/live-runner";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { DbError } from "../../errors";
 import { SentryLive } from "../../sentry";
@@ -10,7 +11,7 @@ import { AuditLog } from "../ports";
 const entry: AuditLogEntry = { eventType: "account_delete", userId: "u1", payload: {} };
 
 const auditLogWhere = (appendAuditLog: AuditLog["Service"]["appendAuditLog"]) =>
-  Layer.succeed(AuditLog, AuditLog.of({ appendAuditLog } as AuditLog["Service"]));
+  Layer.succeed(AuditLog, partial<AuditLog["Service"]>({ appendAuditLog }));
 
 describe("appendAuditBestEffort", () => {
   const { exceptions: captured } = recordSentry();

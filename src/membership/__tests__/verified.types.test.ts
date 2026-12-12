@@ -11,6 +11,7 @@ import { switchCurrentCompany } from "../current-company";
 import { listMembers } from "../list-members";
 import { removeMember } from "../remove";
 import { transferOwnership } from "../transfer-ownership";
+import { invitationRowOf } from "./verified-for-test";
 
 const actor = { id: "u1", email: "u1@example.com", lastUsedCompanyId: null };
 const input = { name: "Acme", orgCode: "CORPORATE" as const };
@@ -49,7 +50,7 @@ const _plainValuesAreRejected = () => {
   // @ts-expect-error guard を通らない値では OWNER を委譲できない
   const _call7 = transferOwnership({ actor, companyId: "c1", toUserId: "t" });
   // @ts-expect-error guard を通らない値では招待を受諾できない
-  const _call8 = acceptInvitation({ mode: "proceed", actor, invitation: {} as never });
+  const _call8 = acceptInvitation({ mode: "proceed", actor, invitation: invitationRowOf() });
   // @ts-expect-error guard を通らない値ではメンバーの一覧を読めない
   const _call9 = listMembers(member);
   // @ts-expect-error guard を通らない値では未対応の招待の一覧を読めない

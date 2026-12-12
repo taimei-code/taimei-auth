@@ -11,7 +11,7 @@ import type {
   VerifiedMember,
 } from "../guard";
 import { verified } from "../guard/verified";
-import type { RoleAtLeast } from "../policy";
+import { isAtLeast } from "../policy";
 
 const actorOf = (id: string, email = `${id}@example.com`): Actor => ({
   id,
@@ -24,8 +24,8 @@ export const memberForTest = <R extends Role>(
   companyId: string,
   role: R,
 ): VerifiedMember<R> => {
-  const roleAtLeast: Role = role;
-  return verified({ actor: actorOf(actorUserId), companyId, role: roleAtLeast as RoleAtLeast<R> });
+  if (!isAtLeast(role, role)) throw new Error(`role ${role} is not at least itself`);
+  return verified({ actor: actorOf(actorUserId), companyId, role });
 };
 
 export const inviteGrantForTest = (p: {
@@ -87,3 +87,19 @@ export const acceptGrantForTest = (p: {
     actor: actorOf(p.actor.id, p.actor.email),
     invitation: p.invitation,
   });
+
+export const invitationRowOf = (over: Partial<InvitationRow> = {}): InvitationRow => ({
+  id: "inv1",
+  token: "tok",
+  email: "u1@example.com",
+  companyId: "c1",
+  role: "MEMBER",
+  invitedByUserId: "owner",
+  status: "PENDING",
+  expiresAt: new Date(Date.now() + 60_000),
+  usedAt: null,
+  revokedAt: null,
+  acceptedAt: null,
+  createdAt: new Date(),
+  ...over,
+});
