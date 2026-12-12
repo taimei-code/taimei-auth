@@ -4,11 +4,19 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import taimeiPlugin, {
-  UNSAFE_CAST_EXCEPTIONS,
+  isUnsafeRule,
+  parseDisableNextLine,
+  UNSAFE_TYPE_EXCEPTIONS,
   WEB_ONLY_DEPENDENCIES,
 } from "../../lint/oxlint-plugin.mjs";
 import { Schema } from "effect";
-import { decodeJson, readPackageJson } from "./config-invariant-helpers";
+import {
+  decodeJson,
+  readOxlintConfig,
+  readPackageJson,
+  type RuleSetting,
+  UnknownRecord,
+} from "./config-invariant-helpers";
 import { repoFiles } from "./source-scan";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
@@ -2388,6 +2396,20 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(fetch-stub-only-in-live-runner)"],
   },
   {
+    name: "fetch の偽物は fetchStub だけ: web の試験でも preconnect を各 file で足せない",
+    path: "web/src/account/__tests__/FetchStubProbe.ts",
+    source:
+      "export const f = Object.assign(async () => new Response(), { preconnect: fetch.preconnect });",
+    expectedRules: ["taimei(fetch-stub-only-in-live-runner)"],
+  },
+  {
+    name: "fetch の偽物は fetchStub だけ: SDK の試験でも preconnect を各 file で足せない",
+    path: "packages/auth-client/src/__tests__/FetchStubProbe.ts",
+    source:
+      "export const f = Object.assign(async () => new Response(), { preconnect: fetch.preconnect });",
+    expectedRules: ["taimei(fetch-stub-only-in-live-runner)"],
+  },
+  {
     name: "fetch の偽物は fetchStub だけ: live-runner.ts では lint が止めない",
     path: "src/__tests__/live-runner.ts",
     source:
@@ -2395,49 +2417,91 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "型を狭める cast の例外は表に並べた場所だけ: 並べた path と理由の directive は lint が止めない",
+    name: "型検査を外す例外は表に並べた場所だけ: 並べた path と理由の directive は lint が止めない",
     path: "src/ttl-key.ts",
     source:
       "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 自前の key の印は ownKey だけが付ける\nexport const k = 1;",
     expectedRules: [],
   },
   {
-    name: "型を狭める cast の例外は表に並べた場所だけ: 並べた path でも、並べていない理由の directive は lint が止める",
+    name: "型検査を外す例外は表に並べた場所だけ: 並べた path でも、並べていない理由の directive は lint が止める",
     path: "src/ttl-key.ts",
     source:
       "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 別の理由\nexport const k = 1;",
-    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
   },
   {
-    name: "型を狭める cast の例外は表に並べた場所だけ: 並べていない path の directive は lint が止める",
+    name: "型検査を外す例外は表に並べた場所だけ: 並べていない path の directive は lint が止める",
     path: "testing/UnsafeCastExceptionProbe.ts",
     source:
       "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 自前の key の印は ownKey だけが付ける\nexport const k = 1;",
-    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
   },
   {
-    name: "型を狭める cast の例外は表に並べた場所だけ: 別名の @typescript-eslint/no-unsafe-type-assertion も lint が止める",
+    name: "型検査を外す例外は表に並べた場所だけ: 別名の @typescript-eslint/no-unsafe-type-assertion も lint が止める",
     path: "src/rpc/__tests__/UnsafeCastAliasProbe.ts",
     source:
       "// oxlint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- 理由\nexport const k = 1;",
-    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
   },
   {
-    name: "型を狭める cast の例外は表に並べた場所だけ: 規則の名前の無い directive は、並べた path でも lint が止める",
+    name: "型検査を外す例外は表に並べた場所だけ: 規則の名前の無い directive は、並べた path でも lint が止める",
     path: "src/ttl-key.ts",
     source:
       "// oxlint-disable-next-line -- 自前の key の印は ownKey だけが付ける\nexport const k = 1;",
-    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
   },
   {
-    name: "型を狭める cast の例外は表に並べた場所だけ: block comment の directive も lint が止める",
+    name: "型検査を外す例外は表に並べた場所だけ: block comment の directive も lint が止める",
     path: "src/UnsafeCastBlockProbe.ts",
     source:
       "/* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 理由 */\nexport const k = 1;",
-    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
   },
   {
-    name: "型を狭める cast の例外は表に並べた場所だけ: 別の規則の directive は lint が止めない",
+    name: "型検査を外す例外は表に並べた場所だけ: any を受ける規則 (no-unsafe-assignment) の directive も、並べていない path では lint が止める",
+    path: "src/UnsafeAssignmentExceptionProbe.ts",
+    source:
+      "// oxlint-disable-next-line typescript/no-unsafe-assignment -- 理由\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
+  },
+  {
+    name: "型検査を外す例外は表に並べた場所だけ: no-unsafe- で始まるほかの規則 (no-unsafe-enum-comparison) の directive も lint が止める",
+    path: "src/UnsafeEnumComparisonExceptionProbe.ts",
+    source:
+      "// oxlint-disable-next-line typescript/no-unsafe-enum-comparison -- 理由\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
+  },
+  {
+    name: "oxlint-disable-next-line の外の disable の形は comment の規則が止める: eslint-disable-next-line は SDK でも止まる",
+    path: "packages/auth-client/src/EslintDisableProbe.ts",
+    source:
+      "// eslint-disable-next-line typescript/no-unsafe-type-assertion -- 理由\nexport const k = 1;",
+    expectedRules: ["taimei(no-code-comment)"],
+  },
+  {
+    name: "oxlint-disable-next-line の外の disable の形は comment の規則が止める: file 全体を外す oxlint-disable は、例外の表に並べた path と理由でも止まる",
+    path: "src/ttl-key.ts",
+    source:
+      "/* oxlint-disable typescript/no-unsafe-type-assertion -- 自前の key の印は ownKey だけが付ける */\nexport const k = 1;",
+    expectedRules: ["taimei(no-code-comment)"],
+  },
+  {
+    name: "oxlint-disable-next-line の外の disable の形は comment の規則が止める: 同じ行を外す oxlint-disable-line は scripts でも止まる",
+    path: "scripts/DisableLineProbe.ts",
+    source:
+      "// oxlint-disable-line typescript/no-unsafe-type-assertion -- 理由\nexport const k = 1;",
+    expectedRules: ["taimei(no-code-comment)"],
+  },
+  {
+    name: "型検査を外す例外は表に並べた場所だけ: src・testing の外 (e2e) の directive も lint が止める",
+    path: "e2e/UnsafeCastExceptionProbe.ts",
+    source:
+      "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 理由\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
+  },
+  {
+    name: "型検査を外す例外は表に並べた場所だけ: 別の規則の directive は lint が止めない",
     path: "src/UnsafeCastOtherRuleProbe.ts",
     source: "// oxlint-disable-next-line no-unused-vars -- 理由\nconst unused = 1;",
     expectedRules: [],
@@ -3779,9 +3843,27 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(scripts-import-only-node-builtins)"],
   },
   {
-    name: "scripts は依存を install する前に走るので、相対 path の file を import できない",
+    name: "scripts は、同じ規則に従う scripts/ の中の file を import できる",
     path: "scripts/RelativeImport.ts",
     source: 'import { sibling } from "./sibling";\nexport const used = sibling;',
+    expectedRules: [],
+  },
+  {
+    name: "scripts は依存を install する前に走るので、scripts/ の file でも bare の specifier では import できない",
+    path: "scripts/BareScriptsImport.ts",
+    source: 'import { a } from "scripts/evil";\nexport const used = a;',
+    expectedRules: ["taimei(scripts-import-only-node-builtins)"],
+  },
+  {
+    name: "scripts は依存を install する前に走るので、scripts/ の file でも alias では import できない",
+    path: "scripts/AliasScriptsImport.ts",
+    source: 'import { b } from "@/scripts/evil";\nexport const used = b;',
+    expectedRules: ["taimei(scripts-import-only-node-builtins)"],
+  },
+  {
+    name: "scripts は依存を install する前に走るので、scripts/ の外の file を相対 path で import できない",
+    path: "scripts/ParentImport.ts",
+    source: 'import { auth } from "../src/auth";\nexport const used = auth;',
     expectedRules: ["taimei(scripts-import-only-node-builtins)"],
   },
   {
@@ -4185,6 +4267,36 @@ const TYPE_AWARE_CASES: readonly Case[] = [
     expectedRules: ["typescript(no-unsafe-type-assertion)"],
   },
   {
+    name: "型を使う lint: any の値を型の注釈で受けられない (no-unsafe-assignment)",
+    path: "src/type-aware/no-unsafe-assignment.ts",
+    source: 'type Row = { id: string };\nexport const r: Row = JSON.parse("{}");',
+    expectedRules: ["typescript(no-unsafe-assignment)"],
+  },
+  {
+    name: "型を使う lint: any の値を関数の引数に渡せない (no-unsafe-argument)",
+    path: "src/type-aware/no-unsafe-argument.ts",
+    source: 'const take = (id: string) => id;\nexport const r = take(JSON.parse("{}"));',
+    expectedRules: ["typescript(no-unsafe-argument)"],
+  },
+  {
+    name: "型を使う lint: any の値を関数から返せない (no-unsafe-return)",
+    path: "testing/no-unsafe-return.ts",
+    source: "export const read = (text: string): unknown[] => JSON.parse(text);",
+    expectedRules: ["typescript(no-unsafe-return)"],
+  },
+  {
+    name: "型を使う lint: any の値の property を読めない (no-unsafe-member-access)",
+    path: "src/type-aware/no-unsafe-member-access.ts",
+    source: 'const raw = JSON.parse("{}");\nexport const id: unknown = raw.id;',
+    expectedRules: ["typescript(no-unsafe-assignment)", "typescript(no-unsafe-member-access)"],
+  },
+  {
+    name: "型を使う lint: any の値を関数として呼べない (no-unsafe-call)",
+    path: "src/__tests__/no-unsafe-call.test.ts",
+    source: 'const raw = JSON.parse("{}");\nexport const run = (): void => {\n  raw();\n};',
+    expectedRules: ["typescript(no-unsafe-assignment)", "typescript(no-unsafe-call)"],
+  },
+  {
     name: "型を使う lint: 型の別名を経由しても、試験の file でも、型を狭める cast を書けない (no-unsafe-type-assertion)",
     path: "src/rpc/__tests__/aliased-cast.test.ts",
     source:
@@ -4205,10 +4317,16 @@ const TYPE_AWARE_CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "型を使う lint: 型を狭める cast を止めるのは src と testing だけ (no-unsafe-type-assertion)",
+    name: "型を使う lint: src・testing の外 (db) でも、型を狭める cast を書けない (no-unsafe-type-assertion)",
     path: "db/type-aware/narrowing-cast.ts",
     source: "type Row = { id: string };\nexport const r = {} as Row;",
-    expectedRules: [],
+    expectedRules: ["typescript(no-unsafe-type-assertion)"],
+  },
+  {
+    name: "型を使う lint: src・testing の外 (web) でも、any の値を注釈で受けられない (no-unsafe-assignment)",
+    path: "web/src/type-aware/any-annotation.ts",
+    source: 'type Row = { id: string };\nexport const r: Row = JSON.parse("{}");',
+    expectedRules: ["typescript(no-unsafe-assignment)"],
   },
   {
     name: "型を使う lint: test の file では await-thenable を止めない (bun の matcher の型が void のため)",
@@ -4239,16 +4357,20 @@ const groupsWithDistinctPaths = (cases: readonly Case[]): Case[][] =>
     return groups;
   }, []);
 
+const JsPlugins = Schema.Array(
+  Schema.StructWithRest(Schema.Struct({ specifier: Schema.String }), [UnknownRecord]),
+);
+
 const configWithJsPluginsFromRepo = (): string => {
-  const config: { jsPlugins?: { name: string; specifier: string }[] } = JSON.parse(
-    readFileSync(join(REPO_ROOT, ".oxlintrc.json"), "utf8"),
+  const config = decodeJson(UnknownRecord, readFileSync(join(REPO_ROOT, ".oxlintrc.json"), "utf8"));
+  const jsPlugins = Schema.decodeUnknownSync(JsPlugins)(config["jsPlugins"] ?? []).map(
+    (plugin) => ({
+      ...plugin,
+      specifier: plugin.specifier.startsWith("./")
+        ? join(REPO_ROOT, plugin.specifier)
+        : join(REPO_ROOT, "node_modules", plugin.specifier),
+    }),
   );
-  const jsPlugins = (config.jsPlugins ?? []).map((plugin) => ({
-    ...plugin,
-    specifier: plugin.specifier.startsWith("./")
-      ? join(REPO_ROOT, plugin.specifier)
-      : join(REPO_ROOT, "node_modules", plugin.specifier),
-  }));
   return JSON.stringify({ ...config, jsPlugins });
 };
 
@@ -4357,41 +4479,25 @@ describe("lint の rule は、oxlint で決めた path に効く", () => {
   });
 });
 
-type PackageScripts = { readonly scripts: Readonly<Record<string, string>> };
-
-type OxlintRuleInfo = {
-  readonly value: string;
-  readonly category: string;
-  readonly type_aware: boolean;
-};
-
-type RuleSetting = string | number | readonly unknown[];
-
-type OxlintConfig = {
-  readonly categories?: Readonly<Record<string, string>>;
-  readonly rules?: Readonly<Record<string, RuleSetting>>;
-  readonly overrides?: ReadonlyArray<{ readonly rules?: Readonly<Record<string, RuleSetting>> }>;
-};
+const OxlintRuleInfos = Schema.Array(
+  Schema.Struct({ value: Schema.String, category: Schema.String, type_aware: Schema.Boolean }),
+);
 
 const ruleNameOf = (key: string) => key.split("/").at(-1) ?? key;
 
 const isOff = (setting: RuleSetting) => {
-  const level = Array.isArray(setting) ? setting[0] : setting;
+  const level = typeof setting === "object" ? setting[0] : setting;
   return level === "off" || level === 0 || level === "allow";
 };
 
-const oxlintRuleInfos = (): OxlintRuleInfo[] =>
-  JSON.parse(spawnSync(OXLINT, ["--rules", "--format", "json"], { encoding: "utf8" }).stdout);
-
-const typeAwareRuleNames = () =>
-  new Set(
-    oxlintRuleInfos()
-      .filter((rule) => rule.type_aware)
-      .map((rule) => rule.value),
+const oxlintRuleInfos = () =>
+  decodeJson(
+    OxlintRuleInfos,
+    spawnSync(OXLINT, ["--rules", "--format", "json"], { encoding: "utf8" }).stdout,
   );
 
 const enabledTypeAwareRuleNames = (): string[] => {
-  const config: OxlintConfig = JSON.parse(readFileSync(join(REPO_ROOT, ".oxlintrc.json"), "utf8"));
+  const config = readOxlintConfig();
   const typeAwareRules = oxlintRuleInfos().filter((rule) => rule.type_aware);
   const topLevel = config.rules ?? {};
   const offAtTopLevel = new Set(
@@ -4415,11 +4521,30 @@ const enabledTypeAwareRuleNames = (): string[] => {
   return [...new Set([...byCategory, ...explicit])].toSorted();
 };
 
+const DISABLE_DIRECTIVE_COMMENT =
+  /(?:^|[^"'`\w])(\/\/[^\n]*?(?:oxlint|eslint)-disable[^\n]*|\/\*[^\n]*?(?:oxlint|eslint)-disable[^\n]*?\*\/)/g;
+
+const disableDirectivesIn = (text: string) =>
+  [...text.matchAll(DISABLE_DIRECTIVE_COMMENT)].map(([, matched = ""]) => {
+    const comment = matched.trim();
+    const value = comment.startsWith("//") ? comment.slice(2) : comment.slice(2, -2);
+    return { comment, directive: parseDisableNextLine(value) };
+  });
+
+const disableDirectivesOutsideNextLineForm = (text: string) =>
+  disableDirectivesIn(text)
+    .filter(
+      ({ directive }) =>
+        directive === undefined ||
+        directive.ruleNames.length === 0 ||
+        directive.reason === undefined ||
+        directive.reason === "",
+    )
+    .map(({ comment }) => comment);
+
 describe("型を使う lint は、CI の lint で走り、有効な rule ごとに fixture を持つ", () => {
   test("package.json の lint は、oxlint に --type-aware を渡す", () => {
-    const { scripts }: PackageScripts = JSON.parse(
-      readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
-    );
+    const { scripts = {} } = readPackageJson();
     const oxlintArguments = (scripts.lint ?? "").split("&&")[0]?.trim().split(/\s+/) ?? [];
     expect(oxlintArguments[0]).toBe("oxlint");
     expect(oxlintArguments).toContain("--type-aware");
@@ -4432,14 +4557,14 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
     expect(enabled.filter((rule) => !fixtures.includes(`typescript(${rule})`))).toEqual([]);
   });
 
-  test("型を狭める cast の例外は、表に並べた path と理由の組ごとに、その file にちょうど 1 つある (写した directive と、directive の無い表の行を残さない)", () => {
-    const UNSAFE_CAST_REASON =
-      /(?:^|[^"'\w])(?:\/\/|\/\*)\s*oxlint-disable-next-line\s+\S*no-unsafe-type-assertion\s+--\s+(.*?)\s*(?:\*\/)?$/;
+  test("型検査を外す例外は、表に並べた path と理由の組ごとに、その file にちょうど 1 つある (写した directive と、directive の無い表の行を残さない)", () => {
     const reasonsIn = (path: string) =>
-      readFileSync(join(REPO_ROOT, path), "utf8")
-        .split("\n")
-        .flatMap((line) => UNSAFE_CAST_REASON.exec(line)?.[1] ?? []);
-    for (const [path, reasons] of Object.entries(UNSAFE_CAST_EXCEPTIONS)) {
+      disableDirectivesIn(readFileSync(join(REPO_ROOT, path), "utf8")).flatMap(({ directive }) =>
+        directive?.ruleNames.some(isUnsafeRule) === true && directive.reason !== undefined
+          ? [directive.reason]
+          : [],
+      );
+    for (const [path, reasons] of Object.entries(UNSAFE_TYPE_EXCEPTIONS)) {
       expect({ path, reasons: reasonsIn(path).toSorted() }).toEqual({
         path,
         reasons: [...reasons].toSorted(),
@@ -4447,34 +4572,39 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
     }
   });
 
-  test("型を使う rule を止める oxlint-disable の directive は、理由を書く", () => {
-    const typeAware = typeAwareRuleNames();
-    const directivePattern = /\/\/\s*oxlint-disable[^\n]*/g;
-    const withoutReason = repoFiles(
-      "src",
-      "web",
-      "db",
-      "e2e",
-      "testing",
-      "management",
-      "infra",
-      "packages",
-      "lint",
-      "scripts",
-    )
-      .filter((file) => /\.(ts|tsx|mts)$/.test(file))
+  test("oxlint は規則の名前の無い disable を同じ行の plugin の指摘にも当て、行の表の指摘まで消すので、repo の disable の directive は「oxlint-disable-next-line 規則 -- 理由」の形だけにする", () => {
+    const ignored = (readOxlintConfig().ignorePatterns ?? []).map((glob) => new Bun.Glob(glob));
+    const offending = repoFiles()
+      .filter(
+        (file) =>
+          /\.(ts|tsx|mts|js|mjs|cjs)$/.test(file) && !ignored.some((glob) => glob.match(file)),
+      )
       .flatMap((file) =>
-        (readFileSync(join(REPO_ROOT, file), "utf8").match(directivePattern) ?? [])
-          .filter((directive) => {
-            const [rules = ""] = directive.split(" -- ");
-            return (
-              !directive.includes(" -- ") &&
-              rules.split(/[\s,]+/).some((token) => typeAware.has(ruleNameOf(token)))
-            );
-          })
-          .map((directive) => `${file}: ${directive}`),
+        disableDirectivesOutsideNextLineForm(readFileSync(join(REPO_ROOT, file), "utf8")).map(
+          (directive) => `${file}: ${directive}`,
+        ),
       );
-    expect(withoutReason).toEqual([]);
+    expect(offending).toEqual([]);
+  });
+
+  test("「oxlint-disable-next-line 規則 -- 理由」の外の disable の directive は、形ごとに報告される", () => {
+    expect(
+      disableDirectivesOutsideNextLineForm(
+        [
+          "// oxlint-disable-line",
+          "/* oxlint-disable */",
+          "// eslint-disable-next-line typescript/no-unsafe-type-assertion -- 理由",
+          "// oxlint-disable-next-line -- 理由",
+          "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 理由",
+          'const probe = "// oxlint-disable-line";',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "// oxlint-disable-line",
+      "/* oxlint-disable */",
+      "// eslint-disable-next-line typescript/no-unsafe-type-assertion -- 理由",
+      "// oxlint-disable-next-line -- 理由",
+    ]);
   });
 });
 

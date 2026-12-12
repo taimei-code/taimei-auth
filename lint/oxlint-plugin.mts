@@ -182,7 +182,14 @@ const stringOf = (node: AstNode | null | undefined): string | undefined => {
   }
   if (node?.type === "TemplateLiteral") {
     return (node.quasis ?? [])
-      .map((quasi) => (quasi.value as { cooked?: string } | undefined)?.cooked ?? "")
+      .map(({ value }) =>
+        typeof value === "object" &&
+        value !== null &&
+        "cooked" in value &&
+        typeof value.cooked === "string"
+          ? value.cooked
+          : "",
+      )
       .join("");
   }
   return undefined;
@@ -295,35 +302,57 @@ const onTypeAssertion = (check: (node: AstNode) => void): Visitors =>
 
 const DISABLE_NEXT_LINE = /^\s*oxlint-disable-next-line\s/;
 
-const UNSAFE_CAST_RULE = "no-unsafe-type-assertion";
+export const parseDisableNextLine = (
+  commentValue: string,
+): { readonly ruleNames: readonly string[]; readonly reason: string | undefined } | undefined => {
+  const directive = DISABLE_NEXT_LINE.exec(commentValue);
+  if (directive === null) return undefined;
+  const [rules = "", reason] = commentValue.slice(directive[0].length).split(/(?:^|\s)--\s+/);
+  return {
+    ruleNames: rules
+      .split(/[\s,]+/)
+      .filter((token) => token !== "")
+      .map((token) => token.split("/").at(-1) ?? token),
+    reason: reason?.trim(),
+  };
+};
 
-const unsafeCastException: Matcher = {
+export const isUnsafeRule = (name: string) => name.startsWith("no-unsafe-");
+
+const unsafeTypeException: Matcher = {
   kind: "custom",
   visitors: (report, _path, context) => ({
     Program: () => {
       context.sourceCode.getAllComments().forEach((comment) => {
-        const directive = DISABLE_NEXT_LINE.exec(comment.value);
-        if (directive === null) return;
-        const [rules = "", reason] = comment.value
-          .slice(directive[0].length)
-          .split(/(?:^|\s)--\s+/);
-        const ruleNames = rules
-          .split(/[\s,]+/)
-          .filter((token) => token !== "")
-          .map((token) => token.split("/").at(-1));
-        if (ruleNames.length === 0) report(comment);
-        else if (ruleNames.includes(UNSAFE_CAST_RULE)) report(comment, reason?.trim());
+        const directive = parseDisableNextLine(comment.value);
+        if (directive === undefined) return;
+        if (directive.ruleNames.length === 0) report(comment);
+        else if (directive.ruleNames.some(isUnsafeRule)) report(comment, directive.reason);
       });
     },
   }),
 };
 
-export const UNSAFE_CAST_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
+export const UNSAFE_TYPE_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
+  "db/client.ts": [
+    "Pool.query の 7 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
+    "Pool.connect の 2 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
+  ],
+  "packages/auth-client/src/guard.ts": [
+    "印は declare した unique symbol の型だけで実行時に値を持たないので、印の型を付けられるのはこの cast だけ",
+    "印は declare した unique symbol の型だけで実行時に値を持たないので、印の型を付けられるのはこの cast だけ",
+  ],
   "src/__tests__/live-runner.ts": [
     "試験の service の偽物は、渡していない method を呼ぶと die する Proxy で、method だけの型に限る",
   ],
+  "src/auth-plugins/__tests__/primary-auth-hook.ts": [
+    "better-auth の AuthContext は betterAuth の option ごとに型が変わり、auth.$context の型は hook が受ける既定の option の型に代入できない",
+  ],
   "src/email/sanitize.ts": ["DisplayText の印は見えない文字を除く toDisplayText だけが付ける"],
-  "src/errors.ts": ["key ごとの関数の型は Object.fromEntries を通ると型検査が追えない"],
+  "src/errors.ts": [
+    "key ごとの関数の型は Object.fromEntries を通ると型検査が追えない",
+    "実行時に確かめられるのは関数かどうかだけで、Promise を返す関数の型は M の key ごとの型からしか決まらない",
+  ],
   "src/feature-flag-contract.ts": [
     "gate が受ける endpoint は HttpApiEndpoint.make が作った値で、Constraint の型には annotations・middleware が無い",
   ],
@@ -496,7 +525,7 @@ const isAstNode = (value: unknown): value is AstNode =>
 const childNodesOf = (node: AstNode): AstNode[] =>
   Object.entries(node)
     .filter(([key]) => key !== "parent")
-    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .flatMap(([, value]: [string, unknown]): unknown[] => (Array.isArray(value) ? value : [value]))
     .filter(isAstNode);
 
 const lastNameOf = (node: AstNode | undefined): string | undefined =>
@@ -523,6 +552,12 @@ const isDirective = (comment: Comment) =>
   (comment.type === "Line" ? LINE_DIRECTIVES : BLOCK_DIRECTIVES).some((directive) =>
     directive.test(comment.value),
   );
+
+const isSdkDocumentation = (path: string, comment: Comment) =>
+  comment.type === "Block" &&
+  comment.value.startsWith("*") &&
+  matchesAny(path, ["packages/auth-client/src/**"]) &&
+  !isTestPath(path);
 
 const TEST_FUNCTIONS = new Set(["describe", "it", "test"]);
 
@@ -556,9 +591,8 @@ const hrefOf = (call: AstNode): AstNode | undefined => {
   if (first?.type !== "ObjectExpression") {
     return first;
   }
-  return (first.properties ?? []).find((property) => property.key?.name === "href")?.value as
-    | AstNode
-    | undefined;
+  const href = (first.properties ?? []).find((property) => property.key?.name === "href")?.value;
+  return isAstNode(href) ? href : undefined;
 };
 
 const isOwnRouteCall = (node: AstNode | undefined, ownRoutes: ReadonlySet<string>) =>
@@ -618,10 +652,17 @@ const sdkPeerDependencies = (filename: string): readonly string[] => {
   if (cached !== undefined) {
     return cached;
   }
-  const manifest: { readonly peerDependencies?: Readonly<Record<string, string>> } = JSON.parse(
+  const manifest: unknown = JSON.parse(
     readFileSync(join(root, "packages/auth-client/package.json"), "utf8"),
   );
-  const names = Object.keys(manifest.peerDependencies ?? {});
+  const peerDependencies: unknown =
+    typeof manifest === "object" && manifest !== null && "peerDependencies" in manifest
+      ? manifest.peerDependencies
+      : undefined;
+  const names =
+    typeof peerDependencies === "object" && peerDependencies !== null
+      ? Object.keys(peerDependencies)
+      : [];
   peerDependenciesByRoot.set(root, names);
   return names;
 };
@@ -705,15 +746,17 @@ const inFoldkitFiles = (create: (context: RuleContext, report: Report) => Visito
   kind: "custom",
   visitors: (report, _path, context) => {
     let isFoldkitFile = false;
-    const visitors = Object.entries(create(context, report)).map(([selector, visit]) => [
-      selector,
-      (node: AstNode) => {
-        if (isFoldkitFile) {
-          visit(node);
-        }
-      },
-    ]);
-    return Object.fromEntries([
+    const visitors = Object.entries(create(context, report)).map(
+      ([selector, visit]): [string, (node: AstNode) => void] => [
+        selector,
+        (node: AstNode) => {
+          if (isFoldkitFile) {
+            visit(node);
+          }
+        },
+      ],
+    );
+    return Object.fromEntries<(node: AstNode) => void>([
       [
         "Program",
         (node: AstNode) => {
@@ -1060,7 +1103,11 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           Property: (node) => {
-            if (node.key?.name === "onFailure" && isArrowIgnoringArgument(node.value as AstNode)) {
+            if (
+              node.key?.name === "onFailure" &&
+              isAstNode(node.value) &&
+              isArrowIgnoringArgument(node.value)
+            ) {
               report(node);
             }
           },
@@ -1658,12 +1705,13 @@ const ROWS: readonly Row[] = [
     name: "scripts-import-only-node-builtins",
     within: ["scripts/**"],
     matchers: [
-      { kind: "importTarget", target: /^(?!node:)/, includesTypeImports: true },
+      { kind: "importTarget", target: /^(?!node:|scripts\/)/, includesTypeImports: true },
+      { kind: "valueImport", source: /^(?!node:|\.)/, includesTypeImports: true },
       { kind: "identifier", names: ["createRequire"] },
       { kind: "member", paths: ["import.meta.require"] },
     ],
     message:
-      "scripts/ の検査は依存を install する前に走り、検査の対象の package に結果を書き換えさせないため、node: の組み込みの module だけを import する (ADR-0009 §H)",
+      "scripts/ の検査は依存を install する前に走り、検査の対象の package に結果を書き換えさせないため、node: の組み込みの module と、同じ規則に従う scripts/ の中の file (./) だけを import する (ADR-0009 §H)",
   },
   {
     name: "no-failing-layer-constructor-in-src",
@@ -1706,24 +1754,35 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-code-comment",
-    within: ["src/**", "db/**", "web/**", "e2e/**", "management/**", "infra/**", "testing/**"],
+    within: [
+      "src/**",
+      "db/**",
+      "web/**",
+      "e2e/**",
+      "management/**",
+      "infra/**",
+      "testing/**",
+      "scripts/**",
+      "lint/**",
+      "packages/**",
+    ],
     allowedIn: ["**/*.d.ts", "**/gen/**", "**/*.gen.ts"],
     includesTestFiles: true,
     matchers: [
       {
         kind: "custom",
-        visitors: (report, _path, context) => ({
+        visitors: (report, path, context) => ({
           Program: () => {
             context.sourceCode
               .getAllComments()
-              .filter((comment) => !isDirective(comment))
+              .filter((comment) => !isDirective(comment) && !isSdkDocumentation(path, comment))
               .forEach((node) => report(node));
           },
         }),
       },
     ],
     message:
-      "TS にコメントを書かない。理由は名前・型・test 名へ移す。書けるのは directive (@ts-expect-error・oxlint-disable-next-line・/// <reference・@vite-ignore) だけ",
+      "TS にコメントを書かない。理由は名前・型・test 名へ移す。書けるのは directive (@ts-expect-error・oxlint-disable-next-line・/// <reference・@vite-ignore) と、SDK (packages/auth-client/src) の consumer に見せる JSDoc (/** */) だけ",
   },
   {
     name: "no-design-number-in-test-name",
@@ -2188,13 +2247,13 @@ const ROWS: readonly Row[] = [
       "メールの表示名は DisplayText を通す。DisplayText への cast は sanitize.ts の toDisplayText だけ",
   },
   {
-    name: "unsafe-cast-exception-only-in-listed-places",
-    within: ["src/**", "testing/**"],
+    name: "unsafe-type-exception-only-in-listed-places",
+    within: ["**"],
     includesTestFiles: true,
-    allowedMatches: UNSAFE_CAST_EXCEPTIONS,
-    matchers: [unsafeCastException],
+    allowedMatches: UNSAFE_TYPE_EXCEPTIONS,
+    matchers: [unsafeTypeException],
     message:
-      "型を狭める cast の例外 (oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 理由) は、この行の allowedMatches に path と理由を並べた場所にだけ置く。規則の名前の無い directive は書かない。値は型どおりに作り、外から来た値は Schema で decode する",
+      "型検査を外す例外 (oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 理由。no-unsafe- で始まる規則はどれも同じ) は、この行の allowedMatches に path と理由を並べた場所にだけ置く。規則の名前の無い directive は書かない。値は型どおりに作り、外から来た値は decode する",
   },
   {
     name: "unknown-record-schema-only-in-config-invariant-helpers",
@@ -2207,12 +2266,21 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "fetch-stub-only-in-live-runner",
-    within: ["src/**/__tests__/**", "testing/**"],
-    allowedIn: ["src/__tests__/live-runner.ts"],
+    within: [
+      "src/**/__tests__/**",
+      "testing/**",
+      "web/**/__tests__/**",
+      "packages/**/__tests__/**",
+    ],
+    allowedIn: [
+      "src/__tests__/live-runner.ts",
+      "web/src/shared/__tests__/replying-spa-http-client.ts",
+      "packages/auth-client/src/__tests__/fake-auth-client.ts",
+    ],
     includesTestFiles: true,
     matchers: [{ kind: "identifier", names: ["preconnect"] }],
     message:
-      "fetch の偽物は src/__tests__/live-runner.ts の fetchStub で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
+      "fetch の偽物は範囲ごとの fetchStub (src・testing は src/__tests__/live-runner.ts、web は web/src/shared/__tests__/replying-spa-http-client.ts、SDK は packages/auth-client/src/__tests__/fake-auth-client.ts) で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
   },
   {
     name: "health-ping-only-in-probe",
