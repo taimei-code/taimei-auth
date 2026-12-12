@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Record } from "effect";
 import { ALLOWED_REDIRECT_HOST_PATTERNS } from "../redirect-hosts";
 
 const STAGING_HOSTS = {
@@ -7,10 +8,8 @@ const STAGING_HOSTS = {
 } as const;
 
 describe("本番以外の redirect 先は、staging の host を完全一致でだけ許す", () => {
-  test.each(Object.entries(STAGING_HOSTS))("%s の staging の host %s を許す", (service, host) => {
-    expect(ALLOWED_REDIRECT_HOST_PATTERNS[service as keyof typeof STAGING_HOSTS].test(host)).toBe(
-      true,
-    );
+  test.each(Record.toEntries(STAGING_HOSTS))("%s の staging の host %s を許す", (service, host) => {
+    expect(ALLOWED_REDIRECT_HOST_PATTERNS[service].test(host)).toBe(true);
   });
 
   test.each(

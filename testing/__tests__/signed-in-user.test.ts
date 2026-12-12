@@ -5,7 +5,7 @@ import {
   type SignedInUserRequest,
   TESTING_PATH,
 } from "@taimei-code/auth-client-non-production";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { buildApp } from "../../src/app";
 import { companySeenByConsumer } from "../../src/__tests__/consumer-company-view";
 import { Role as ProtoRole } from "../../src/gen/auth/v1/auth_pb";
@@ -13,6 +13,8 @@ import { getTrustedOrigins } from "../../src/env";
 import { dbTest } from "../../src/__tests__/live-runner";
 import { TestDb } from "../../src/__tests__/test-db";
 import { testingApiRoutes } from "../routes";
+
+const decodeCompanyPayload = Schema.decodeUnknownSync(Schema.Struct({ company_id: Schema.String }));
 
 const P = "signed-in-user-test-";
 const { run, cleanup } = dbTest(P);
@@ -112,7 +114,7 @@ describe("試験 API で作る利用者と事業所", () => {
         const [, adminCompany, memberCompany] = signedIn.companyIds;
         const invitedCompanies = [adminCompany, memberCompany];
         const companyIdsOf = (rows: readonly { payload: unknown }[]) =>
-          rows.map((row) => (row.payload as { company_id: string }).company_id).sort();
+          rows.map((row) => decodeCompanyPayload(row.payload).company_id).sort();
 
         const accepted = yield* db.readAuditRows(signedIn.userId, "invitation_accepted");
         expect(companyIdsOf(accepted)).toEqual([...invitedCompanies].sort());

@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { UnknownRecord } from "../../__tests__/config-invariant-helpers";
 import { Effect } from "effect";
 import { Hono } from "hono";
 import { auditRowsFor, dbTest } from "../../__tests__/live-runner";
@@ -28,7 +29,7 @@ describe("POST /api/account/delete", () => {
         const res = yield* deleteAccount(buildTestApp(actor), JSON_HEADERS);
 
         expect(res.status).toBe(200);
-        expect(yield* responseJson(res)).toEqual({ ok: true });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ ok: true });
         expect(yield* db.readUser(actor.id)).toBeUndefined();
         expect((yield* auditRowsFor(actor.id, "account_delete")).length).toBe(1);
       }),
@@ -45,7 +46,7 @@ describe("POST /api/account/delete", () => {
         const res = yield* deleteAccount(buildTestApp(owner), JSON_HEADERS);
 
         expect(res.status).toBe(409);
-        expect(yield* responseJson(res)).toEqual({ _tag: "LastOwner" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "LastOwner" });
         expect(yield* db.readUser(owner.id)).toBeDefined();
       }),
     ));
@@ -95,7 +96,7 @@ describe("POST /api/account/delete", () => {
 
         const after = yield* memberships();
         expect(after.status).toBe(401);
-        expect(yield* responseJson(after)).toEqual({ _tag: "Unauthorized" });
+        expect(yield* responseJson(after, UnknownRecord)).toEqual({ _tag: "Unauthorized" });
       }),
     ));
 });

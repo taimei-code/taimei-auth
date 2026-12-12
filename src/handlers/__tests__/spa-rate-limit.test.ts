@@ -52,7 +52,8 @@ describe("MFA チャレンジの verify の試行枠 (別アカウントへの�
   test("11 回目は 429 で、body は RateLimited、Retry-After は付けない", async () => {
     const app = buildApp({ mountStatic: () => {} });
     const ip = uniqueIp();
-    const last = (await sendTimes(11, () => verifyFrom(app, ip))).at(-1) as Response;
+    const last = (await sendTimes(11, () => verifyFrom(app, ip))).at(-1);
+    if (last === undefined) throw new Error("response が 1 件も無い");
     expect([last.status, await last.json(), last.headers.get("retry-after")]).toEqual([
       429,
       { _tag: "RateLimited" },

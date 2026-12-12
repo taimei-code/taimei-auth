@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { UnknownRecord } from "../../src/__tests__/config-invariant-helpers";
 import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { buildApp } from "../../src/app";
 import { getTrustedOrigins } from "../../src/env";
 import { dbTest } from "../../src/__tests__/live-runner";
@@ -15,6 +16,7 @@ const [trustedOrigin] = getTrustedOrigins();
 if (trustedOrigin === undefined) {
   throw new Error("AUTH_TRUSTED_ORIGINS is empty; the testing API refuses every returnTo");
 }
+const LoginLink = Schema.Struct({ loginUrl: Schema.String });
 const RETURN_TO = `${trustedOrigin}/account`;
 
 const app = buildApp({ mountStatic: () => {} });
@@ -37,7 +39,7 @@ describe("e2e は、既存の利用者の email でログイン URL を受け取
 
         const response = yield* requestLoginLink({ email: user.email, returnTo: RETURN_TO });
         expect(response.status).toBe(200);
-        const { loginUrl } = (yield* responseJson(response)) as { loginUrl: string };
+        const { loginUrl } = yield* responseJson(response, LoginLink);
 
         const url = new URL(loginUrl);
         const opened = yield* requestApp(app, `${url.pathname}${url.search}`);
@@ -63,7 +65,7 @@ describe("e2e は、ログイン中の session を古くして、再認証が要
   const signedInCookie = (email: string) =>
     Effect.gen(function* () {
       const response = yield* requestLoginLink({ email, returnTo: RETURN_TO });
-      const { loginUrl } = (yield* responseJson(response)) as { loginUrl: string };
+      const { loginUrl } = yield* responseJson(response, LoginLink);
       const url = new URL(loginUrl);
       return browserCookieHeaders(yield* requestApp(app, `${url.pathname}${url.search}`));
     });
@@ -95,7 +97,9 @@ describe("e2e は、ログイン中の session を古くして、再認証が要
         const enrollment = yield* startMfaEnrollment(cookie);
 
         expect(enrollment.status).toBe(403);
-        expect(yield* responseJson(enrollment)).toEqual({ _tag: "ReauthenticationRequired" });
+        expect(yield* responseJson(enrollment, UnknownRecord)).toEqual({
+          _tag: "ReauthenticationRequired",
+        });
         expect(yield* sessionUserIdOf(cookie)).toBe(user.id);
       }),
     ));

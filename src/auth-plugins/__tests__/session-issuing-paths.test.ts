@@ -1,33 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import { auth } from "../../auth";
 import { PRIMARY_AUTH_ROUTES } from "../primary-auth-routes";
+import { hookContextOf } from "./primary-auth-hook";
 
 type RouteMatcher = (ctx: { path: string }) => boolean;
-type RegisteredPlugin = {
-  id: string;
-  hooks?: {
-    before?: { matcher: RouteMatcher }[];
-    after?: { matcher: RouteMatcher }[];
-  };
-};
 
-function primaryAuthPlugin(): RegisteredPlugin {
-  const plugins = (auth.options.plugins ?? []) as unknown as RegisteredPlugin[];
-  const plugin = plugins.find((p) => p.id === "primary-auth");
+const hookContext = hookContextOf(await auth.$context);
+
+function primaryAuthPlugin() {
+  const plugin = (auth.options.plugins ?? []).find((p) => p.id === "primary-auth");
   if (!plugin) throw new Error("primary-auth plugin is not registered");
   return plugin;
 }
 
 const challengeMatcher = (): RouteMatcher => {
-  const matcher = primaryAuthPlugin().hooks?.after?.[0]?.matcher;
+  const plugin = primaryAuthPlugin();
+  const matcher = "hooks" in plugin ? plugin.hooks?.after?.[0]?.matcher : undefined;
   if (!matcher) throw new Error("primary-auth after-hook matcher is not registered");
-  return matcher;
+  return ({ path }) => matcher({ path, context: hookContext });
 };
 
 const registeredRoutePaths = (): string[] =>
-  Object.values(auth.api as unknown as Record<string, { path?: string }>)
-    .map((endpoint) => endpoint?.path)
-    .filter((path): path is string => typeof path === "string")
+  Object.values(auth.api)
+    .map((endpoint) => endpoint.path)
+    .filter((path) => typeof path === "string")
     .sort();
 
 const EXPECTED_ROUTE_CATALOG = [
@@ -93,7 +89,7 @@ describe("MFA チャレンジ介入点の allowlist", () => {
   });
 
   test("一次認証の後の判定と観測は 1 つの plugin の 1 つの hook にあり、plugin の登録順に頼らない", () => {
-    const plugins = (auth.options.plugins ?? []) as unknown as RegisteredPlugin[];
+    const plugins = auth.options.plugins ?? [];
     expect(plugins.map((plugin) => plugin.id)).toEqual([
       "magic-link",
       "primary-auth",

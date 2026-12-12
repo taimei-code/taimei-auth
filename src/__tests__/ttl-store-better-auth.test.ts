@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { ManagedRuntime } from "effect";
+import { ManagedRuntime, Schema } from "effect";
 import { TtlStoreError } from "../errors";
+import { SessionIndexJson } from "../session-index";
 import type { TtlStoreBackend } from "../ttl-store";
 import { betterAuthStorage } from "../ttl-store-better-auth";
 import { ttlStoreLayer } from "../ttl-store-service";
@@ -36,6 +37,8 @@ const storageOver = (backend: TtlStoreBackend) =>
   betterAuthStorage(ManagedRuntime.make(ttlStoreLayer(backend)));
 
 const SESSION_TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+
+const decodeEntries = Schema.decodeUnknownSync(SessionIndexJson);
 
 describe("better-auth の TTL store の入口", () => {
   test("better-auth が知らない形の key への書き込みは、backend に触れずに拒む", async () => {
@@ -116,7 +119,7 @@ describe("better-auth の TTL store の入口", () => {
       90,
     );
 
-    const tokens = (JSON.parse(store.get(betterAuthKeyOf(listKey)) ?? "[]") as { token: string }[])
+    const tokens = decodeEntries(store.get(betterAuthKeyOf(listKey)) ?? "[]")
       .map(({ token }) => token)
       .sort();
     expect(tokens).toEqual(["s0", "s1", "s2"]);

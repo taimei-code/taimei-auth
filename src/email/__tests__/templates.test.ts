@@ -14,9 +14,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 
+import { fetchStub } from "../../__tests__/live-runner";
 import { EmailSender } from "../ports";
 import { toDisplayText } from "../sanitize";
 import { EmailSenderLive } from "../wiring";
+import { decodeResendDelivery, type ResendDelivery } from "./resend-delivery";
 
 const EXPECTED_DIR = join(import.meta.dir, "__fixtures__", "expected");
 const SENT_IN_2026 = new Date(Date.UTC(2026, 5, 1));
@@ -30,9 +32,7 @@ const ENV = {
   AUTH_ABUSE_INFO_URL: "https://example.com/security?a=1&b=2",
 } as const;
 
-type SentPayload = { to: string | string[]; subject: string; html: string; text: string };
-
-let sent: SentPayload[] = [];
+let sent: ResendDelivery[] = [];
 let resendApi: Mock<typeof fetch>;
 const originalEnv = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
 
@@ -50,13 +50,12 @@ afterAll(() => {
 beforeEach(() => {
   sent = [];
   setSystemTime(SENT_IN_2026);
-  resendApi = spyOn(globalThis, "fetch").mockImplementation((async (
-    _input: unknown,
-    init?: { body?: unknown },
-  ) => {
-    sent.push(JSON.parse(String(init?.body)) as SentPayload);
-    return Response.json({ id: "sent-1" });
-  }) as typeof fetch);
+  resendApi = spyOn(globalThis, "fetch").mockImplementation(
+    fetchStub(async (_input, init) => {
+      sent.push(decodeResendDelivery(init?.body));
+      return Response.json({ id: "sent-1" });
+    }),
+  );
 });
 
 afterEach(() => {
@@ -66,7 +65,7 @@ afterEach(() => {
 
 type Use = (sender: EmailSender["Service"]) => Effect.Effect<void, unknown>;
 
-const send = async (use: Use): Promise<SentPayload> => {
+const send = async (use: Use): Promise<ResendDelivery> => {
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* use(yield* EmailSender);

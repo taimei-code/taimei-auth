@@ -34,9 +34,8 @@ describe("TTL store の key の接頭辞", () => {
   });
 
   test("better-auth の key は、session token・利用者ごとの session の一覧・verification の 3 つの形だけを受ける", () => {
-    expect(betterAuthKey(SESSION_TOKEN)).toBe(SESSION_TOKEN as never);
-    expect(betterAuthKey("active-sessions-user-1")).toBe("active-sessions-user-1" as never);
-    expect(betterAuthKey("verification:abc-_123")).toBe("verification:abc-_123" as never);
+    const accepted = [SESSION_TOKEN, "active-sessions-user-1", "verification:abc-_123"];
+    expect<(string | null)[]>(accepted.map((key) => betterAuthKey(key))).toEqual(accepted);
 
     expect(betterAuthKey(SESSION_TOKEN.slice(1))).toBeNull();
     expect(betterAuthKey(`${SESSION_TOKEN}a`)).toBeNull();

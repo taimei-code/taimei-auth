@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { Forbidden } from "../../failures";
 import {
+  auditPayloadOf,
   dbTest,
   recordingTransaction,
   expectFailure,
@@ -157,10 +158,8 @@ describe("switchCurrentCompany", () => {
         const result = yield* switchCurrentCompany({ userId: u.id, companyId: co2 });
         expect(result.companyId).toBe(co2);
         const finalLastUsed = (yield* db.readUser(u.id))?.lastUsedCompanyId;
-        const payload = (yield* auditRowsFor(u.id, "company_switched"))[0]?.payload as Record<
-          string,
-          unknown
-        >;
+        const audit = (yield* auditRowsFor(u.id, "company_switched"))[0];
+        const payload = auditPayloadOf(audit);
         expect(payload.to_company_id).toBe(finalLastUsed);
       }),
     ));

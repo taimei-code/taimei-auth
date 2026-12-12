@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { fakeFlagship } from "../../../testing/feature-flags";
-import { auditRowsFor, dbTest } from "../../__tests__/live-runner";
+import { auditPayloadOf, auditRowsFor, dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import {
   testKvStore,
@@ -37,6 +37,7 @@ import {
   signedInSession,
   signedRegistrationFor,
   statusAndBody,
+  TaggedBody,
   unsavedCredential,
 } from "./helpers";
 
@@ -52,7 +53,7 @@ const MFA_CHALLENGE_COOKIE_NAME = "__Host-mfa_login_challenge";
 const expectKnownClientFailure = (outcome: Outcome) => {
   expect(outcome.status).toBeGreaterThanOrEqual(400);
   expect(outcome.status).toBeLessThan(500);
-  expect(typeof (outcome.body as { _tag?: unknown } | null)?._tag).toBe("string");
+  expect(Schema.is(TaggedBody)(outcome.body)).toBe(true);
   expect(sessionCookiesOf(outcome)).toEqual([]);
 };
 
@@ -145,8 +146,8 @@ describe("パスキーのログイン", () => {
     return sendSignIn(app, assertionBy(credential, challenge, overrides));
   };
 
-  const signInAuditsOf = async (user: { readonly id: string }): Promise<unknown[]> =>
-    (await run(auditRowsFor(user.id, "sign_in"))).map((row) => row.payload);
+  const signInAuditsOf = async (user: { readonly id: string }) =>
+    (await run(auditRowsFor(user.id, "sign_in"))).map(auditPayloadOf);
 
   const sessionCookieOfMfaChallengePass = () =>
     run(
@@ -303,9 +304,7 @@ describe("パスキーのログイン", () => {
 
     const after = await signInAuditsOf(user);
     expect(after).toHaveLength(before.length + 1);
-    expect(
-      after.filter((payload) => (payload as { method?: unknown }).method === "passkey"),
-    ).toHaveLength(1);
+    expect(after.filter((payload) => payload.method === "passkey")).toHaveLength(1);
   });
 
   test("options に信頼していない origin の遷移先を渡してログインすると、遷移先は /account になる", async () => {

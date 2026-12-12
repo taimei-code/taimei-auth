@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Cause, Schema } from "effect";
+import { decodeUnknownRecord } from "../../__tests__/config-invariant-helpers";
 import * as companyErrors from "../../company/errors";
 import * as invitationErrors from "../../invitation/errors";
 import * as membershipErrors from "../../membership/errors";
@@ -43,8 +44,8 @@ describe("clientFacingErrorResponse", () => {
   });
 
   test("details 無しの InvalidArgument は details key を持たない", async () => {
-    const body = await responseOf(new InvalidArgument({})).json();
-    expect("details" in (body as object)).toBe(false);
+    const body = decodeUnknownRecord(await responseOf(new InvalidArgument({})).json());
+    expect("details" in body).toBe(false);
   });
 
   test("details 有りの InvalidArgument は同じ値を details に持つ", async () => {
@@ -212,8 +213,10 @@ describe("settleCause", () => {
     const settled = settleCause(Cause.interrupt(), parseClientFacingError, report);
     expect(settled.failure).toBeUndefined();
     expect(settled.reported.length).toBe(1);
-    expect(settled.reported[0]).toBeInstanceOf(Error);
-    expect((settled.reported[0] as Error).message).toMatch(/interrupt/i);
+    const [reported] = settled.reported;
+    expect(reported).toBeInstanceOf(Error);
+    if (!(reported instanceof Error)) throw new Error("reported[0] が Error でない");
+    expect(reported.message).toMatch(/interrupt/i);
   });
 });
 

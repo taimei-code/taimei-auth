@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Record } from "effect";
 import type { ActivationStatus } from "@/db/enums";
 import { dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
@@ -8,11 +8,11 @@ import { isActiveCompany } from "../policy";
 
 const { run, cleanup } = dbTest("company-policy-test-");
 
-const EVERY_STATUS = { ACTIVE: true, DELETED: true } as const satisfies Record<
+const EVERY_STATUS = { ACTIVE: true, DELETED: true } as const satisfies Record.ReadonlyRecord<
   ActivationStatus,
   true
 >;
-const ACTIVATION_STATUSES = Object.keys(EVERY_STATUS) as ActivationStatus[];
+const ACTIVATION_STATUSES = Record.keys(EVERY_STATUS);
 
 describe("事業所が使えるかの判定は、使える事業所への所属を返す SQL と TypeScript で同じ向き", () => {
   beforeEach(cleanup);

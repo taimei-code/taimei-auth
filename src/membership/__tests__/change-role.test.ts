@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect, Exit } from "effect";
 import {
+  auditPayloadOf,
   dbTest,
   recordingTransaction,
   expectFailure,
@@ -207,7 +208,8 @@ describe("changeRole", () => {
         const finalRole = (yield* db.readMembership(target.id, co))?.role;
         const audits = yield* auditRowsFor(owner.id, "role_changed");
         expect(audits.length).toBe(1);
-        const payload = audits[0]?.payload as Record<string, unknown>;
+        const audit = audits[0];
+        const payload = auditPayloadOf(audit);
         expect(payload.after_role).toBe(finalRole);
       }),
     ));

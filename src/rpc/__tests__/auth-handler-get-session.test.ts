@@ -16,10 +16,11 @@ import {
   userRepoLayer,
   userRowOf,
 } from "../../membership/__tests__/test-layers";
-import { type GetSessionResponse, Role as ProtoRole, Result } from "../../gen/auth/v1/auth_pb";
+import { Role as ProtoRole, Result } from "../../gen/auth/v1/auth_pb";
 import { SentryLive } from "../../sentry";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { getSessionProgram } from "../auth-handler";
+import { errorValueOf, okValueOf } from "./proto-outcome";
 
 const mockSignOut = mock();
 
@@ -49,32 +50,19 @@ const runGetSession = (
     ),
   );
 
-type Outcome = GetSessionResponse["outcome"];
-
-const outcomeOf = <C extends "ok" | "error">(
-  exit: Exit.Exit<GetSessionResponse, unknown>,
-  expected: C,
-) => {
-  if (!Exit.isSuccess(exit) || exit.value.outcome.case !== expected) {
-    throw new Error(`not ${expected}`);
-  }
-  return exit.value.outcome.value as Extract<Outcome, { case: C }>["value"];
-};
-
 const okOf = async (lastUsedCompanyId: string | null, memberships: Layer.Layer<MembershipRepo>) =>
-  outcomeOf(
+  okValueOf(
     await runGetSession(
       signedInWithRevision(7),
       [userRowOf("u1", { revision: 7, lastUsedCompanyId })],
       memberships,
     ),
-    "ok",
   );
 
 const failsIfMembersAreRead = () => membershipRepoFailingOnMembers(new Error("must not be read"));
 
 const reasonOf = async (auth: Layer.Layer<AuthApi>, users: UserRow[]) =>
-  outcomeOf(await runGetSession(auth, users, failsIfMembersAreRead()), "error").reason;
+  errorValueOf(await runGetSession(auth, users, failsIfMembersAreRead())).reason;
 
 const membershipsOfC1AndC2: Membership[] = [
   { userId: "u1", companyId: "c1", role: "ADMIN", userName: "本人", userEmail: "u1@example.com" },

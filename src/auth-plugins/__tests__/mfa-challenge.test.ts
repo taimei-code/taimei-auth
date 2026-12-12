@@ -11,17 +11,12 @@ import {
   loginWithMagicLink,
   requestMagicLink,
 } from "../../__tests__/session-helpers";
-import {
-  attemptsKey,
-  challengeKey,
-  peekLoginChallenge,
-  readLoginChallengeState,
-} from "../../mfa/totp/login-challenge";
+import { peekLoginChallenge, readLoginChallengeState } from "../../mfa/totp/login-challenge";
 import { parseMfaChallengeSwitch } from "../../mfa/kill-switch";
 import { parseMfaRegistrationState } from "../../mfa/policy";
 import { MfaTotpRepo } from "../../mfa/totp/ports";
 import { withWaitUntil } from "../../background";
-import { type AppRuntime, getRuntime } from "../../runtime";
+import { getRuntime } from "../../runtime";
 import { TtlStore } from "../../ttl-store-service";
 import { SentryService } from "../../sentry";
 import { auditRowsFor, partial, dbTest, withSpy, runtimeWith } from "../../__tests__/live-runner";
@@ -32,12 +27,19 @@ import {
   enforceChallenge,
   KILL_SWITCH_REPORT_INTERVAL_MS,
 } from "../mfa-challenge";
-import { primaryAuth } from "../primary-auth";
 import type { PrimaryAuthRoute } from "../primary-auth-routes";
-import { testKvStore, testTtlStore } from "../../__tests__/test-ttl-store";
+import { testTtlStore } from "../../__tests__/test-ttl-store";
 import { nextKillSwitchReportWindow } from "../../__tests__/kill-switch-report-window";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { authApiWith } from "../../__tests__/test-layers";
+import {
+  CHALLENGE_PAGE_PATH,
+  CONSUMER_CALLBACK,
+  cleanupTrackedChallenges,
+  pathnameOf,
+  runPrimaryAuthHook,
+  trackChallengeFrom,
+} from "./primary-auth-hook";
 
 const P = "mfa-plugin-";
 const { run } = dbTest(P);
@@ -69,25 +71,6 @@ const withClockAt = <A, E, R>(at: number, body: Effect.Effect<A, E, R>) =>
     () => body,
   );
 
-const CHALLENGE_PAGE_PATH = "/auth/mfa";
-const CONSUMER_CALLBACK = "https://app.example.com/dashboard";
-const AUTH_ORIGIN = "http://localhost:3100";
-
-const issuedIds: string[] = [];
-const trackChallengeFrom = (headers: Headers) =>
-  peekLoginChallenge(headers).pipe(
-    Effect.flatMap((opened) =>
-      Effect.sync(() => {
-        if (opened) issuedIds.push(opened.challengeId);
-      }),
-    ),
-  );
-const cleanupTrackedChallenges = Effect.sync(() => {
-  for (const key of issuedIds.flatMap((id) => [challengeKey(id), attemptsKey(id)]))
-    testKvStore.delete(key);
-  issuedIds.length = 0;
-});
-
 const cleanupAll = () =>
   run(
     Effect.gen(function* () {
@@ -96,58 +79,6 @@ const cleanupAll = () =>
       yield* (yield* TestDb).cleanup();
     }),
   );
-
-type OAuthCallbackOutcome = {
-  redirectStatus: number | undefined;
-  redirectedTo: string | null;
-  newSessionUpdates: unknown[];
-  browserHeaders: Headers;
-};
-
-const runOAuthCallbackHook = (
-  newSession: { session: { token: string }; user: Record<string, unknown> } | null,
-  runtime = getRuntime(),
-) =>
-  Effect.gen(function* () {
-    const outcome = yield* Effect.promise(async (): Promise<OAuthCallbackOutcome> => {
-      const authContext = await auth.$context;
-      const responseHeaders = new Headers();
-      responseHeaders.set("location", CONSUMER_CALLBACK);
-      const newSessionUpdates: unknown[] = [];
-
-      const ctx = {
-        path: "/callback/:id",
-        params: { id: "github" },
-        responseHeaders,
-        context: Object.assign(Object.create(Object.getPrototypeOf(authContext)), authContext, {
-          newSession,
-          setNewSession: (value: unknown) => newSessionUpdates.push(value),
-          responseHeaders,
-          baseURL: AUTH_ORIGIN,
-        }),
-        setCookie: (name: string, value: string) => {
-          responseHeaders.append("set-cookie", `${name}=${encodeURIComponent(value)}`);
-        },
-      };
-
-      const afterHook = primaryAuth(runtime).hooks?.after?.[0];
-      if (!afterHook) throw new Error("primary-auth plugin has no after hook");
-      expect(afterHook.matcher(ctx as never)).toBe(true);
-
-      const thrown = await Promise.resolve(afterHook.handler(ctx as never)).then(
-        () => undefined,
-        (error: unknown) => error as { statusCode?: number; headers?: Headers },
-      );
-      return {
-        redirectStatus: thrown?.statusCode,
-        redirectedTo: thrown?.headers?.get("location") ?? null,
-        newSessionUpdates,
-        browserHeaders: browserCookieHeaders(new Response(null, { headers: responseHeaders })),
-      };
-    });
-    yield* trackChallengeFrom(outcome.browserHeaders);
-    return outcome;
-  });
 
 describe("チャレンジ強制プラグイン", () => {
   beforeEach(() => cleanupAll().then(() => sentry.reset()));
@@ -294,7 +225,7 @@ describe("チャレンジ強制プラグイン", () => {
             const afterInterval = nextKillSwitchReportWindow();
             yield* withClockAt(
               afterInterval,
-              runOAuthCallbackHook({
+              runPrimaryAuthHook({
                 session: { token: enabled.session.token },
                 user: { id: user.id },
               }),
@@ -311,10 +242,9 @@ describe("チャレンジ強制プラグイン", () => {
     withSpy(
       () => spyOn(console, "error").mockImplementation(() => {}),
       () =>
-        runOAuthCallbackHook(
-          ISSUED,
-          runtimeWith({ runPromise: () => Promise.reject(new Error("runtime down")) }),
-        ),
+        runPrimaryAuthHook(ISSUED, {
+          runtime: runtimeWith({ runPromise: () => Promise.reject(new Error("runtime down")) }),
+        }),
     );
 
   test("runtime 不在 + kill switch on → session を落として 302 /auth/mfa、チャレンジ cookie は出ない", () =>
@@ -322,7 +252,7 @@ describe("チャレンジ強制プラグイン", () => {
       Effect.gen(function* () {
         const outcome = yield* runHookWithRuntimeDown();
         expect(outcome.redirectStatus).toBe(302);
-        expect(new URL(outcome.redirectedTo as string).pathname).toBe(CHALLENGE_PAGE_PATH);
+        expect(pathnameOf(outcome.redirectedTo)).toBe(CHALLENGE_PAGE_PATH);
         expect(outcome.newSessionUpdates).toEqual([null]);
         expect(yield* readLoginChallengeState(outcome.browserHeaders)).toEqual({
           pending: false,
@@ -350,20 +280,20 @@ describe("チャレンジ強制プラグイン", () => {
           const background: Promise<unknown>[] = [];
           let calls = 0;
           const failsOnce = runtimeWith({
-            runPromise: ((effect: Parameters<AppRuntime["runPromise"]>[0]) =>
+            runPromise: (effect, options) =>
               calls++ === 0
                 ? Promise.reject(new Error("runtime down"))
                 : withWaitUntil(
                     (promise) => background.push(promise),
-                    () => live.runPromise(effect),
-                  )) as AppRuntime["runPromise"],
+                    () => live.runPromise(effect, options),
+                  ),
           });
           yield* withSpy(
             () => spyOn(console, "error").mockImplementation(() => {}),
             () =>
-              runOAuthCallbackHook(
+              runPrimaryAuthHook(
                 { session: { token: "token-down-once" }, user: { id: user.id } },
-                failsOnce,
+                { runtime: failsOnce },
               ),
           );
           yield* Effect.promise(() => Promise.all(background));
@@ -390,21 +320,21 @@ describe("チャレンジ強制プラグイン", () => {
           ),
         );
         const runtime = runtimeWith({
-          runPromise: ((effect: Parameters<AppRuntime["runPromise"]>[0]) =>
+          runPromise: (effect, options) =>
             withWaitUntil(
               (promise) => background.push(promise),
-              () => live.runPromise(Effect.provide(effect, unreadableMfa)),
-            )) as AppRuntime["runPromise"],
+              () => live.runPromise(Effect.provide(effect, unreadableMfa), options),
+            ),
         });
 
-        const outcome = yield* runOAuthCallbackHook(
+        const outcome = yield* runPrimaryAuthHook(
           { session: { token: enabled.session.token }, user: { id: user.id } },
-          runtime,
+          { runtime },
         );
         yield* Effect.promise(() => Promise.all(background));
 
         expect(outcome.redirectStatus).toBe(302);
-        expect(new URL(outcome.redirectedTo as string).pathname).toBe(CHALLENGE_PAGE_PATH);
+        expect(pathnameOf(outcome.redirectedTo)).toBe(CHALLENGE_PAGE_PATH);
         expect(outcome.newSessionUpdates).toEqual([null]);
         expect((yield* auditRowsFor(user.id, "sign_in")).length).toBe(0);
       }),
@@ -417,19 +347,19 @@ describe("チャレンジ強制プラグイン", () => {
         const user = yield* db.seedUser("r02");
         const enabled = yield* enableMfaFor(user);
 
-        const linking = yield* runOAuthCallbackHook(null);
+        const linking = yield* runPrimaryAuthHook(null);
 
         expect(linking.redirectedTo).toBeNull();
         expect(linking.newSessionUpdates).toEqual([]);
         expect(yield* countLiveSessions([enabled.session.token])).toBe(1);
 
-        const signingIn = yield* runOAuthCallbackHook({
+        const signingIn = yield* runPrimaryAuthHook({
           session: { token: enabled.session.token },
           user: { id: user.id },
         });
 
         expect(signingIn.redirectStatus).toBe(302);
-        expect(new URL(signingIn.redirectedTo as string).pathname).toBe(CHALLENGE_PAGE_PATH);
+        expect(pathnameOf(signingIn.redirectedTo)).toBe(CHALLENGE_PAGE_PATH);
         expect(signingIn.newSessionUpdates).toEqual([null]);
         expect(yield* countLiveSessions([enabled.session.token])).toBe(0);
       }),

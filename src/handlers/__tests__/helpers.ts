@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, type Mock, spyOn } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Hono, type MiddlewareHandler } from "hono";
 import { mountSpaApi } from "../spa-http-api";
 import { auth } from "../../auth";
 import { withWaitUntil } from "../../background";
-import { drained, partial } from "../../__tests__/live-runner";
+import { drained, fetchStub, partial } from "../../__tests__/live-runner";
+import { decodeResendDelivery, type ResendDelivery } from "../../email/__tests__/resend-delivery";
 import { AuthApi } from "../../auth-service";
 import { requestHeaders } from "../../__tests__/session-helpers";
 import { authApiWith } from "../../__tests__/test-layers";
@@ -76,13 +77,28 @@ export const buildTestApp = (actor: StubActor, overrides?: Partial<AuthApi["Serv
 export const requestApp = (app: Hono, url: string, init?: RequestInit) =>
   Effect.promise(() => Promise.resolve(app.request(url, init)));
 
-export const responseJson = (res: Response) => Effect.promise(() => res.json());
+export const TaggedBody = Schema.Struct({ _tag: Schema.String });
 
-export type NormalizedResponse = {
-  status: number;
-  contentType: string | null;
-  body: unknown;
-};
+export const responseJson = <S extends Schema.ConstraintDecoder<unknown>>(
+  res: Response,
+  schema: S,
+) => Effect.promise(() => res.json()).pipe(Effect.map(Schema.decodeUnknownSync(schema)));
+
+export const bodyOf = <S extends Schema.ConstraintDecoder<unknown>>(
+  { body }: { readonly body: unknown },
+  schema: S,
+): S["Type"] => Schema.decodeUnknownSync(schema)(body);
+
+const NormalizedResponse = Schema.Struct({
+  status: Schema.Int,
+  contentType: Schema.NullOr(Schema.String),
+  body: Schema.Unknown,
+});
+export type NormalizedResponse = typeof NormalizedResponse.Type;
+
+export const decodeNormalizedResponse = Schema.decodeUnknownSync(NormalizedResponse, {
+  onExcessProperty: "error",
+});
 
 export async function normalizeResponse(res: Response): Promise<NormalizedResponse> {
   const contentType = res.headers.get("content-type");
@@ -110,8 +126,6 @@ export const restoreKvStoreAfterEach = (): void => {
   });
 };
 
-type ResendDelivery = { readonly to: string; readonly html: string; readonly text: string };
-
 const resendAccepts = async () => Response.json({ id: "sent" });
 
 const resendFails = async () =>
@@ -123,26 +137,24 @@ const resendFails = async () =>
 export const SECURITY_PAGE_URL = `${process.env.AUTH_SERVICE_URL}/account/security`;
 
 export const resendOutbox = () => {
-  const delivered: ResendDelivery[] = [];
+  const sentBodies: string[] = [];
   let reply = resendAccepts;
   let resendApi: Mock<typeof fetch> | undefined;
   const keyBefore = process.env.AUTH_RESEND_KEY;
   beforeEach(() => {
     process.env.AUTH_RESEND_KEY = "re_test";
-    delivered.length = 0;
+    sentBodies.length = 0;
     reply = resendAccepts;
     const passThrough = globalThis.fetch;
-    resendApi = spyOn(globalThis, "fetch").mockImplementation((async (
-      input: string | URL | Request,
-      init?: RequestInit,
-    ) => {
+    const fakeFetch = fetchStub(async (input, init) => {
       const url = input instanceof Request ? input.url : input.toString();
       const body = init?.body;
       if (!url.endsWith("/emails") || typeof body !== "string") return passThrough(input, init);
       const response = await reply();
-      if (response.ok) delivered.push(JSON.parse(body) as ResendDelivery);
+      if (response.ok) sentBodies.push(body);
       return response;
-    }) as typeof fetch);
+    });
+    resendApi = spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
   });
   afterEach(() => {
     resendApi?.mockRestore();
@@ -150,8 +162,10 @@ export const resendOutbox = () => {
     else process.env.AUTH_RESEND_KEY = keyBefore;
   });
   return {
-    delivered,
-    recipients: () => delivered.map(({ to }) => to),
+    get delivered(): ResendDelivery[] {
+      return sentBodies.map((body) => decodeResendDelivery(body));
+    },
+    recipients: () => sentBodies.map((body) => decodeResendDelivery(body).to),
     failing: () => {
       reply = resendFails;
     },
@@ -231,6 +245,16 @@ export const signedInSession = (
   cookie,
 });
 
+export const PasskeyListBody = Schema.Struct({
+  passkeys: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      created_at: Schema.String,
+      last_used_at: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+
 export const listPasskeys = async (
   session: SignedInSession,
 ): Promise<{ readonly status: number; readonly ids: string[] | null }> => {
@@ -238,7 +262,7 @@ export const listPasskeys = async (
     headers: { ...JSON_HEADERS, cookie: session.cookie },
   });
   if (response.status !== 200) return { status: response.status, ids: null };
-  const body = (await response.json()) as { passkeys: Array<{ id: string }> };
+  const body = Schema.decodeUnknownSync(PasskeyListBody)(await response.json());
   return { status: response.status, ids: body.passkeys.map(({ id }) => id) };
 };
 
@@ -270,9 +294,11 @@ export const deleteMissingPasskeys = async (session: SignedInSession, n: number)
   return statuses;
 };
 
+const ChallengeBody = Schema.Struct({ challenge: Schema.String });
+
 export const challengeOf = (outcome: Outcome): string => {
   if (outcome.status !== 200) throw new Error(`options が返らなかった: ${outcome.status}`);
-  return (outcome.body as { challenge: string }).challenge;
+  return bodyOf(outcome, ChallengeBody).challenge;
 };
 
 export const requestRegistrationOptionsWith = async (

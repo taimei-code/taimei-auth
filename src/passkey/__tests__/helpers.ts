@@ -1,5 +1,6 @@
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
 import { Effect } from "effect";
+import type { PasskeyTransport } from "../../../db/enums";
 import { PasskeyRepo } from "../ports";
 
 type CborValue = number | string | Uint8Array | ReadonlyMap<CborValue, CborValue>;
@@ -179,7 +180,8 @@ export const signedRegistration = (input: {
       response: {
         clientDataJSON: base64url(clientDataJSON),
         attestationObject: base64url(attestationObject),
-        transports: [...(input.transports ?? TRANSPORTS)] as Array<(typeof TRANSPORTS)[number]>,
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 非 string の transports を載せた応答で verifyRegistration の絞り込みを試すため、string でない要素を含む配列を string[] として渡す
+        transports: [...(input.transports ?? TRANSPORTS)] as string[],
       },
     },
     made: {
@@ -240,7 +242,7 @@ export type PasskeyToSave = {
   readonly publicKey: Uint8Array;
   readonly counter: number;
   readonly aaguid: string;
-  readonly transports: Array<"internal" | "hybrid" | "usb">;
+  readonly transports: PasskeyTransport[];
 };
 
 type SavedPasskey = PasskeyToSave & {
@@ -269,7 +271,7 @@ export const passkeysOf = (userId: string) =>
         publicKey: new Uint8Array(row.publicKey),
         counter: row.counter,
         aaguid: row.aaguid,
-        transports: [...row.transports] as PasskeyToSave["transports"],
+        transports: [...row.transports],
         registeredAt: row.createdAt,
         lastUsedAt: row.lastUsedAt,
       })),

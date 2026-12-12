@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { UnknownRecord } from "../../__tests__/config-invariant-helpers";
 import { buildAppWith, expectReauthenticationRequired, requestApp, responseJson } from "./helpers";
 import { Effect, Schema } from "effect";
 import { Hono } from "hono";
@@ -81,7 +82,7 @@ describe("account MFA API", () => {
         });
 
         expect(res.status).toBe(200);
-        expect(yield* responseJson(res)).toEqual({ ok: true });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ ok: true });
         expect(yield* countMfaTotpRows(actorUser.id)).toBe(0);
         expect(yield* countRecoveryCodeRows(actorUser.id)).toBe(0);
         expect(yield* countMfaTotpRows(victimUser.id)).toBe(1);
@@ -104,11 +105,11 @@ describe("account MFA API", () => {
             code: yield* wrongTotpCode(enabled.secret),
             kind: "totp",
           });
-          attempts.push({ status: res.status, body: yield* responseJson(res) });
+          attempts.push({ status: res.status, body: yield* responseJson(res, UnknownRecord) });
         }
 
         expect(attempts.slice(0, disableLimit).map((attempt) => attempt.status)).toEqual(
-          Array(disableLimit).fill(400) as number[],
+          Array.from({ length: disableLimit }, () => 400),
         );
         expect(attempts.at(-1)).toEqual({ status: 429, body: { _tag: "Locked" } });
 
@@ -129,7 +130,7 @@ describe("account MFA API", () => {
         });
 
         expect(res.status).toBe(200);
-        expect(yield* responseJson(res)).toEqual({
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({
           enabled: true,
           recovery_codes_remaining: enabled.recoveryCodes.length,
         });
@@ -146,12 +147,9 @@ describe("account MFA API", () => {
         const res = yield* postJson(buildApp(), "/api/account/mfa/enroll", session.headers);
 
         expect(res.status).toBe(200);
-        const body = (yield* responseJson(res)) as {
-          enrollment_id: string;
-          totp_uri: string;
-          recovery_codes: string[];
-        };
-        expect(Object.keys(body).sort()).toEqual(["enrollment_id", "recovery_codes", "totp_uri"]);
+        const raw = yield* responseJson(res, UnknownRecord);
+        const body = yield* Schema.decodeUnknownEffect(MfaEnrollment)(raw);
+        expect(Object.keys(raw).sort()).toEqual(["enrollment_id", "recovery_codes", "totp_uri"]);
         expect(body.enrollment_id.length).toBeGreaterThan(0);
         expect(new URL(body.totp_uri).searchParams.get("secret")).not.toBeNull();
         expect(Array.isArray(body.recovery_codes)).toBe(true);
@@ -168,7 +166,7 @@ describe("account MFA API", () => {
         const res = yield* requestApp(buildApp(), "/api/account/mfa", { headers: session.headers });
 
         expect(res.status).toBe(200);
-        expect(yield* responseJson(res)).toEqual({
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({
           enabled: false,
           recovery_codes_remaining: 0,
         });
@@ -188,7 +186,7 @@ describe("account MFA API", () => {
         const res = yield* requestApp(app, "/api/account/mfa", { headers: session.headers });
 
         expect(res.status).toBe(200);
-        expect(yield* responseJson(res)).toEqual({
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({
           enabled: false,
           recovery_codes_remaining: 0,
         });
@@ -206,7 +204,7 @@ describe("account MFA API", () => {
 
         expect(res.status).toBe(409);
         expect(res.headers.get("content-type")).toBe("application/json");
-        expect(yield* responseJson(res)).toEqual({ _tag: "AlreadyEnabled" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "AlreadyEnabled" });
         expect(res.headers.get("retry-after")).toBeNull();
       }),
     ));
@@ -226,7 +224,7 @@ describe("account MFA API", () => {
         );
 
         expect(res.status).toBe(409);
-        expect(yield* responseJson(res)).toEqual({ _tag: "AlreadyEnabled" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "AlreadyEnabled" });
         expect(res.headers.getSetCookie()).toEqual([]);
       }),
     ));
@@ -244,7 +242,7 @@ describe("account MFA API", () => {
         });
 
         expect(res.status).toBe(404);
-        expect(yield* responseJson(res)).toEqual({ _tag: "MfaNotFound" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "MfaNotFound" });
       }),
     ));
 
@@ -264,7 +262,7 @@ describe("account MFA API", () => {
         });
 
         expect(res.status).toBe(409);
-        expect(yield* responseJson(res)).toEqual({ _tag: "EnrollmentChanged" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "EnrollmentChanged" });
         expect((yield* findMfaTotpRow(user.id))?.verifiedAt).toBeNull();
       }),
     ));
@@ -277,9 +275,7 @@ describe("account MFA API", () => {
         const session = yield* createSessionFor(user.id);
         const app = appForwardingCookies();
         const enrolled = yield* postJson(app, "/api/account/mfa/enroll", session.headers);
-        const enrollment = yield* Schema.decodeUnknownEffect(MfaEnrollment)(
-          yield* responseJson(enrolled),
-        );
+        const enrollment = yield* responseJson(enrolled, MfaEnrollment);
 
         const res = yield* postJson(app, "/api/account/mfa/activate", session.headers, {
           code: yield* totpCode(secretFromTotpUri(enrollment.totp_uri)),
@@ -321,9 +317,7 @@ describe("account MFA API", () => {
           },
         });
         const enrolled = yield* postJson(app, "/api/account/mfa/enroll", session.headers);
-        const enrollment = yield* Schema.decodeUnknownEffect(MfaEnrollment)(
-          yield* responseJson(enrolled),
-        );
+        const enrollment = yield* responseJson(enrolled, MfaEnrollment);
 
         const res = yield* postJson(app, "/api/account/mfa/activate", session.headers, {
           code: yield* totpCode(secretFromTotpUri(enrollment.totp_uri)),
@@ -331,7 +325,7 @@ describe("account MFA API", () => {
         });
 
         expect(res.status).toBe(401);
-        expect(yield* responseJson(res)).toEqual({ _tag: "Unauthorized" });
+        expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "Unauthorized" });
         expect(revokes.length).toBe(1);
         expect((yield* findMfaTotpRow(user.id))?.verifiedAt).toBeNull();
       }),
@@ -393,18 +387,19 @@ const recordingAudit = () => {
 
 const readReauthenticationRequired = (endpointName: string, res: Response) =>
   Effect.gen(function* () {
-    const body = (yield* responseJson(res)) as { _tag?: unknown };
+    const body = yield* responseJson(res, UnknownRecord);
     expectReauthenticationRequired(endpointName, { status: res.status, body });
     return body;
   });
 
-const enrollmentOf = (res: Response) =>
-  responseJson(res).pipe(Effect.map((body) => Schema.decodeUnknownSync(MfaEnrollment)(body)));
+const enrollmentOf = (res: Response) => responseJson(res, MfaEnrollment);
+
+const MfaStatusBody = Schema.Struct({ enabled: Schema.Boolean });
 
 const mfaEnabledOf = (app: Hono, headers: Headers) =>
   requestApp(app, "/api/account/mfa", { headers }).pipe(
-    Effect.flatMap(responseJson),
-    Effect.map((body) => (body as { enabled: boolean }).enabled),
+    Effect.flatMap((res) => responseJson(res, MfaStatusBody)),
+    Effect.map((body) => body.enabled),
   );
 
 describe("MFA の登録と有効化は、発行から 10 分以内の session にだけ許す", () => {
@@ -600,7 +595,7 @@ describe("MFA の登録と有効化は、発行から 10 分以内の session �
 
         const recordedBody = yield* readReauthenticationRequired("mfa.enroll", recordedResponse);
         expect(failingResponse.status).toBe(recordedResponse.status);
-        expect(yield* responseJson(failingResponse)).toEqual(recordedBody);
+        expect(yield* responseJson(failingResponse, UnknownRecord)).toEqual(recordedBody);
         expect(yield* countMfaTotpRows(user.id)).toBe(0);
       }),
     ));
@@ -673,7 +668,10 @@ describe("MFA の登録と有効化は、発行から 10 分以内の session �
           const res = yield* postJson(app, path, session.headers, body);
 
           expect(auditedWithinBudget).toBe(limit);
-          expect([res.status, yield* responseJson(res)]).toEqual([429, { _tag: "RateLimited" }]);
+          expect([res.status, yield* responseJson(res, UnknownRecord)]).toEqual([
+            429,
+            { _tag: "RateLimited" },
+          ]);
           expect(recorded).toHaveLength(limit);
         }),
       ));

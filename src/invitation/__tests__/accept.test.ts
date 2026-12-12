@@ -11,7 +11,13 @@ import {
 } from "bun:test";
 import { Effect, Exit } from "effect";
 import { ExpiredOrUsed } from "../errors";
-import { auditRowsFor, dbTest, expectFailure, withSpy } from "../../__tests__/live-runner";
+import {
+  auditPayloadOf,
+  auditRowsFor,
+  dbTest,
+  expectFailure,
+  withSpy,
+} from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { auditLogWith } from "../../__tests__/test-layers";
 import { DbError } from "../../errors";
@@ -158,7 +164,7 @@ describe("acceptInvitation", () => {
         expect(yield* auditCountByType(invitee.id, "invitation_accept_rejected")).toBe(1);
 
         const rejectAudit = yield* firstAudit(invitee.id, "invitation_accept_rejected");
-        const payload = rejectAudit?.payload as Record<string, unknown>;
+        const payload = auditPayloadOf(rejectAudit);
         expect(payload.invitation_id).toBe(inv.id);
         expect(payload.company_id).toBe(co);
         expect(payload.invited_by_user_id).toBe(inviter.id);
@@ -249,7 +255,7 @@ describe("acceptInvitation", () => {
         );
         expect(failure).toBeInstanceOf(ExpiredOrUsed);
         const audit = yield* firstAudit(invitee.id, "invitation_accept_rejected");
-        const payload = audit?.payload as Record<string, unknown>;
+        const payload = auditPayloadOf(audit);
         expect(payload.inviter).toEqual({ _tag: "Missing" });
         expect(payload.reason).toBe("inviter_not_owner_or_missing");
       }),
@@ -322,7 +328,7 @@ describe("acceptInvitation", () => {
         );
         expect(second).toBeInstanceOf(ExpiredOrUsed);
         const audit = yield* firstAudit(invitee.id, "invitation_accept_rejected");
-        const payload = audit?.payload as Record<string, unknown>;
+        const payload = auditPayloadOf(audit);
         expect(payload.reason).toBe("double_accept");
         expect(payload.inviter).toBe(null);
       }),

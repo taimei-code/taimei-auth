@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { mergeSessionIndex } from "../session-index";
+import { Schema } from "effect";
+import { mergeSessionIndex, SessionIndexJson } from "../session-index";
 
 const NOW = 1_000_000;
 const entry = (token: string, expiresInSeconds: number) => ({
   token,
   expiresAt: NOW + expiresInSeconds * 1000,
 });
-const tokensOf = (value: string) =>
-  (JSON.parse(value) as { token: string; expiresAt: number }[]).map(({ token }) => token);
+const decodeEntries = Schema.decodeUnknownSync(SessionIndexJson);
+const tokensOf = (value: string) => decodeEntries(value).map(({ token }) => token);
 
 describe("利用者ごとの session の一覧を、同時に書いても項目が落ちないように合わせる", () => {
   test("better-auth が同じ一覧を読んで別々に足した 2 つの書き込みを合わせると、両方の session が残る", () => {
@@ -32,7 +33,7 @@ describe("利用者ごとの session の一覧を、同時に書いても項目�
       NOW,
     );
 
-    expect(JSON.parse(merged.value)).toEqual([entry("s0", 300)]);
+    expect(decodeEntries(merged.value)).toEqual([entry("s0", 300)]);
   });
 
   test("保存済みにだけある項目は、期限内なら残し、期限が切れていれば残さない", () => {
