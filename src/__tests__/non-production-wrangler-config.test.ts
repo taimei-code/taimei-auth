@@ -1,20 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Schema } from "effect";
 import { STAGES } from "../../infra/stages";
-import { parseJsonc, REPO_ROOT } from "./config-invariant-helpers";
+import { decodeJsonc, REPO_ROOT, UnknownRecord } from "./config-invariant-helpers";
 
-type WranglerConfig = {
-  name?: string;
-  routes?: readonly unknown[];
-  workers_dev?: boolean;
-  hyperdrive?: { id: string }[];
-  vars?: Record<string, string>;
-  [key: string]: unknown;
-};
+const WranglerConfig = Schema.StructWithRest(
+  Schema.Struct({
+    name: Schema.optionalKey(Schema.String),
+    routes: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+    workers_dev: Schema.optionalKey(Schema.Boolean),
+    hyperdrive: Schema.optionalKey(
+      Schema.Array(Schema.StructWithRest(Schema.Struct({ id: Schema.String }), [UnknownRecord])),
+    ),
+    vars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    assets: Schema.optionalKey(UnknownRecord),
+  }),
+  [UnknownRecord],
+);
+
+type WranglerConfig = typeof WranglerConfig.Type;
 
 const readWranglerConfig = (path: string): WranglerConfig =>
-  parseJsonc(readFileSync(join(REPO_ROOT, path), "utf8")) as WranglerConfig;
+  decodeJsonc(WranglerConfig, readFileSync(join(REPO_ROOT, path), "utf8"));
 
 const hyperdriveIds = (config: WranglerConfig): string[] =>
   (config.hyperdrive ?? []).map((binding) => binding.id);
@@ -55,13 +63,12 @@ describe("本番以外の worker の config は、誤って deploy しても本�
 
 const KEYS_ALLOWED_TO_DIFFER = ["name", "main", "routes", "workers_dev", "alias"] as const;
 
-const sharedPartOf = (config: WranglerConfig) => {
+const sharedPartOf = (config: WranglerConfig): Record<string, unknown> => {
   const shared: Record<string, unknown> = { ...config };
   for (const key of KEYS_ALLOWED_TO_DIFFER) delete shared[key];
-  const assets = config.assets as Record<string, unknown> | undefined;
   return {
     ...shared,
-    assets: assets && { ...assets, directory: undefined },
+    assets: config.assets && { ...config.assets, directory: undefined },
     hyperdrive: config.hyperdrive?.map((binding) => ({ ...binding, id: undefined })),
     vars: Object.keys(config.vars ?? {}).sort(),
   };
@@ -71,11 +78,7 @@ const keysDifferingFromProduction = (nonProductionConfig: WranglerConfig): strin
   const expected = sharedPartOf(production);
   const actual = sharedPartOf(nonProductionConfig);
   return [...new Set([...Object.keys(expected), ...Object.keys(actual)])]
-    .filter(
-      (key) =>
-        JSON.stringify(actual[key as keyof typeof actual]) !==
-        JSON.stringify(expected[key as keyof typeof expected]),
-    )
+    .filter((key) => JSON.stringify(actual[key]) !== JSON.stringify(expected[key]))
     .sort();
 };
 

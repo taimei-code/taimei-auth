@@ -98,8 +98,7 @@ export const disallowedImportsReachableFrom = (
   const queue = startFiles.map(absolute);
   const seen = new Set(queue);
   const violations: ImportViolation[] = [];
-  while (queue.length > 0) {
-    const file = queue.pop() as string;
+  for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
     for (const specifier of valueImportsOf(file)) {
       if (!isSourceImport(specifier)) {
         if (!isAllowedPackage(specifier)) violations.push({ file: fromRepoRoot(file), specifier });

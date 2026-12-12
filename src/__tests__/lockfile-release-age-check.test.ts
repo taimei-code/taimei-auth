@@ -3,7 +3,13 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { indexOfStepRunning, readWorkflow, REPO_ROOT } from "./config-invariant-helpers";
+import { Schema } from "effect";
+import {
+  indexOfStepRunning,
+  readWorkflow,
+  REPO_ROOT,
+  UnknownRecord,
+} from "./config-invariant-helpers";
 
 const CHECK_SCRIPT = "scripts/check-lockfile-release-age.ts";
 const SEVEN_DAYS_IN_SECONDS = 7 * 86_400;
@@ -12,16 +18,31 @@ const SPAWN_TIMEOUT_MS = 60_000;
 
 const { NODE_ENV: _testRunnerNodeEnv, ...shellEnv } = process.env;
 
-interface WorkflowStep {
-  uses?: string;
-  run?: string;
-  with?: Record<string, unknown>;
-}
+const CiWorkflow = Schema.Struct({
+  on: Schema.Unknown,
+  jobs: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      steps: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            name: Schema.optionalKey(Schema.String),
+            uses: Schema.optionalKey(Schema.String),
+            run: Schema.optionalKey(Schema.String),
+            with: Schema.optionalKey(UnknownRecord),
+            if: Schema.optionalKey(Schema.Unknown),
+            "continue-on-error": Schema.optionalKey(Schema.Unknown),
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+
+const ciWorkflow = () => readWorkflow("ci.yml", CiWorkflow);
 
 const stepsBeforeTheCheck = () => {
-  const { jobs: byName } = readWorkflow<{ jobs: Record<string, { steps?: WorkflowStep[] }> }>(
-    "ci.yml",
-  );
+  const { jobs: byName } = ciWorkflow();
   const jobs = Object.values(byName).flatMap(({ steps = [] }) => {
     const at = indexOfStepRunning(steps, CHECK_SCRIPT);
     return at === -1 ? [] : [steps.slice(0, at)];
@@ -291,16 +312,6 @@ const observe = async (command: readonly string[], cwd: string) => {
   ]);
   return { exitCode, output: `${stdout}${stderr}` };
 };
-
-interface WorkflowStep {
-  name?: string;
-  run?: string;
-  if?: unknown;
-  "continue-on-error"?: unknown;
-}
-
-const ciWorkflow = () =>
-  readWorkflow<{ on: unknown; jobs: Record<string, { steps?: WorkflowStep[] }> }>("ci.yml");
 
 const bunLockSteps = () =>
   Object.values(ciWorkflow().jobs)

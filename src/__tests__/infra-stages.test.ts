@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Schema } from "effect";
 import { SECRET_BINDING_NAMES } from "../secret-bindings";
 import {
   DURABLE_OBJECT_BINDINGS,
@@ -14,21 +15,33 @@ import {
   WORKER_RUNTIME,
 } from "../../infra/stages";
 import { ALLOWED_REDIRECT_HOST_PATTERNS } from "../../testing/redirect-hosts";
-import { parseJsonc, REPO_ROOT, symmetricDifference } from "./config-invariant-helpers";
+import {
+  decodeJsonc,
+  REPO_ROOT,
+  symmetricDifference,
+  UnknownRecord,
+} from "./config-invariant-helpers";
 
-type WranglerConfig = {
-  name: string;
-  compatibility_date: string;
-  compatibility_flags: string[];
-  assets: { run_worker_first: boolean; not_found_handling: string };
-  vars: Record<string, string>;
-  durable_objects: { bindings: { name: string; class_name: string }[] };
-  flagship?: unknown;
-};
+const WranglerConfig = Schema.Struct({
+  name: Schema.String,
+  compatibility_date: Schema.String,
+  compatibility_flags: Schema.Array(Schema.String),
+  assets: Schema.Struct({ run_worker_first: Schema.Boolean, not_found_handling: Schema.String }),
+  vars: Schema.Record(Schema.String, Schema.String),
+  durable_objects: Schema.Struct({
+    bindings: Schema.Array(
+      Schema.StructWithRest(Schema.Struct({ name: Schema.String, class_name: Schema.String }), [
+        UnknownRecord,
+      ]),
+    ),
+  }),
+  flagship: Schema.optionalKey(Schema.Unknown),
+});
 
-const production = parseJsonc(
+const production = decodeJsonc(
+  WranglerConfig,
   readFileSync(join(REPO_ROOT, "wrangler.jsonc"), "utf8"),
-) as WranglerConfig;
+);
 
 const stages: [string, StageConfig][] = Object.entries(STAGES);
 
@@ -96,9 +109,9 @@ describe("IaC の stage の表は、本番の wrangler.jsonc とずれない", (
   });
 
   test("Durable Object の binding は wrangler.jsonc と同じ (alchemy は binding を外すとデータごと namespace を消し、plan には update としか出さない)", () => {
-    expect(durableObjectBindingsOf(DURABLE_OBJECT_BINDINGS)).toEqual(
-      production.durable_objects.bindings,
-    );
+    expect(durableObjectBindingsOf(DURABLE_OBJECT_BINDINGS)).toEqual([
+      ...production.durable_objects.bindings,
+    ]);
   });
 
   test("Flagship の binding は IaC の表と同じ名前だけを持ち、app_id を持たない (app は alchemy が作り、wrangler の設定は app を指さない)", () => {

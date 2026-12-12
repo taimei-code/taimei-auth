@@ -1,17 +1,29 @@
 import { describe, expect, test } from "bun:test";
+import { Schema } from "effect";
 import {
   indexOfStepRunning,
   readWorkflow as readWorkflowAs,
+  UnknownRecord,
 } from "../../src/__tests__/config-invariant-helpers";
 
-type WorkflowStep = { run?: string };
-type PublishStep = WorkflowStep & { if?: string; "working-directory"?: string };
-type Workflow = {
-  on: Record<string, unknown>;
-  jobs: Record<string, { if?: string; steps: WorkflowStep[] }>;
-};
+const PublishStep = Schema.Struct({
+  run: Schema.optionalKey(Schema.String),
+  if: Schema.optionalKey(Schema.String),
+  "working-directory": Schema.optionalKey(Schema.String),
+});
 
-const readWorkflow = (name: string) => readWorkflowAs<Workflow>(name);
+const Workflow = Schema.Struct({
+  on: UnknownRecord,
+  jobs: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      if: Schema.optionalKey(Schema.String),
+      steps: Schema.Array(PublishStep),
+    }),
+  ),
+});
+
+const readWorkflow = (name: string) => readWorkflowAs(name, Workflow);
 
 const SMOKE = "scripts/testing-image-smoke.sh";
 
@@ -46,7 +58,7 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
   });
 
   test("publish は、smoke と SDK の npm publish の後、release の tag の前に、本番以外の package を npm publish する (2 つを同じ版で同時に出す)", () => {
-    const steps: PublishStep[] = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
+    const steps = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
     const publishIn = (dir: string) =>
       steps.findIndex(
         (step) => step["working-directory"] === dir && (step.run ?? "").includes("npm publish"),
@@ -61,7 +73,7 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
   });
 
   test("publish は、本番以外の package の断片の検査と build を SDK の npm publish の前に済ませる (SDK の後に失敗しうるのを registry への送信だけにする)", () => {
-    const steps: PublishStep[] = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
+    const steps = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
     const prepare = steps.findIndex(
       (step) =>
         step["working-directory"] === "packages/auth-client-non-production" &&

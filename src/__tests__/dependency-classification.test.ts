@@ -5,11 +5,12 @@ import { WEB_ONLY_DEPENDENCIES } from "../../lint/oxlint-plugin.mjs";
 import {
   classificationDiff,
   classificationViolations,
-  parseJsonc,
+  decodeJsonc,
   readOxlintConfig,
   readPackageJson,
   REPO_ROOT,
   workspacePackageNames,
+  UnknownRecord,
 } from "./config-invariant-helpers";
 import { repoFiles } from "./source-scan";
 
@@ -104,8 +105,10 @@ describe("依存分類 (oxlint の ban ↔ package.json) の config invariant", 
         { "includes": ["src/**"] },
       ],
     }`;
-    expect(parseJsonc(jsonc)).toEqual({ overrides: [{ includes: ["src/**"] }] });
-    expect(parseJsonc('{ "overrides": [{ "includes": ["https://x//y"] }] }')).toEqual({
+    expect(decodeJsonc(UnknownRecord, jsonc)).toEqual({ overrides: [{ includes: ["src/**"] }] });
+    expect(
+      decodeJsonc(UnknownRecord, '{ "overrides": [{ "includes": ["https://x//y"] }] }'),
+    ).toEqual({
       overrides: [{ includes: ["https://x//y"] }],
     });
   });

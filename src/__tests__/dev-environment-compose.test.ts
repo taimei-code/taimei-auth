@@ -1,30 +1,49 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REPO_ROOT, readEnvFile } from "./config-invariant-helpers";
+import { Schema } from "effect";
+import { decodeYaml, REPO_ROOT, readEnvFile, UnknownRecord } from "./config-invariant-helpers";
 
-type VolumeMount = { type?: string; source?: string; target?: string };
-type DevCompose = {
-  services: {
-    "auth-service": {
-      command: string[];
-      volumes?: (VolumeMount | string)[];
-      env_file: string[];
-      environment: Record<string, unknown> | string[];
-      ports?: string[];
-      networks?: Record<string, { aliases?: string[] } | null>;
-    };
-  };
-  volumes?: Record<string, unknown>;
-};
+const VolumeMount = Schema.Struct({
+  type: Schema.optionalKey(Schema.String),
+  source: Schema.optionalKey(Schema.String),
+  target: Schema.optionalKey(Schema.String),
+});
+
+const DevCompose = Schema.Struct({
+  services: Schema.Struct({
+    "auth-service": Schema.Struct({
+      command: Schema.mutable(Schema.Array(Schema.String)),
+      volumes: Schema.mutableKey(
+        Schema.optionalKey(
+          Schema.mutable(Schema.Array(Schema.Union([VolumeMount, Schema.String]))),
+        ),
+      ),
+      env_file: Schema.Array(Schema.String),
+      environment: Schema.Union([UnknownRecord, Schema.mutable(Schema.Array(Schema.String))]),
+      ports: Schema.optionalKey(Schema.Array(Schema.String)),
+      networks: Schema.optionalKey(
+        Schema.Record(
+          Schema.String,
+          Schema.NullOr(
+            Schema.Struct({ aliases: Schema.optionalKey(Schema.Array(Schema.String)) }),
+          ),
+        ),
+      ),
+    }),
+  }),
+  volumes: Schema.optionalKey(UnknownRecord),
+});
+type DevCompose = typeof DevCompose.Type;
 
 const MISSING_PERSIST_FLAG = "auth-service の command に --persist-to が無い";
 const NO_NAMED_VOLUME_AT_PERSIST_PATH =
   "--persist-to の path に、top level で宣言した名前付き volume が long form (type: volume) で付いていない";
 
-const devCompose = Bun.YAML.parse(
+const devCompose = decodeYaml(
+  DevCompose,
   readFileSync(join(REPO_ROOT, "docker-compose.yml"), "utf8"),
-) as DevCompose;
+);
 
 const persistenceProblems = (compose: DevCompose) => {
   const { command, volumes = [] } = compose.services["auth-service"];

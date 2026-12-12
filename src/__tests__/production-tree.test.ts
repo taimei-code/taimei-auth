@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Schema } from "effect";
 import {
   DEVELOPMENT_REFERENCE_DIRS,
   NON_PRODUCTION_DIRS,
   REPO_ROOT,
   readWorkflow as readWorkflowAs,
+  UnknownRecord,
 } from "./config-invariant-helpers";
 import { grepFiles } from "./source-scan";
 
@@ -14,28 +16,39 @@ const PRODUCTION_TREE_SCRIPT = "scripts/build-production-tree.sh";
 const PRODUCTION_TREE_DIR = "${{ runner.temp }}/production-tree";
 const EXCLUSION_LIST_DECLARATION = "EXCLUDED_FROM_PRODUCTION=\\(";
 
-type Step = {
-  name?: string;
-  run?: string;
-  uses?: string;
-  with?: Record<string, string>;
-  env?: Record<string, string>;
-  "working-directory"?: string;
-};
-type Workflow = {
-  on?: Record<string, unknown>;
-  concurrency?: { group?: string };
-  jobs?: Record<string, { if?: string; steps?: Step[] }>;
-};
+const Step = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
+  run: Schema.optionalKey(Schema.String),
+  uses: Schema.optionalKey(Schema.String),
+  with: Schema.optionalKey(UnknownRecord),
+  env: Schema.optionalKey(UnknownRecord),
+  "working-directory": Schema.optionalKey(Schema.String),
+});
+type Step = typeof Step.Type;
+
+const Workflow = Schema.Struct({
+  on: Schema.optionalKey(UnknownRecord),
+  concurrency: Schema.optionalKey(Schema.Struct({ group: Schema.optionalKey(Schema.String) })),
+  jobs: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        if: Schema.optionalKey(Schema.String),
+        steps: Schema.optionalKey(Schema.Array(Step)),
+      }),
+    ),
+  ),
+});
+type Workflow = typeof Workflow.Type;
 
 const GATE_DEPLOY = "./.github/actions/gate-deploy";
 
-const readWorkflow = (name: string) => readWorkflowAs<Workflow>(name);
+const readWorkflow = (name: string) => readWorkflowAs(name, Workflow);
 
-const stepsOf = (workflow: Workflow): Step[] =>
+const stepsOf = (workflow: Workflow): readonly Step[] =>
   Object.values(workflow.jobs ?? {}).flatMap((job) => job.steps ?? []);
 
-const stepsRunning = (workflow: Workflow, command: string): Step[] =>
+const stepsRunning = (workflow: Workflow, command: string): readonly Step[] =>
   stepsOf(workflow).filter((step) => step.run?.includes(command));
 
 const buildsProductionTree = (workflow: Workflow): boolean =>
@@ -187,7 +200,7 @@ describe("本番は本番以外の code が無い tree からだけ build する
       "builds the web in the checkout",
     ],
   ] as const)("deploy が%sと違反になる", (_, workflow, violation) => {
-    expect(deployViolations(workflow as Workflow)).toContain(violation);
+    expect(deployViolations(workflow)).toContain(violation);
   });
 
   test.each([
@@ -207,6 +220,6 @@ describe("本番は本番以外の code が無い tree からだけ build する
       "can deploy a branch other than main",
     ],
   ] as const)("100% の deploy の workflow が%sと違反になる", (_, workflow, violation) => {
-    expect(fullDeployViolations(workflow as Workflow)).toContain(violation);
+    expect(fullDeployViolations(workflow)).toContain(violation);
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Schema } from "effect";
 
 import {
   addedComment,
@@ -9,7 +10,7 @@ import {
   sourceFindings,
 } from "../../scripts/report-passkey-providers";
 import { PASSKEY_PROVIDERS } from "../passkey/passkey-providers";
-import { readWorkflow, REPO_ROOT } from "./config-invariant-helpers";
+import { readWorkflow, REPO_ROOT, UnknownRecord } from "./config-invariant-helpers";
 
 const GPM = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4";
 const UNLISTED = "6f0c3e2a-1b4d-4c8e-9a7f-2d5b8e1c4a90";
@@ -94,16 +95,20 @@ describe("issue の本文 (scripts/report-passkey-providers.ts)", () => {
   });
 });
 
-interface Workflow {
-  on: Record<string, unknown>;
-  jobs: Record<
-    string,
-    { if?: string; permissions?: Record<string, string>; steps: { run?: string }[] }
-  >;
-}
+const Workflow = Schema.Struct({
+  on: UnknownRecord,
+  jobs: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      if: Schema.optionalKey(Schema.String),
+      permissions: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      steps: Schema.Array(Schema.Struct({ run: Schema.optionalKey(Schema.String) })),
+    }),
+  ),
+});
 
 describe("提供元の表を点検する workflow", () => {
-  const workflow = readWorkflow<Workflow>("passkey-providers.yml");
+  const workflow = readWorkflow("passkey-providers.yml", Workflow);
   const jobs = Object.values(workflow.jobs);
 
   const runs = jobs.flatMap((job) =>

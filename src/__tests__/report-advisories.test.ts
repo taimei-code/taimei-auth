@@ -2,7 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { readWorkflow, REPO_ROOT, workflowFileNames } from "./config-invariant-helpers";
+import { Schema } from "effect";
+import {
+  decodeJson,
+  readWorkflow,
+  REPO_ROOT,
+  workflowFileNames,
+  UnknownRecord,
+} from "./config-invariant-helpers";
 
 const REPOSITORY = "owner/repo";
 const ISSUES_PATH = `/repos/${REPOSITORY}/issues`;
@@ -184,16 +191,24 @@ describe("bun audit の --ignore の置き場所 (ADR-0009 §B)", () => {
   });
 });
 
-interface WorkflowJob {
-  permissions?: Record<string, string>;
-  steps?: { run?: string }[];
-}
+const Permissions = Schema.optionalKey(Schema.Record(Schema.String, Schema.String));
 
-interface Workflow {
-  on?: Record<string, unknown>;
-  permissions?: Record<string, string>;
-  jobs: Record<string, WorkflowJob>;
-}
+const Workflow = Schema.Struct({
+  on: Schema.optionalKey(UnknownRecord),
+  permissions: Permissions,
+  jobs: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      permissions: Permissions,
+      steps: Schema.optionalKey(
+        Schema.Array(Schema.Struct({ run: Schema.optionalKey(Schema.String) })),
+      ),
+    }),
+  ),
+});
+type Workflow = typeof Workflow.Type;
+
+const PackageScripts = Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) });
 
 const AUDIT_PIPE = /bun audit --json\s*\|\s*(.+)$/m;
 
@@ -203,7 +218,7 @@ const writesIssues = (workflow: Workflow) =>
 
 const scheduledIssueWorkflows = () =>
   workflowFileNames()
-    .map((name) => readWorkflow<Workflow>(name))
+    .map((name) => readWorkflow(name, Workflow))
     .filter((workflow) => workflow.on?.schedule !== undefined && writesIssues(workflow));
 
 const workflowReportCommand = (): string[] => {
@@ -217,7 +232,9 @@ const workflowReportCommand = (): string[] => {
   if (commands.length !== 1) {
     throw new Error(`bun audit --json を受ける step が 1 つでない: ${JSON.stringify(commands)}`);
   }
-  return ["bash", "-c", commands[0] as string];
+  const [command] = commands;
+  if (command === undefined) throw new Error("bun audit --json を受ける step が無い");
+  return ["bash", "-c", command];
 };
 
 const reportThroughWorkflow = (url: string, stdin: string) =>
@@ -280,14 +297,15 @@ describe("high 未満の advisory が、毎日走る workflow から issue に�
 
 describe("CI の依存の audit (ADR-0009 §B)", () => {
   test("check job の依存の audit は high 以上で落ち、--ignore は GHSA-vfj7-8cjw-p6xm と GHSA-fc5q-39xc-vjpf だけ", () => {
-    const { scripts } = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
-      scripts: Record<string, string>;
-    };
+    const { scripts } = decodeJson(
+      PackageScripts,
+      readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
+    );
     const resolve = (run: string) => {
       const viaScript = run.trim().match(/^bun run (\S+)$/);
       return viaScript?.[1] === undefined ? run : (scripts[viaScript[1]] ?? run);
     };
-    const audits = (readWorkflow<Workflow>("ci.yml").jobs.check?.steps ?? [])
+    const audits = (readWorkflow("ci.yml", Workflow).jobs.check?.steps ?? [])
       .flatMap((step) => (step.run === undefined ? [] : [resolve(step.run)]))
       .filter((run) => /^\s*bun audit\b/.test(run));
 
