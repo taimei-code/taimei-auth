@@ -35,6 +35,7 @@ import { authApiWith } from "../../__tests__/test-layers";
 import {
   CHALLENGE_PAGE_PATH,
   CONSUMER_CALLBACK,
+  challengeLoginCookie,
   cleanupTrackedChallenges,
   pathnameOf,
   runPrimaryAuthHook,
@@ -456,10 +457,7 @@ describe("enforceChallenge (program 単体)", () => {
   const PASS = Exit.succeed({ _tag: "Pass" } as const);
   const challengeWithCookie = Exit.succeed({
     _tag: "Challenge" as const,
-    cookie: expect.objectContaining({
-      name: "__Host-mfa_login_challenge",
-      value: expect.stringMatching(/.+/),
-    }),
+    cookie: challengeLoginCookie,
   });
   const refused = (reason: ChallengeRefusal) => Exit.succeed({ _tag: "Refuse" as const, reason });
   const _programNeverFails: [Effect.Error<ReturnType<typeof enforceChallenge>>] extends [never]
@@ -474,7 +472,7 @@ describe("enforceChallenge (program 単体)", () => {
           inputWith(),
           Layer.mergeAll(mfaEnabled, interventionSucceeds(deleted)),
         );
-        expect(exit).toEqual(challengeWithCookie);
+        expect(exit).toEqual<unknown>(challengeWithCookie);
         expect(deleted).toEqual(["token-unit"]);
         expectMfaChallengeException(0);
       }),
@@ -530,7 +528,7 @@ describe("enforceChallenge (program 単体)", () => {
           inputWith(),
           Layer.mergeAll(failingRepo, interventionSucceeds(deleted)),
         );
-        expect(exit).toEqual(challengeWithCookie);
+        expect(exit).toEqual<unknown>(challengeWithCookie);
         expect(deleted).toEqual(["token-unit"]);
         expectMfaChallengeException(1);
       }),
@@ -565,7 +563,7 @@ describe("enforceChallenge (program 単体)", () => {
             authApiDeleting(() => new AuthApiError({ cause: new Error("session store down") })),
           ),
         );
-        expect(exit).toEqual(challengeWithCookie);
+        expect(exit).toEqual<unknown>(challengeWithCookie);
         expectMfaChallengeException(1);
       }),
     ));
@@ -639,7 +637,7 @@ describe("enforceChallenge (program 単体)", () => {
           t0,
           decide(killSwitchUnreadable(), Layer.mergeAll(mfaEnabled, interventionSucceeds(deleted))),
         );
-        expect(exit).toEqual(challengeWithCookie);
+        expect(exit).toEqual<unknown>(challengeWithCookie);
         expect(deleted).toEqual(["token-unit"]);
         expect(killSwitchWarnings().length).toBe(2);
       }),
