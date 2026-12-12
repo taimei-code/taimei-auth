@@ -82,7 +82,7 @@ const verify = (
     Effect.succeed(new Headers()),
 ) =>
   runOk(
-    verifiedSessionOf(new Headers({ cookie: "c" }), "probe").pipe(
+    verifiedSessionOf(new Headers({ cookie: "c" }), "verifySession").pipe(
       Effect.provide(
         Layer.mergeAll(
           authLayer(() => session, signOut),
@@ -131,12 +131,16 @@ describe("verifiedSessionOf は確かめた user と session か、拒んだ理�
     );
 
     expect(verified).toEqual({ _tag: "Rejected", reason: "REVISION_OUTDATED" });
-    expect(sentry.exceptions.map(([, context]) => context?.tags)).toEqual([{ handler: "probe" }]);
+    expect(sentry.exceptions.map(([, context]) => context?.tags)).toEqual([
+      { handler: "verifySession" },
+    ]);
   });
 
   test("試験の signedIn の session と user 行は revision が揃い、Verified になる", async () => {
     const verified = await runOk(
-      verifiedSessionOf(new Headers({ cookie: "c" }), "probe").pipe(Effect.provide(signedIn())),
+      verifiedSessionOf(new Headers({ cookie: "c" }), "verifySession").pipe(
+        Effect.provide(signedIn()),
+      ),
     );
 
     expect(verified._tag).toBe("Verified");

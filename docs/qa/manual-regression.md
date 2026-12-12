@@ -141,7 +141,7 @@
   1. Deploy workflow の "Preview smoke (gate)" step が緑で、ログに `/api/account/memberships (no cookie): 401 {"_tag":"Unauthorized"}` が出ていることを確認する
   2. デプロイ後、本番にブラウザでログインして `/account` を開き、現在の事業所と所属一覧が表示されることを確認する (guard の actor 解決 → ports → RoutingPool が Effect runtime 上で動くことの観測)
   3. `/account/members` で自分以外の member の役割を 1 段変えて戻す (use-case の tx が request の ALS pool で commit することの観測。変更は元に戻す)
-  4. Sentry に `handler: spaApi` / `runRoute` / `runMiddleware` / `runRpc` tag の新規 event が出ていないことを確認する
+  4. `handler` tag の値が `src/sentry.ts` の `TRANSPORT_HANDLER_TAGS` のどれかである新規 event が Sentry に出ていないことを確認する
 - **期待結果**: 1 が緑、2〜3 が期待どおり、4 に新規 event が無い (用語は ADR-0017 の Decision)
 
 ## QA-MR-12: 実機のパスキーの登録・ログイン・削除
