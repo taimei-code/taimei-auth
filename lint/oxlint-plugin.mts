@@ -293,24 +293,82 @@ const TYPE_ASSERTION_NODES = ["TSAsExpression", "TSTypeAssertion"] as const;
 const onTypeAssertion = (check: (node: AstNode) => void): Visitors =>
   Object.fromEntries(TYPE_ASSERTION_NODES.map((nodeType) => [nodeType, check]));
 
-const isConstAssertion = (node: AstNode) =>
-  node.typeAnnotation?.type === "TSTypeReference" && node.typeAnnotation.typeName?.name === "const";
+const DISABLE_NEXT_LINE = /^\s*oxlint-disable-next-line\s/;
 
-const isWidenedForAnotherCast = (node: AstNode | undefined): boolean =>
-  node?.type === "TSNonNullExpression" || node?.type === "TSSatisfiesExpression"
-    ? isWidenedForAnotherCast(node.expression)
-    : node !== undefined &&
-      TYPE_ASSERTION_NODES.some((nodeType) => nodeType === node.type) &&
-      !isConstAssertion(node);
+const UNSAFE_CAST_RULE = "no-unsafe-type-assertion";
 
-const stackedAssertion: Matcher = {
+const unsafeCastException: Matcher = {
   kind: "custom",
-  visitors: (report, _path, context) =>
-    onTypeAssertion((node) => {
-      if (node.typeAnnotation !== undefined && isWidenedForAnotherCast(node.expression)) {
-        report(node, context.sourceCode.getText(node.typeAnnotation));
+  visitors: (report, _path, context) => ({
+    Program: () => {
+      context.sourceCode.getAllComments().forEach((comment) => {
+        const directive = DISABLE_NEXT_LINE.exec(comment.value);
+        if (directive === null) return;
+        const [rules = "", reason] = comment.value
+          .slice(directive[0].length)
+          .split(/(?:^|\s)--\s+/);
+        const ruleNames = rules
+          .split(/[\s,]+/)
+          .filter((token) => token !== "")
+          .map((token) => token.split("/").at(-1));
+        if (ruleNames.length === 0) report(comment);
+        else if (ruleNames.includes(UNSAFE_CAST_RULE)) report(comment, reason?.trim());
+      });
+    },
+  }),
+};
+
+export const UNSAFE_CAST_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
+  "src/__tests__/live-runner.ts": [
+    "試験の service の偽物は、渡していない method を呼ぶと die する Proxy で、method だけの型に限る",
+  ],
+  "src/email/sanitize.ts": ["DisplayText の印は見えない文字を除く toDisplayText だけが付ける"],
+  "src/errors.ts": ["key ごとの関数の型は Object.fromEntries を通ると型検査が追えない"],
+  "src/feature-flag-contract.ts": [
+    "gate が受ける endpoint は HttpApiEndpoint.make が作った値で、Constraint の型には annotations・middleware が無い",
+  ],
+  "src/handlers/__tests__/run-route.test.ts": [
+    "catalog の外の failure が届いた時の守りを試すため、型の外の値を RouteError として渡す",
+  ],
+  "src/handlers/client-facing-error.ts": [
+    "httpApiStatus の注釈を持つ failure の class は services を要らない schema で、Schema.isSchema は services の型まで絞れない",
+  ],
+  "src/membership/__tests__/guard.test.ts": [
+    "DB に Role の外の文字列が入った時に fail-closed になることを試すため、型の外の値を Role として渡す",
+  ],
+  "src/membership/__tests__/role-label.test.ts": [
+    "bundle が知らない role の文字列が届いた時の fallback を試すため、型の外の値を Role として渡す",
+  ],
+  "src/membership/guard/verified.ts": ["Verified の印は guard の検査を通した値にだけ付ける"],
+  "src/passkey/__tests__/helpers.ts": [
+    "非 string の transports を載せた応答で verifyRegistration の絞り込みを試すため、string でない要素を含む配列を string[] として渡す",
+  ],
+  "src/rpc/__tests__/run-rpc.test.ts": [
+    "catalog の外の status の failure が届いた時の守りを試すため、型の外の値を RouteError として渡す",
+  ],
+  "src/transaction.ts": [
+    "RollbackSignal を投げるのは inside だけで、運ぶのはこの program の E の失敗",
+  ],
+  "src/ttl-key.ts": [
+    "自前の key の印は ownKey だけが付ける",
+    "better-auth の key の印は形を確かめた betterAuthKey だけが付ける",
+  ],
+  "src/worker.ts": [
+    "c.env は worker の fetch が app.fetch に渡した Env で、どの runtime でも同じ app を作る Hono の型は Bindings を持たない",
+  ],
+};
+
+const UNKNOWN_RECORD_SCHEMA = "Schema.Record(Schema.String,Schema.Unknown)";
+
+const unknownRecordSchema: Matcher = {
+  kind: "custom",
+  visitors: (report, _path, context) => ({
+    CallExpression: (node) => {
+      if (context.sourceCode.getText(node).replace(/\s/g, "") === UNKNOWN_RECORD_SCHEMA) {
+        report(node);
       }
-    }),
+    },
+  }),
 };
 
 const importOrTypeImport = (source: RegExp): Matcher => ({
@@ -456,13 +514,9 @@ const typeReferenceNamesIn = (node: AstNode | undefined): string[] =>
         ...childNodesOf(node).flatMap(typeReferenceNamesIn),
       ];
 
-const LINE_DIRECTIVES = [
-  /^\/\s*<reference/,
-  /^\s*@ts-expect-error/,
-  /^\s*oxlint-disable-next-line\s/,
-];
+const LINE_DIRECTIVES = [/^\/\s*<reference/, /^\s*@ts-expect-error/, DISABLE_NEXT_LINE];
 
-const BLOCK_DIRECTIVES = [/^\s*oxlint-disable-next-line\s/, /^\s*@vite-ignore/];
+const BLOCK_DIRECTIVES = [DISABLE_NEXT_LINE, /^\s*@vite-ignore/];
 
 const isDirective = (comment: Comment) =>
   comment.type === "Shebang" ||
@@ -2134,33 +2188,31 @@ const ROWS: readonly Row[] = [
       "メールの表示名は DisplayText を通す。DisplayText への cast は sanitize.ts の toDisplayText だけ",
   },
   {
-    name: "no-session-or-user-row-cast",
+    name: "unsafe-cast-exception-only-in-listed-places",
     within: ["src/**", "testing/**"],
     includesTestFiles: true,
-    matchers: [{ kind: "typeAssertion", typeName: /^(Session|UserRow)$/ }],
+    allowedMatches: UNSAFE_CAST_EXCEPTIONS,
+    matchers: [unsafeCastException],
     message:
-      "Session・UserRow への cast は、本物の値に無い形を型検査に通す。試験の値は src/membership/__tests__/test-layers.ts の sessionOf・userRowOf で作る",
+      "型を狭める cast の例外 (oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 理由) は、この行の allowedMatches に path と理由を並べた場所にだけ置く。規則の名前の無い directive は書かない。値は型どおりに作り、外から来た値は Schema で decode する",
   },
   {
-    name: "no-double-cast",
-    within: ["src/**", "testing/**"],
+    name: "unknown-record-schema-only-in-config-invariant-helpers",
+    within: ["src/**/__tests__/**", "testing/**"],
+    allowedIn: ["src/__tests__/config-invariant-helpers.ts"],
     includesTestFiles: true,
-    allowedMatches: {
-      "src/feature-flag-contract.ts": ["HttpApiEndpoint.Top"],
-      "src/auth-plugins/__tests__/session-issuing-paths.test.ts": [
-        "RegisteredPlugin[]",
-        "Record<string, { path?: string }>",
-      ],
-      "src/__tests__/api-auth-mount.test.ts": [
-        "Record<string, { options?: { method?: string | string[] } }>",
-      ],
-      "src/__tests__/ttl-store.test.ts": ["KvStoreNamespace"],
-      "src/__tests__/passkey-spa-registration.test.ts": ["typeof globalThis.fetch"],
-      "src/handlers/__tests__/run-route.test.ts": ["NotFound"],
-    },
-    matchers: [stackedAssertion],
+    matchers: [unknownRecordSchema],
     message:
-      "cast を重ねる書き方 (unknown・object などへ広げてから狭める) は、型検査が無関係と止めた変換を通す。値は型どおりに作り、外部の値は schema で parse する",
+      "試験で key を落とさずに受ける schema は src/__tests__/config-invariant-helpers.ts の UnknownRecord (decodeUnknownRecord) を使う。同じ schema を別の名前で作らない",
+  },
+  {
+    name: "fetch-stub-only-in-live-runner",
+    within: ["src/**/__tests__/**", "testing/**"],
+    allowedIn: ["src/__tests__/live-runner.ts"],
+    includesTestFiles: true,
+    matchers: [{ kind: "identifier", names: ["preconnect"] }],
+    message:
+      "fetch の偽物は src/__tests__/live-runner.ts の fetchStub で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
   },
   {
     name: "health-ping-only-in-probe",

@@ -148,8 +148,9 @@
     "taimei/delete-user-sessions-only-in-delete-sessions": "error",
     "taimei/route-literals-only-in-primary-auth-routes": "error",
     "taimei/display-text-cast-only-in-sanitize": "error",
-    "taimei/no-session-or-user-row-cast": "error",
-    "taimei/no-double-cast": "error",
+    "taimei/unsafe-cast-exception-only-in-listed-places": "error",
+    "taimei/unknown-record-schema-only-in-config-invariant-helpers": "error",
+    "taimei/fetch-stub-only-in-live-runner": "error",
     "taimei/health-ping-only-in-probe": "error",
     "taimei/no-catch-in-health-drivers": "error",
     "taimei/health-route-only-in-health-handler": "error",
@@ -242,6 +243,12 @@
     "taimei/no-direct-application-start": "error"
   },
   "overrides": [
+    {
+      "files": ["src/**", "testing/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "error"
+      }
+    },
     {
       "files": ["web/src/**"],
       "excludeFiles": ["web/src/**/__tests__/**"],

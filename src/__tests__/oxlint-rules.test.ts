@@ -3,8 +3,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import taimeiPlugin, { WEB_ONLY_DEPENDENCIES } from "../../lint/oxlint-plugin.mjs";
-import { readPackageJson } from "./config-invariant-helpers";
+import taimeiPlugin, {
+  UNSAFE_CAST_EXCEPTIONS,
+  WEB_ONLY_DEPENDENCIES,
+} from "../../lint/oxlint-plugin.mjs";
+import { Schema } from "effect";
+import { decodeJson, readPackageJson } from "./config-invariant-helpers";
 import { repoFiles } from "./source-scan";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
@@ -2344,138 +2348,99 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(verified-only-in-guard)"],
   },
   {
-    name: "Session・UserRow への cast は書けない: 試験の file の as Session を lint が止める",
-    path: "src/rpc/__tests__/SessionCastProbe.ts",
-    source: "type Session = { user: { id: string } };\nexport const s = {} as Session;",
-    expectedRules: ["taimei(no-session-or-user-row-cast)"],
-  },
-  {
-    name: "Session・UserRow への cast は書けない: testing の as UserRow を lint が止める",
-    path: "testing/UserRowCastProbe.ts",
-    source: "type UserRow = { id: string; revision: number };\nexport const u = {} as UserRow;",
-    expectedRules: ["taimei(no-session-or-user-row-cast)"],
-  },
-  {
-    name: "Session・UserRow への cast は書けない: 角括弧の <Session> も lint が止める",
-    path: "src/handlers/__tests__/SessionAngleCastProbe.ts",
-    source: "type Session = { user: { id: string } };\nexport const s = <Session>{};",
-    expectedRules: ["taimei(no-session-or-user-row-cast)"],
-  },
-  {
-    name: "Session・UserRow への cast は書けない: union の Session | null への cast も lint が止める",
-    path: "src/rpc/__tests__/SessionUnionCastProbe.ts",
-    source: "type Session = { user: { id: string } };\nexport const s = {} as Session | null;",
-    expectedRules: ["taimei(no-session-or-user-row-cast)"],
-  },
-  {
-    name: "Session・UserRow への cast は書けない: Partial<UserRow> のように型引数に包んだ cast も lint が止める",
-    path: "testing/UserRowPartialCastProbe.ts",
-    source: "type UserRow = { id: string };\nexport const u = {} as Partial<UserRow>;",
-    expectedRules: ["taimei(no-session-or-user-row-cast)"],
-  },
-  {
     name: "Verified への cast は guard の中だけ: Verified<object> | undefined の union も src/company に書くと lint が止める",
     path: "src/company/VerifiedUnionCastProbe.ts",
     source: "export const v = {} as Verified<object> | undefined;",
     expectedRules: ["taimei(verified-only-in-guard)"],
   },
   {
-    name: "Session・UserRow への cast は書けない: 名前空間の Auth.Session への cast も lint が止める",
-    path: "src/rpc/__tests__/SessionQualifiedCastProbe.ts",
-    source: 'import type * as Auth from "./auth";\nexport const s = {} as Auth.Session;',
-    expectedRules: ["taimei(no-session-or-user-row-cast)"],
-  },
-  {
-    name: "Session・UserRow への cast は書けない: import() 型の Session への cast も lint が止める",
-    path: "testing/SessionImportTypeCastProbe.ts",
-    source: 'export const s = {} as import("./auth").Session;',
-    expectedRules: ["taimei(no-session-or-user-row-cast)"],
-  },
-  {
-    name: "Session・UserRow への cast は書けない: 名前が Session で始まる別の型への cast は lint が止めない",
-    path: "src/SessionStatusCastProbe.ts",
-    source: "type SessionStatus = { _tag: string };\nexport const s = {} as SessionStatus;",
-    expectedRules: [],
-  },
-  {
-    name: "cast は重ねて書けない: 試験の file の as unknown as を lint が止める",
-    path: "src/rpc/__tests__/UnknownDoubleCastProbe.ts",
-    source: "type Row = { id: string };\nexport const r = { id: 1 } as unknown as Row;",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: any を経由する as any as も lint が止める",
-    path: "testing/AnyDoubleCastProbe.ts",
-    source: "type Row = { id: string };\nexport const r = ({ id: 1 } as any) as Row;",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: never を経由する as never as も lint が止める",
-    path: "src/rpc/__tests__/NeverDoubleCastProbe.ts",
-    source: "type Row = { id: string };\nexport const r = { id: 1 } as never as Row;",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: 非 null の ! を挟んだ (x as unknown)! as も lint が止める",
-    path: "src/NonNullDoubleCastProbe.ts",
-    source: "type Row = { id: string };\nexport const r = ({ id: 1 } as unknown)! as Row;",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: object へ広げてから狭める as object as も lint が止める",
-    path: "src/rpc/__tests__/ObjectDoubleCastProbe.ts",
-    source: "type Row = { id: string };\nexport const r = { id: 1 } as object as Row;",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: satisfies を挟んだ as unknown satisfies unknown as も lint が止める",
-    path: "src/SatisfiesDoubleCastProbe.ts",
-    source:
-      "type Row = { id: string };\nexport const r = { id: 1 } as unknown satisfies unknown as Row;",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: as const の値をさらに cast するのは lint が止めない",
-    path: "src/ConstThenCastProbe.ts",
-    source: "export const r = ({ a: 1 } as const) as { readonly a: number };",
-    expectedRules: [],
-  },
-  {
-    name: "cast は重ねて書けない: 角括弧の <Row><unknown> も lint が止める",
-    path: "src/handlers/__tests__/AngleDoubleCastProbe.ts",
-    source: "type Row = { id: string };\nexport const r = <Row>(<unknown>{ id: 1 });",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: 角括弧と as を混ぜた <Row>(x as unknown) も lint が止める",
-    path: "src/MixedDoubleCastProbe.ts",
-    source: "type Row = { id: string };\nexport const r = <Row>({ id: 1 } as unknown);",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
-    name: "cast は重ねて書けない: unknown への 1 回だけの cast と、型を経由しない cast は lint が止めない",
-    path: "src/SingleCastProbe.ts",
-    source:
-      'type Row = { id: string };\nexport const u = { id: 1 } as unknown;\nexport const r = { id: "a" } as Row;',
-    expectedRules: [],
-  },
-  {
-    name: "cast は重ねて書けない: 並べた path の、並べた型への cast は lint が止めない",
-    path: "src/handlers/__tests__/run-route.test.ts",
-    source: "type NotFound = { _tag: string };\nexport const n = {} as unknown as NotFound;",
-    expectedRules: [],
-  },
-  {
-    name: "cast は重ねて書けない: 並べた path でも、並べていない型への cast は lint が止める",
-    path: "src/__tests__/ttl-store.test.ts",
-    source: "type Row = { id: string };\nexport const r = {} as unknown as Row;",
-    expectedRules: ["taimei(no-double-cast)"],
-  },
-  {
     name: "Verified への cast は guard の中だけ: 角括弧の <Verified> も src/company に書くと lint が止める",
     path: "src/company/VerifiedAngleCastProbe.ts",
     source: "export const v = <Verified<object>>{};",
     expectedRules: ["taimei(verified-only-in-guard)"],
+  },
+  {
+    name: "key を落とさずに受ける schema は UnknownRecord だけ: 試験の file で Schema.Record(Schema.String, Schema.Unknown) を作ると lint が止める",
+    path: "src/rpc/__tests__/UnknownRecordProbe.ts",
+    source:
+      'import { Schema } from "effect";\nexport const Body = Schema.Record(Schema.String, Schema.Unknown);',
+    expectedRules: ["taimei(unknown-record-schema-only-in-config-invariant-helpers)"],
+  },
+  {
+    name: "key を落とさずに受ける schema は UnknownRecord だけ: config-invariant-helpers.ts では lint が止めない",
+    path: "src/__tests__/config-invariant-helpers.ts",
+    source:
+      'import { Schema } from "effect";\nexport const UnknownRecord = Schema.Record(Schema.String, Schema.Unknown);',
+    expectedRules: [],
+  },
+  {
+    name: "key を落とさずに受ける schema は UnknownRecord だけ: 値の型が別の Record は lint が止めない",
+    path: "testing/StringRecordProbe.ts",
+    source:
+      'import { Schema } from "effect";\nexport const Env = Schema.Record(Schema.String, Schema.String);',
+    expectedRules: [],
+  },
+  {
+    name: "fetch の偽物は fetchStub だけ: 試験の file で preconnect を足すと lint が止める",
+    path: "src/email/__tests__/FetchStubProbe.ts",
+    source:
+      "export const f = Object.assign(async () => new Response(), { preconnect: fetch.preconnect });",
+    expectedRules: ["taimei(fetch-stub-only-in-live-runner)"],
+  },
+  {
+    name: "fetch の偽物は fetchStub だけ: live-runner.ts では lint が止めない",
+    path: "src/__tests__/live-runner.ts",
+    source:
+      "export const f = Object.assign(async () => new Response(), { preconnect: fetch.preconnect });",
+    expectedRules: [],
+  },
+  {
+    name: "型を狭める cast の例外は表に並べた場所だけ: 並べた path と理由の directive は lint が止めない",
+    path: "src/ttl-key.ts",
+    source:
+      "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 自前の key の印は ownKey だけが付ける\nexport const k = 1;",
+    expectedRules: [],
+  },
+  {
+    name: "型を狭める cast の例外は表に並べた場所だけ: 並べた path でも、並べていない理由の directive は lint が止める",
+    path: "src/ttl-key.ts",
+    source:
+      "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 別の理由\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+  },
+  {
+    name: "型を狭める cast の例外は表に並べた場所だけ: 並べていない path の directive は lint が止める",
+    path: "testing/UnsafeCastExceptionProbe.ts",
+    source:
+      "// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 自前の key の印は ownKey だけが付ける\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+  },
+  {
+    name: "型を狭める cast の例外は表に並べた場所だけ: 別名の @typescript-eslint/no-unsafe-type-assertion も lint が止める",
+    path: "src/rpc/__tests__/UnsafeCastAliasProbe.ts",
+    source:
+      "// oxlint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- 理由\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+  },
+  {
+    name: "型を狭める cast の例外は表に並べた場所だけ: 規則の名前の無い directive は、並べた path でも lint が止める",
+    path: "src/ttl-key.ts",
+    source:
+      "// oxlint-disable-next-line -- 自前の key の印は ownKey だけが付ける\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+  },
+  {
+    name: "型を狭める cast の例外は表に並べた場所だけ: block comment の directive も lint が止める",
+    path: "src/UnsafeCastBlockProbe.ts",
+    source:
+      "/* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 理由 */\nexport const k = 1;",
+    expectedRules: ["taimei(unsafe-cast-exception-only-in-listed-places)"],
+  },
+  {
+    name: "型を狭める cast の例外は表に並べた場所だけ: 別の規則の directive は lint が止めない",
+    path: "src/UnsafeCastOtherRuleProbe.ts",
+    source: "// oxlint-disable-next-line no-unused-vars -- 理由\nconst unused = 1;",
+    expectedRules: [],
   },
   {
     name: "Verified への cast は guard の中だけ: Verified で始まる別の型 (VerifiedMember) への cast も lint が止める",
@@ -4214,6 +4179,38 @@ const TYPE_AWARE_CASES: readonly Case[] = [
     expectedRules: ["typescript(no-base-to-string)", "typescript(restrict-plus-operands)"],
   },
   {
+    name: "型を使う lint: unknown を経由して型を狭める cast を書けない (no-unsafe-type-assertion)",
+    path: "src/type-aware/no-unsafe-type-assertion.ts",
+    source: "type Row = { id: string };\nexport const r = { id: 1 } as unknown as Row;",
+    expectedRules: ["typescript(no-unsafe-type-assertion)"],
+  },
+  {
+    name: "型を使う lint: 型の別名を経由しても、試験の file でも、型を狭める cast を書けない (no-unsafe-type-assertion)",
+    path: "src/rpc/__tests__/aliased-cast.test.ts",
+    source:
+      "type Session = { user: { id: string } };\ntype S = Session;\nexport const s = {} as S;",
+    expectedRules: ["typescript(no-unsafe-type-assertion)"],
+  },
+  {
+    name: "型を使う lint: unknown の変数から 1 回だけ狭める cast も書けない (no-unsafe-type-assertion)",
+    path: "testing/unknown-cast.ts",
+    source:
+      "type Row = { id: string };\nconst raw: unknown = { id: 1 };\nexport const r = raw as Row;",
+    expectedRules: ["typescript(no-unsafe-type-assertion)"],
+  },
+  {
+    name: "型を使う lint: 型を広げる cast と as const は止めない (no-unsafe-type-assertion)",
+    path: "src/type-aware/widening-cast.ts",
+    source: "export const u = { id: 1 } as unknown;\nexport const c = { a: 1 } as const;",
+    expectedRules: [],
+  },
+  {
+    name: "型を使う lint: 型を狭める cast を止めるのは src と testing だけ (no-unsafe-type-assertion)",
+    path: "db/type-aware/narrowing-cast.ts",
+    source: "type Row = { id: string };\nexport const r = {} as Row;",
+    expectedRules: [],
+  },
+  {
     name: "型を使う lint: test の file では await-thenable を止めない (bun の matcher の型が void のため)",
     path: "src/__tests__/await-matcher.test.ts",
     source: "export const waitFor = async (value: number) => {\n  await value;\n};",
@@ -4221,11 +4218,18 @@ const TYPE_AWARE_CASES: readonly Case[] = [
   },
 ];
 
-type Diagnostic = {
-  readonly code: string;
-  readonly filename: string;
-  readonly labels: readonly { readonly span: { readonly line: number } }[];
-};
+const Diagnostic = Schema.Struct({
+  code: Schema.String,
+  filename: Schema.String,
+  labels: Schema.Array(Schema.Struct({ span: Schema.Struct({ line: Schema.Int }) })),
+});
+
+type Diagnostic = typeof Diagnostic.Type;
+
+const OxlintReport = Schema.Struct({
+  diagnostics: Schema.Array(Diagnostic),
+  number_of_files: Schema.Int,
+});
 
 const groupsWithDistinctPaths = (cases: readonly Case[]): Case[][] =>
   cases.reduce<Case[][]>((groups, testCase) => {
@@ -4275,7 +4279,7 @@ const OXLINT_ARGS: Record<LintMode, readonly string[]> = {
 const lintFixtureFiles = (
   files: readonly Pick<Case, "path" | "source">[],
   mode: LintMode = "Syntax",
-): Diagnostic[] => {
+): readonly Diagnostic[] => {
   const fixtureDir = mkdtempSync(join(tmpdir(), "oxlint-rules-"));
   fixtureDirs.push(fixtureDir);
   writeFileSync(join(fixtureDir, ".oxlintrc.json"), configWithJsPluginsFromRepo());
@@ -4301,10 +4305,7 @@ const lintFixtureFiles = (
       OXLINT_TSGOLINT_PATH: join(REPO_ROOT, "node_modules/oxlint-tsgolint/bin/tsgolint.js"),
     },
   });
-  const { diagnostics, number_of_files } = JSON.parse(result.stdout) as {
-    diagnostics: Diagnostic[];
-    number_of_files: number;
-  };
+  const { diagnostics, number_of_files } = decodeJson(OxlintReport, result.stdout);
   lintedFileCounts.push({ written: files.length + 1, linted: number_of_files });
   return diagnostics;
 };
@@ -4429,6 +4430,21 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
     expect(enabled.length).toBeGreaterThan(0);
     const fixtures = readFileSync(import.meta.path, "utf8");
     expect(enabled.filter((rule) => !fixtures.includes(`typescript(${rule})`))).toEqual([]);
+  });
+
+  test("型を狭める cast の例外は、表に並べた path と理由の組ごとに、その file にちょうど 1 つある (写した directive と、directive の無い表の行を残さない)", () => {
+    const UNSAFE_CAST_REASON =
+      /(?:^|[^"'\w])(?:\/\/|\/\*)\s*oxlint-disable-next-line\s+\S*no-unsafe-type-assertion\s+--\s+(.*?)\s*(?:\*\/)?$/;
+    const reasonsIn = (path: string) =>
+      readFileSync(join(REPO_ROOT, path), "utf8")
+        .split("\n")
+        .flatMap((line) => UNSAFE_CAST_REASON.exec(line)?.[1] ?? []);
+    for (const [path, reasons] of Object.entries(UNSAFE_CAST_EXCEPTIONS)) {
+      expect({ path, reasons: reasonsIn(path).toSorted() }).toEqual({
+        path,
+        reasons: [...reasons].toSorted(),
+      });
+    }
   });
 
   test("型を使う rule を止める oxlint-disable の directive は、理由を書く", () => {
