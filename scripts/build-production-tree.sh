@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-tree_dir="${1:?usage: scripts/build-production-tree.sh <empty dir to create the production tree in>}"
+usage="usage: scripts/build-production-tree.sh <empty dir to create the production tree in> [--worktree]"
+tree_dir="${1:?$usage}"
+tree_source="${2:-HEAD}"
+[[ "$tree_source" == HEAD || "$tree_source" == --worktree ]] || { echo "$usage" >&2; exit 2; }
 mkdir -p "$tree_dir"
 tree_dir="$(cd "$tree_dir" && pwd)"
 [[ -z "$(ls -A "$tree_dir")" ]] || { echo "error: $tree_dir is not empty. Pass a new or empty dir so that files from an earlier tree are not reused." >&2; exit 2; }
@@ -10,12 +13,21 @@ cd "$(dirname "$0")/.."
 
 EXCLUDED_FROM_PRODUCTION=(testing web/non-production db/testing repos)
 
-commit="$(git rev-parse HEAD)"
-echo "Building production from HEAD ($commit) without ${EXCLUDED_FROM_PRODUCTION[*]}. Uncommitted changes are not included."
-
 pathspecs=()
 for dir in "${EXCLUDED_FROM_PRODUCTION[@]}"; do pathspecs+=(":(exclude)$dir"); done
-git archive "$commit" -- . "${pathspecs[@]}" | tar -x -C "$tree_dir"
+
+if [[ "$tree_source" == --worktree ]]; then
+  echo "Building production from the working tree (tracked and untracked files that git does not ignore) without ${EXCLUDED_FROM_PRODUCTION[*]}. Use this only to check uncommitted changes; CI and deploy build from HEAD."
+  git ls-files -z --cached --others --exclude-standard -- . "${pathspecs[@]}" |
+    while IFS= read -r -d '' path; do
+      if [[ -e "$path" || -L "$path" ]]; then printf '%s\0' "$path"; fi
+    done |
+    tar --null -T - -cf - | tar -x -C "$tree_dir"
+else
+  commit="$(git rev-parse HEAD)"
+  echo "Building production from HEAD ($commit) without ${EXCLUDED_FROM_PRODUCTION[*]}. Uncommitted changes are not included."
+  git archive "$commit" -- . "${pathspecs[@]}" | tar -x -C "$tree_dir"
+fi
 
 cd "$tree_dir"
 if ! {
