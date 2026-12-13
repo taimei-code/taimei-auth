@@ -1,6 +1,12 @@
 import { Context, Effect, Layer } from "effect";
 
-const TRANSPORT_HANDLER_TAGS = ["spaApi", "runRoute", "runMiddleware", "runRpc"] as const;
+const TRANSPORT_HANDLER_TAGS = [
+  "spaApi",
+  "consumerApi",
+  "runRoute",
+  "runMiddleware",
+  "runRpc",
+] as const;
 
 const OPERATION_HANDLER_TAGS = [
   "verifySession",
@@ -10,6 +16,7 @@ const OPERATION_HANDLER_TAGS = [
   "loginShortcut",
   "authEntryRedirect",
   "accountInvitation",
+  "consumerApiSession",
 ] as const;
 
 export type SentryHandlerTag =

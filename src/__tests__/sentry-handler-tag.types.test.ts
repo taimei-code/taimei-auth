@@ -8,7 +8,7 @@ const misspelledTag = () =>
 
 const unlistedReporter = () =>
   // @ts-expect-error HTTP API の reporter も、表に無い handler の名前を受けない
-  httpApiErrorReporterLayer("consumerApi");
+  httpApiErrorReporterLayer("unlistedApi");
 
 const otherTags = () => captureCause({ tags: { handler: "runRpc", component: "any-name" } });
 
