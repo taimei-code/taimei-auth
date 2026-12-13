@@ -10,8 +10,10 @@ export const nonProductionRoutes = ({
   recordsEmailTo,
   featureFlags,
   localFlagStoreApp,
+  consumerApiOverHttp,
 }: {
   e2eLoginLinks: boolean;
+  consumerApiOverHttp: Hono | null;
   featureFlags?: FakeFlagship;
   localFlagStoreApp?: LocalFlagStoreApp;
 } & Pick<NonProductionEmail, "recordsEmailTo">): Hono[] => [
@@ -20,6 +22,7 @@ export const nonProductionRoutes = ({
   ...(e2eLoginLinks ? [e2eLoginLinkRoutes()] : []),
   ...(featureFlags ? [featureFlagRoutes(featureFlags)] : []),
   ...(localFlagStoreApp ? [featureFlagEvaluationRoutes()] : []),
+  ...(consumerApiOverHttp ? [consumerApiOverHttp] : []),
 ];
 
 export const mountNonProductionRoutes =
@@ -27,7 +30,9 @@ export const mountNonProductionRoutes =
     recordsEmailTo,
     featureFlags,
     localFlagStoreApp,
+    consumerApiOverHttp,
   }: Pick<NonProductionEmail, "recordsEmailTo"> & {
+    consumerApiOverHttp: Hono | null;
     featureFlags?: FakeFlagship;
     localFlagStoreApp?: LocalFlagStoreApp;
   }) =>
@@ -37,6 +42,7 @@ export const mountNonProductionRoutes =
       recordsEmailTo,
       featureFlags,
       localFlagStoreApp,
+      consumerApiOverHttp,
     })) {
       app.route("/", routes);
     }

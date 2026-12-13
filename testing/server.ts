@@ -6,6 +6,7 @@ import { proxyTrustFromEnv } from "../src/request-context";
 import { isMisconfigured, serviceKeysFromEnv } from "../src/service-key";
 import { mergeSessionIndex } from "../src/session-index";
 import { startBunServer } from "./bun-server";
+import { consumerApiOverHttp } from "./consumer-api-over-http";
 import {
   usesNonProductionRedirectHosts,
   REDIRECT_HOSTS_NOT_SWAPPED_IN_SERVER,
@@ -51,5 +52,6 @@ export default startBunServer({
   proxyTrust,
   extendBeforeStatic: mountNonProductionRoutes({
     recordsEmailTo: recordingEmail.recordsEmailTo,
+    consumerApiOverHttp: consumerApiOverHttp(),
   }),
 }).server;

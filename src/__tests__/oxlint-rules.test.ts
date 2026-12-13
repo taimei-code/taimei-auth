@@ -563,6 +563,62 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(entry-passes-no-fake-flagship)"],
   },
   {
+    name: "staging の入口は、consumer の API の HTTP の route を import できない",
+    path: "testing/staging-worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "taimei-auth 自身の e2e の入口は、consumer の API の HTTP の route を import できない",
+    path: "testing/worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "本番以外の入口を作る共通の file は、consumer の API の HTTP の route を import できない",
+    path: "testing/non-production-worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "staging の入口は、consumer の API の handler を直に Hono に載せられない",
+    path: "testing/staging-worker.ts",
+    source:
+      'import { mountConsumerApi } from "../src/handlers/consumer-http-api";\nexport { mountConsumerApi };',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "本番以外の route の一覧は、consumer の API の handler を直に載せられない",
+    path: "testing/non-production-routes.ts",
+    source:
+      'import { mountConsumerApi } from "../src/handlers/consumer-http-api";\nexport { mountConsumerApi };',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "consumer の API の HTTP の route を作る file は、handler を import できる",
+    path: "testing/consumer-api-over-http.ts",
+    source:
+      'import { mountConsumerApi } from "../src/handlers/consumer-http-api";\nexport { mountConsumerApi };',
+    expectedRules: [],
+  },
+  {
+    name: "試験の環境の入口 server.ts は、consumer の API の HTTP の route を import できる",
+    path: "testing/server.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: [],
+  },
+  {
+    name: "開発環境の入口 dev-worker.ts は、consumer の API の HTTP の route を import できる",
+    path: "testing/dev-worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: [],
+  },
+  {
     name: "e2e の入口は、Flagship の偽物を import できる",
     path: "testing/worker.ts",
     source: 'import { fakeFlagship } from "./feature-flags";\nexport { fakeFlagship };',

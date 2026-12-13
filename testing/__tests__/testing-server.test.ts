@@ -7,11 +7,19 @@ import {
   type SignedInUser,
   TESTING_PATH,
 } from "@taimei-code/auth-client-non-production";
+import {
+  CONSUMER_API_PATH,
+  MembershipAnswer,
+  NotSignedIn,
+  SessionAnswer,
+} from "@taimei-code/auth-client/consumer-api";
+import { Schema } from "effect";
 import { deleteCompaniesByNames, deleteUsersByIds } from "../../db/testing/cleanup";
 import { DEV_ACCOUNTS } from "../../db/testing/dev-accounts";
 import { readUserIdsByEmails } from "../../db/testing/read";
 import { buildApp } from "../../src/app";
 import { getTrustedOrigins } from "../../src/env";
+import { consumerApiOverHttp } from "../consumer-api-over-http";
 import { DEV_HOME_SIGN_IN_PATH } from "../dev-home";
 import { REDIRECT_HOSTS_NOT_SWAPPED_IN_SERVER } from "../non-production-redirect-hosts-check";
 import { nonProductionRoutes } from "../non-production-routes";
@@ -227,6 +235,67 @@ describe("試験の環境の server は、client の IP を proxy の段数と x
   }, 15_000);
 });
 
+describe("試験の環境の server は、consumer の API の契約の path に、本物の session と DB から契約どおりに応える", () => {
+  const CONSUMER_COMPANY_NAME = "consumer-api-over-http";
+  const decodeSessionAnswer = Schema.decodeUnknownSync(SessionAnswer);
+  const decodeNotSignedIn = Schema.decodeUnknownSync(NotSignedIn);
+  const decodeMembershipAnswer = Schema.decodeUnknownSync(MembershipAnswer);
+
+  test("cookie なしの session は 401 NotSignedIn、知らない事業所は NotFound、ログイン URL で得た cookie の session は 200 の SessionAnswer で、どれも Cache-Control: private, no-store", async () => {
+    const seen = await withTestingServer(async (baseUrl) => {
+      const anonymous = await fetch(`${baseUrl}${CONSUMER_API_PATH}/session`);
+      const unknownCompany = await fetch(`${baseUrl}${CONSUMER_API_PATH}/check-memberships`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ companyId: `cmp_${"z".repeat(24)}`, userIds: [] }),
+      });
+      const signedIn = await createTestingClient(baseUrl).createSignedInUser({
+        companies: [{ name: CONSUMER_COMPANY_NAME, role: "OWNER" }],
+        returnTo: `${getTrustedOrigins()[0]}/`,
+      });
+      try {
+        const { pathname, search } = new URL(signedIn.loginUrl);
+        const login = await fetch(`${baseUrl}${pathname}${search}`, { redirect: "manual" });
+        const session = await fetch(`${baseUrl}${CONSUMER_API_PATH}/session`, {
+          headers: { cookie: sessionTokenCookieWithoutCookieCache(login) },
+        });
+        return {
+          signedIn,
+          anonymous: [anonymous.status, decodeNotSignedIn(await anonymous.json())._tag],
+          unknownCompany: [
+            unknownCompany.status,
+            decodeMembershipAnswer(await unknownCompany.json()),
+          ],
+          session: [session.status, decodeSessionAnswer(await session.json())] as const,
+          cacheControls: [anonymous, unknownCompany, session].map((response) =>
+            response.headers.get("cache-control"),
+          ),
+        };
+      } finally {
+        await deleteUsersByIds([signedIn.userId]);
+        await deleteCompaniesByNames([CONSUMER_COMPANY_NAME]);
+      }
+    });
+    const [sessionStatus, answer] = seen.session;
+
+    expect(seen.anonymous).toEqual([401, "NotSignedIn"]);
+    expect(seen.unknownCompany).toEqual([200, { _tag: "NotFound" }]);
+    expect(seen.cacheControls).toEqual([
+      "private, no-store",
+      "private, no-store",
+      "private, no-store",
+    ]);
+    expect(sessionStatus).toBe(200);
+    expect(answer.user.id).toBe(seen.signedIn.userId);
+    expect<string | undefined>(answer.currentCompany?.companyId).toBe(seen.signedIn.companyIds[0]);
+    expect(answer.currentCompany?.role).toBe("OWNER");
+    expect(answer.members.map(({ userId, role }) => [userId, role])).toEqual([
+      [seen.signedIn.userId, "OWNER"],
+    ]);
+    expect(answer.justSignedUp).toBe(true);
+  }, 15_000);
+});
+
 describe("試験の環境の server は、taimei-auth 自身の e2e だけが使うログイン URL の試験 API を載せない", () => {
   test("既存の利用者の email でログイン URL を求める POST は 404", async () => {
     const [owner] = DEV_ACCOUNTS.users;
@@ -332,6 +401,7 @@ describe("本番の worker と同じ app", () => {
       ...new Set(
         nonProductionRoutes({
           e2eLoginLinks: true,
+          consumerApiOverHttp: consumerApiOverHttp(),
           recordsEmailTo: recordingEmail.recordsEmailTo,
           featureFlags: fakeFlagship(),
         })
