@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023"],
+    "types": [],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/contract.ts",
+    "src/fixtures.ts",
+    "src/handlers.ts",
+    "src/client.ts",
+    "src/probe.ts",
+    "src/client-types.ts",
+    "src/auth-worker.ts",
+    "src/consumer-worker.ts",
+    "../../worker-configuration.d.ts"
+  ]
+}

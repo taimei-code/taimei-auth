@@ -1,0 +1,10 @@
+{
+  "name": "poc-consumer-api-consumer",
+  "main": "src/consumer-worker.ts",
+  "compatibility_date": "2026-06-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "services": [
+    { "binding": "AUTH", "service": "poc-consumer-api-auth", "entrypoint": "ConsumerEntrypoint" },
+    { "binding": "AUTH_DEFAULT", "service": "poc-consumer-api-auth" }
+  ]
+}
