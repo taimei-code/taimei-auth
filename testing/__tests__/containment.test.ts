@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
+import { CONSUMER_API_PATH } from "@taimei-code/auth-client/consumer-api";
 import { requireAuthHostOrigin } from "../auth-host-origin";
+import { consumerApiOverHttp } from "../consumer-api-over-http";
 import { fakeFlagship } from "../feature-flags";
 import { nonProductionRoutes } from "../non-production-routes";
 import { recordingEmail } from "../sent-links";
 
 describe("本番以外の route の POST は、auth ホストの Origin を確かめる", () => {
-  test("Origin を確かめない POST は、server から JSON で呼ぶ試験 API だけ", () => {
+  test("Origin を確かめない POST は、server から JSON で呼ぶ試験 API と consumer の API だけ", () => {
     const routes = nonProductionRoutes({
       e2eLoginLinks: true,
+      consumerApiOverHttp: consumerApiOverHttp(),
       recordsEmailTo: recordingEmail.recordsEmailTo,
       featureFlags: fakeFlagship(),
     })
@@ -23,6 +26,7 @@ describe("本番以外の route の POST は、auth ホストの Origin を確�
     );
 
     expect(routesNotCheckingOrigin.sort()).toEqual([
+      `POST ${CONSUMER_API_PATH}/check-memberships`,
       `POST ${TESTING_PATH}/current-company`,
       `POST ${TESTING_PATH}/feature-flags`,
       `POST ${TESTING_PATH}/feature-flags/reset`,

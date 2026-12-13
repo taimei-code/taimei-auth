@@ -32,6 +32,7 @@ const stagingApp = () => appWith((honoApp) => honoApp.route("/", devHomeRoutes(r
 const e2eEntryApp = () =>
   appWith(
     mountNonProductionRoutes({
+      consumerApiOverHttp: null,
       recordsEmailTo: recordingEmail.recordsEmailTo,
       featureFlags: fakeFlagship(),
     }),
@@ -106,6 +107,7 @@ describe("本番以外の入口のフィーチャーフラグの試験 API と�
   test("手元の置き場の app を渡す開発環境の入口は、診断で任意の key を問うと 200 と、入口の評価の結果を返す (試験の runtime の Flagship の偽物は、切り替えていない key を全体 on と評価する)", async () => {
     const request = appWith(
       mountNonProductionRoutes({
+        consumerApiOverHttp: null,
         recordsEmailTo: recordingEmail.recordsEmailTo,
         localFlagStoreApp: FEATURE_FLAGS_BINDING,
       }),

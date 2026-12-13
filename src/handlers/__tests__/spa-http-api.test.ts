@@ -8,7 +8,8 @@ import { membershipRepoFailing, signedIn } from "../../membership/__tests__/test
 import { MembershipRepo } from "../../membership/ports";
 import type { AppServices } from "../../runtime";
 import { JSON_HEADERS } from "../client-facing-error";
-import { mountSpaApi, runtimeServices } from "../spa-http-api";
+import { runtimeServices } from "../request-http-api";
+import { mountSpaApi } from "../spa-http-api";
 import { buildAppWith, buildTestApp, SESSION_COOKIE_HEADER } from "./helpers";
 
 const { exceptions: captured, failNextCapture } = recordSentry();

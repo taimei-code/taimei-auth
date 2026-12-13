@@ -563,6 +563,62 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(entry-passes-no-fake-flagship)"],
   },
   {
+    name: "staging の入口は、consumer の API の HTTP の route を import できない",
+    path: "testing/staging-worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "taimei-auth 自身の e2e の入口は、consumer の API の HTTP の route を import できない",
+    path: "testing/worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "本番以外の入口を作る共通の file は、consumer の API の HTTP の route を import できない",
+    path: "testing/non-production-worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "staging の入口は、consumer の API の handler を直に Hono に載せられない",
+    path: "testing/staging-worker.ts",
+    source:
+      'import { mountConsumerApi } from "../src/handlers/consumer-http-api";\nexport { mountConsumerApi };',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "本番以外の route の一覧は、consumer の API の handler を直に載せられない",
+    path: "testing/non-production-routes.ts",
+    source:
+      'import { mountConsumerApi } from "../src/handlers/consumer-http-api";\nexport { mountConsumerApi };',
+    expectedRules: ["taimei(consumer-api-over-http-only-in-consumer-entries)"],
+  },
+  {
+    name: "consumer の API の HTTP の route を作る file は、handler を import できる",
+    path: "testing/consumer-api-over-http.ts",
+    source:
+      'import { mountConsumerApi } from "../src/handlers/consumer-http-api";\nexport { mountConsumerApi };',
+    expectedRules: [],
+  },
+  {
+    name: "試験の環境の入口 server.ts は、consumer の API の HTTP の route を import できる",
+    path: "testing/server.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: [],
+  },
+  {
+    name: "開発環境の入口 dev-worker.ts は、consumer の API の HTTP の route を import できる",
+    path: "testing/dev-worker.ts",
+    source:
+      'import { consumerApiOverHttp } from "./consumer-api-over-http";\nexport const app = consumerApiOverHttp();',
+    expectedRules: [],
+  },
+  {
     name: "e2e の入口は、Flagship の偽物を import できる",
     path: "testing/worker.ts",
     source: 'import { fakeFlagship } from "./feature-flags";\nexport { fakeFlagship };',
@@ -1080,6 +1136,18 @@ const CASES: readonly Case[] = [
     path: "src/__tests__/each-probe.test.ts",
     source: 'const rows = [["AC-001 x", 1]];\ntest.each(rows)("%s", () => {});',
     expectedRules: ["taimei(no-design-number-in-test-name)"],
+  },
+  {
+    name: "HttpApi の handler が共に使う file は、runtime の context を Layer にできる",
+    path: "src/handlers/request-http-api.ts",
+    source: "export const l = Layer.effectContext(getRuntime().contextEffect);",
+    expectedRules: [],
+  },
+  {
+    name: "SPA の API の file は、runtime の context を自分で Layer にしない (request-http-api.ts の runtimeServices を使う)",
+    path: "src/handlers/spa-http-api.ts",
+    source: "export const l = Layer.effectContext(getRuntime().contextEffect);",
+    expectedRules: ["taimei(no-failing-layer-constructor-in-src)"],
   },
   {
     name: "SPA の API の file でも、決めた service の外の Layer.effect は書けない",
@@ -2024,19 +2092,19 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "src の Layer constructor は succeed / mergeAll / provide と決まった 2 file だけ: src/membership に書くと lint が止める",
+    name: "src の Layer constructor は succeed / mergeAll / provide と allowedMatches に書いた file の式だけ: src/membership に書くと lint が止める",
     path: "src/membership/Probe068.ts",
     source: "export const l = Layer.effect(Service, make);",
     expectedRules: ["taimei(no-failing-layer-constructor-in-src)"],
   },
   {
-    name: "src の Layer constructor は succeed / mergeAll / provide と決まった 2 file だけ: src/membership では lint が止めない",
+    name: "src の Layer constructor は succeed / mergeAll / provide と allowedMatches に書いた file の式だけ: src/membership では lint が止めない",
     path: "src/membership/Probe069.ts",
     source: "export const l = Layer.succeed(Service, value);",
     expectedRules: [],
   },
   {
-    name: "src の Layer constructor は succeed / mergeAll / provide と決まった 2 file だけ: src/membership では lint が止めない",
+    name: "src の Layer constructor は succeed / mergeAll / provide と allowedMatches に書いた file の式だけ: src/membership では lint が止めない",
     path: "src/membership/Probe070.ts",
     source: "export const m = Layer.mergeAll(a, b);",
     expectedRules: [],

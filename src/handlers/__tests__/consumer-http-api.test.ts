@@ -1,0 +1,359 @@
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "@taimei-code/auth-client";
+import {
+  CompanyId,
+  MembershipAnswer,
+  NotSignedIn,
+  SessionAnswer,
+} from "@taimei-code/auth-client/consumer-api";
+import { Effect, Layer, Schema } from "effect";
+import { Hono } from "hono";
+import type { UserRow } from "@/db/repositories/user";
+import { dbTest, partial } from "../../__tests__/live-runner";
+import { recordSentry } from "../../__tests__/sentry-recorder";
+import { TestDb } from "../../__tests__/test-db";
+import { CompanyRepo } from "../../company/ports";
+import { AuthApiError, DbError } from "../../errors";
+import {
+  authLayer,
+  type Membership,
+  membershipRepoFailing,
+  membershipRepoLayer,
+  sessionOf,
+  signedOut,
+  userRepoLayer,
+  userRowOf,
+} from "../../membership/__tests__/test-layers";
+import type { AppServices } from "../../runtime";
+import { JSON_HEADERS } from "../client-facing-error";
+import { mountConsumerApi } from "../consumer-http-api";
+import { runtimeServices } from "../request-http-api";
+
+const { exceptions: captured } = recordSentry();
+const dbCause = new Error("db timeout");
+
+const SESSION_URL = "/consumer-api/session";
+const CHECK_URL = "/consumer-api/check-memberships";
+const NO_STORE = "private, no-store";
+const COOKIE = "__Secure-better-auth.session_token=consumer-session";
+const COMPANY = CompanyId.make("cmp_0123456789abcdefghijklmn");
+const UNKNOWN_COMPANY = "cmp_zzzzzzzzzzzzzzzzzzzzzzzz";
+const PINNED_NOW = Date.parse("2026-06-01T00:00:00Z");
+const SIGN_UP_WINDOW_MS = MAGIC_LINK_EXPIRES_IN_SECONDS * 1000;
+
+const decodeSessionAnswer = Schema.decodeUnknownSync(SessionAnswer);
+const decodeNotSignedIn = Schema.decodeUnknownSync(NotSignedIn);
+const decodeMembershipAnswer = Schema.decodeUnknownSync(MembershipAnswer);
+
+const appWith = <A extends AppServices>(overrides: Layer.Layer<A>): Hono => {
+  const app = new Hono();
+  mountConsumerApi(app, Layer.merge(runtimeServices(), overrides));
+  return app;
+};
+
+const liveApp = (): Hono => {
+  const app = new Hono();
+  mountConsumerApi(app);
+  return app;
+};
+
+const sessionOfUser = (user: UserRow) =>
+  sessionOf(user.id, { revision: user.revision, email: user.email });
+
+const cookieSignedIn = (user: UserRow, rows: Membership[]) =>
+  Layer.mergeAll(
+    authLayer((headers) => (headers.get("cookie") === COOKIE ? sessionOfUser(user) : null)),
+    userRepoLayer([user]),
+    membershipRepoLayer(rows),
+  );
+
+const OWNER_ROWS: Membership[] = [
+  {
+    userId: "u_owner",
+    companyId: COMPANY,
+    role: "OWNER",
+    userName: "Olivia Owner",
+    userEmail: "owner@example.com",
+  },
+  {
+    userId: "u_member",
+    companyId: COMPANY,
+    role: "MEMBER",
+    userName: "Mark Member",
+    userEmail: "member@example.com",
+  },
+];
+
+const ownerAt = (createdAt: Date): UserRow => ({
+  ...userRowOf("u_owner", { lastUsedCompanyId: COMPANY }),
+  name: "Olivia Owner",
+  createdAt,
+});
+
+const getSession = (app: Hono, headers: Record<string, string> = { cookie: COOKIE }) =>
+  Promise.resolve(app.request(SESSION_URL, { headers }));
+
+const postCheck = (app: Hono, body: unknown) =>
+  Promise.resolve(
+    app.request(CHECK_URL, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) }),
+  );
+
+const longAgo = new Date("2020-01-01T00:00:00Z");
+
+beforeEach(() => {
+  captured.length = 0;
+});
+
+describe("consumer の API の session", () => {
+  afterEach(() => {
+    spyOn(Date, "now").mockRestore();
+  });
+
+  test("cookie を送った利用者の user・現在の事業所・メンバー全員を、契約の SessionAnswer で返す", async () => {
+    const app = appWith(cookieSignedIn(ownerAt(longAgo), OWNER_ROWS));
+    const res = await getSession(app);
+
+    expect(res.status).toBe(200);
+    expect(decodeSessionAnswer(await res.json())).toEqual({
+      user: { id: "u_owner", name: "Olivia Owner" },
+      currentCompany: { companyId: COMPANY, role: "OWNER" },
+      members: [
+        { userId: "u_owner", name: "Olivia Owner", email: "owner@example.com", role: "OWNER" },
+        { userId: "u_member", name: "Mark Member", email: "member@example.com", role: "MEMBER" },
+      ],
+      justSignedUp: false,
+    });
+  });
+
+  test("契約に無い field (email・emailVerified・session など) を user に載せない", async () => {
+    const app = appWith(cookieSignedIn(ownerAt(longAgo), OWNER_ROWS));
+    const body = (await (await getSession(app)).json()) as { user: object };
+
+    expect(Object.keys(body).sort()).toEqual(["currentCompany", "justSignedUp", "members", "user"]);
+    expect(Object.keys(body.user).sort()).toEqual(["id", "name"]);
+  });
+
+  test("現在の事業所が無い利用者は、currentCompany が null で members が空", async () => {
+    const user = { ...userRowOf("u_owner"), createdAt: longAgo };
+    const res = await getSession(appWith(cookieSignedIn(user, OWNER_ROWS)));
+
+    expect(res.status).toBe(200);
+    expect(decodeSessionAnswer(await res.json())).toMatchObject({
+      currentCompany: null,
+      members: [],
+    });
+  });
+
+  test.each([
+    ["作ってから期限の 1 ミリ秒前", SIGN_UP_WINDOW_MS - 1, true],
+    ["作ってから期限ちょうど", SIGN_UP_WINDOW_MS, false],
+    ["作ってから期限の 1 ミリ秒後", SIGN_UP_WINDOW_MS + 1, false],
+    ["作った直後", 0, true],
+  ])("justSignedUp: %s", async (_, elapsedMs, expected) => {
+    spyOn(Date, "now").mockReturnValue(PINNED_NOW);
+    const user = ownerAt(new Date(PINNED_NOW - elapsedMs));
+    const res = await getSession(appWith(cookieSignedIn(user, OWNER_ROWS)));
+
+    expect(decodeSessionAnswer(await res.json()).justSignedUp).toBe(expected);
+  });
+
+  test("現在の事業所として覚えている事業所から外れた利用者は、currentCompany が null で members が空", async () => {
+    const rowsWithoutOwner = OWNER_ROWS.filter((row) => row.userId !== "u_owner");
+    const res = await getSession(appWith(cookieSignedIn(ownerAt(longAgo), rowsWithoutOwner)));
+
+    expect(res.status).toBe(200);
+    expect(decodeSessionAnswer(await res.json())).toMatchObject({
+      currentCompany: null,
+      members: [],
+    });
+  });
+
+  test("cookie が無い request は 401 NotSignedIn", async () => {
+    const res = await getSession(appWith(cookieSignedIn(ownerAt(longAgo), OWNER_ROWS)), {});
+
+    expect(res.status).toBe(401);
+    expect(decodeNotSignedIn(await res.json())._tag).toBe("NotSignedIn");
+  });
+
+  test("session が無い・user が削除済み・revision が古い、のどれも 401 NotSignedIn", async () => {
+    const user = ownerAt(longAgo);
+    const outdated = authLayer(() => sessionOf(user.id, { revision: user.revision + 1 }));
+    const deleted = authLayer(() => sessionOfUser(user));
+    const layers = [
+      Layer.mergeAll(signedOut(), membershipRepoLayer([])),
+      Layer.mergeAll(deleted, userRepoLayer([]), membershipRepoLayer([])),
+      Layer.mergeAll(outdated, userRepoLayer([user]), membershipRepoLayer([])),
+    ];
+
+    const seen = await Promise.all(
+      layers.map(async (layer) => {
+        const res = await getSession(appWith(layer));
+        return [res.status, decodeNotSignedIn(await res.json())._tag];
+      }),
+    );
+
+    expect(seen).toEqual([
+      [401, "NotSignedIn"],
+      [401, "NotSignedIn"],
+      [401, "NotSignedIn"],
+    ]);
+  });
+
+  test("revision が古い session を消せなかった記録は、consumerApiSession の名前で Sentry に届く", async () => {
+    const user = ownerAt(longAgo);
+    const signOutCause = new Error("sign out failed");
+    const layer = Layer.mergeAll(
+      authLayer(
+        () => sessionOf(user.id, { revision: user.revision + 1 }),
+        () => Effect.fail(new AuthApiError({ cause: signOutCause })),
+      ),
+      userRepoLayer([user]),
+      membershipRepoLayer([]),
+    );
+
+    const res = await getSession(appWith(layer));
+
+    expect(res.status).toBe(401);
+    expect(captured.map(([, ctx]) => ctx?.tags?.handler)).toEqual(["consumerApiSession"]);
+  });
+
+  test("成功 (200) と NotSignedIn (401) のどちらにも Cache-Control: private, no-store を付ける", async () => {
+    const signedInApp = appWith(cookieSignedIn(ownerAt(longAgo), OWNER_ROWS));
+    const ok = await getSession(signedInApp);
+    const rejected = await getSession(signedInApp, {});
+
+    expect([ok.status, ok.headers.get("cache-control")]).toEqual([200, NO_STORE]);
+    expect([rejected.status, rejected.headers.get("cache-control")]).toEqual([401, NO_STORE]);
+  });
+
+  test("DB の失敗は Cache-Control 付きの 500 で、consumerApi の名前と cause が warning level で Sentry に届く", async () => {
+    const user = ownerAt(longAgo);
+    const layer = Layer.mergeAll(
+      authLayer(() => sessionOfUser(user)),
+      userRepoLayer([user]),
+      membershipRepoFailing(dbCause),
+    );
+
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await getSession(appWith(layer));
+
+      expect([res.status, res.headers.get("cache-control")]).toEqual([500, NO_STORE]);
+      expect(captured.map(([error, ctx]) => [error, ctx?.level, ctx?.tags?.handler])).toEqual([
+        [dbCause, "warning", "consumerApi"],
+      ]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
+describe("consumer の API の checkMemberships", () => {
+  const prefix = "consumer-api-";
+  const { run, cleanup } = dbTest(prefix);
+  beforeEach(cleanup);
+  afterAll(cleanup);
+
+  test("DB の失敗は Cache-Control 付きの 500 で、consumerApi の名前で Sentry に届く", async () => {
+    const failingCompanies = Layer.succeed(
+      CompanyRepo,
+      partial<CompanyRepo["Service"]>({
+        findCompanyById: () => Effect.fail(new DbError({ cause: dbCause })),
+      }),
+    );
+
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await postCheck(appWith(failingCompanies), { companyId: COMPANY, userIds: [] });
+
+      expect([res.status, res.headers.get("cache-control")]).toEqual([500, NO_STORE]);
+      expect(captured.map(([error, ctx]) => [error, ctx?.tags?.handler])).toEqual([
+        [dbCause, "consumerApi"],
+      ]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  test("使える事業所では、渡した人のうち所属する人だけを Active で返す", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const companyId = CompanyId.make(yield* db.seedCompany("active"));
+        const member = yield* db.seedUser("member");
+        const outsider = yield* db.seedUser("outsider");
+        yield* db.seedMembership(member.id, companyId, "MEMBER");
+
+        const res = yield* Effect.promise(() =>
+          postCheck(liveApp(), { companyId, userIds: [member.id, outsider.id] }),
+        );
+
+        expect(res.status).toBe(200);
+        expect(decodeMembershipAnswer(yield* Effect.promise(() => res.json()))).toEqual({
+          _tag: "Active",
+          memberUserIds: [member.id],
+        });
+      }),
+    ));
+
+  test("削除済みの事業所は Deleted で、記録の無い事業所は NotFound", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const deletedId = CompanyId.make(yield* db.seedCompany("deleted"));
+        const member = yield* db.seedUser("deleted-member");
+        yield* db.seedMembership(member.id, deletedId, "OWNER");
+        yield* db.markCompanyDeleted(deletedId);
+
+        const app = liveApp();
+        const answers = yield* Effect.promise(() =>
+          Promise.all(
+            [deletedId, UNKNOWN_COMPANY].map(async (companyId) => {
+              const res = await postCheck(app, { companyId, userIds: [member.id] });
+              return [res.status, decodeMembershipAnswer(await res.json())] as const;
+            }),
+          ),
+        );
+
+        expect(answers).toEqual([
+          [200, { _tag: "Deleted" }],
+          [200, { _tag: "NotFound" }],
+        ]);
+      }),
+    ));
+
+  test("形に合わない companyId・userIds は 400", async () => {
+    const app = liveApp();
+    const statuses = await Promise.all(
+      [
+        { companyId: "not-a-company-id", userIds: [] },
+        { companyId: COMPANY, userIds: [""] },
+        { companyId: COMPANY, userIds: Array.from({ length: 1001 }, (_, i) => `u${i}`) },
+      ].map(async (body) => (await postCheck(app, body)).status),
+    );
+
+    expect(statuses).toEqual([400, 400, 400]);
+  });
+
+  test("成功 (200) と形の誤り (400) のどちらにも Cache-Control: private, no-store を付ける", async () => {
+    const app = liveApp();
+    const ok = await postCheck(app, { companyId: UNKNOWN_COMPANY, userIds: [] });
+    const invalid = await postCheck(app, { companyId: "not-a-company-id", userIds: [] });
+
+    expect([ok.status, ok.headers.get("cache-control")]).toEqual([200, NO_STORE]);
+    expect([invalid.status, invalid.headers.get("cache-control")]).toEqual([400, NO_STORE]);
+  });
+});
+
+describe("契約に無い path と method", () => {
+  test("契約の method 以外の request は handler に届かない", async () => {
+    const app = liveApp();
+    const statuses = await Promise.all([
+      Promise.resolve(app.request(CHECK_URL)).then((res) => res.status),
+      Promise.resolve(app.request(SESSION_URL, { method: "POST" })).then((res) => res.status),
+      Promise.resolve(app.request("/consumer-api/other")).then((res) => res.status),
+    ]);
+
+    expect(statuses).toEqual([404, 404, 404]);
+  });
+});

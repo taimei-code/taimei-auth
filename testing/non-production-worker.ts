@@ -1,3 +1,4 @@
+import type { Hono } from "hono";
 import { createWorker } from "../src/worker";
 import type { LocalFlagStoreApp } from "./dev-home";
 import type { FakeFlagship } from "./feature-flags";
@@ -13,9 +14,11 @@ export const nonProductionWorker = ({
   email,
   featureFlags,
   localFlagStoreApp,
+  consumerApiOverHttp,
   beforeFirstRequest,
 }: {
   email: NonProductionEmail;
+  consumerApiOverHttp: Hono | null;
   featureFlags?: FakeFlagship;
   localFlagStoreApp?: LocalFlagStoreApp;
   beforeFirstRequest: () => Promise<void>;
@@ -31,6 +34,7 @@ export const nonProductionWorker = ({
           recordsEmailTo: email.recordsEmailTo,
           featureFlags,
           localFlagStoreApp,
+          consumerApiOverHttp,
         }),
       }),
     ),

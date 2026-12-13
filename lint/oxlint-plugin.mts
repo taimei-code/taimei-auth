@@ -1717,11 +1717,8 @@ const ROWS: readonly Row[] = [
     name: "no-failing-layer-constructor-in-src",
     within: ["src/**"],
     allowedMatches: {
-      "src/handlers/spa-http-api.ts": [
-        "effect(Authenticated)",
-        "effect(Reauthenticated)",
-        "effectContext(getRuntime().contextEffect)",
-      ],
+      "src/handlers/spa-http-api.ts": ["effect(Authenticated)", "effect(Reauthenticated)"],
+      "src/handlers/request-http-api.ts": ["effectContext(getRuntime().contextEffect)"],
       "src/feature-flags.ts": ["effect(FeatureGate)", "effect(CompanyFeatureGate)"],
       "src/handlers/attempt-budget-http-api.ts": [
         "effect(ChallengeVerifyBudget)",
@@ -2466,6 +2463,17 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "importTarget", target: /^testing\/dev-worker(\.ts)?$/ }],
     message:
       "フィーチャーフラグを wrangler の手元の置き場で評価する入口 testing/dev-worker.ts は、開発環境の compose だけが起動する。ほかの file はこの入口を import しない (ADR-0030 の Decision 6)",
+  },
+  {
+    name: "consumer-api-over-http-only-in-consumer-entries",
+    within: ["testing/**"],
+    allowedIn: ["testing/server.ts", "testing/dev-worker.ts", "testing/consumer-api-over-http.ts"],
+    matchers: [
+      { kind: "importTarget", target: /^testing\/consumer-api-over-http(\.ts)?$/ },
+      { kind: "importTarget", target: /^src\/handlers\/consumer-http-api(\.ts)?$/ },
+    ],
+    message:
+      "consumer の API を HTTP に載せるのは、consumer app が URL で呼ぶ 2 つの入口 (Bun の試験の環境 server.ts、開発環境 dev-worker.ts) だけ。staging に載せると、公開の host から届かないことを staging で確かめられなくなる (ADR-0035)",
   },
   {
     name: "entry-passes-no-fake-flagship",

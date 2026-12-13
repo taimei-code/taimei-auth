@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
 import {
@@ -137,6 +138,33 @@ describe("本番は本番以外の code が無い tree からだけ build する
       grepFiles(EXCLUSION_LIST_DECLARATION, ["scripts", ".github"], { include: ["*.sh", "*.yml"] }),
     ).toEqual([PRODUCTION_TREE_SCRIPT]);
     expect(exclusionList()).toEqual([...NON_PRODUCTION_DIRS, ...DEVELOPMENT_REFERENCE_DIRS].sort());
+  });
+
+  test("workflow は作業ツリーから tree を作る --worktree を渡さない (CI と deploy は commit から build する)", () => {
+    expect(
+      grepFiles("build-production-tree\\.sh.*--worktree", [".github"], {
+        include: ["*.yml", "*.yaml", "*.sh"],
+      }),
+    ).toEqual([]);
+  });
+
+  test("tree の元に HEAD と --worktree 以外を渡すと、dir を作る前に usage で止まる", () => {
+    const parent = mkdtempSync(join(tmpdir(), "production-tree-"));
+    const treeDir = join(parent, "tree");
+    try {
+      const result = Bun.spawnSync(
+        ["bash", join(REPO_ROOT, PRODUCTION_TREE_SCRIPT), treeDir, "--work-tree"],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+
+      expect({
+        exitCode: result.exitCode,
+        usage: result.stderr.toString().startsWith("usage:"),
+        treeCreated: existsSync(treeDir),
+      }).toEqual({ exitCode: 2, usage: true, treeCreated: false });
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 
   test("PR の CI は除外した tree で本番を build する", () => {
