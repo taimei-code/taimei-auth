@@ -1717,11 +1717,8 @@ const ROWS: readonly Row[] = [
     name: "no-failing-layer-constructor-in-src",
     within: ["src/**"],
     allowedMatches: {
-      "src/handlers/spa-http-api.ts": [
-        "effect(Authenticated)",
-        "effect(Reauthenticated)",
-        "effectContext(getRuntime().contextEffect)",
-      ],
+      "src/handlers/spa-http-api.ts": ["effect(Authenticated)", "effect(Reauthenticated)"],
+      "src/handlers/request-http-api.ts": ["effectContext(getRuntime().contextEffect)"],
       "src/feature-flags.ts": ["effect(FeatureGate)", "effect(CompanyFeatureGate)"],
       "src/handlers/attempt-budget-http-api.ts": [
         "effect(ChallengeVerifyBudget)",

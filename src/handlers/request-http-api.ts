@@ -1,6 +1,7 @@
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { Cookies, HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http";
 import { type BoundaryError, isBoundaryError } from "../errors";
+import { type AppServices, getRuntime } from "../runtime";
 
 export const headersOf = (request: HttpServerRequest.HttpServerRequest) =>
   new Headers(request.headers);
@@ -16,3 +17,6 @@ export const forwardSetCookies = (forwarded: Headers) =>
       HttpServerResponse.mergeCookies(response, Cookies.fromSetCookie(forwarded.getSetCookie())),
     ),
   );
+
+export const runtimeServices = (): Layer.Layer<AppServices> =>
+  Layer.effectContext(getRuntime().contextEffect);

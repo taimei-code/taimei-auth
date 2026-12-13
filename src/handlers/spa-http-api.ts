@@ -11,7 +11,7 @@ import type { AuditLog } from "../audit/ports";
 import { UserRepo } from "../account/ports";
 import { AuthApi } from "../auth-service";
 import { requireActor } from "../membership/guard";
-import { type AppServices, getRuntime } from "../runtime";
+import type { AppServices } from "../runtime";
 import { SentryService } from "../sentry";
 import { SpaApi } from "../spa-contract";
 import { spaEndpointTable } from "../spa-contract-table";
@@ -24,7 +24,7 @@ import { MembershipHandlers } from "./membership-http-api";
 import { MfaChallengeHandlers, MfaHandlers } from "./mfa-http-api";
 import { PasskeyHandlers, PasskeySignInHandlers } from "./passkey-http-api";
 import { httpApiErrorReporterLayer } from "./reporter-http-api";
-import { headersOf } from "./request-http-api";
+import { headersOf, runtimeServices } from "./request-http-api";
 
 const AuthenticatedLive = Layer.effect(
   Authenticated,
@@ -94,9 +94,6 @@ const makeSpaApiHandler = (services: Layer.Layer<AppServices>) =>
     ),
     { disableLogger: true },
   );
-
-export const runtimeServices = (): Layer.Layer<AppServices> =>
-  Layer.effectContext(getRuntime().contextEffect);
 
 export function mountSpaApi(app: Hono, services?: Layer.Layer<AppServices>): void {
   let spaHandler: ReturnType<typeof makeSpaApiHandler> | undefined;

@@ -1082,6 +1082,18 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-design-number-in-test-name)"],
   },
   {
+    name: "HttpApi の handler が共に使う file は、runtime の context を Layer にできる",
+    path: "src/handlers/request-http-api.ts",
+    source: "export const l = Layer.effectContext(getRuntime().contextEffect);",
+    expectedRules: [],
+  },
+  {
+    name: "SPA の API の file は、runtime の context を自分で Layer にしない (request-http-api.ts の runtimeServices を使う)",
+    path: "src/handlers/spa-http-api.ts",
+    source: "export const l = Layer.effectContext(getRuntime().contextEffect);",
+    expectedRules: ["taimei(no-failing-layer-constructor-in-src)"],
+  },
+  {
     name: "SPA の API の file でも、決めた service の外の Layer.effect は書けない",
     path: "src/handlers/spa-http-api.ts",
     source: "export const l = Layer.effect(Other, make);",
@@ -2024,19 +2036,19 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "src の Layer constructor は succeed / mergeAll / provide と決まった 2 file だけ: src/membership に書くと lint が止める",
+    name: "src の Layer constructor は succeed / mergeAll / provide と allowedMatches に書いた file の式だけ: src/membership に書くと lint が止める",
     path: "src/membership/Probe068.ts",
     source: "export const l = Layer.effect(Service, make);",
     expectedRules: ["taimei(no-failing-layer-constructor-in-src)"],
   },
   {
-    name: "src の Layer constructor は succeed / mergeAll / provide と決まった 2 file だけ: src/membership では lint が止めない",
+    name: "src の Layer constructor は succeed / mergeAll / provide と allowedMatches に書いた file の式だけ: src/membership では lint が止めない",
     path: "src/membership/Probe069.ts",
     source: "export const l = Layer.succeed(Service, value);",
     expectedRules: [],
   },
   {
-    name: "src の Layer constructor は succeed / mergeAll / provide と決まった 2 file だけ: src/membership では lint が止めない",
+    name: "src の Layer constructor は succeed / mergeAll / provide と allowedMatches に書いた file の式だけ: src/membership では lint が止めない",
     path: "src/membership/Probe070.ts",
     source: "export const m = Layer.mergeAll(a, b);",
     expectedRules: [],

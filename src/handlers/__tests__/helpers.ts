@@ -23,7 +23,7 @@ import { sessionCookieOf } from "../../session-cookie";
 import type { AppServices } from "../../runtime";
 import { spaEndpointTable } from "../../spa-contract-table";
 import { JSON_HEADERS } from "../client-facing-error";
-import { runtimeServices } from "../spa-http-api";
+import { runtimeServices } from "../request-http-api";
 
 export const TEST_PREFIX = "mig-test-";
 
