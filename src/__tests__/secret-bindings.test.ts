@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   resolveSecretBindings,
-  resolveSecretsBeforeHandler,
+  resolvingSecretsOnce,
   SECRET_BINDING_NAMES,
 } from "../secret-bindings";
 
@@ -86,7 +86,7 @@ describe("secret を解いてから中の handler を呼ぶ (Sentry の options 
   test("中の handler が呼ばれる時には、一覧の secret が process.env にある", async () => {
     delete process.env.SENTRY_DSN;
     let seen: string | undefined;
-    const handler = resolveSecretsBeforeHandler({
+    const handler = resolvingSecretsOnce()({
       fetch: async () => {
         seen = envValue("SENTRY_DSN");
         return new Response("ok");
@@ -112,7 +112,7 @@ describe("secret を解いてから中の handler を呼ぶ (Sentry の options 
         return "resolved-on-retry";
       },
     };
-    const handler = resolveSecretsBeforeHandler({
+    const handler = resolvingSecretsOnce()({
       fetch: async () => new Response(envValue("AUTH_SECRET")),
     });
 
@@ -120,5 +120,24 @@ describe("secret を解いてから中の handler を呼ぶ (Sentry の options 
     const response = await handler.fetch(request, { AUTH_SECRET: flaky }, {});
 
     expect(await response.text()).toBe("resolved-on-retry");
+  });
+
+  test("同じ resolvingSecretsOnce で包んだ 2 つの handler は、secret を isolate で 1 回だけ解く (片方の初回で解き直すと、boot の時に読んだ secret と食い違う)", async () => {
+    let reads = 0;
+    const counted = {
+      get: async () => {
+        reads += 1;
+        return `read-${reads}`;
+      },
+    };
+    const resolving = resolvingSecretsOnce();
+    const answer = { fetch: async () => new Response(envValue("AUTH_SECRET")) };
+    const publicRoutes = resolving(answer);
+    const consumerApi = resolving(answer);
+
+    const first = await publicRoutes.fetch(request, { AUTH_SECRET: counted }, {});
+    const second = await consumerApi.fetch(request, { AUTH_SECRET: counted }, {});
+
+    expect([await first.text(), await second.text(), reads]).toEqual(["read-1", "read-1", 1]);
   });
 });

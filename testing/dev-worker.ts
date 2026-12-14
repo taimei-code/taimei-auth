@@ -9,9 +9,13 @@ export { KvStore } from "../src/worker";
 
 const database = requireLocalDatabase(process.env.NON_PRODUCTION_DATABASE_URL);
 
-export default nonProductionWorker({
+const worker = nonProductionWorker({
   consumerApiOverHttp: consumerApiOverHttp(),
   email: recordingEmail,
   localFlagStoreApp: FEATURE_FLAGS_BINDING,
   beforeFirstRequest: () => prepareNonProductionTables(database),
 });
+
+export default worker.publicRoutes;
+
+export const ConsumerEntrypoint = worker.ConsumerEntrypoint;

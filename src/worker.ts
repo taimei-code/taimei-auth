@@ -10,11 +10,13 @@ import { buildApp } from "./app";
 import { withWaitUntil } from "./background";
 import * as Sentry from "@sentry/cloudflare";
 import { initCloudflareSentry } from "./sentry-cloudflare";
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { consumerApiResponder } from "./handlers/consumer-http-api";
 import { type SentryEnv, sentryOptions } from "./sentry-options";
 import { onceUntilSucceeded } from "./once-until-succeeded";
 import { withClientIp } from "./client-ip";
 import { resolveCloudflareClientIp } from "./request-context";
-import { resolveSecretsBeforeHandler } from "./secret-bindings";
+import { type FetchHandler, resolvingSecretsOnce } from "./secret-bindings";
 
 type Env = SentryEnv &
   FeatureFlagsEnv & {
@@ -40,63 +42,105 @@ function copyEnvToProcess(env: Env): void {
   process.env.CF_VERSION_ID = env.CF_VERSION_METADATA.id;
 }
 
-const bootstrapOnce = (options: WorkerOptions) => {
-  let bootstrappedApp: Hono | null = null;
+const bootOnce = (options: WorkerOptions) => {
+  let booted = false;
   let ttlStore: TtlStoreBackend | null = null;
-  return (env: Env): Hono => {
-    if (bootstrappedApp) return bootstrappedApp;
+  return (env: Env): void => {
+    if (booted) return;
     copyEnvToProcess(env);
     initCloudflareSentry(process.env.SENTRY_DSN);
     ttlStore ??= durableObjectBackend(env.KV_STORE);
     boot(ttlStore, options.featureFlags ?? flagshipFeatureFlags(env), options.emailSender);
-    bootstrappedApp = buildApp({
-      mountStatic: (app) => {
-        options.extendBeforeStatic?.(app);
-        app.all("*", (c) => {
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- c.env は worker の fetch が app.fetch に渡した Env で、どの runtime でも同じ app を作る Hono の型は Bindings を持たない
-          const requestEnv = c.env as Env;
-          const url = new URL(c.req.url);
-          if (url.pathname.startsWith(`${VITE_BASE}/`)) {
-            url.pathname = url.pathname.slice(VITE_BASE.length) || "/";
-            return requestEnv.ASSETS.fetch(new Request(url, c.req.raw));
-          }
-          return requestEnv.ASSETS.fetch(c.req.raw);
-        });
-      },
-    });
-    return bootstrappedApp;
+    booted = true;
   };
 };
 
-export const createWorker = (options: WorkerOptions = {}) => {
-  const bootstrap = bootstrapOnce(options);
+const buildPublicApp = (options: WorkerOptions): Hono =>
+  buildApp({
+    mountStatic: (app) => {
+      options.extendBeforeStatic?.(app);
+      app.all("*", (c) => {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- c.env は worker の fetch が app.fetch に渡した Env で、どの runtime でも同じ app を作る Hono の型は Bindings を持たない
+        const requestEnv = c.env as Env;
+        const url = new URL(c.req.url);
+        if (url.pathname.startsWith(`${VITE_BASE}/`)) {
+          url.pathname = url.pathname.slice(VITE_BASE.length) || "/";
+          return requestEnv.ASSETS.fetch(new Request(url, c.req.raw));
+        }
+        return requestEnv.ASSETS.fetch(c.req.raw);
+      });
+    },
+  });
+
+export type WorkerHandler = FetchHandler<Env, ExecutionContext>;
+
+export type WorkerHandlers = {
+  readonly publicRoutes: WorkerHandler;
+  readonly consumerApi: WorkerHandler;
+};
+
+export type WorkerExports = {
+  readonly publicRoutes: WorkerHandler;
+  readonly ConsumerEntrypoint: typeof WorkerEntrypoint<Env>;
+};
+
+export const createWorkerHandlers = (options: WorkerOptions = {}): WorkerHandlers => {
+  const bootstrap = bootOnce(options);
+  const resolvingSecrets = resolvingSecretsOnce();
   const beforeFirstRequest = onceUntilSucceeded(
     options.beforeFirstRequest ?? (() => Promise.resolve()),
   );
-  const handler = {
-    async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-      const app = bootstrap(env);
-      const backgroundPromises: Promise<unknown>[] = [];
-      return runWithRequestPool(env.HYPERDRIVE.connectionString, async (pool) => {
-        try {
-          await beforeFirstRequest();
-          return await withWaitUntil(
-            (promise) => {
-              backgroundPromises.push(promise);
-            },
-            () => app.fetch(withClientIp(req, resolveCloudflareClientIp(req.headers)), env, ctx),
-          );
-        } finally {
-          ctx.waitUntil(Promise.allSettled(backgroundPromises).then(() => pool.end()));
-        }
-      });
-    },
+  const serving = (respond: WorkerHandler["fetch"]): WorkerHandler => {
+    const handler: WorkerHandler = {
+      async fetch(req, env, ctx) {
+        bootstrap(env);
+        const backgroundPromises: Promise<unknown>[] = [];
+        return runWithRequestPool(env.HYPERDRIVE.connectionString, async (pool) => {
+          try {
+            await beforeFirstRequest();
+            return await withWaitUntil(
+              (promise) => {
+                backgroundPromises.push(promise);
+              },
+              () => respond(req, env, ctx),
+            );
+          } finally {
+            ctx.waitUntil(Promise.allSettled(backgroundPromises).then(() => pool.end()));
+          }
+        });
+      },
+    };
+    return resolvingSecrets(
+      Sentry.withSentry<Env, unknown, unknown, WorkerHandler>(sentryOptions, handler),
+    );
   };
-  return resolveSecretsBeforeHandler(
-    Sentry.withSentry<Env, unknown, unknown, typeof handler>(sentryOptions, handler),
-  );
+  let publicApp: Hono | null = null;
+  const respondToConsumerApi = consumerApiResponder();
+  return {
+    publicRoutes: serving(async (req, env, ctx) => {
+      const app = (publicApp ??= buildPublicApp(options));
+      return app.fetch(withClientIp(req, resolveCloudflareClientIp(req.headers)), env, ctx);
+    }),
+    consumerApi: serving((req) => respondToConsumerApi(req)),
+  };
 };
 
-export default createWorker();
+const consumerEntrypointOf = (handler: WorkerHandler): typeof WorkerEntrypoint<Env> =>
+  class extends WorkerEntrypoint<Env> {
+    override fetch(request: Request): Promise<Response> {
+      return handler.fetch(request, this.env, this.ctx);
+    }
+  };
+
+export const workerExportsOf = ({ publicRoutes, consumerApi }: WorkerHandlers): WorkerExports => ({
+  publicRoutes,
+  ConsumerEntrypoint: consumerEntrypointOf(consumerApi),
+});
+
+const worker = workerExportsOf(createWorkerHandlers());
+
+export default worker.publicRoutes;
+
+export const ConsumerEntrypoint = worker.ConsumerEntrypoint;
 
 export const KvStore = Sentry.instrumentDurableObjectWithSentry(sentryOptions, KvStoreBase);
