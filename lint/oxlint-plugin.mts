@@ -1835,12 +1835,19 @@ const ROWS: readonly Row[] = [
       "AUTH_TRUSTED_PROXY_HOPS を読むのは request-context.ts だけ (boot guard も proxyTrustFromEnv を通る)",
   },
   {
-    name: "app-fetch-only-in-entry-files",
+    name: "with-client-ip-only-in-app",
     within: ["src/**", "testing/**"],
-    allowedIn: ["src/worker.ts", "testing/bun-server.ts"],
-    matchers: [{ kind: "member", paths: ["app.fetch"], callOnly: true }],
+    allowedIn: ["src/app.ts", "src/client-ip.ts"],
+    matchers: [{ kind: "identifier", names: ["withClientIp"] }],
     message:
-      "app に request を渡すのは、client の IP の header を入口で置き直す 2 つの入口 (src/worker.ts・testing/bun-server.ts) だけ",
+      "client の IP の header を置き直すのは buildApp (src/app.ts) だけ。入口は buildApp の resolveClientIp で IP の決め方を渡し、自分で置き直さない",
+  },
+  {
+    name: "test-app-import-only-in-tests",
+    within: PRODUCTION_ROOTS,
+    matchers: [{ kind: "importTarget", target: /^src\/__tests__\/test-app(\.ts)?$/ }],
+    message:
+      "src/__tests__/test-app.ts の buildTestApp は、試験が付けた client の IP の header をそのまま信じる。試験の外から import しない",
   },
   {
     name: "service-key-env-only-in-service-key",
