@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { extractSessionTokenFromCookieHeader } from "@taimei-code/auth-client";
+import { buildTestApp } from "../../__tests__/test-app";
 import { Effect } from "effect";
-import { buildApp } from "../../app";
 import { dbTest } from "../../__tests__/live-runner";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
@@ -140,7 +140,7 @@ describe("現在の事業所と role は、両方を返すか両方を返さな�
 
 describe("AuthService の HTTP の入口", () => {
   const SERVICE_KEY = "get-session-test-key";
-  const app = buildApp({ mountStatic: () => {} });
+  const app = buildTestApp();
   const originalEnv = { ...process.env };
   const post = (method: string, sessionToken: string, headers: Record<string, string>) =>
     Effect.promise(async () =>

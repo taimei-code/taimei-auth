@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
+import { buildTestApp } from "../../src/__tests__/test-app";
 import { Effect, Record } from "effect";
 import { FeatureFlags, type FlagContext } from "../../src/feature-flags";
 import { buildApp } from "../../src/app";
@@ -108,7 +109,7 @@ describe("Flagship の偽物の切り替えは、一覧に登録した名前だ�
 
 describe("試験 API でフィーチャーフラグを切り替えると、server の評価が変わる (actor なし、リストの事業所、ほかの事業所)", () => {
   const appSwitching = (flags: FakeFlagship) =>
-    buildApp({ mountStatic: (honoApp) => honoApp.route("/", featureFlagRoutes(flags)) });
+    buildTestApp((honoApp) => honoApp.route("/", featureFlagRoutes(flags)));
 
   const statusOf = async (app: ReturnType<typeof buildApp>, body: unknown) =>
     (
@@ -210,9 +211,7 @@ describe("試験 API でフィーチャーフラグを切り替えると、serve
 describe("試験 API で flag を既定に戻すと、切り替えが消える", () => {
   test("一覧のどのフラグも全体 off にした後に既定に戻す要求を送ると、200 を返して全員 on と評価する", async () => {
     const flags = fakeFlagship();
-    const app = buildApp({
-      mountStatic: (honoApp) => honoApp.route("/", featureFlagRoutes(flags)),
-    });
+    const app = buildTestApp((honoApp) => honoApp.route("/", featureFlagRoutes(flags)));
     for (const flag of REGISTERED_FLAGS) await flags.off(flag);
 
     const res = await app.request(`${TESTING_PATH}/feature-flags/reset`, {

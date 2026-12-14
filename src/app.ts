@@ -15,6 +15,7 @@ import { NotFound } from "./failures";
 import { ATTEMPT_BUDGETS } from "./attempt-budget";
 import { attemptBudgetMiddleware } from "./handlers/attempt-budget-hono";
 import { getClientContext } from "./request-context";
+import { withClientIp } from "./client-ip";
 import { verifyServiceKey } from "./service-key";
 import { getTrustedOrigins } from "./env";
 import {
@@ -36,6 +37,7 @@ const LINK_SOCIAL_CLOSED_BEFORE_BETTER_AUTH = `/api/auth${"/link-social" satisfi
 
 export type AppOptions = {
   mountStatic: (app: Hono) => void;
+  resolveClientIp: (headers: Headers) => string | null;
 };
 
 export function buildApp(options: AppOptions): Hono {
@@ -116,5 +118,12 @@ export function buildApp(options: AppOptions): Hono {
 
   options.mountStatic(app);
 
+  const fetchWithoutClientIp = app.fetch;
+  app.fetch = (request, env, executionCtx) =>
+    fetchWithoutClientIp(
+      withClientIp(request, options.resolveClientIp(request.headers)),
+      env,
+      executionCtx,
+    );
   return app;
 }

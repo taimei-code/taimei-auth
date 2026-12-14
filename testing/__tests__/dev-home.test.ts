@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { buildTestApp } from "../../src/__tests__/test-app";
 import { join } from "node:path";
 import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect } from "effect";
 import { addBrowserAccount, DEV_ACCOUNTS } from "../../db/testing/dev-accounts";
 import { requireLocalDatabase } from "../../db/testing/local-database";
 import { prepareNonProductionTables } from "../../db/testing/non-production-tables";
-import { buildApp } from "../../src/app";
 import { REPO_ROOT } from "../../src/__tests__/config-invariant-helpers";
 import { dbTest } from "../../src/__tests__/live-runner";
 import {
@@ -31,9 +31,7 @@ const REDIRECT_QUERY = `?${new URLSearchParams({ service_name: "accounts", redir
 const P = "dev-home-test-";
 const { run } = dbTest(P);
 
-const app = buildApp({
-  mountStatic: (honoApp) => honoApp.route("/", devHomeRoutes(recordingEmail)),
-});
+const app = buildTestApp((honoApp) => honoApp.route("/", devHomeRoutes(recordingEmail)));
 
 const TEST_BROWSER_KEY = crypto.randomUUID();
 
@@ -201,10 +199,9 @@ describe("開発者ホームは、開発用アカウントと、この browser �
       Effect.gen(function* () {
         const user = yield* seedChoosableUser("unrecorded");
         const signedIn = yield* Effect.promise(() => signInAs(user.id));
-        const appRecordingNoOne = buildApp({
-          mountStatic: (honoApp) =>
-            honoApp.route("/", devHomeRoutes({ recordsEmailTo: () => false })),
-        });
+        const appRecordingNoOne = buildTestApp((honoApp) =>
+          honoApp.route("/", devHomeRoutes({ recordsEmailTo: () => false })),
+        );
         const newBrowserKey = crypto.randomUUID();
         const requestInNewBrowser = requestInBrowser(appRecordingNoOne, newBrowserKey);
 

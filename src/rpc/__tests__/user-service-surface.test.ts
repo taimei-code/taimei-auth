@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
+import { buildTestApp } from "../../__tests__/test-app";
 import { dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
-import { buildApp } from "../../app";
 
 const P = "user-rpc-";
 const { run, cleanup } = dbTest(P);
 const SERVICE_KEY = "user-rpc-test-key";
-const app = buildApp({ mountStatic: () => {} });
+const app = buildTestApp();
 const originalEnv = { ...process.env };
 
 const callRpc = (path: string, request: unknown) =>

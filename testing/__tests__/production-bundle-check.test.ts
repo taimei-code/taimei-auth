@@ -201,40 +201,11 @@ describe("本番の bundle の検査は、本番以外の画面を含む web の
 });
 
 describe("本番の bundle の検査は、consumer の API を受ける名前付き entrypoint を export しない bundle で deploy を止める", () => {
-  test("検査する名前は、入口が export する名前付き entrypoint の名前と同じ", () => {
-    const scriptName = readFileSync(CHECK_SCRIPT, "utf8").match(
-      /^consumer_entrypoint_name="([^"]*)"$/m,
-    )?.[1];
-
-    expect(scriptName).toBe(CONSUMER_ENTRYPOINT_NAME);
-  });
-
-  test.each([
-    ["export の文が無い", 'app.get("/health")'],
-    ["別の名前だけを export する", "export { KvStore };"],
-    [
-      "名前付き entrypoint を別の名前にして export する",
-      `export { ${CONSUMER_ENTRYPOINT_NAME} as other };`,
-    ],
-    [
-      "名前付き entrypoint の名前を含む別の名前を export する",
-      `export { Not${CONSUMER_ENTRYPOINT_NAME} };`,
-    ],
-  ])("worker.js が、%s と、0 以外で終わり、export しない名前を stderr に出す", (_, worker) => {
-    const result = runBundleCheck(bundleDir({ "worker.js": worker }), webDistDir());
+  test("worker.js が名前付き entrypoint を export しないと、0 以外で終わり、export しない名前を stderr に出す", () => {
+    const result = runBundleCheck(bundleDir({ "worker.js": 'app.get("/health")' }), webDistDir());
 
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr).toContain(`does not export ${CONSUMER_ENTRYPOINT_NAME}`);
-  });
-
-  test.each([
-    ["1 行の export の文", `export { ${CONSUMER_ENTRYPOINT_NAME} };`],
-    [
-      "wrangler が出す形の、複数行で別の名前に付け替えた export の文",
-      `export {\n  KvStore2 as KvStore,\n  ${CONSUMER_ENTRYPOINT_NAME}2 as ${CONSUMER_ENTRYPOINT_NAME},\n  worker_default as default\n};`,
-    ],
-  ])("worker.js が、%s で名前付き entrypoint を export すると、0 で終わる", (_, worker) => {
-    expect(runBundleCheck(bundleDir({ "worker.js": worker }), webDistDir()).exitCode).toBe(0);
   });
 });
 

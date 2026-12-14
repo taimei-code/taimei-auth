@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { isJustSignedUp, type SessionData } from "@taimei-code/auth-client";
+import { buildTestApp } from "../../src/__tests__/test-app";
 import {
   createTestingClient,
   type SignedInUserRequest,
   TESTING_PATH,
 } from "@taimei-code/auth-client-non-production";
 import { Effect, Schema } from "effect";
-import { buildApp } from "../../src/app";
 import { companySeenByConsumer } from "../../src/__tests__/consumer-company-view";
 import { Role as ProtoRole } from "../../src/gen/auth/v1/auth_pb";
 import { getTrustedOrigins } from "../../src/env";
@@ -25,7 +25,7 @@ if (trustedOrigin === undefined) {
 const RETURN_TO = `${trustedOrigin}/after-sign-in`;
 const UNTRUSTED_RETURN_TO = "https://attacker.example/";
 
-const app = buildApp({ mountStatic: () => {} });
+const app = buildTestApp();
 app.route("/", testingApiRoutes());
 let server: ReturnType<typeof Bun.serve>;
 let testing: ReturnType<typeof createTestingClient>;

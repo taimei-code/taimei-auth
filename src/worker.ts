@@ -14,7 +14,6 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { consumerApiResponder } from "./handlers/consumer-http-api";
 import { type SentryEnv, sentryOptions } from "./sentry-options";
 import { onceUntilSucceeded } from "./once-until-succeeded";
-import { withClientIp } from "./client-ip";
 import { resolveCloudflareClientIp } from "./request-context";
 import { type FetchHandler, resolvingSecretsOnce } from "./secret-bindings";
 
@@ -57,6 +56,7 @@ const bootOnce = (options: WorkerOptions) => {
 
 const buildPublicApp = (options: WorkerOptions): Hono =>
   buildApp({
+    resolveClientIp: resolveCloudflareClientIp,
     mountStatic: (app) => {
       options.extendBeforeStatic?.(app);
       app.all("*", (c) => {
@@ -119,7 +119,7 @@ export const createWorkerHandlers = (options: WorkerOptions = {}): WorkerHandler
   return {
     publicRoutes: serving(async (req, env, ctx) => {
       const app = (publicApp ??= buildPublicApp(options));
-      return app.fetch(withClientIp(req, resolveCloudflareClientIp(req.headers)), env, ctx);
+      return app.fetch(req, env, ctx);
     }),
     consumerApi: serving((req) => respondToConsumerApi(req)),
   };

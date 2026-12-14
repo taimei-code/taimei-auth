@@ -7,7 +7,6 @@ import { initBunSentry } from "./sentry-bun";
 import { buildApp } from "../src/app";
 import { boot } from "../src/boot";
 import { buildSpaFallbackHandler } from "./spa-fallback";
-import { withClientIp } from "../src/client-ip";
 import { type ProxyTrust, resolveForwardedClientIp } from "../src/request-context";
 import type { TtlStoreBackend } from "../src/ttl-store";
 
@@ -26,6 +25,7 @@ export const startBunServer = (options: {
   const spaFallback = buildSpaFallbackHandler(`${WEB_DIST}/index.html`);
 
   const app = buildApp({
+    resolveClientIp: (headers) => resolveForwardedClientIp(headers, options.proxyTrust),
     mountStatic: (honoApp) => {
       options.extendBeforeStatic?.(honoApp);
       honoApp.use(
@@ -42,8 +42,7 @@ export const startBunServer = (options: {
   const port = Number(process.env.PORT) || 3100;
   console.log(`auth-service listening on port ${port}`);
 
-  const fetch = (request: Request) =>
-    app.fetch(withClientIp(request, resolveForwardedClientIp(request.headers, options.proxyTrust)));
+  const fetch = (request: Request) => app.fetch(request);
 
   return { app, server: { port, fetch } };
 };

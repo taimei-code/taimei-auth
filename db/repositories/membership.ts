@@ -150,17 +150,32 @@ export async function findCurrentCompanyMembers(
     .orderBy(...oldestJoinedFirst);
 }
 
-export async function findMemberUserIds(
+type MembershipsSeenWithCompany = {
+  readonly activationStatus: (typeof company.$inferSelect)["activationStatus"];
+  readonly memberUserIds: readonly string[];
+};
+
+export async function findMembershipsSeenWithCompany(
   companyId: string,
   userIds: readonly string[],
   txOrDb: DbOrTx = db,
-): Promise<string[]> {
-  if (userIds.length === 0) return [];
-  return txOrDb
-    .select({ userId: membership.userId })
-    .from(membership)
-    .where(and(eq(membership.companyId, companyId), inArray(membership.userId, [...userIds])))
-    .then((rows) => rows.map((r) => r.userId));
+): Promise<MembershipsSeenWithCompany | undefined> {
+  const rows = await txOrDb
+    .select({ activationStatus: company.activationStatus, memberUserId: membership.userId })
+    .from(company)
+    .leftJoin(
+      membership,
+      and(eq(membership.companyId, company.id), inArray(membership.userId, [...userIds])),
+    )
+    .where(eq(company.id, companyId));
+  const first = rows.at(0);
+  if (first === undefined) return undefined;
+  return {
+    activationStatus: first.activationStatus,
+    memberUserIds: rows.flatMap(({ memberUserId }) =>
+      memberUserId === null ? [] : [memberUserId],
+    ),
+  };
 }
 
 export async function findMembership(

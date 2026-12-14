@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { UnknownRecord } from "../../src/__tests__/config-invariant-helpers";
+import { buildTestApp } from "../../src/__tests__/test-app";
 import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect, Schema } from "effect";
-import { buildApp } from "../../src/app";
 import { getTrustedOrigins } from "../../src/env";
 import { dbTest } from "../../src/__tests__/live-runner";
 import { browserCookieHeaders, sessionUserIdOf } from "../../src/__tests__/session-helpers";
@@ -19,7 +19,7 @@ if (trustedOrigin === undefined) {
 const LoginLink = Schema.Struct({ loginUrl: Schema.String });
 const RETURN_TO = `${trustedOrigin}/account`;
 
-const app = buildApp({ mountStatic: () => {} });
+const app = buildTestApp();
 app.route("/", e2eLoginLinkRoutes());
 
 const requestLoginLink = (body: { email: string; returnTo: string }) =>

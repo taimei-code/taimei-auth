@@ -2239,15 +2239,44 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "app に request を渡す (app.fetch) のは 2 つの入口だけ: src/handlers に書くと lint が止める",
-    path: "src/handlers/Probe080.ts",
-    source: "export const r = (req: Request) => app.fetch(req);",
-    expectedRules: ["taimei(app-fetch-only-in-entry-files)"],
+    name: "client の IP の header を置き直すのは buildApp だけ: src/worker.ts に書くと lint が止める",
+    path: "src/worker.ts",
+    source:
+      'import { withClientIp } from "./client-ip"; export const r = (req: Request) => withClientIp(req, null);',
+    expectedRules: ["taimei(with-client-ip-only-in-app)"],
   },
   {
-    name: "app に request を渡す (app.fetch) のは 2 つの入口だけ: testing では lint が止めない",
+    name: "client の IP の header を置き直すのは buildApp だけ: testing/bun-server.ts に書くと lint が止める",
     path: "testing/bun-server.ts",
-    source: "export const r = (req: Request) => app.fetch(req);",
+    source:
+      'import { withClientIp } from "../src/client-ip"; export const r = (req: Request) => withClientIp(req, null);',
+    expectedRules: ["taimei(with-client-ip-only-in-app)"],
+  },
+  {
+    name: "client の IP の header を置き直すのは buildApp だけ: src/app.ts では lint が止めない",
+    path: "src/app.ts",
+    source:
+      'import { withClientIp } from "./client-ip"; export const r = (req: Request) => withClientIp(req, null);',
+    expectedRules: [],
+  },
+  {
+    name: "試験の header を信じる buildTestApp は試験からだけ import する: src/worker.ts に書くと lint が止める",
+    path: "src/worker.ts",
+    source:
+      'import { buildTestApp } from "./__tests__/test-app"; export const app = buildTestApp();',
+    expectedRules: ["taimei(test-app-import-only-in-tests)"],
+  },
+  {
+    name: "試験の header を信じる buildTestApp は試験からだけ import する: testing/server.ts に書くと lint が止める",
+    path: "testing/server.ts",
+    source:
+      'import { buildTestApp } from "../src/__tests__/test-app"; export const app = buildTestApp();',
+    expectedRules: ["taimei(test-app-import-only-in-tests)"],
+  },
+  {
+    name: "試験の header を信じる buildTestApp は試験からだけ import する: 試験の file では lint が止めない",
+    path: "src/__tests__/Probe688.test.ts",
+    source: 'import { buildTestApp } from "./test-app"; export const app = buildTestApp();',
     expectedRules: [],
   },
   {

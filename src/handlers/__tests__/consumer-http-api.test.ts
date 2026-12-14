@@ -12,7 +12,7 @@ import type { UserRow } from "@/db/repositories/user";
 import { dbTest, partial } from "../../__tests__/live-runner";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { TestDb } from "../../__tests__/test-db";
-import { CompanyRepo } from "../../company/ports";
+import { MembershipRepo } from "../../membership/ports";
 import { AuthApiError, DbError } from "../../errors";
 import {
   authLayer,
@@ -255,16 +255,16 @@ describe("consumer の API の checkMemberships", () => {
   afterAll(cleanup);
 
   test("DB の失敗は Cache-Control 付きの 500 で、consumerApi の名前で Sentry に届く", async () => {
-    const failingCompanies = Layer.succeed(
-      CompanyRepo,
-      partial<CompanyRepo["Service"]>({
-        findCompanyById: () => Effect.fail(new DbError({ cause: dbCause })),
+    const failingMemberships = Layer.succeed(
+      MembershipRepo,
+      partial<MembershipRepo["Service"]>({
+        findMembershipsSeenWithCompany: () => Effect.fail(new DbError({ cause: dbCause })),
       }),
     );
 
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
     try {
-      const res = await postCheck(appWith(failingCompanies), { companyId: COMPANY, userIds: [] });
+      const res = await postCheck(appWith(failingMemberships), { companyId: COMPANY, userIds: [] });
 
       expect([res.status, res.headers.get("cache-control")]).toEqual([500, NO_STORE]);
       expect(captured.map(([error, ctx]) => [error, ctx?.tags?.handler])).toEqual([
