@@ -39,8 +39,7 @@ fail() {
 probe() {
   local method="$1" path="$2" out status ctype body
   out=$(curl -sS --max-time 30 -X "$method" -H "$override_header" ${access_headers[@]+"${access_headers[@]}"} -o /tmp/preview-smoke-body.$$ -w '%{http_code} %{content_type}' "$base$path" 2>&1) || {
-    fail "$method $path: curl error: $out"
-    echo "000  "
+    echo "000||curl error: $(tr -d '\n' <<< "$out")"
     return
   }
   status="${out%% *}"
