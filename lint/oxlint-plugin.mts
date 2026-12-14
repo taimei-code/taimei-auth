@@ -2458,6 +2458,16 @@ const ROWS: readonly Row[] = [
       "db/testing/* (test の seed・観測・cleanup) を値で import するのは、src の test の面 src/__tests__/test-db.ts (ADR-0017)、e2e の seed (e2e/fixtures.ts)、本番以外の entry の testing/** (ADR-0020・ADR-0022) だけ",
   },
   {
+    name: "non-production-database-mark-only-in-tests",
+    within: ["**"],
+    allowedIn: ["**/__tests__/**"],
+    matchers: [
+      { kind: "importTarget", target: /^db\/testing\/non-production-database-mark(\.ts)?$/ },
+    ],
+    message:
+      "本番以外の DB の印を付け外すのは test だけ。staging の入口が印を付けると、本番の DB に向けた staging が試験の表と行を書く (印の表は、その書き込みを止める守り)",
+  },
+  {
     name: "local-flag-store-entry-only-from-compose",
     within: ["**"],
     matchers: [{ kind: "importTarget", target: /^testing\/dev-worker(\.ts)?$/ }],

@@ -172,6 +172,7 @@
     "taimei/db-import-only-in-db": "error",
     "taimei/db-value-import-only-in-db-in-tests": "error",
     "taimei/db-testing-import-only-in-listed-files": "error",
+    "taimei/non-production-database-mark-only-in-tests": "error",
     "taimei/local-flag-store-entry-only-from-compose": "error",
     "taimei/entry-passes-no-fake-flagship": "error",
     "taimei/consumer-api-over-http-only-in-consumer-entries": "error",

@@ -545,6 +545,20 @@ const CASES: readonly Case[] = [
     expectedRules: [DB_IMPORT, "taimei(db-import-in-e2e-only-db-testing)"],
   },
   {
+    name: "staging の入口は、本番以外の DB の印を付ける関数を import できない",
+    path: "testing/staging-worker.ts",
+    source:
+      'import { markNonProductionDatabase } from "../db/testing/non-production-database-mark";\nexport { markNonProductionDatabase };',
+    expectedRules: ["taimei(non-production-database-mark-only-in-tests)"],
+  },
+  {
+    name: "試験の file は、本番以外の DB の印を付け外せる",
+    path: "testing/__tests__/marked.test.ts",
+    source:
+      'import { markNonProductionDatabase } from "../../db/testing/non-production-database-mark";\nexport { markNonProductionDatabase };',
+    expectedRules: [],
+  },
+  {
     name: "e2e と試験用の image の入口は、開発環境の入口を re-export できない",
     path: "testing/worker.ts",
     source: 'export { default, KvStore } from "./dev-worker";',
