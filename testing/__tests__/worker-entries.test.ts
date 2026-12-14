@@ -11,6 +11,7 @@ import {
 import { REPO_ROOT } from "../../src/__tests__/config-invariant-helpers";
 import { OUTSIDE_PRODUCTION_ONLY_MESSAGE } from "../serve-only-outside-production";
 import {
+  EDGE_CONNECTING_IP,
   STATIC_SERVING_MARKER,
   type SeenContract,
   type SeenResponse,
@@ -59,6 +60,7 @@ type EntryRow = {
   readonly redirectHostsPlugin: boolean;
   readonly consumerEntrypoint: typeof CONTRACT | typeof OUTSIDE_PRODUCTION_ONLY;
   readonly publicRoutes: typeof CONTRACT | typeof STATIC | typeof OUTSIDE_PRODUCTION_ONLY;
+  readonly assetsSawClientIp: typeof EDGE_CONNECTING_IP | null;
 };
 
 const ROWS: EntryRow[] = [
@@ -69,6 +71,7 @@ const ROWS: EntryRow[] = [
     redirectHostsPlugin: false,
     consumerEntrypoint: CONTRACT,
     publicRoutes: STATIC,
+    assetsSawClientIp: EDGE_CONNECTING_IP,
   },
   {
     name: "staging の入口 testing/staging-worker.ts",
@@ -77,6 +80,7 @@ const ROWS: EntryRow[] = [
     redirectHostsPlugin: true,
     consumerEntrypoint: CONTRACT,
     publicRoutes: STATIC,
+    assetsSawClientIp: EDGE_CONNECTING_IP,
   },
   {
     name: "taimei-auth 自身の e2e の入口 testing/worker.ts",
@@ -85,6 +89,7 @@ const ROWS: EntryRow[] = [
     redirectHostsPlugin: true,
     consumerEntrypoint: CONTRACT,
     publicRoutes: STATIC,
+    assetsSawClientIp: EDGE_CONNECTING_IP,
   },
   {
     name: "開発環境の入口 testing/dev-worker.ts",
@@ -93,6 +98,7 @@ const ROWS: EntryRow[] = [
     redirectHostsPlugin: true,
     consumerEntrypoint: CONTRACT,
     publicRoutes: CONTRACT,
+    assetsSawClientIp: EDGE_CONNECTING_IP,
   },
   ...["testing/staging-worker.ts", "testing/worker.ts", "testing/dev-worker.ts"].map(
     (entry): EntryRow => ({
@@ -102,6 +108,7 @@ const ROWS: EntryRow[] = [
       redirectHostsPlugin: true,
       consumerEntrypoint: OUTSIDE_PRODUCTION_ONLY,
       publicRoutes: OUTSIDE_PRODUCTION_ONLY,
+      assetsSawClientIp: null,
     }),
   ),
 ];
@@ -142,6 +149,14 @@ const probeEntry = async ({ entry, appEnv, redirectHostsPlugin }: EntryRow) => {
   }
 };
 
+const probesByRow = new Map<EntryRow, ReturnType<typeof probeEntry>>();
+
+const probeEntryOnce = (row: EntryRow) => {
+  const probing = probesByRow.get(row) ?? probeEntry(row);
+  probesByRow.set(row, probing);
+  return probing;
+};
+
 beforeAll(markNonProductionDatabase);
 afterAll(unmarkNonProductionDatabase);
 
@@ -149,12 +164,24 @@ describe("consumer の API 契約は、4 つの入口の名前付き entrypoint 
   test.each(ROWS)(
     "$name: 名前付き entrypoint を先に、公開の default export を後に、契約の 2 つの path を送ると、それぞれ決まった答えを返す",
     async (row) => {
-      const report = await probeEntry(row);
+      const report = await probeEntryOnce(row);
 
       expect({
         consumerEntrypoint: answersOf(report.consumerEntrypoint),
         publicRoutes: answersOf(report.publicRoutes),
       }).toEqual({ consumerEntrypoint: row.consumerEntrypoint, publicRoutes: row.publicRoutes });
+    },
+    PROBE_TIMEOUT_MS + 5_000,
+  );
+});
+
+describe("公開の default export は、client が書いた IP の header を捨て、cf-connecting-ip を app と静的 file の配信に渡す", () => {
+  test.each(ROWS)(
+    "$name: 偽の x-taimei-client-ip と cf-connecting-ip を付けた契約外の path の要求で、assets の binding が受けた IP は決まった値になる",
+    async (row) => {
+      const report = await probeEntryOnce(row);
+
+      expect(report.assetsSawClientIp).toBe(row.assetsSawClientIp);
     },
     PROBE_TIMEOUT_MS + 5_000,
   );
