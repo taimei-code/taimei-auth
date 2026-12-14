@@ -190,3 +190,39 @@
   7. 開発環境を落としたまま、つながない方を起動し、`http://app.taimei-code.localhost:3001/dev-home` で `dev-owner@example.com` を選び直して (場面ごとに auth が違い、前の場面の session は使えない)、チームの一覧を開き、チームを 1 つ作る。taimei を落とし、開発環境を起動してからつなぐ方を起動し、同じく開発者ホームで `dev-owner@example.com` を選び直して、チームの一覧を開く
   8. 後片付け: 手順 1 と 7 で作ったチームを「チームを削除」で消し、taimei を手順 4 と同じ command で落とす
 - **期待結果**: 手順 1 の開発者ホームは auth ホスト (`http://auth.taimei-code.localhost:3100`) に開き、「フィーチャーフラグ」の link を出す (試験用の image は出さないので、開発環境が応えていることが分かる)。選んだ利用者で taimei のチームの一覧に入り、チームを作れる。手順 2 で開発環境の auth ホストの共通ログイン画面が開く。手順 3 は watch が app を読み直してもログインしたままで、共通ログイン画面も開く。手順 4 は `port is already allocated` で止まり、taimei の DB と試験用の image の DB の container が起動したまま残る。手順 5 は約 1 分で `container taimei-taimei-auth-1 is unhealthy` で止まり、`taimei-auth` の log に `開発環境 (auth-service:3100) に届かない` が出る。手順 6 は数秒で `network taimei-network declared as external, but could not be found` で止まる (中継の container は作られず、log は出ない)。手順 7 は、つながない方の開発者ホームが「フィーチャーフラグ」の link を出さず、どちらの場面のチームの一覧にも、手順 1 と 7 で作ったチームが両方出る
+
+## QA-MR-15: 名前付き entrypoint を service binding で呼ぶ (実 workerd)
+
+- **契機**: Worker の入口、本番以外の入口を作る共通の file、consumer の API の handler を変える PR
+- **契機の path**: `src/worker.ts`、`testing/non-production-worker.ts`、`src/handlers/consumer-http-api.ts`
+- **前提**: bun の試験 (`testing/__tests__/worker-entries.test.ts`) は `cloudflare:workers` を差し替えて入口を動かすので、workerd が名前付き entrypoint を見つけて呼ぶことは確かめない。このケースは e2e の入口を `wrangler dev` で動かし、binding を張った別の Worker から呼ぶ。手順 1 の前提は `bun run test:e2e` と同じである (`e2e/CLAUDE.md`)
+- **手順**:
+  1. 本 repo で `bash e2e/start-server.sh` を起動し、`curl -s -o /dev/null -w '%{http_code}' http://localhost:3110/health` が `200` を返すまで待つ
+  2. repo の外の空の dir に、次の `wrangler.jsonc` と `probe-worker.js` を置く
+
+     ```jsonc
+     {
+       "name": "consumer-entrypoint-probe",
+       "main": "probe-worker.js",
+       "compatibility_date": "2025-04-01",
+       "services": [{ "binding": "AUTH", "service": "taimei-auth-non-production", "entrypoint": "ConsumerEntrypoint" }]
+     }
+     ```
+
+     ```js
+     export default {
+       async fetch(request, env) {
+         const url = new URL(request.url);
+         const init = { method: request.method, headers: request.headers, redirect: "manual" };
+         if (request.method === "POST") init.body = await request.text();
+         const response = await env.AUTH.fetch(new URL(url.pathname, "https://taimei-auth"), init);
+         return Response.json({ status: response.status, body: await response.text() });
+       },
+     };
+     ```
+
+  3. 手順 1 の起動が済んでから、その dir で本 repo の `node_modules/.bin/wrangler dev --port 8793 --inspector-port 9333` を起動する。手順 1 の server の起動中に probe を起動した時は、binding の行が `[connected]` でも、要求が `Network connection lost` で返ったことがある (2026-12-13)。その時は、手順 1 の server が file の変更で読み直した後に届いた
+  4. `curl -s http://127.0.0.1:8793/consumer-api/session` と `curl -s -X POST -H 'content-type: application/json' -d '{"companyId":"cmp_xxxxxxxxxxxxxxxxxxxxxxxx","userIds":[]}' http://127.0.0.1:8793/consumer-api/check-memberships` を送る
+  5. 同じ 2 つを、probe を通さずに `http://localhost:3110` (公開の default export) へ送る
+  6. 後片付け: probe と手順 1 の server を止め、手順 2 の dir を消す
+- **期待結果**: 手順 4 は `{"status":401,"body":"{\"_tag\":\"NotSignedIn\"}"}` と `{"status":200,"body":"{\"_tag\":\"NotFound\"}"}` を返す (DB に届く `check-memberships` も名前付き entrypoint で応える)。手順 5 は、session が `200` で SPA の `index.html` を返し、`check-memberships` が `405` を返す (どちらも consumer の API 契約の応答ではない)
