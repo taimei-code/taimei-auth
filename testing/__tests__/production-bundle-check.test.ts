@@ -9,6 +9,7 @@ import {
   NON_PRODUCTION_SCRIPT_FILE,
   NON_PRODUCTION_STYLESHEET_FILE,
 } from "../../web/non-production/assets";
+import { CONSUMER_ENTRYPOINT_NAME } from "./worker-entry-report";
 import {
   indexOfStepRunning,
   readWorkflow,
@@ -17,9 +18,14 @@ import {
 } from "../../src/__tests__/config-invariant-helpers";
 
 const CHECK_SCRIPT = join(REPO_ROOT, "scripts/check-production-bundle.sh");
-const WORKER_WITH_TESTING_API = `app.post("${TESTING_PATH}/signed-in-users")`;
-const WORKER_WITHOUT_TESTING_API = 'app.get("/health")';
-const WORKER_WITH_DEV_HOME = 'app.get("/dev-home")';
+const EXPORTING_CONSUMER_ENTRYPOINT = `export { ${CONSUMER_ENTRYPOINT_NAME} };`;
+const workerExportingConsumerEntrypoint = (body: string) =>
+  `${body}\n${EXPORTING_CONSUMER_ENTRYPOINT}`;
+const WORKER_WITH_TESTING_API = workerExportingConsumerEntrypoint(
+  `app.post("${TESTING_PATH}/signed-in-users")`,
+);
+const WORKER_WITHOUT_TESTING_API = workerExportingConsumerEntrypoint('app.get("/health")');
+const WORKER_WITH_DEV_HOME = workerExportingConsumerEntrypoint('app.get("/dev-home")');
 
 const bundleDirs: string[] = [];
 
@@ -74,7 +80,7 @@ describe("本番の bundle の検査は、試験 API の path を含む bundle �
 
   test("worker.js 以外の module が試験 API の path を含むと、0 以外で終わる", () => {
     const dir = bundleDir({
-      "worker.js": 'import "./extra.mjs";',
+      "worker.js": workerExportingConsumerEntrypoint('import "./extra.mjs";'),
       "extra.mjs": `export const path = "${TESTING_PATH}";`,
     });
 
@@ -108,7 +114,11 @@ describe("本番の bundle の検査は、本番以外の値と送ったメー�
   test.each([
     [
       "worker に本番以外の redirect 先の host",
-      { "worker.js": "/^auth\\.taimei-code\\.(com|localhost)$|^localhost$/" },
+      {
+        "worker.js": workerExportingConsumerEntrypoint(
+          "/^auth\\.taimei-code\\.(com|localhost)$|^localhost$/",
+        ),
+      },
       {},
     ],
     [
@@ -118,7 +128,11 @@ describe("本番の bundle の検査は、本番以外の値と送ったメー�
     ],
     [
       "worker に送ったメールの記録の行",
-      { "worker.js": 'console.log("[TEST] Magic Link for " + email + ": " + url)' },
+      {
+        "worker.js": workerExportingConsumerEntrypoint(
+          'console.log("[TEST] Magic Link for " + email + ": " + url)',
+        ),
+      },
       {},
     ],
   ] as const)("%s があると、0 以外で終わる", (_, worker, web) => {
@@ -145,8 +159,13 @@ describe("本番の bundle の検査は、本番以外の entry だけが持つ�
       "bun",
     ]);
 
+    const bundled = join(dir, "worker.js");
+    writeFileSync(bundled, workerExportingConsumerEntrypoint(readFileSync(bundled, "utf8")));
+    const result = runBundleCheck(dir, webDistDir());
+
     expect(built.exitCode).toBe(0);
-    expect(runBundleCheck(dir, webDistDir()).exitCode).not.toBe(0);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("FATAL: production bundle contains /");
   });
 });
 
@@ -178,6 +197,44 @@ describe("本番の bundle の検査は、本番以外の画面を含む web の
     );
 
     expect(result.exitCode).not.toBe(0);
+  });
+});
+
+describe("本番の bundle の検査は、consumer の API を受ける名前付き entrypoint を export しない bundle で deploy を止める", () => {
+  test("検査する名前は、入口が export する名前付き entrypoint の名前と同じ", () => {
+    const scriptName = readFileSync(CHECK_SCRIPT, "utf8").match(
+      /^consumer_entrypoint_name="([^"]*)"$/m,
+    )?.[1];
+
+    expect(scriptName).toBe(CONSUMER_ENTRYPOINT_NAME);
+  });
+
+  test.each([
+    ["export の文が無い", 'app.get("/health")'],
+    ["別の名前だけを export する", "export { KvStore };"],
+    [
+      "名前付き entrypoint を別の名前にして export する",
+      `export { ${CONSUMER_ENTRYPOINT_NAME} as other };`,
+    ],
+    [
+      "名前付き entrypoint の名前を含む別の名前を export する",
+      `export { Not${CONSUMER_ENTRYPOINT_NAME} };`,
+    ],
+  ])("worker.js が、%s と、0 以外で終わり、export しない名前を stderr に出す", (_, worker) => {
+    const result = runBundleCheck(bundleDir({ "worker.js": worker }), webDistDir());
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain(`does not export ${CONSUMER_ENTRYPOINT_NAME}`);
+  });
+
+  test.each([
+    ["1 行の export の文", `export { ${CONSUMER_ENTRYPOINT_NAME} };`],
+    [
+      "wrangler が出す形の、複数行で別の名前に付け替えた export の文",
+      `export {\n  KvStore2 as KvStore,\n  ${CONSUMER_ENTRYPOINT_NAME}2 as ${CONSUMER_ENTRYPOINT_NAME},\n  worker_default as default\n};`,
+    ],
+  ])("worker.js が、%s で名前付き entrypoint を export すると、0 で終わる", (_, worker) => {
+    expect(runBundleCheck(bundleDir({ "worker.js": worker }), webDistDir()).exitCode).toBe(0);
   });
 });
 
