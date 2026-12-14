@@ -1,14 +1,40 @@
-import type { CompanyRow } from "@/db/repositories/company";
 import type { CurrentCompany, MemberRow, Role } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
 import type { Session } from "../auth";
-import { CompanyActivationStatus, Role as ProtoRole } from "../gen/auth/v1/auth_pb";
+import type { MembershipAnswer } from "@taimei-code/auth-client/consumer-api";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import {
+  type CheckMembershipsResponseSchema,
+  CompanyActivationStatus,
+  Role as ProtoRole,
+} from "../gen/auth/v1/auth_pb";
 
 export const toProtoRole = (role: Role): ProtoRole => ProtoRole[role];
 
-export const toProtoCompanyActivationStatus = (
-  status: CompanyRow["activationStatus"],
-): CompanyActivationStatus => CompanyActivationStatus[status];
+export function toProtoMembershipAnswer(
+  answer: MembershipAnswer,
+): MessageInitShape<typeof CheckMembershipsResponseSchema> {
+  switch (answer._tag) {
+    case "Active":
+      return {
+        companyActive: true,
+        companyActivationStatus: CompanyActivationStatus.ACTIVE,
+        memberUserIds: [...answer.memberUserIds],
+      };
+    case "Deleted":
+      return {
+        companyActive: false,
+        companyActivationStatus: CompanyActivationStatus.DELETED,
+        memberUserIds: [],
+      };
+    case "NotFound":
+      return {
+        companyActive: false,
+        companyActivationStatus: CompanyActivationStatus.NOT_FOUND,
+        memberUserIds: [],
+      };
+  }
+}
 
 export function toProtoCompanyMember(row: MemberRow) {
   return {
