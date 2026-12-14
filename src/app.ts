@@ -37,7 +37,7 @@ const LINK_SOCIAL_CLOSED_BEFORE_BETTER_AUTH = `/api/auth${"/link-social" satisfi
 
 export type AppOptions = {
   mountStatic: (app: Hono) => void;
-  resolveClientIp: (headers: Headers) => string | null;
+  resolveClientIp: (headers: Headers, env: unknown) => string | null;
 };
 
 export function buildApp(options: AppOptions): Hono {
@@ -121,7 +121,7 @@ export function buildApp(options: AppOptions): Hono {
   const fetchWithoutClientIp = app.fetch;
   app.fetch = (request, env, executionCtx) =>
     fetchWithoutClientIp(
-      withClientIp(request, options.resolveClientIp(request.headers)),
+      withClientIp(request, options.resolveClientIp(request.headers, env)),
       env,
       executionCtx,
     );

@@ -1,4 +1,5 @@
-import type { Layer } from "effect";
+import type { Server } from "bun";
+import { type Layer, Option, Schema } from "effect";
 import type { Hono } from "hono";
 import { serveStatic } from "hono/bun";
 import type { EmailSender } from "../src/email/ports";
@@ -7,10 +8,18 @@ import { initBunSentry } from "./sentry-bun";
 import { buildApp } from "../src/app";
 import { boot } from "../src/boot";
 import { buildSpaFallbackHandler } from "./spa-fallback";
-import { type ProxyTrust, resolveForwardedClientIp } from "../src/request-context";
+import { type ProxyTrust, resolveBunClientIp } from "../src/request-context";
 import type { TtlStoreBackend } from "../src/ttl-store";
 
 const WEB_DIST = "./web/dist";
+
+const BunPeer = Schema.Struct({ peerAddress: Schema.NullOr(Schema.String) });
+
+const peerAddressOf = (env: unknown): string | null =>
+  Option.match(Schema.decodeUnknownOption(BunPeer)(env), {
+    onNone: () => null,
+    onSome: ({ peerAddress }) => peerAddress,
+  });
 
 export const startBunServer = (options: {
   emailSender?: Layer.Layer<EmailSender>;
@@ -25,7 +34,8 @@ export const startBunServer = (options: {
   const spaFallback = buildSpaFallbackHandler(`${WEB_DIST}/index.html`);
 
   const app = buildApp({
-    resolveClientIp: (headers) => resolveForwardedClientIp(headers, options.proxyTrust),
+    resolveClientIp: (headers, env) =>
+      resolveBunClientIp(headers, peerAddressOf(env), options.proxyTrust),
     mountStatic: (honoApp) => {
       options.extendBeforeStatic?.(honoApp);
       honoApp.use(
@@ -42,7 +52,8 @@ export const startBunServer = (options: {
   const port = Number(process.env.PORT) || 3100;
   console.log(`auth-service listening on port ${port}`);
 
-  const fetch = (request: Request) => app.fetch(request);
+  const fetch = (request: Request, bunServer: Pick<Server<undefined>, "requestIP">) =>
+    app.fetch(request, { peerAddress: bunServer.requestIP(request)?.address ?? null });
 
   return { app, server: { port, fetch } };
 };

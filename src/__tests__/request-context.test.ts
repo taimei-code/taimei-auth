@@ -5,7 +5,7 @@ import {
   parseProxyTrust,
   type ProxyTrust,
   resolveCloudflareClientIp,
-  resolveForwardedClientIp,
+  resolveBunClientIp,
 } from "../request-context";
 
 const UNCONFIGURED: ProxyTrust = { _tag: "Unconfigured" };
@@ -36,42 +36,48 @@ describe("parseProxyTrust (AUTH_TRUSTED_PROXY_HOPS の解釈)", () => {
   });
 });
 
-describe("resolveForwardedClientIp (Bun: X-Forwarded-For を末尾から数える)", () => {
+describe("resolveBunClientIp (Bun: Direct は接続の相手、BehindProxy は X-Forwarded-For を末尾から数える)", () => {
   test("proxy 1 段が付け足した単一要素をそのまま採る", () => {
     expect(
-      resolveForwardedClientIp(new Headers({ "x-forwarded-for": "203.0.113.9" }), BEHIND_1),
+      resolveBunClientIp(new Headers({ "x-forwarded-for": "203.0.113.9" }), null, BEHIND_1),
     ).toBe("203.0.113.9");
   });
 
   test("client が先頭へ積んだ値は採らず、proxy が付け足した末尾を採る", () => {
     const headers = new Headers({ "x-forwarded-for": "10.0.0.5, 198.51.100.7, 203.0.113.9" });
-    expect(resolveForwardedClientIp(headers, BEHIND_1)).toBe("203.0.113.9");
+    expect(resolveBunClientIp(headers, null, BEHIND_1)).toBe("203.0.113.9");
   });
 
   test("hop 2 段では末尾から 2 番目 (内側 proxy が見た peer) を採る", () => {
     const headers = new Headers({ "x-forwarded-for": "10.0.0.5, 203.0.113.9, 198.51.100.7" });
-    expect(resolveForwardedClientIp(headers, BEHIND_2)).toBe("203.0.113.9");
-    expect(resolveForwardedClientIp(headers, BEHIND_1)).toBe("198.51.100.7");
+    expect(resolveBunClientIp(headers, null, BEHIND_2)).toBe("203.0.113.9");
+    expect(resolveBunClientIp(headers, null, BEHIND_1)).toBe("198.51.100.7");
   });
 
   test("列が hop 数より短ければ IP を決めない (client が削った / proxy 構成不一致)", () => {
     expect(
-      resolveForwardedClientIp(new Headers({ "x-forwarded-for": "203.0.113.9" }), BEHIND_2),
+      resolveBunClientIp(new Headers({ "x-forwarded-for": "203.0.113.9" }), null, BEHIND_2),
     ).toBeNull();
   });
 
-  test.each([
-    DIRECT,
-    UNCONFIGURED,
-  ])("BehindProxy 以外 ($_tag) はヘッダを一切信用しない", (trust) => {
+  test("Direct は forwarding header を一切信用せず、接続の相手の address を採る", () => {
     const headers = new Headers({ "x-forwarded-for": "203.0.113.9", "x-real-ip": "203.0.113.9" });
-    expect(resolveForwardedClientIp(headers, trust)).toBeNull();
+    expect(resolveBunClientIp(headers, "198.51.100.7", DIRECT)).toBe("198.51.100.7");
+    expect(resolveBunClientIp(headers, "::1", DIRECT)).toBe("::1");
+  });
+
+  test.each([
+    { name: "接続の相手が無い", peer: null },
+    { name: "接続の相手が IP literal でない", peer: "forged" },
+  ])("Direct で $name なら、forwarding header があっても IP を決めない", ({ peer }) => {
+    const headers = new Headers({ "x-forwarded-for": "203.0.113.9", "x-real-ip": "203.0.113.9" });
+    expect(resolveBunClientIp(headers, peer, DIRECT)).toBeNull();
   });
 
   test("X-Forwarded-For 不在なら X-Real-IP (最も近い proxy が見た peer) へ落とすのは 1 hop の時だけ", () => {
     const headers = new Headers({ "x-real-ip": "203.0.113.9" });
-    expect(resolveForwardedClientIp(headers, BEHIND_1)).toBe("203.0.113.9");
-    expect(resolveForwardedClientIp(headers, BEHIND_2)).toBeNull();
+    expect(resolveBunClientIp(headers, null, BEHIND_1)).toBe("203.0.113.9");
+    expect(resolveBunClientIp(headers, null, BEHIND_2)).toBeNull();
   });
 
   test("X-Real-IP と食い違う X-Forwarded-For は client の注入で伸びた疑いがあるので採らず、IP を決めない", () => {
@@ -79,22 +85,22 @@ describe("resolveForwardedClientIp (Bun: X-Forwarded-For を末尾から数え�
       "x-forwarded-for": "203.0.113.9, 10.0.0.5",
       "x-real-ip": "203.0.113.9",
     });
-    expect(resolveForwardedClientIp(headers, BEHIND_1)).toBeNull();
+    expect(resolveBunClientIp(headers, null, BEHIND_1)).toBeNull();
   });
 
   test("cf-connecting-ip は Bun では client が送れるため読まない", () => {
     const headers = new Headers({ "cf-connecting-ip": "203.0.113.9" });
-    expect(resolveForwardedClientIp(headers, BEHIND_1)).toBeNull();
+    expect(resolveBunClientIp(headers, null, BEHIND_1)).toBeNull();
   });
 
   test("bracket + port 付き IPv6 は literal 部分を採る", () => {
     const headers = new Headers({ "x-forwarded-for": "10.0.0.5, [2001:db8::1]:443" });
-    expect(resolveForwardedClientIp(headers, BEHIND_1)).toBe("2001:db8::1");
+    expect(resolveBunClientIp(headers, null, BEHIND_1)).toBe("2001:db8::1");
   });
 
   test("port 付き IPv4 と前後空白を正規化する", () => {
     const headers = new Headers({ "x-forwarded-for": "10.0.0.5 ,  203.0.113.9:54321 " });
-    expect(resolveForwardedClientIp(headers, BEHIND_1)).toBe("203.0.113.9");
+    expect(resolveBunClientIp(headers, null, BEHIND_1)).toBe("203.0.113.9");
   });
 
   const MALFORMED = [
@@ -110,13 +116,13 @@ describe("resolveForwardedClientIp (Bun: X-Forwarded-For を末尾から数え�
   ];
   test.each(MALFORMED)("IP literal として読めない値なら IP を決めない: $name", ({ value }) => {
     expect(
-      resolveForwardedClientIp(new Headers({ "x-forwarded-for": value }), BEHIND_1),
+      resolveBunClientIp(new Headers({ "x-forwarded-for": value }), null, BEHIND_1),
     ).toBeNull();
   });
 
   const VALID_LITERALS = ["203.0.113.9", "0.0.0.0", "255.255.255.255", "2001:db8::1", "::1"];
   test.each(VALID_LITERALS)("正規の IP literal は保持する: %s", (value: string) => {
-    expect(resolveForwardedClientIp(new Headers({ "x-forwarded-for": value }), BEHIND_1)).toBe(
+    expect(resolveBunClientIp(new Headers({ "x-forwarded-for": value }), null, BEHIND_1)).toBe(
       value,
     );
   });

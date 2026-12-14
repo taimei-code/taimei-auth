@@ -1,7 +1,11 @@
 import { CONSUMER_API_PATH } from "@taimei-code/auth-client/consumer-api";
 import { Schema } from "effect";
+import { CLIENT_IP_HEADER } from "../../src/client-ip";
 import {
+  ASSETS_SAW_CLIENT_IP_HEADER,
   CONSUMER_ENTRYPOINT_NAME,
+  EDGE_CONNECTING_IP,
+  FORGED_CLIENT_IP,
   STATIC_SERVING_MARKER,
   type SeenContract,
   WorkerEntryReport,
@@ -60,7 +64,12 @@ const env: ProbedEnv = {
   KV_STORE: unusedBinding("KV_STORE"),
   FLAGS: unusedBinding("FLAGS"),
   CF_VERSION_METADATA: { id: "worker-entry-probe" },
-  ASSETS: { fetch: async () => new Response(STATIC_SERVING_MARKER) },
+  ASSETS: {
+    fetch: async (request: Request) =>
+      new Response(STATIC_SERVING_MARKER, {
+        headers: { [ASSETS_SAW_CLIENT_IP_HEADER]: request.headers.get(CLIENT_IP_HEADER) ?? "" },
+      }),
+  },
 };
 
 const CONTRACT_ORIGIN = "http://auth.probe.test";
@@ -75,6 +84,19 @@ const contractRequests = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ companyId: UNKNOWN_COMPANY_ID, userIds: [] }),
     }),
+};
+
+const NON_CONTRACT_PATH = "/probe-non-contract-path";
+
+const clientIpSeenByAssets = async (
+  send: (request: Request) => Promise<Response>,
+): Promise<string | null> => {
+  const response = await send(
+    new Request(`${CONTRACT_ORIGIN}${NON_CONTRACT_PATH}`, {
+      headers: { [CLIENT_IP_HEADER]: FORGED_CLIENT_IP, "cf-connecting-ip": EDGE_CONNECTING_IP },
+    }),
+  );
+  return response.headers.get(ASSETS_SAW_CLIENT_IP_HEADER) || null;
 };
 
 const seenContract = async (
@@ -99,6 +121,9 @@ const consumerEntrypoint = new ConsumerEntrypoint(executionContext, env);
 const report: typeof WorkerEntryReport.Type = {
   consumerEntrypoint: await seenContract((request) => consumerEntrypoint.fetch(request)),
   publicRoutes: await seenContract((request) => publicRoutes.fetch(request, env, executionContext)),
+  assetsSawClientIp: await clientIpSeenByAssets((request) =>
+    publicRoutes.fetch(request, env, executionContext),
+  ),
 };
 await Promise.allSettled(pendingBackgroundWork);
 

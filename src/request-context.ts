@@ -67,8 +67,12 @@ export function parseProxyTrust(raw: string | undefined): ProxyTrust {
   return hops === 0 ? DIRECT : { _tag: "BehindProxy", hops };
 }
 
-export function resolveForwardedClientIp(headers: Headers, trust: ProxyTrust): string | null {
-  if (trust._tag !== "BehindProxy") return null;
+export function resolveBunClientIp(
+  headers: Headers,
+  peerAddress: string | null,
+  trust: Exclude<ProxyTrust, { readonly _tag: "Unconfigured" }>,
+): string | null {
+  if (trust._tag === "Direct") return parseIpLiteral(peerAddress);
 
   const realIp = trust.hops === 1 ? parseIpLiteral(headers.get("x-real-ip")) : null;
 
