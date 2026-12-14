@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
+import { buildTestApp } from "../../__tests__/test-app";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { healthRepoLayer, ttlStorePingLayer } from "../../__tests__/test-layers";
-import { buildApp } from "../../app";
 import { DbError } from "../../errors";
 import type { HealthRepo } from "../../health/ports";
 import { SentryLive } from "../../sentry";
@@ -41,7 +41,7 @@ describe("GET /health", () => {
   });
 
   test("buildApp の catch-all (SPA fallback) より前に登録され JSON を返す", async () => {
-    const app = buildApp({ mountStatic: (a) => a.get("*", (c) => c.text("spa")) });
+    const app = buildTestApp((a) => a.get("*", (c) => c.text("spa")));
     const res = await app.request("http://localhost/health");
     expect(res.headers.get("content-type")).toContain("application/json");
     expect(await res.text()).not.toBe("spa");

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { buildApp } from "../app";
+import { buildTestApp } from "./test-app";
 
 type RegisteredRoute = { readonly method: string; readonly path: string };
 
@@ -39,7 +39,7 @@ const shadowedStaticRoutes = (routes: readonly RegisteredRoute[]): string[] =>
 
 describe("Hono は登録順に route を当てるので、static route は同じ形の parameter route より先に登録する", () => {
   test("app のどの static route も、先に登録した parameter route に取られない", () => {
-    expect(shadowedStaticRoutes(buildApp({ mountStatic: () => {} }).routes)).toEqual([]);
+    expect(shadowedStaticRoutes(buildTestApp().routes)).toEqual([]);
   });
 
   test("parameter route の後に登録した同じ形の static route は、取られる route として報告される", () => {

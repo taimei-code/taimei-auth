@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { CLIENT_IP_HEADER } from "../client-ip";
+import { buildTestApp } from "./test-app";
 import { Effect, Exit, Layer } from "effect";
 import { Hono } from "hono";
-import { buildApp as buildServerApp } from "../app";
 import { ATTEMPT_BUDGETS, type AttemptBudget, attemptBudgetKey } from "../attempt-budget";
 import { attemptBudgetMiddleware, attemptBudgetProgram } from "../handlers/attempt-budget-hono";
 import { CONTINUE, type MiddlewareDecision } from "../handlers/run-route";
@@ -105,14 +105,11 @@ describe("magic link の送信の試行枠 (IP ごとに 60 秒で 5 回)", () =
   test("同じ IP で 5 回数えた後の 6 回目は、メールを送る前に 429 の RateLimited を返し、Retry-After を付けない", async () => {
     const ip = `2001:db8::${crypto.randomUUID().slice(0, 4)}`;
     testKvStore.set(attemptBudgetKey(ATTEMPT_BUDGETS.magicLinkPerIp, ip), "5", 60);
-    const res = await buildServerApp({ mountStatic: () => {} }).request(
-      "/api/auth/sign-in/magic-link",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: ip },
-        body: JSON.stringify({ email: "rate-limit@example.com" }),
-      },
-    );
+    const res = await buildTestApp().request("/api/auth/sign-in/magic-link", {
+      method: "POST",
+      headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: ip },
+      body: JSON.stringify({ email: "rate-limit@example.com" }),
+    });
     expect([res.status, res.headers.get("retry-after")]).toEqual([429, null]);
     expect(await res.json<unknown>()).toEqual({ _tag: "RateLimited" });
   });

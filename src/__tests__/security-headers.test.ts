@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
+import { buildTestApp } from "./test-app";
 import { Hono } from "hono";
 
-import { buildApp } from "../app";
 import { clearSiteDataOnSignOut } from "../security-headers";
 import { dbTest } from "./live-runner";
 import { createSessionFor } from "./session-helpers";
@@ -39,7 +39,7 @@ describe("sign-out の Clear-Site-Data", () => {
 const ORIGIN = "http://localhost";
 const SPA_DOCUMENT = '<!doctype html><html><head></head><body><div id="root"></div></body></html>';
 
-const app = () => buildApp({ mountStatic: (spa) => spa.get("*", (c) => c.html(SPA_DOCUMENT)) });
+const app = () => buildTestApp((spa) => spa.get("*", (c) => c.html(SPA_DOCUMENT)));
 
 const documentResponse = () => app().request(`${ORIGIN}/account`);
 const apiResponse = () => app().request(`${ORIGIN}/api/auth/ok`);
@@ -98,13 +98,12 @@ const signedInGet = (path: string) =>
   });
 
 const appServingAt = (path: string, cacheControl: string | undefined) =>
-  buildApp({
-    mountStatic: (spa) =>
-      spa.get(path, (c) => {
-        if (cacheControl !== undefined) c.header("Cache-Control", cacheControl);
-        return c.body("export {};", 200, { "content-type": "text/javascript" });
-      }),
-  });
+  buildTestApp((spa) =>
+    spa.get(path, (c) => {
+      if (cacheControl !== undefined) c.header("Cache-Control", cacheControl);
+      return c.body("export {};", 200, { "content-type": "text/javascript" });
+    }),
+  );
 
 describe("sign-out が HTTP cache を消さないので、session を読む API の私的な応答を browser に cache させない", () => {
   beforeEach(cleanup);

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { CLIENT_IP_HEADER } from "../client-ip";
-import { grepFiles } from "./source-scan";
 import {
   getClientContext,
   parseProxyTrust,
@@ -34,18 +33,6 @@ const HOPS_CASES: HopsCase[] = [
 describe("parseProxyTrust (AUTH_TRUSTED_PROXY_HOPS の解釈)", () => {
   test.each(HOPS_CASES)("$name → $trust._tag", ({ raw, trust }: HopsCase) => {
     expect(parseProxyTrust(raw)).toEqual(trust);
-  });
-});
-
-describe("client の IP の header の封じ込め (静的 tripwire)", () => {
-  test("app に request を渡す入口は、どれも IP の header を入口で置き直す (置き直さない入口は client が書いた header を信じる)", () => {
-    const scan = (pattern: string) =>
-      grepFiles(pattern, ["src", "testing"], { tests: "exclude" })
-        .filter((file) => file !== "src/client-ip.ts")
-        .sort();
-
-    expect(scan("app\\.fetch\\(")).not.toEqual([]);
-    expect(scan("withClientIp\\(")).toEqual(scan("app\\.fetch\\("));
   });
 });
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
-import { BETTER_AUTH_METHODS, buildApp } from "../app";
+import { buildTestApp } from "./test-app";
+import { BETTER_AUTH_METHODS } from "../app";
 import { auth } from "../auth";
 import { dbTest } from "./live-runner";
 import { recordSentry } from "./sentry-recorder";
@@ -9,7 +10,7 @@ import { TestDb } from "./test-db";
 
 describe("/api/auth/* の mount は auth.handler の reject を Sentry に送る", () => {
   const { exceptions: captured } = recordSentry();
-  const app = buildApp({ mountStatic: () => {} });
+  const app = buildTestApp();
 
   test("reject は component=better-auth で error として送り、Hono 既定と同じ 500 text を返す", async () => {
     const rejection = new Error("upstash down");
@@ -72,7 +73,7 @@ test("better-auth の endpoint が使う method はすべて /api/auth/* に mou
 });
 
 describe("GitHub の連携を後から足す経路 (link-social) は、better-auth に渡す前に塞ぐ", () => {
-  const app = buildApp({ mountStatic: () => {} });
+  const app = buildTestApp();
   const postGitHubProvider = async (path: string, sessionHeaders: Headers = new Headers()) => {
     const headers = new Headers(sessionHeaders);
     headers.set("content-type", "application/json");

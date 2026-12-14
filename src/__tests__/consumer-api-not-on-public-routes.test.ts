@@ -1,14 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { CONSUMER_API_PATH } from "@taimei-code/auth-client/consumer-api";
-import { buildApp } from "../app";
+import { buildTestApp } from "./test-app";
 
 const STATIC_FALLBACK = "static fallback";
 
 const publicRoutes = () =>
-  buildApp({
-    mountStatic: (app) => {
-      app.all("*", () => new Response(STATIC_FALLBACK, { status: 404 }));
-    },
+  buildTestApp((app) => {
+    app.all("*", () => new Response(STATIC_FALLBACK, { status: 404 }));
   });
 
 describe("consumer の API 契約は、公開の route に載っていない", () => {

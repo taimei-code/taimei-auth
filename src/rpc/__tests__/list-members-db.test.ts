@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
+import { buildTestApp } from "../../__tests__/test-app";
 import { switchCurrentCompany } from "../../membership/current-company";
-import { buildApp } from "../../app";
 import { dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
 import { authLayer, sessionOf } from "../../membership/__tests__/test-layers";
@@ -124,7 +124,7 @@ describe("consumer と画面は、同じ事業所のメンバーを同じ順に�
 
 describe("ListCurrentCompanyMembers の入口", () => {
   const SERVICE_KEY = "list-members-test-key";
-  const app = buildApp({ mountStatic: () => {} });
+  const app = buildTestApp();
   const originalEnv = { ...process.env };
   const PATH = "http://localhost/rpc/auth.v1.AuthService/ListCurrentCompanyMembers";
   const post = (headers: Record<string, string>) =>

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
+import { buildTestApp } from "../../src/__tests__/test-app";
 import { join } from "node:path";
 import {
   createTestingClient,
@@ -17,7 +18,6 @@ import { Schema } from "effect";
 import { deleteCompaniesByNames, deleteUsersByIds } from "../../db/testing/cleanup";
 import { DEV_ACCOUNTS } from "../../db/testing/dev-accounts";
 import { readUserIdsByEmails } from "../../db/testing/read";
-import { buildApp } from "../../src/app";
 import { getTrustedOrigins } from "../../src/env";
 import { consumerApiOverHttp } from "../consumer-api-over-http";
 import { DEV_HOME_SIGN_IN_PATH } from "../dev-home";
@@ -416,7 +416,7 @@ describe("本番の worker と同じ app", () => {
       for (const value of [undefined, "production", "prodution", "test"]) {
         if (value === undefined) delete process.env.APP_ENV;
         else process.env.APP_ENV = value;
-        const app = buildApp({ mountStatic: () => {} });
+        const app = buildTestApp();
         const responses = await Promise.all(
           postPaths.map((path) =>
             app.request(path, {

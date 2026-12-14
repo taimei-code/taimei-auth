@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { CLIENT_IP_HEADER } from "../../client-ip";
+import { buildTestApp } from "../../__tests__/test-app";
 import { Effect } from "effect";
 import type { Hono } from "hono";
-import { buildApp } from "../../app";
 import { testKvStore, testTtlStore } from "../../__tests__/test-ttl-store";
 import { ATTEMPT_BUDGETS, attemptBudgetKey } from "../../attempt-budget";
 import { ttlStoreLayer } from "../../ttl-store-service";
@@ -43,14 +43,14 @@ const sendTimes = async (n: number, send: () => Response | Promise<Response>) =>
 
 describe("MFA チャレンジの verify の試行枠 (別アカウントへの総当たりを止めるため IP ごとに 60 秒で 10 回)", () => {
   test("10 回目までは 429 にならない", async () => {
-    const app = buildApp({ mountStatic: () => {} });
+    const app = buildTestApp();
     const ip = uniqueIp();
     const responses = await sendTimes(10, () => verifyFrom(app, ip));
     expect(responses.map((res) => res.status).filter((s) => s === 429)).toEqual([]);
   });
 
   test("11 回目は 429 で、body は RateLimited、Retry-After は付けない", async () => {
-    const app = buildApp({ mountStatic: () => {} });
+    const app = buildTestApp();
     const ip = uniqueIp();
     const last = (await sendTimes(11, () => verifyFrom(app, ip))).at(-1);
     if (last === undefined) throw new Error("response が 1 件も無い");
@@ -63,7 +63,7 @@ describe("MFA チャレンジの verify の試行枠 (別アカウントへの�
 
   test("1 回送ると、IP の key の計数が 1 になる", async () => {
     const ip = uniqueIp();
-    await verifyFrom(buildApp({ mountStatic: () => {} }), ip);
+    await verifyFrom(buildTestApp(), ip);
     expect(testKvStore.get(attemptBudgetKey(ATTEMPT_BUDGETS.mfaChallengeVerifyPerIp, ip))).toBe(
       "1",
     );
@@ -84,21 +84,21 @@ describe("MFA チャレンジの状態の試行枠 (表示 1 回と verify 10 �
     app.request("/api/mfa/challenge", { headers: { [CLIENT_IP_HEADER]: ip } });
 
   test("30 回目までは 429 にならない", async () => {
-    const app = buildApp({ mountStatic: () => {} });
+    const app = buildTestApp();
     const ip = uniqueIp();
     const responses = await sendTimes(30, () => stateFrom(app, ip));
     expect(responses.map((res) => res.status).filter((s) => s === 429)).toEqual([]);
   });
 
   test("31 回目は 429", async () => {
-    const app = buildApp({ mountStatic: () => {} });
+    const app = buildTestApp();
     const ip = uniqueIp();
     expect((await sendTimes(31, () => stateFrom(app, ip))).at(-1)?.status).toBe(429);
   });
 
   test("1 回送ると、IP の key の計数が 1 になる", async () => {
     const ip = uniqueIp();
-    await stateFrom(buildApp({ mountStatic: () => {} }), ip);
+    await stateFrom(buildTestApp(), ip);
     expect(testKvStore.get(attemptBudgetKey(ATTEMPT_BUDGETS.mfaChallengeStatePerIp, ip))).toBe("1");
   });
 });

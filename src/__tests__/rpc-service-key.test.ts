@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { buildApp } from "../app";
 import { recordSentry } from "./sentry-recorder";
+import { buildTestApp } from "./test-app";
 
 const originalEnv = { ...process.env };
-const app = buildApp({ mountStatic: () => {} });
+const app = buildTestApp();
 const { exceptions: captured } = recordSentry();
 const UNKNOWN_RPC = "http://localhost/rpc/auth.v1.AuthService/Nope";
 

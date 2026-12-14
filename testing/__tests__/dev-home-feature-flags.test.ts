@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { DEV_HOME_PATH, TESTING_PATH } from "@taimei-code/auth-client-non-production";
+import { buildTestApp } from "../../src/__tests__/test-app";
 import { requireLocalDatabase } from "../../db/testing/local-database";
 import { prepareNonProductionTables } from "../../db/testing/non-production-tables";
-import { buildApp } from "../../src/app";
 import { FEATURE_FLAGS_BINDING } from "../../src/feature-flags";
 import { devHomeRoutes } from "../dev-home";
 import { fakeFlagship } from "../feature-flags";
@@ -16,8 +16,8 @@ const UNREGISTERED_FLAG = "pass-key";
 
 const FEATURE_FLAGS_PAGE = `${DEV_HOME_PATH}/feature-flags`;
 
-const appWith = (mountStatic: Parameters<typeof buildApp>[0]["mountStatic"]) =>
-  requestInBrowser(buildApp({ mountStatic }), crypto.randomUUID());
+const appWith = (mountStatic: Parameters<typeof buildTestApp>[0]) =>
+  requestInBrowser(buildTestApp(mountStatic), crypto.randomUUID());
 
 const devEnvironmentApp = () =>
   appWith((honoApp) =>
