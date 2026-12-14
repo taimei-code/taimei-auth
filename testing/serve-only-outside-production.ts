@@ -1,3 +1,5 @@
+import type { FetchHandler } from "../src/secret-bindings";
+
 const APP_ENVS_OUTSIDE_PRODUCTION: ReadonlySet<string | undefined> = new Set([
   "development",
   "test",
@@ -9,10 +11,6 @@ export const OUTSIDE_PRODUCTION_ONLY_MESSAGE =
 
 export const isOutsideProduction = (appEnv: string | undefined): boolean =>
   APP_ENVS_OUTSIDE_PRODUCTION.has(appEnv);
-
-export type FetchHandler<Env, Ctx> = {
-  fetch: (req: Request, env: Env, ctx: Ctx) => Promise<Response>;
-};
 
 export const serveOnlyOutsideProduction = <Env extends { APP_ENV?: string }, Ctx>(
   handler: FetchHandler<Env, Ctx>,

@@ -2458,6 +2458,16 @@ const ROWS: readonly Row[] = [
       "db/testing/* (test の seed・観測・cleanup) を値で import するのは、src の test の面 src/__tests__/test-db.ts (ADR-0017)、e2e の seed (e2e/fixtures.ts)、本番以外の entry の testing/** (ADR-0020・ADR-0022) だけ",
   },
   {
+    name: "non-production-database-mark-only-in-tests",
+    within: ["**"],
+    allowedIn: ["**/__tests__/**"],
+    matchers: [
+      { kind: "importTarget", target: /^db\/testing\/non-production-database-mark(\.ts)?$/ },
+    ],
+    message:
+      "本番以外の DB の印を付け外すのは test だけ。staging の入口が印を付けると、本番の DB に向けた staging が試験の表と行を書く (印の表は、その書き込みを止める守り)",
+  },
+  {
     name: "local-flag-store-entry-only-from-compose",
     within: ["**"],
     matchers: [{ kind: "importTarget", target: /^testing\/dev-worker(\.ts)?$/ }],
@@ -2474,6 +2484,38 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "consumer の API を HTTP に載せるのは、consumer app が URL で呼ぶ 2 つの入口 (Bun の試験の環境 server.ts、開発環境 dev-worker.ts) だけ。staging に載せると、公開の host から届かないことを staging で確かめられなくなる (ADR-0035)",
+  },
+  {
+    name: "consumer-api-mount-only-for-http-entries",
+    within: ["src/**"],
+    allowedIn: ["src/handlers/consumer-http-api.ts"],
+    matchers: [{ kind: "identifier", names: ["mountConsumerApi"] }],
+    message:
+      "src の中では、consumer の API を Hono の route に載せない (載せる口は testing/ の本番以外の HTTP の入口だけが使う)。src の公開の route に載せると、インターネットから checkMemberships が呼べる (ADR-0035 の Decision 2)",
+  },
+  {
+    name: "consumer-api-responder-only-in-named-entrypoint",
+    within: ["src/**", "testing/**"],
+    allowedIn: ["src/handlers/consumer-http-api.ts", "src/worker.ts"],
+    matchers: [{ kind: "identifier", names: ["consumerApiResponder"] }],
+    message:
+      "consumer の API の handler を要求に当てるのは、名前付き entrypoint を作る src/worker.ts だけ。公開の default export で当てると、インターネットから届く (ADR-0035 の Decision 2)",
+  },
+  {
+    name: "worker-entry-checks-no-caller",
+    within: [
+      "src/worker.ts",
+      "testing/worker.ts",
+      "testing/dev-worker.ts",
+      "testing/staging-worker.ts",
+      "testing/non-production-worker.ts",
+    ],
+    matchers: [
+      { kind: "identifier", names: ["props"] },
+      { kind: "literal", pattern: /^props$/ },
+    ],
+    message:
+      "Worker の入口は ctx.props で呼び出し元を確かめない。信頼の境界は Cloudflare の account で、名前付き entrypoint に届くこと自体が binding を張った Worker からの呼び出しを示す (ADR-0035 の Decision 3)",
   },
   {
     name: "entry-passes-no-fake-flagship",

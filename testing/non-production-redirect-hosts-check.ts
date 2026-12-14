@@ -1,5 +1,5 @@
 import { ALLOWED_REDIRECT_PROTOCOLS } from "@core/redirect-hosts";
-import type { FetchHandler } from "./serve-only-outside-production";
+import type { FetchHandler } from "../src/secret-bindings";
 
 export const REDIRECT_HOSTS_NOT_SWAPPED_IN_WORKER =
   "FATAL: the non-production worker entries (testing/worker.ts, testing/dev-worker.ts, testing/staging-worker.ts) must be built with --config testing/wrangler.jsonc (its alias swaps the redirect allowlist).";

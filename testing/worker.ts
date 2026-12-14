@@ -6,10 +6,14 @@ import { recordingEmail } from "./sent-links";
 
 export { KvStore } from "../src/worker";
 
-export default nonProductionWorker({
+const worker = nonProductionWorker({
   consumerApiOverHttp: null,
   email: recordingEmail,
   featureFlags: fakeFlagship(),
   beforeFirstRequest: () =>
     prepareNonProductionTables(requireLocalDatabase(process.env.NON_PRODUCTION_DATABASE_URL)),
 });
+
+export default worker.publicRoutes;
+
+export const ConsumerEntrypoint = worker.ConsumerEntrypoint;

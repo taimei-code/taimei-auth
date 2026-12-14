@@ -9,6 +9,8 @@
     "testing/prepare-staging-database.ts",
     "testing/check-staging-database.ts",
     "testing/redirect-hosts.ts",
+    "testing/__tests__/cloudflare-workers-stub.ts",
+    "testing/__tests__/worker-entry-probe.ts",
     "web/index.html",
     "web/non-production/main.ts",
     "db/migrate.ts",

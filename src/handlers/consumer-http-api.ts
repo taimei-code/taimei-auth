@@ -64,12 +64,18 @@ const makeConsumerApiHandler = (services: Layer.Layer<AppServices>) =>
     { disableLogger: true },
   );
 
-export function mountConsumerApi(app: Hono, services?: Layer.Layer<AppServices>): void {
+export const consumerApiResponder = (
+  services?: Layer.Layer<AppServices>,
+): ((request: Request) => Promise<Response>) => {
   let consumerHandler: ReturnType<typeof makeConsumerApiHandler> | undefined;
-  const respond = (request: Request) => {
+  return (request) => {
     consumerHandler ??= makeConsumerApiHandler(services ?? runtimeServices());
     return consumerHandler.handler(request);
   };
+};
+
+export function mountConsumerApi(app: Hono, services?: Layer.Layer<AppServices>): void {
+  const respond = consumerApiResponder(services);
   HttpApi.reflect(ConsumerApi, {
     onGroup: () => {},
     onEndpoint: ({ endpoint }) => {

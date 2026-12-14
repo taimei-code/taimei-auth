@@ -28,17 +28,17 @@ export const resolveSecretBindings = async (env: Record<string, unknown>): Promi
   }
 };
 
-type FetchHandler<E, C> = { fetch: (request: Request, env: E, ctx: C) => Promise<Response> };
+export type FetchHandler<E, C> = { fetch: (request: Request, env: E, ctx: C) => Promise<Response> };
 
-export const resolveSecretsBeforeHandler = <E extends Record<string, unknown>, C>(
-  handler: FetchHandler<E, C>,
-): FetchHandler<E, C> => {
+export const resolvingSecretsOnce = () => {
   let resolveSecrets: (() => Promise<void>) | null = null;
-  return {
+  return <E extends Record<string, unknown>, C>(
+    handler: FetchHandler<E, C>,
+  ): FetchHandler<E, C> => ({
     async fetch(request, env, ctx) {
       resolveSecrets ??= onceUntilSucceeded(() => resolveSecretBindings(env));
       await resolveSecrets();
       return handler.fetch(request, env, ctx);
     },
-  };
+  });
 };

@@ -1,5 +1,10 @@
 import type { Hono } from "hono";
-import { createWorker } from "../src/worker";
+import {
+  createWorkerHandlers,
+  type WorkerExports,
+  type WorkerHandler,
+  workerExportsOf,
+} from "../src/worker";
 import type { LocalFlagStoreApp } from "./dev-home";
 import type { FakeFlagship } from "./feature-flags";
 import { mountNonProductionRoutes } from "./non-production-routes";
@@ -9,6 +14,11 @@ import {
 } from "./non-production-redirect-hosts-check";
 import { serveOnlyOutsideProduction } from "./serve-only-outside-production";
 import type { NonProductionEmail } from "./sent-links";
+
+const servedOnlyInNonProduction = (handler: WorkerHandler) =>
+  serveOnlyOutsideProduction(
+    serveOnlyWithNonProductionRedirectHosts(usesNonProductionRedirectHosts, handler),
+  );
 
 export const nonProductionWorker = ({
   email,
@@ -22,20 +32,20 @@ export const nonProductionWorker = ({
   featureFlags?: FakeFlagship;
   localFlagStoreApp?: LocalFlagStoreApp;
   beforeFirstRequest: () => Promise<void>;
-}) =>
-  serveOnlyOutsideProduction(
-    serveOnlyWithNonProductionRedirectHosts(
-      usesNonProductionRedirectHosts,
-      createWorker({
-        emailSender: email.sender,
-        featureFlags: featureFlags?.layer,
-        beforeFirstRequest,
-        extendBeforeStatic: mountNonProductionRoutes({
-          recordsEmailTo: email.recordsEmailTo,
-          featureFlags,
-          localFlagStoreApp,
-          consumerApiOverHttp,
-        }),
-      }),
-    ),
-  );
+}): WorkerExports => {
+  const { publicRoutes, consumerApi } = createWorkerHandlers({
+    emailSender: email.sender,
+    featureFlags: featureFlags?.layer,
+    beforeFirstRequest,
+    extendBeforeStatic: mountNonProductionRoutes({
+      recordsEmailTo: email.recordsEmailTo,
+      featureFlags,
+      localFlagStoreApp,
+      consumerApiOverHttp,
+    }),
+  });
+  return workerExportsOf({
+    publicRoutes: servedOnlyInNonProduction(publicRoutes),
+    consumerApi: servedOnlyInNonProduction(consumerApi),
+  });
+};
