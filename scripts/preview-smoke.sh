@@ -38,7 +38,8 @@ fail() {
 
 probe() {
   local method="$1" path="$2" out status ctype body
-  out=$(curl -sS --max-time 30 -X "$method" -H "$override_header" ${access_headers[@]+"${access_headers[@]}"} -o /tmp/preview-smoke-body.$$ -w '%{http_code} %{content_type}' "$base$path" 2>&1) || {
+  shift 2
+  out=$(curl -sS --max-time 30 -X "$method" -H "$override_header" ${access_headers[@]+"${access_headers[@]}"} "$@" -o /tmp/preview-smoke-body.$$ -w '%{http_code} %{content_type}' "$base$path" 2>&1) || {
     echo "000||curl error: $(tr -d '\n' <<< "$out")"
     return
   }
@@ -102,6 +103,33 @@ case "$status:$ctype" in
   200:text/html*) echo "/auth/: 200 $ctype" ;;
   *) fail "/auth/ -> $status $ctype (expected 200 text/html)" ;;
 esac
+
+expect_default_export() {
+  local method="$1" path="$2" result status rest ctype expected
+  shift 2
+  result=$(probe "$method" "$path" "$@")
+  status="${result%%|*}"
+  rest="${result#*|}"
+  ctype="${rest%%|*}"
+  case "$method" in
+    GET) expected="200 text/html" ;;
+    *) expected="405" ;;
+  esac
+  case "$ctype" in
+    application/json*)
+      fail "$method $path -> $result: the consumer API contract answered on the public host (see docs/runbook/consumer-api-probe.md)"
+      return
+      ;;
+  esac
+  case "$status $ctype" in
+    "$expected"*) echo "$method $path: $status $ctype (default export)" ;;
+    *) fail "$method $path -> $result: not the default export's answer, expected $expected (see docs/runbook/consumer-api-probe.md)" ;;
+  esac
+}
+
+expect_default_export GET /consumer-api/session
+expect_default_export POST /consumer-api/check-memberships \
+  -H "Content-Type: application/json" --data-binary '{"companyId":"cmp_AAAAAAAAAAAAAAAAAAAAAAAA","userIds":[]}'
 
 if [ "$access" = "access" ]; then
   out=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code} %{redirect_url}' "$base/health" 2>&1) || out="000 $out"
