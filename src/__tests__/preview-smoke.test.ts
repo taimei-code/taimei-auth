@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   CompanyId,
@@ -150,5 +151,14 @@ describe("deploy の後の smoke は、公開の host の契約の path が defa
     expect(smoke.exitCode).toBe(1);
     expect(smoke.stderr.match(/not the default export's answer/g)).toHaveLength(2);
     expect(smoke.stderr).not.toContain("the consumer API contract answered");
+  });
+
+  test("落ちた行が示す手順の file は、repo にある", async () => {
+    const smoke = await runSmokeAgainst({ kind: "accessBlocked" });
+    const runbooks = [...new Set(smoke.stderr.match(/(?<=\(see )[^)]+(?=\))/g))];
+
+    expect(runbooks.map((path) => [path, existsSync(join(REPO_ROOT, path))])).toEqual([
+      ["docs/runbook/consumer-api-probe.md", true],
+    ]);
   });
 });
