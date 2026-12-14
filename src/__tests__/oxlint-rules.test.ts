@@ -559,6 +559,61 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "公開の route を組む file は、consumer の API を Hono の route に載せられない",
+    path: "src/app.ts",
+    source:
+      'import { mountConsumerApi } from "./handlers/consumer-http-api";\nexport { mountConsumerApi };',
+    expectedRules: ["taimei(consumer-api-mount-only-for-http-entries)"],
+  },
+  {
+    name: "公開の route を組む file は、consumer の API の handler を要求に当てられない",
+    path: "src/app.ts",
+    source:
+      'import { consumerApiResponder } from "./handlers/consumer-http-api";\nexport const respond = consumerApiResponder();',
+    expectedRules: ["taimei(consumer-api-responder-only-in-named-entrypoint)"],
+  },
+  {
+    name: "staging の入口は、consumer の API の handler を要求に当てられない",
+    path: "testing/staging-worker.ts",
+    source:
+      'import { consumerApiResponder } from "../src/handlers/consumer-http-api";\nexport const respond = consumerApiResponder();',
+    expectedRules: [
+      "taimei(consumer-api-over-http-only-in-consumer-entries)",
+      "taimei(consumer-api-responder-only-in-named-entrypoint)",
+    ],
+  },
+  {
+    name: "名前付き entrypoint を作る file は、consumer の API の handler を要求に当てられる",
+    path: "src/worker.ts",
+    source:
+      'import { consumerApiResponder } from "./handlers/consumer-http-api";\nexport const respond = consumerApiResponder();',
+    expectedRules: [],
+  },
+  {
+    name: "本番の入口は、ctx.props で呼び出し元を確かめられない",
+    path: "src/worker.ts",
+    source: "export const callerOf = (ctx: { props: unknown }) => ctx.props;",
+    expectedRules: ["taimei(worker-entry-checks-no-caller)"],
+  },
+  {
+    name: "本番の入口は、ctx から props を分割代入で取り出せない",
+    path: "src/worker.ts",
+    source: "export const callerOf = ({ props }: { props: unknown }) => props;",
+    expectedRules: ["taimei(worker-entry-checks-no-caller)"],
+  },
+  {
+    name: "本番の入口は、ctx の props を文字列の key で読めない",
+    path: "src/worker.ts",
+    source: 'export const callerOf = (ctx: Record<string, unknown>) => Reflect.get(ctx, "props");',
+    expectedRules: ["taimei(worker-entry-checks-no-caller)"],
+  },
+  {
+    name: "本番以外の入口を作る共通の file は、ctx.props で呼び出し元を確かめられない",
+    path: "testing/non-production-worker.ts",
+    source: "export const callerOf = (ctx: { props: unknown }) => ctx.props;",
+    expectedRules: ["taimei(worker-entry-checks-no-caller)"],
+  },
+  {
     name: "e2e と試験用の image の入口は、開発環境の入口を re-export できない",
     path: "testing/worker.ts",
     source: 'export { default, KvStore } from "./dev-worker";',
