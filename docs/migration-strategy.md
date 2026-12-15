@@ -62,6 +62,16 @@ TypeScript の型だけの破壊的変更は buf に出ないので、buf が何
 - `optional` キーワードの追加 (proto3 optional)
 - comment / deprecation marker の追加
 
+### consumer の API 契約
+
+同じ script が **consumer の API 契約** (`packages/auth-client/src/consumer-api.ts`) にも同じ規則を当てる ([ADR-0035](./adr/0035-consumer-api-by-httpapi-and-named-entrypoint.md) の Decision 6)。検査は `packages/auth-client/checks/consumer-api-breaking.ts` で、どの変更を壊れとみなすかは `packages/auth-client/checks/__tests__/breaking-changes.test.ts` の fixture が決める。
+
+検査が扱うのは `packages/auth-client/checks/breaking-changes.ts` の `SUPPORTED_KINDS` にある schema の種類だけで、ほかの種類を使う契約は判定できないとして返す。種類を足す時は `SUPPORTED_KINDS` に足し、その種類の fixture を試験に足す。fixture が無いと型エラーになる。
+
+正規表現どうしの包含は判定できないので、pattern を変えると、ゆるめても強めても壊れとして扱う。壊れでないと確かめた時も、major を上げて通す。
+
+検査は exit code で 3 つの結果を返し、script がそれを読む。破壊的変更なしは 0、ありは 100 (`buf breaking` と同じ)、判定できないはそれ以外である。判定できない時は SDK の major を上げても CI を落とす。main の契約を今の `effect` で読めない時 (`effect` の版を上げた、契約の file を動かした) は、判定できないにせず 100 を返す。major を上げれば通る。判定できないにすると、その PR はどう直しても CI を通らないためである。
+
 ## SDK major bump の判定基準
 
 | 変更 | bump 判定 |
