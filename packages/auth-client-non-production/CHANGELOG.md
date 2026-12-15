@@ -1,5 +1,22 @@
 # Changelog
 
+## 7.1.0 — 2026-12-15
+
+SDK (`@taimei-code/auth-client`) 7.1.0 が consumer の API 契約を足したので、この版の試験の環境もその契約に応える。export と file は 7.0.0 と同じである。
+
+### Features
+
+- この版の試験の環境の image は、consumer の API 契約の path に、`TAIMEI_AUTH_URL` への HTTP で応える。service key は要らない。client の作り方は SDK の README の「consumer の API 契約」にある
+- peerDependency の SDK を 7.1.0 に上げた
+
+### Deprecated
+
+- `service-key.env` と、断片 (`compose.yml`) の service key の `env_file` の行は、次の major (SDK と同じ major) で消す
+
+### 移行
+
+SDK と同じ 7.1.0 に上げる。consumer の Worker を契約に移す手順は、SDK の `CHANGELOG.md` の 7.1.0 の「移行」にある
+
 ## 7.0.0 — 2026-12-01
 
 SDK (`@taimei-code/auth-client`) 7.0.0 が `/testing` と `testing/` を消したので、本番以外のものはこの package だけが配る。export と file は 6.7.0 と同じである。

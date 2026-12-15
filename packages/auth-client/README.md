@@ -117,6 +117,7 @@ import { ConsumerApi } from "@taimei-code/auth-client/consumer-api";
 const client = Effect.runSync(
   HttpApiClient.make(ConsumerApi, { baseUrl: authBaseUrl }).pipe(
     Effect.provide(FetchHttpClient.layer),
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
   ),
 );
 
@@ -128,6 +129,7 @@ const checkSession = (cookie: string | undefined) =>
 
 - `authBaseUrl` は auth ホストの origin である。endpoint の path は `ConsumerApi` が持つので、`baseUrl` に足さない。
 - client は 1 度作って使い回す。request ごとに作らない。
+- `redirect: "manual"` を外さない。`follow` にすると、`fetch` が auth ホストの 302 を辿り、辿った先の応答を client が契約の応答として読む。辿った先が契約の形の JSON を返すと、成功になる。
 - `session` は cookie header を渡すと `SessionAnswer` を返す。cookie の無い要求も `cookie: undefined` で送れる。
 - `checkMemberships` は `{ companyId, userIds }` を受けて `MembershipAnswer` を返す。`userIds` は `MAX_CHECKED_USER_IDS` 件ずつに分けて送る。`companyId` は `Schema.decodeUnknownSync(CompanyId)(value)` で作る。
 - 通信は `HttpClient` が行う。`FetchHttpClient.layer` が使う fetch は、`Effect.provideService(FetchHttpClient.Fetch, fetchOfYours)` で差し替えられる。
