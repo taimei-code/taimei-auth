@@ -3942,6 +3942,27 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(consumer-api-imports-only-effect)"],
   },
   {
+    name: "consumer の API 契約から OpenAPI を SDK の src で出すと、lint が止める (build と publish に入る)",
+    path: "packages/auth-client/src/consumer-api.ts",
+    source:
+      'import { HttpApi, OpenApi } from "effect/http-api";\nexport const spec = OpenApi.fromApi(HttpApi.make("probe"));',
+    expectedRules: ["taimei(consumer-api-openapi-only-in-checks)"],
+  },
+  {
+    name: "consumer の API 契約から OpenAPI を出す fromApi を OpenApi の module から直に import しても、lint が止める",
+    path: "packages/auth-client/src/consumer-api.ts",
+    source:
+      'import { HttpApi } from "effect/http-api";\nimport { fromApi } from "effect/http-api/OpenApi";\nexport const spec = fromApi(HttpApi.make("probe"));',
+    expectedRules: ["taimei(consumer-api-openapi-only-in-checks)"],
+  },
+  {
+    name: "consumer の API 契約から OpenAPI を出す code は SDK の checks/ に置ける",
+    path: "packages/auth-client/checks/OpenApiProbe.ts",
+    source:
+      'import { HttpApi, OpenApi } from "effect/http-api";\nexport const spec = OpenApi.fromApi(HttpApi.make("probe"));',
+    expectedRules: [],
+  },
+  {
     name: "consumer の API 契約は effect・effect の subpath・./company-id を import できる",
     path: "packages/auth-client/src/consumer-api.ts",
     source:
