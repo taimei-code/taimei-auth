@@ -1,0 +1,46 @@
+cases:
+  - name: pr-535
+    base: 5edf9cd79bd4da6c61a1bfe43e356758856663a9
+    head: 42467ab9d2aabeb7306d16dcb7621128c48537d0
+    expected_findings:
+      - file: web/src/account/pages/Security.ts
+        line: 235
+        severity: important
+        summary: パスキーを削除するたびに画面がセキュリティ設定を読み直し、GET /api/account/passkeys を呼ぶ。 この一覧の読み出しは PasskeyGroup の PasskeyManagementBudget (session ごとに 1 分 10 回) に入っていて、 削除と同じ枠を使う。削除 1 回で 2 回分を使うので、続けて 5 本削除すると一覧の読み直しが 429 になり、 削除は成功したのに「パスキーの一覧を取得できませんでした。」と出る。
+        failure_scenario: パスキーを 6 本持つ利用者が 1 分以内に 5 本を続けて削除する。5 本目の削除は成功するが、 その後の一覧の読み直しが RateLimited になり、一覧の代わりに失敗の文言が出る。
+    source: fixed in PR 672
+  - name: pr-433
+    base: 69a1c4cb6aff8d25e757b20235cf7c2b0061c358
+    head: f7da183add793afc8b0d92416223fadd4dedea3c
+    expected_findings:
+      - file: web/src/shared/ui/dialog-view.ts
+        line: 173
+        severity: important
+        summary: closeThen と reportAfterClose は成功の報告 (OutMessage) を dialog の maybeOutMessageAfterClose に置き、 閉じる animation が終わってから出す。その間に browser の「戻る」で URL が替わると、 web/src/app/account/main.ts の enterPage が maybePage を Option.none() にして page の model ごと報告を捨てる。 事業所の削除・追加とオーナーの委譲の報告が届かず、枠の現在の事業所と役割が読み直されない。
+        failure_scenario: OWNER が事業所「A 社」を削除し、確認の dialog が閉じ始めた直後に「戻る」を押す。 削除は成功しているのに、枠は「A 社」を現在の事業所として表示し続け、役割も古いまま残る。
+    source: fixed in PR 447
+  - name: pr-478
+    base: 1ac28b0ed9f50439e3a1a58182b0b72a64f0d411
+    head: 92040f29c5e295125c900d42ba17b7975316a118
+    expected_findings:
+      - file: src/security-headers.ts
+        line: 35
+        severity: important
+        summary: "sign-out の成功の応答に Clear-Site-Data: \"cache\" を付けている。browser は HTTP cache を消し終えるまで この応答を page に渡さないので、cache が大きい利用者はログアウトの後に画面が十数秒移らない。 session を消すだけなら \"storage\" で足りる。"
+        failure_scenario: HTTP cache が数 GB ある browser でログアウトを押すと、/api/auth/sign-out の応答が十数秒届かず、 画面がログアウトの途中のまま止まる。
+    source: fixed in PR 560
+  - name: pr-542
+    base: 42467ab9d2aabeb7306d16dcb7621128c48537d0
+    head: bb1208cdb0993941ba453ec404da70c6eaad5626
+    expected_findings: []
+    source: healthy control for pr-535
+  - name: pr-480
+    base: 92040f29c5e295125c900d42ba17b7975316a118
+    head: 75781476e35f51adc4e652b98ae038df5e7e5a6d
+    expected_findings: []
+    source: healthy control for pr-433
+  - name: pr-344
+    base: d9371d0354363018736e68def9668e18f3ba1ebd
+    head: 8f55a9efd9a8638a431931e46cd648c5731ce74b
+    expected_findings: []
+    source: healthy control for pr-478
