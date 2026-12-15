@@ -20,6 +20,11 @@ const readPackageFile = (name: string) => readFileSync(join(PACKAGE_ROOT, name),
 const firstChangelogVersion = (changelog: string): string | undefined =>
   /^## (\S+)/m.exec(changelog)?.[1];
 
+const changelogSection = (version: string): string =>
+  readPackageFile("CHANGELOG.md")
+    .split(/^(?=## )/m)
+    .find((section) => section.startsWith(`## ${version} `)) ?? "";
+
 const runtimeExportsOf = async (subpath: string): Promise<string[]> => {
   const specifier = subpath === "." ? packageJson.name : `${packageJson.name}/${subpath.slice(2)}`;
   const loaded: unknown = await import(specifier);
@@ -51,30 +56,26 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
   });
 
   test("6.0.0 の CHANGELOG は、service key を SDK の file から読む移行の手順を持つ", () => {
-    const section =
-      /^## 6\.0\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+    const section = changelogSection("6.0.0");
 
     expect(section).toMatch(/^### 移行$/m);
     expect(section).toContain("testing/service-key.env");
   });
 
   test("6.1.0 の CHANGELOG は、開発環境につなぐ上書きの file を示す", () => {
-    const section =
-      /^## 6\.1\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+    const section = changelogSection("6.1.0");
 
     expect(section).toContain("testing/compose.development.yml");
   });
 
   test("6.2.0 の CHANGELOG は、開発環境の固定の値の file を示す", () => {
-    const section =
-      /^## 6\.2\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+    const section = changelogSection("6.2.0");
 
     expect(section).toContain("testing/development-environment.env");
   });
 
   test("6.2.1 の CHANGELOG は、断片が auth ホストの platform を指定したことを示す", () => {
-    const section =
-      /^## 6\.2\.1 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+    const section = changelogSection("6.2.1");
 
     expect(section).toContain("platform");
     expect(section).toContain("DOCKER_DEFAULT_PLATFORM");
@@ -86,8 +87,7 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
   });
 
   test("6.3.0 の CHANGELOG は、currentCompany への移行の手順を持ち、知らない role で getSession が失敗になる変更を Breaking changes に持たない", () => {
-    const section =
-      /^## 6\.3\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+    const section = changelogSection("6.3.0");
 
     expect(section).toMatch(/^### 移行$/m);
     expect(section).toContain("currentCompany");
@@ -105,8 +105,7 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
   });
 
   test("6.7.0 の CHANGELOG は、本番以外の package へ移る手順を持つ (README と本番以外の package の CHANGELOG がこの節を参照する)", () => {
-    const section =
-      /^## 6\.7\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+    const section = changelogSection("6.7.0");
 
     expect(section).toMatch(/^### 移行$/m);
     expect(section).toContain("@taimei-code/auth-client-non-production");
@@ -176,8 +175,7 @@ describe("SDK は consumer の本番のコードが使うものだけを配る",
   });
 
   test("7.0.0 の CHANGELOG は、本番以外のものを消した Breaking changes と、本番以外の package へ移る移行の節を持つ", () => {
-    const section =
-      /^## 7\.0\.0 [\s\S]*?(?=^## )/m.exec(readPackageFile("CHANGELOG.md"))?.[0] ?? "";
+    const section = changelogSection("7.0.0");
 
     expect(section).toMatch(/^### Breaking changes$/m);
     expect(section).toMatch(/^### 移行$/m);
