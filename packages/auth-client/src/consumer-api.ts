@@ -8,12 +8,21 @@ export const MAX_CHECKED_USER_IDS = 1000;
 export const Role = Schema.Literals(["OWNER", "ADMIN", "MEMBER"]);
 export type Role = typeof Role.Type;
 
-export const CompanyId = Schema.String.check(Schema.isPattern(COMPANY_ID_PATTERN)).pipe(
-  Schema.brand("CompanyId"),
-);
+export const CompanyId = Schema.String.check(
+  Schema.isPattern(COMPANY_ID_PATTERN, {
+    toJsonSchema: () => ({ pattern: COMPANY_ID_PATTERN.source }),
+  }),
+).pipe(Schema.brand("CompanyId"));
 export type CompanyId = typeof CompanyId.Type;
 
-const UserId = Schema.String.check(Schema.isBetweenLength(1, 64));
+const USER_ID_MIN_LENGTH = 1;
+const USER_ID_MAX_LENGTH = 64;
+
+const UserId = Schema.String.check(
+  Schema.isBetweenLength(USER_ID_MIN_LENGTH, USER_ID_MAX_LENGTH, {
+    toJsonSchema: () => ({ minLength: USER_ID_MIN_LENGTH, maxLength: USER_ID_MAX_LENGTH }),
+  }),
+);
 
 export class NotSignedIn extends Schema.TaggedError<NotSignedIn>()(
   "NotSignedIn",
