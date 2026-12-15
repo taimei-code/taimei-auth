@@ -181,6 +181,16 @@ describe("SDK は consumer の本番のコードが使うものだけを配る",
     expect(section).toMatch(/^### 移行$/m);
     expect(section).toContain("@taimei-code/auth-client-non-production");
   });
+
+  test("7.1.0 の CHANGELOG は、次の major で消すものを Deprecated に並べ、Breaking changes は「なし」で、移行が ConsumerEntrypoint と redirect: manual を示す (README と本番以外の package の CHANGELOG がこの節を参照する)", () => {
+    const section = changelogSection("7.1.0");
+    const migration = /^### 移行$[\s\S]*/m.exec(section)?.[0] ?? "";
+
+    expect(section).toMatch(/^### Deprecated$/m);
+    expect(section).toMatch(/^### Breaking changes\n+なし/m);
+    expect(migration).toContain("ConsumerEntrypoint");
+    expect(migration).toContain('redirect: "manual"');
+  });
 });
 
 const SDK_DOCUMENTATION = /\/\*\*[\s\S]*?\*\//g;
