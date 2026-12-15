@@ -55,7 +55,7 @@ jobs:
       - name: Lint (shellcheck)
         run: git ls-files '*.sh' ':!repos' | xargs shellcheck
 
-      - name: Buf breaking check (破壊的変更なら SDK の major が上がっていること)
+      - name: SDK の破壊的変更の検査
         run: bash scripts/check-sdk-breaking.sh origin/main
 
       - name: Apply migrations
