@@ -203,6 +203,7 @@ const undocumentedInApi = (sources: readonly string[], api: string) =>
 describe("SDK の JSDoc は consumer に見せる説明だけ", () => {
   test("source の JSDoc は、どれも公開の型 (api/*.d.ts) に出る", () => {
     const api = readdirSync(join(PACKAGE_ROOT, "api"))
+      .filter((name) => name.endsWith(".d.ts"))
       .map((name) => readPackageFile(join("api", name)))
       .join("\n");
     const sources = sourceFilesOf("src").map(readPackageFile);

@@ -43,14 +43,19 @@ export type SupportedKind = (typeof SUPPORTED_KINDS)[number];
 
 const SUPPORTED_KIND_SET: ReadonlySet<string> = new Set(SUPPORTED_KINDS);
 
-const checkKindsOf = (checks: SchemaAST.Checks | undefined): ReadonlyArray<string> =>
+export const filtersIn = (
+  checks: SchemaAST.Checks | undefined,
+): ReadonlyArray<SchemaAST.Filter<never>> =>
   (checks ?? []).flatMap((check) =>
-    check._tag === "FilterGroup"
-      ? checkKindsOf(check.checks)
-      : [`check ${check.annotations?.representation?.id ?? "unnamed"}`],
+    check._tag === "FilterGroup" ? filtersIn(check.checks) : [check],
   );
 
-const childrenOf = (ast: SchemaAST.AST): ReadonlyArray<SchemaAST.AST> => {
+const idOf = (check: SchemaAST.Filter<never>) => check.annotations?.representation?.id ?? "unnamed";
+
+const checkKindsOf = (checks: SchemaAST.Checks | undefined): ReadonlyArray<string> =>
+  filtersIn(checks).map((check) => `check ${idOf(check)}`);
+
+export const childrenOf = (ast: SchemaAST.AST): ReadonlyArray<SchemaAST.AST> => {
   switch (ast._tag) {
     case "Objects":
       return [
@@ -169,16 +174,10 @@ const refuseUnsupportedKinds = <
 type Filter = { readonly id: string; readonly payload: unknown };
 
 const filtersOf = (checks: SchemaAST.Checks | undefined): ReadonlyArray<Filter> =>
-  (checks ?? []).flatMap((check) =>
-    check._tag === "FilterGroup"
-      ? filtersOf(check.checks)
-      : [
-          {
-            id: check.annotations?.representation?.id ?? "unnamed",
-            payload: check.annotations?.representation?.payload,
-          },
-        ],
-  );
+  filtersIn(checks).map((check) => ({
+    id: idOf(check),
+    payload: check.annotations?.representation?.payload,
+  }));
 
 const LENGTH_CHECKS: ReadonlySet<string> = new Set([
   "effect/schema/isMaxLength",
@@ -349,7 +348,7 @@ const requestOf = (endpoint: HttpApiEndpoint.Top): Shape["request"] =>
 const responsesOf = (kind: "success" | "failure", byStatus: ByStatus) =>
   [...byStatus].map(([status, schemas]) => [`${kind} ${status}`, encodedAstOf(schemas)] as const);
 
-const shapesOf = <Groups extends HttpApiGroup.Constraint>(
+export const shapesOf = <Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<string, Groups>,
 ): ReadonlyMap<string, Shape> => {
   const shapes = new Map<string, Shape>();
