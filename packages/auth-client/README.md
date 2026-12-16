@@ -17,6 +17,7 @@ peerDependencies の `@bufbuild/protobuf` (^2) と `@connectrpc/connect` (^2) �
 
 ## 組み立て
 
+<!-- typecheck-skip: `@connectrpc/connect-web` は consumer が入れる transport で、この repo には無い -->
 ```ts
 import { createConnectTransport } from "@connectrpc/connect-web";
 import {
@@ -49,6 +50,7 @@ export const guardOf = (request: Request) =>
 
 ## session とメンバー一覧
 
+<!-- typecheck-skip: request の処理の本体の断片で、top level に return がある -->
 ```ts
 import { buildAuthLoginUrl } from "@taimei-code/auth-client";
 
@@ -108,6 +110,7 @@ taimei-auth が変えた時に SDK の版上げで届くよう、次の値を co
 
 `@taimei-code/auth-client/consumer-api` は、auth ホストが consumer に提供する API の宣言を配る。`ConsumerApi` は Effect の `HttpApi` で、auth ホストと consumer が同じ宣言を読む。client は `HttpApiClient` で作る。
 
+<!-- typecheck: declare const authBaseUrl: string; -->
 ```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
