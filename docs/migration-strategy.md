@@ -53,7 +53,7 @@ CI の `scripts/check-sdk-breaking.sh` が `buf breaking --against <main>` を `
 - field の型変更禁止 (int32 → string 等)
 - oneof からの field の抜き出し禁止
 
-TypeScript の型だけの破壊的変更は buf に出ないので、buf が何も見つけない変更で major を上げるのも正しい。
+TypeScript の型だけの破壊的変更は buf に出ない。そのうち export の名前と意味 (値か型か) の削除は、次の「SDK の export」の検査が見つける。型を狭める変更と引数を足す変更は、どの検査も見つけない。検査が何も見つけない変更で、人が見つけて major を上げるのも正しい。
 
 許容される変更:
 
@@ -72,6 +72,22 @@ TypeScript の型だけの破壊的変更は buf に出ないので、buf が何
 
 検査は exit code で 3 つの結果を返し、script がそれを読む。破壊的変更なしは 0、ありは 100 (`buf breaking` と同じ)、判定できないはそれ以外である。判定できない時は SDK の major を上げても CI を落とす。main の契約を今の `effect` で読めない時 (`effect` の版を上げた、契約の file を動かした) は、判定できないにせず 100 を返す。major を上げれば通る。判定できないにすると、その PR はどう直しても CI を通らないためである。
 
+### SDK の export
+
+同じ script が SDK の公開の export にも同じ規則を当てる ([ADR-0028](./adr/0028-sdk-public-interface.md) の Decision 3)。検査は `packages/auth-client/checks/export-surface-breaking.ts` である。`packages/auth-client/package.json` の `exports` にある subpath ごとに、main と今の `packages/auth-client/api/*.d.ts` の export の名前と意味 (値か型か) を TypeScript の checker で読み、main にあって今に無い組を壊れとして見つける:
+
+- export の削除と名前の変更
+- subpath ごとの削除
+- 値の export を型だけにする変更 (値と型を兼ねる class や enum を型だけにするのも同じ)
+
+足すだけの変更は見つけない。`export * from` を `export type * from` にして値を消す変更も見つけない。壊れは `<subpath> の <名前> (値|型) が無い` と stderr に出る。型を狭める変更と引数を足す変更は名前に出ないので、この検査の範囲の外である。
+
+`api/` は commit した公開の `.d.ts` の写しで、SDK の試験が build した `dist/*.d.ts` と同じであることを確かめるので、検査に build は要らない。`./gen/…` のように写しの中で辿れない名前付きの再 export は、値と型の両方として読む。main と今で同じ扱いになるので、誤った壊れを出さない。辿れない module からの `export *` は名前を出さないので、名前付きの再 export との書き換えを壊れと読み、その module の名前の削除は見つけない。`gen/` の形は `buf breaking` が見る。
+
+exit code の 3 つの結果は consumer の API 契約と同じである。判定できないのは、main が `api/` を持たない時、checker が動かない時、`exports` の `types` が `./dist/<name>.d.ts` の形でない時である。判定できない時は SDK の major を上げても CI を落とす。
+
+検査は `typescript/unstable/async` の API に依存する。TypeScript を上げてこの API が変わると、`packages/auth-client/checks/__tests__/export-surface.test.ts` が落ち、CI の検査も判定できないで終わるので気付く。`typescript/unstable/sync` は Bun で落ちるので使わない。
+
 ## SDK major bump の判定基準
 
 | 変更 | bump 判定 |
@@ -81,6 +97,7 @@ TypeScript の型だけの破壊的変更は buf に出ないので、buf が何
 | 新 RPC method 追加 | minor |
 | 既存 RPC の wire format 変更 | major (v2.0.0)。この文書に従って Dual Read/Write を行う |
 | TypeScript 型 signature の breaking 変更 (再 narrow / 型名変更等) | major |
+| SDK の subpath の export の削除、名前の変更、値の export を型だけにする変更 | major (CI が落とす) |
 | 公開 API の deprecation marker の追加 | minor |
 | JSDoc / proto のコメントだけの変更 | patch |
 | 内部実装の refactor で外部 API 不変 | patch (v1.0.1) |

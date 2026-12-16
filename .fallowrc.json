@@ -18,6 +18,7 @@
     "management/*.ts",
     "scripts/*.ts",
     "packages/auth-client/checks/consumer-api-breaking.ts",
+    "packages/auth-client/checks/export-surface-breaking.ts",
     "infra/*.ts",
     "e2e/*.ts",
     "drizzle.config.ts",
