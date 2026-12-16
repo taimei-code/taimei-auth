@@ -1,18 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Record } from "effect";
+import { REPO_ROOT, typecheckProject } from "../../src/__tests__/config-invariant-helpers";
 import { FEATURE_FLAG_REGISTRY } from "../../src/feature-flag-registry";
 import {
   TEST_FLAG_REGISTRY,
   UNREGISTERED_FLAG,
 } from "../../src/__tests__/test-feature-flag-registry";
-
-const REPO_ROOT = join(import.meta.dir, "../..");
-
-const TYPECHECK_TIMEOUT_MS = 30_000;
 
 const REGISTERED_FLAGS = Record.keys(TEST_FLAG_REGISTRY);
 
@@ -44,16 +38,7 @@ const PROBED_CALLS = [
   ...PRODUCTION_FLAGS.flatMap(helperSwitches),
 ];
 
-const probeDirectories: string[] = [];
-
-afterAll(() => {
-  for (const directory of probeDirectories) rmSync(directory, { recursive: true, force: true });
-});
-
 const typecheckProbedCalls = () => {
-  const probeDirectory = mkdtempSync(join(tmpdir(), "feature-flag-names-"));
-  probeDirectories.push(probeDirectory);
-  symlinkSync(join(REPO_ROOT, "node_modules"), join(probeDirectory, "node_modules"));
   const header = [
     `import type { FeatureFlagSwitches } from ${JSON.stringify(join(REPO_ROOT, "e2e/helpers"))};`,
     `import { featureGatesOf } from ${JSON.stringify(join(REPO_ROOT, "src/feature-flag-contract"))};`,
@@ -64,30 +49,14 @@ const typecheckProbedCalls = () => {
     `export const switchEveryFlag = () => {`,
     `  const fake = fakeFlagshipWith(TEST_FLAG_REGISTRY);`,
   ];
-  writeFileSync(
-    join(probeDirectory, "fixture.ts"),
-    [...header, ...PROBED_CALLS, "};", ""].join("\n"),
-  );
-  writeFileSync(
-    join(probeDirectory, "tsconfig.json"),
-    JSON.stringify({
+  const { output } = typecheckProject({
+    prefix: "feature-flag-names-",
+    files: { "fixture.ts": [...header, ...PROBED_CALLS, "};", ""].join("\n") },
+    tsconfig: {
       extends: join(REPO_ROOT, "testing/tsconfig.json"),
       include: ["fixture.ts", join(REPO_ROOT, "worker-configuration.d.ts")],
-    }),
-  );
-  const effectTsgo = spawnSync(join(REPO_ROOT, "node_modules/.bin/effect-tsgo"), ["get-exe-path"], {
-    encoding: "utf8",
-    timeout: TYPECHECK_TIMEOUT_MS,
-  }).stdout.trim();
-  const result = spawnSync(effectTsgo, ["--noEmit", "--pretty", "false", "-p", "tsconfig.json"], {
-    cwd: probeDirectory,
-    encoding: "utf8",
-    timeout: TYPECHECK_TIMEOUT_MS,
+    },
   });
-  const output = `${result.stdout}${result.stderr}`;
-  if (result.error !== undefined || result.status === null) {
-    throw new Error(`型検査が走らなかった: ${result.error?.message ?? result.signal}`);
-  }
   const codesByLine = new Map<number, string[]>();
   for (const [, line, code] of output.matchAll(/^fixture\.ts\((\d+),\d+\): error (TS\d+)/gm)) {
     codesByLine.set(Number(line), [...(codesByLine.get(Number(line)) ?? []), code]);

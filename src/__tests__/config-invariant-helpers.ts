@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
 import { Schema } from "effect";
 
@@ -271,6 +271,39 @@ export function effectTsgo(): string {
 
 export const TYPECHECK_TIMEOUT_MS = 60_000;
 
+type TypecheckResult = { exitCode: number; output: string };
+
+export function typecheckProject({
+  prefix,
+  files,
+  tsconfig,
+}: {
+  prefix: string;
+  files: Readonly<Record<string, string>>;
+  tsconfig: object;
+}): TypecheckResult {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  try {
+    symlinkSync(join(REPO_ROOT, "node_modules"), join(directory, "node_modules"));
+    for (const [name, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(directory, name)), { recursive: true });
+      writeFileSync(join(directory, name), source);
+    }
+    writeFileSync(join(directory, "tsconfig.json"), JSON.stringify(tsconfig));
+    const result = spawnSync(
+      effectTsgo(),
+      ["--noEmit", "--pretty", "false", "-p", "tsconfig.json"],
+      { cwd: directory, encoding: "utf8", timeout: TYPECHECK_TIMEOUT_MS },
+    );
+    if (result.error !== undefined || result.status === null) {
+      throw new Error(`型検査が走らなかった: ${result.error?.message ?? result.signal}`);
+    }
+    return { exitCode: result.status, output: `${result.stdout}${result.stderr}` };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 export function typecheckFixture({
   prefix,
   fileName,
@@ -279,38 +312,17 @@ export function typecheckFixture({
   prefix: string;
   fileName: string;
   source: string;
-}): { exitCode: number | null; output: string } {
-  const directory = mkdtempSync(join(tmpdir(), prefix));
-  try {
-    symlinkSync(join(REPO_ROOT, "node_modules"), join(directory, "node_modules"));
-    mkdirSync(join(directory, "out"));
-    const fixture = join(directory, fileName);
-    writeFileSync(fixture, source);
-    writeFileSync(
-      join(directory, "tsconfig.json"),
-      JSON.stringify({
-        extends: join(REPO_ROOT, "tsconfig.json"),
-        compilerOptions: {
-          composite: false,
-          noEmit: true,
-          rootDir: "/",
-          tsBuildInfoFile: join(directory, "out/fixture.tsbuildinfo"),
-        },
-        include: [fixture],
-        exclude: [],
-      }),
-    );
-    const result = spawnSync(effectTsgo(), ["--noEmit", "-p", join(directory, "tsconfig.json")], {
-      encoding: "utf8",
-      timeout: TYPECHECK_TIMEOUT_MS,
-    });
-    if (result.error !== undefined) {
-      throw result.error;
-    }
-    return { exitCode: result.status, output: `${result.stdout}${result.stderr}` };
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+}): TypecheckResult {
+  return typecheckProject({
+    prefix,
+    files: { [fileName]: source },
+    tsconfig: {
+      extends: join(REPO_ROOT, "tsconfig.json"),
+      compilerOptions: { composite: false, rootDir: "/" },
+      include: [fileName],
+      exclude: [],
+    },
+  });
 }
 
 const PackageDependencies = Schema.Struct({
