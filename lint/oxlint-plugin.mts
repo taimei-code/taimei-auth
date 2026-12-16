@@ -692,6 +692,8 @@ const CONTRACT_FILES = ["src/**/*-contract.ts", "src/spa-contract-table.ts"];
 
 const HTTP_API_HANDLER_FILES = ["src/handlers/*-http-api.ts"];
 
+const IMAGE_SMOKE_PROBE_FILES = ["testing/smoke/*.ts"];
+
 const EFFECT_FROM_ROOT_MESSAGE =
   "effect は root から import する。effect/http や effect/sql などの area module は @stability unstable で、minor で breaking し得る (docs/adr/0017-effect-v4-full-adoption.md)";
 
@@ -3142,7 +3144,7 @@ const ROWS: readonly Row[] = [
   {
     name: "no-effect-subpath-in-server",
     within: SERVER_RUNTIME_ROOTS,
-    allowedIn: [...CONTRACT_FILES, ...HTTP_API_HANDLER_FILES],
+    allowedIn: [...CONTRACT_FILES, ...HTTP_API_HANDLER_FILES, ...IMAGE_SMOKE_PROBE_FILES],
     matchers: [importOrTypeImport(/^effect\//)],
     message: EFFECT_FROM_ROOT_MESSAGE,
   },
@@ -3163,6 +3165,12 @@ const ROWS: readonly Row[] = [
   {
     name: "effect-subpath-in-http-api-handlers-only-http",
     within: HTTP_API_HANDLER_FILES,
+    matchers: [importOrTypeImport(/^effect\/(?!(http-api|http)$)/)],
+    message: DECIDED_EFFECT_SUBPATHS_MESSAGE,
+  },
+  {
+    name: "effect-subpath-in-image-smoke-probes-only-http",
+    within: IMAGE_SMOKE_PROBE_FILES,
     matchers: [importOrTypeImport(/^effect\/(?!(http-api|http)$)/)],
     message: DECIDED_EFFECT_SUBPATHS_MESSAGE,
   },

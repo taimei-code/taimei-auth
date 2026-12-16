@@ -156,20 +156,7 @@ assert_in_image "dev image の node が本物の Node.js (bun の shim でない
   'test "$(node -p "process.versions.bun ?? \"node\"")" = node'
 
 # subpath を直接書くと exports を追加した時に気付かれないまま抜ける (consumer repo だけが subpath を import する)
-sdk_probe=$(docker run --rm --network none -w /app "$image" bun -e '
-  const fs = require("node:fs");
-  const pkg = JSON.parse(fs.readFileSync("/app/packages/auth-client/package.json", "utf8"));
-  for (const key of Object.keys(pkg.exports || {})) {
-    const specifier = `@taimei-code/auth-client${key.replace(/^\./, "")}`;
-    console.log(`ITEM ${specifier}`);
-    try {
-      await import(specifier);
-      console.log(`OK ${specifier}`);
-    } catch (error) {
-      console.log(`FAIL ${specifier} :: ${String(error).replace(/\s+/g, " ")}`);
-    }
-  }
-' 2>&1)
+sdk_probe=$(docker run --rm --network none -w /app "$image" bun testing/smoke/sdk-entrypoints.ts 2>&1)
 sdk_specifiers=$(printf '%s\n' "$sdk_probe" | sed -n 's/^ITEM //p')
 if [ -z "$sdk_specifiers" ]; then
   fail "packages/auth-client/package.json の exports キーを導出できなかった :: $sdk_probe"
