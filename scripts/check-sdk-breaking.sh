@@ -11,30 +11,42 @@ major_of() {
 
 FOUND_BREAKING=100
 
-buf_status=0
-bunx @bufbuild/buf breaking --against ".git#ref=$base_ref" || buf_status=$?
-if (( buf_status != 0 && buf_status != FOUND_BREAKING )); then
-  echo "::error::buf breaking が判定の前に失敗した (exit $buf_status)。設定か $base_ref を確かめる" >&2
-  exit "$buf_status"
-fi
+cannot_judge_hint="SDK の major を上げても通らない。理由は直前の行にある"
 
-contract_status=0
-bun packages/auth-client/checks/consumer-api-breaking.ts "$base_ref" || contract_status=$?
-if (( contract_status != 0 && contract_status != FOUND_BREAKING )); then
-  echo "::error::consumer の API 契約の検査が判定できなかった (exit $contract_status)。SDK の major を上げても通らない。理由は直前の行にある" >&2
-  exit "$contract_status"
-fi
+join_labels() {
+  local joined
+  joined=$(printf "%s$1" "${@:2}")
+  echo "${joined%"$1"}"
+}
 
-if (( buf_status == 0 && contract_status == 0 )); then
-  echo "buf breaking と consumer の API 契約: 破壊的変更なし"
+labels=()
+broken=()
+run_check() {
+  local label=$1 hint=$2 status=0
+  shift 2
+  labels+=("$label")
+  "$@" || status=$?
+  if (( status == FOUND_BREAKING )); then
+    broken+=("$label")
+  elif (( status != 0 )); then
+    echo "::error::$label の検査が判定できなかった (exit $status)。$hint" >&2
+    exit "$status"
+  fi
+}
+
+run_check "proto" "設定か $base_ref を確かめる" \
+  bunx @bufbuild/buf breaking --against ".git#ref=$base_ref"
+run_check "consumer の API 契約" "$cannot_judge_hint" \
+  bun packages/auth-client/checks/consumer-api-breaking.ts "$base_ref"
+run_check "SDK の export" "$cannot_judge_hint" \
+  bun packages/auth-client/checks/export-surface-breaking.ts "$base_ref"
+
+if (( ${#broken[@]} == 0 )); then
+  echo "$(join_labels "、" "${labels[@]}"): 破壊的変更なし"
   exit 0
 fi
 
-broken=()
-(( buf_status == FOUND_BREAKING )) && broken+=("proto")
-(( contract_status == FOUND_BREAKING )) && broken+=("consumer の API 契約")
-broken_label=$(printf '%s と ' "${broken[@]}")
-broken_label=${broken_label% と }
+broken_label=$(join_labels " と " "${broken[@]}")
 
 base_major=$(git show "$base_ref:$package_json" | major_of)
 head_major=$(major_of < "$package_json")

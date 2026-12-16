@@ -1,65 +1,27 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
-import { Cause, Effect, Match, Predicate, Schema } from "effect";
+import { Effect, Match, Predicate, Schema } from "effect";
 import { HttpApi } from "effect/http-api";
 
+import { extractBase, REPO_ROOT } from "./base-ref";
 import { type BreakingChange, breakingChangesBetween } from "./breaking-changes";
-
-const NO_BREAKING = 0;
-const FOUND_BREAKING = 100;
-const CANNOT_JUDGE = 2;
+import {
+  exitCodeOfCheck,
+  FOUND_BREAKING,
+  NO_BREAKING,
+  reasonOf,
+  scratchDirectory,
+} from "./check-cli";
 
 const SDK_SOURCE = "packages/auth-client/src";
 
-const repo = fileURLToPath(new URL("../../..", import.meta.url));
 const HEAD_CONTRACT = Bun.resolveSync("../src/consumer-api", import.meta.dir);
-const CONTRACT = relative(repo, HEAD_CONTRACT);
-const cacheDir = join(repo, "packages/auth-client/node_modules/.cache");
+const CONTRACT = relative(REPO_ROOT, HEAD_CONTRACT);
+const cacheDir = join(REPO_ROOT, "packages/auth-client/node_modules/.cache");
 
 class BaseUnreadable extends Schema.TaggedError<BaseUnreadable>()("BaseUnreadable", {
   ref: Schema.String,
   reason: Schema.String,
 }) {}
-
-class BaseUnavailable extends Schema.TaggedError<BaseUnavailable>()("BaseUnavailable", {
-  ref: Schema.String,
-  reason: Schema.String,
-}) {}
-
-const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
-const scratchDir = Effect.acquireRelease(
-  Effect.promise(async () => {
-    await mkdir(cacheDir, { recursive: true });
-    return mkdtemp(join(cacheDir, "consumer-api-base-"));
-  }),
-  (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
-);
-
-const extractBase = (ref: string, dir: string) =>
-  Effect.try({
-    try: () => {
-      const commit = Bun.spawnSync(
-        ["git", "rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`],
-        { cwd: repo, stdout: "pipe", stderr: "pipe" },
-      );
-      const archive = Bun.spawnSync(
-        ["git", "archive", commit.stdout.toString().trim(), "--", SDK_SOURCE],
-        { cwd: repo, stdout: "pipe", stderr: "pipe" },
-      );
-      const extracted = Bun.spawnSync(["tar", "-x", "-C", dir], {
-        stdin: archive.stdout,
-        stderr: "pipe",
-      });
-      if (commit.exitCode !== 0 || archive.exitCode !== 0 || extracted.exitCode !== 0) {
-        throw new Error(
-          `${ref} の ${SDK_SOURCE} を取り出せない: ${archive.stderr.toString()}${extracted.stderr.toString()}`,
-        );
-      }
-    },
-    catch: (cause) => new BaseUnavailable({ ref, reason: reasonOf(cause) }),
-  });
 
 const importContract = (path: string) =>
   Effect.tryPromise({
@@ -87,16 +49,10 @@ const describeBreak = (found: BreakingChange) =>
     EndpointMissing: ({ endpoint }) => `${endpoint}: 変更後に無い`,
   });
 
-const reportCannotJudge = (message: string) =>
-  Effect.sync(() => {
-    console.error(`consumer の API 契約の検査は判定できない: ${message}`);
-    return CANNOT_JUDGE;
-  });
-
 const compareAgainst = Effect.fnUntraced(
   function* (ref: string) {
-    const dir = yield* scratchDir;
-    yield* extractBase(ref, dir);
+    const dir = yield* scratchDirectory(cacheDir, "consumer-api-base-");
+    yield* extractBase(ref, [SDK_SOURCE], dir);
     const base = yield* importContract(join(dir, CONTRACT)).pipe(
       Effect.mapError((reason) => new BaseUnreadable({ ref, reason })),
     );
@@ -120,21 +76,18 @@ const compareAgainst = Effect.fnUntraced(
   ),
 );
 
-const main = (ref: string | undefined) =>
-  ref === undefined
-    ? reportCannotJudge(
-        "usage: bun packages/auth-client/checks/consumer-api-breaking.ts <base ref>",
-      )
-    : compareAgainst(ref).pipe(
-        Effect.catchTag("BaseUnavailable", ({ ref, reason }) =>
-          reportCannotJudge(`${ref} の契約を取り出せない (${reason})`),
-        ),
-        Effect.catchTag("UnsupportedKinds", ({ kinds }) =>
-          reportCannotJudge(
-            `検査が対応していない schema の種類: ${kinds.join(", ")}。breaking-changes.ts の SUPPORTED_KINDS と、その種類の fixture を足す`,
-          ),
-        ),
-        Effect.catchCause((cause) => reportCannotJudge(Cause.pretty(cause))),
-      );
-
-process.exit(await Effect.runPromise(main(process.argv[2])));
+process.exit(
+  await Effect.runPromise(
+    exitCodeOfCheck({
+      subject: "consumer の API 契約の検査",
+      usage: "usage: bun packages/auth-client/checks/consumer-api-breaking.ts <base ref>",
+      ref: process.argv[2],
+      compareAgainst,
+      describeFailure: Match.valueTags({
+        BaseUnavailable: ({ ref, reason }) => `${ref} の契約を取り出せない (${reason})`,
+        UnsupportedKinds: ({ kinds }) =>
+          `検査が対応していない schema の種類: ${kinds.join(", ")}。breaking-changes.ts の SUPPORTED_KINDS と、その種類の fixture を足す`,
+      }),
+    }),
+  ),
+);

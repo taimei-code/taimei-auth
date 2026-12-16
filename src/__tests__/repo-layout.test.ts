@@ -44,3 +44,50 @@ describe("test の file は __tests__/ の中に置く", () => {
     ).toEqual([]);
   });
 });
+
+const CODE_STRING_PASSED_TO_BUN = /\bbun\b[^']*?\s(-e|--eval|-p|--print)(?=[=\s'"]|$)/;
+
+const COMMAND_SEPARATOR = /&&|\|\||[|;]/;
+
+const passesCodeStringToBun = (command: string): boolean =>
+  command.split(COMMAND_SEPARATOR).some((segment) => CODE_STRING_PASSED_TO_BUN.test(segment));
+
+const shellCommandsOf = (text: string): ReadonlyArray<{ line: number; command: string }> =>
+  text
+    .split("\n")
+    .reduce<ReadonlyArray<{ line: number; command: string }>>((commands, physical, index) => {
+      const last = commands.at(-1);
+      return last?.command.endsWith("\\") === true
+        ? [
+            ...commands.slice(0, -1),
+            { line: last.line, command: `${last.command.slice(0, -1)} ${physical}` },
+          ]
+        : [...commands, { line: index + 1, command: physical }];
+    }, []);
+
+describe("image の中で走らせる TypeScript は testing/smoke/ の file に置く", () => {
+  test("scripts/ の shell は、bun に code の文字列 (-e、--eval、-p、--print) を渡さない (文字列の TypeScript は型検査と lint に入らない)", () => {
+    expect(
+      repoFiles(":(glob)scripts/*.sh").flatMap((path) =>
+        shellCommandsOf(readFileSync(join(REPO_ROOT, path), "utf8")).flatMap(({ line, command }) =>
+          passesCodeStringToBun(command) ? [`${path}:${line}`] : [],
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("bun に渡す -e、--eval=、-p、--print と継続行の先の -e を見つけ、&&、|、; の先の別の command の -e や -p は見ない", () => {
+    expect(
+      [
+        "bun -e 'console.log(1)'",
+        "bun --eval='1'",
+        "docker run x --entrypoint bun \"$image\" \\\n  -e 'code'",
+        "compose exec -T taimei-auth bun -p '1'",
+        "bun install && mkdir -p dist",
+        "bun run build | grep -e ok",
+        "bun x.ts; cp -p a b",
+        'assert_in_image "bun の shim でない" \\\n  \'test "$(node -p "1")" = node\'',
+      ].map((text) => shellCommandsOf(text).some(({ command }) => passesCodeStringToBun(command))),
+    ).toEqual([true, true, true, true, false, false, false, false]);
+  });
+});

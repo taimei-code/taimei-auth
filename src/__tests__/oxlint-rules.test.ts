@@ -412,6 +412,19 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-connect-node)"],
   },
   {
+    name: "image の smoke の probe は、consumer と同じく effect/http と effect/http-api を import できる (例外は表の行が持つ)",
+    path: "testing/smoke/consumer-api.ts",
+    source:
+      'import { FetchHttpClient } from "effect/http"; import { HttpApiClient } from "effect/http-api"; export { FetchHttpClient, HttpApiClient };',
+    expectedRules: [],
+  },
+  {
+    name: "image の smoke の probe も、effect/http と effect/http-api のほかの subpath は import できない",
+    path: "testing/smoke/relay.ts",
+    source: 'import "effect/sql";',
+    expectedRules: ["taimei(effect-subpath-in-image-smoke-probes-only-http)"],
+  },
+  {
     name: "testing は effect の subpath を import できない",
     path: "testing/effect-subpath.ts",
     source: 'import "effect/Schema";',

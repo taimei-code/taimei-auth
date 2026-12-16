@@ -126,68 +126,11 @@ echo "ok: 本番以外の package の file の service key の RPC は 200、TAI
 
 wait_until 60 relay_is_healthy || fail_relay "宛先が起動しても、中継が healthy にならない"
 [ "$(relay_state StartedAt)" = "$relay_started_at" ] || fail_relay "中継の container が起動し直された"
-# shellcheck disable=SC2016
 docker run --rm --network "${relay_project}_default" -e RELAY_URL="http://$relay_hostname:$relay_port" -e SERVICE_KEY="$service_key" \
-  --entrypoint bun "$image" -e '
-const health = await fetch(`${process.env.RELAY_URL}/health`);
-if (health.status !== 200) throw new Error(`別名の先の /health が ${health.status} を返す`);
-const rpc = await fetch(`${process.env.RELAY_URL}/rpc/auth.v1.UserService/FindUserByEmail`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json", "X-Service-Key": process.env.SERVICE_KEY },
-  body: JSON.stringify({ email: "nobody@example.com" }),
-});
-if (rpc.status !== 200) throw new Error(`別名の先の RPC が ${rpc.status} を返す`);
-' || fail_relay "consumer の network の別名の先から、宛先の auth の応答が返らない"
+  --entrypoint bun "$image" testing/smoke/relay.ts || fail_relay "consumer の network の別名の先から、宛先の auth の応答が返らない"
 echo "ok: 宛先が後から起動すると、中継は起動し直さずに healthy になり、consumer の network の別名の先から /health と RPC を宛先へ渡す"
 
-# shellcheck disable=SC2016
-compose exec -T -e TAIMEI_AUTH_URL="http://localhost:$port" taimei-auth bun -e '
-import { buildSessionCookieHeader, extractSessionTokenFromCookieHeader } from "@taimei-code/auth-client/cookie";
-import { CompanyId, ConsumerApi } from "@taimei-code/auth-client/consumer-api";
-import { createTestingClient, DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
-import { Effect, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
-const authUrl = process.env.TAIMEI_AUTH_URL;
-const user = await createTestingClient(authUrl).createSignedInUser({
-  companies: [{ role: "OWNER" }],
-  returnTo: `${authUrl}/account`,
-});
-const login = await fetch(user.loginUrl, { redirect: "manual" });
-const token = extractSessionTokenFromCookieHeader(
-  login.headers.getSetCookie().map((setCookie) => setCookie.split(";")[0]).join("; "),
-);
-if (!token) throw new Error("loginUrl を開いても session cookie が付かない");
-const session = await (
-  await fetch(`${authUrl}/api/auth/get-session`, { headers: { cookie: buildSessionCookieHeader(token) } })
-).json();
-if (session?.user?.id !== user.userId) throw new Error(`試験の利用者でログインできない: ${JSON.stringify(session)}`);
-console.log("ok: 試験の利用者の loginUrl でログインできる");
-const consumer = await Effect.runPromise(
-  Effect.gen(function* () {
-    const { consumer } = yield* HttpApiClient.make(ConsumerApi, { baseUrl: authUrl });
-    return {
-      signedIn: yield* consumer.session({ headers: { cookie: buildSessionCookieHeader(token) } }),
-      anonymous: yield* consumer.session({ headers: { cookie: undefined } }).pipe(
-        Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "成功" }),
-      ),
-      membership: yield* consumer.checkMemberships({
-        payload: { companyId: Schema.decodeUnknownSync(CompanyId)(user.companyIds[0]), userIds: [user.userId] },
-      }),
-    };
-  }).pipe(
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-  ),
-);
-if (consumer.signedIn.user.id !== user.userId) throw new Error(`consumer の API の session が試験の利用者を返さない: ${JSON.stringify(consumer.signedIn)}`);
-if (consumer.anonymous !== "NotSignedIn") throw new Error(`cookie の無い session が NotSignedIn でなく ${consumer.anonymous} になる`);
-if (consumer.membership._tag !== "Active" || !consumer.membership.memberUserIds.includes(user.userId)) throw new Error(`checkMemberships が試験の利用者を事業所のメンバーと答えない: ${JSON.stringify(consumer.membership)}`);
-console.log("ok: consumer の API 契約は service key なしで応え、session はログインした利用者と NotSignedIn を、checkMemberships は事業所のメンバーを返す");
-const devHome = await fetch(`${authUrl}${DEV_HOME_PATH}`);
-if (devHome.status !== 200) throw new Error(`開発者ホームが ${devHome.status} を返す`);
-console.log("ok: 開発者ホームは 200");
-'
+compose exec -T -e TAIMEI_AUTH_URL="http://localhost:$port" taimei-auth bun testing/smoke/consumer-api.ts
 
 if output=$(compose run --rm --no-deps -e APP_ENV=production taimei-auth bun --preload=./testing/redirect-hosts-plugin.ts testing/server.ts 2>&1); then
   echo "APP_ENV=production で試験用の entry が起動した" >&2
