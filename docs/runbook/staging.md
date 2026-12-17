@@ -70,12 +70,11 @@ bunx wrangler hyperdrive create taimei-auth-staging \
 
 ## 5. Secrets Store
 
-staging のアカウントに Secrets Store を作り、次の 4 つを `infra/stages.ts` の `STAGES.staging.secrets` と同じ名前で登録する。scope は Workers にする。
+staging のアカウントに Secrets Store を作り、次の 3 つを `infra/stages.ts` の `STAGES.staging.secrets` と同じ名前で登録する。scope は Workers にする。
 
 | 名前 | 値 |
 |---|---|
 | `AUTH_SECRET` | 手元で生成した値 (`openssl rand -hex 32`) |
-| `AUTH_SERVICE_KEY` | 手元で生成した値。taimei の staging の Worker も同じ secret を使う |
 | `AUTH_RESEND_KEY` | 本番と同じ Resend のアカウントで staging 用に作った、送信だけの権限の key |
 | `MFA_TOTP_ENCRYPTION_KEYS` | `v1:` に続けて 32 byte の base64 (本番と別の値) |
 
