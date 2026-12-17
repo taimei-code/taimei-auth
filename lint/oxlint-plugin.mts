@@ -70,6 +70,11 @@ type Matcher =
       readonly visitors: (report: Report, path: string, context: RuleContext) => Visitors;
     };
 
+type RetireWhen = { readonly issue: number } & (
+  | { readonly kind: "rootDependenciesRemoved"; readonly names: readonly string[] }
+  | { readonly kind: "exportsRemoved"; readonly module: string; readonly names: readonly string[] }
+);
+
 type Row = {
   readonly name: string;
   readonly within: readonly string[];
@@ -78,6 +83,7 @@ type Row = {
   readonly includesTestFiles?: true;
   readonly matchers: readonly Matcher[];
   readonly message: string;
+  readonly retireWhen?: RetireWhen;
 };
 
 export const SOURCE_ROOTS = [
@@ -3073,7 +3079,12 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     matchers: [packageImport(["@connectrpc", "@bufbuild"])],
     message:
-      "auth ホストは consumer の問い合わせを契約 (HttpApi) で受け、@connectrpc と @bufbuild を import しない。この行は、#700 が root の package.json から両方の依存を外す時に消す",
+      "auth ホストは consumer の問い合わせを契約 (HttpApi) で受け、@connectrpc と @bufbuild を import しない",
+    retireWhen: {
+      issue: 700,
+      kind: "rootDependenciesRemoved",
+      names: ["@connectrpc/connect", "@bufbuild/protobuf"],
+    },
   },
   {
     name: "magic-link-expiry-from-auth-host",
@@ -3083,7 +3094,13 @@ const ROWS: readonly Row[] = [
       namedImport("@taimei-code/auth-client", ["MAGIC_LINK_EXPIRES_IN_SECONDS", "isJustSignedUp"]),
     ],
     message:
-      "magic link の期限と登録の直後の判定は auth ホストが持つ。src/magic-link-expiry.ts の MAGIC_LINK_EXPIRES_IN_SECONDS を読み、登録の直後は consumer の API の session の justSignedUp で見る。この行は、#700 が SDK からこの 2 つの export を消す時に消す",
+      "magic link の期限と登録の直後の判定は auth ホストが持つ。src/magic-link-expiry.ts の MAGIC_LINK_EXPIRES_IN_SECONDS を読み、登録の直後は consumer の API の session の justSignedUp で見る",
+    retireWhen: {
+      issue: 700,
+      kind: "exportsRemoved",
+      module: "@taimei-code/auth-client",
+      names: ["MAGIC_LINK_EXPIRES_IN_SECONDS", "isJustSignedUp"],
+    },
   },
   {
     name: "no-effect-subpath-in-server",
@@ -3218,6 +3235,10 @@ const ROWS: readonly Row[] = [
       "dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog。docs/adr/0023-web-foldkit.md)",
   },
 ];
+
+export const RETIRING_ROWS = ROWS.flatMap((row) =>
+  row.retireWhen === undefined ? [] : [{ name: row.name, retireWhen: row.retireWhen }],
+);
 
 export default {
   meta: { name: "taimei" },
