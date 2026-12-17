@@ -41,11 +41,18 @@ const unusedPort = () => {
   return port;
 };
 
-const testingServerEnv = (appEnv: string | undefined, port: number) => {
-  const env = { ...process.env, APP_ENV: appEnv, PORT: String(port), AUTH_TRUSTED_PROXY_HOPS: "0" };
-  if (appEnv === undefined) delete env.APP_ENV;
-  return env;
-};
+type EnvOverrides = Readonly<Record<string, string | undefined>>;
+
+const testingServerEnv = (port: number, overrides: EnvOverrides = {}) =>
+  Object.fromEntries(
+    Object.entries({
+      ...process.env,
+      APP_ENV: "test",
+      PORT: String(port),
+      AUTH_TRUSTED_PROXY_HOPS: "0",
+      ...overrides,
+    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
 
 const REDIRECT_HOSTS_PLUGIN = join(import.meta.dir, "../redirect-hosts-plugin.ts");
 
@@ -73,12 +80,12 @@ const removeDevAccounts = async () => {
 
 const withTestingServerLog = async <A>(
   run: (baseUrl: string) => Promise<A>,
-  env: Record<string, string> = {},
+  env: EnvOverrides = {},
 ): Promise<{ result: A; log: string }> => {
   const port = unusedPort();
   const child = Bun.spawn(testingServerCommand, {
     cwd: tmpdir(),
-    env: { ...testingServerEnv("test", port), ...env },
+    env: testingServerEnv(port, env),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -111,7 +118,7 @@ const waitForResponse = async (
 
 const withTestingServer = async <A>(
   run: (baseUrl: string) => Promise<A>,
-  env: Record<string, string> = {},
+  env: EnvOverrides = {},
 ): Promise<A> => (await withTestingServerLog(run, env)).result;
 
 const DEV_HOME_FEATURE_FLAGS_PATH = `${DEV_HOME_PATH}/feature-flags`;
@@ -124,7 +131,7 @@ describe("試験用の entry は本番以外の APP_ENV の時だけ起動する
   ])("%s なら、boot の前に本番以外の APP_ENV を求めて 0 以外で終わる (worker の入口と同じ文言)", (_, appEnv) => {
     const result = Bun.spawnSync(testingServerCommand, {
       cwd: tmpdir(),
-      env: testingServerEnv(appEnv, unusedPort()),
+      env: testingServerEnv(unusedPort(), { APP_ENV: appEnv }),
     });
 
     expect(result.exitCode).not.toBe(0);
@@ -135,10 +142,9 @@ describe("試験用の entry は本番以外の APP_ENV の時だけ起動する
   test("DATABASE_URL が local の DB でなければ、本番以外の表を書く前に 0 以外で終わり、host を出す", () => {
     const result = Bun.spawnSync(testingServerCommand, {
       cwd: tmpdir(),
-      env: {
-        ...testingServerEnv("test", unusedPort()),
+      env: testingServerEnv(unusedPort(), {
         DATABASE_URL: "postgres://postgres@db.example.com:5432/auth",
-      },
+      }),
     });
 
     expect(result.exitCode).not.toBe(0);
@@ -148,7 +154,7 @@ describe("試験用の entry は本番以外の APP_ENV の時だけ起動する
   test("redirect 先の差し替えの preload が無ければ、APP_ENV=test でも 0 以外で終わり、preload を求める", () => {
     const result = Bun.spawnSync([process.execPath, TESTING_ENTRY], {
       cwd: tmpdir(),
-      env: testingServerEnv("test", unusedPort()),
+      env: testingServerEnv(unusedPort()),
     });
 
     expect(result.exitCode).not.toBe(0);
