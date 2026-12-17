@@ -76,6 +76,7 @@ IaC の道具は PoC (#367) で alchemy v2 と OpenTofu を比べ、alchemy v2 �
     - 定義には Secrets Store の binding の名前だけを書く。名前は `src/secret-bindings.ts` の配列 1 つで宣言し、`infra/` はそれを import して binding を作る。値は人が Secrets Store に一度だけ入れ、定義にも state にも残らない (prototype で確かめた)。
     - staging に置くのは、動くのに必須の 4 つ (`AUTH_SECRET`・`AUTH_SERVICE_KEY`・`AUTH_RESEND_KEY`・`MFA_TOTP_ENCRYPTION_KEYS`) だけにする。GitHub ログイン、avatar の Blob、Sentry は無効のまま始め、要る時に名前を配列に 1 つ足す。
     - `AUTH_SERVICE_KEY` は、taimei の staging の Worker も同じ secret を binding する。
+    - (2026-12-17 追記) `AUTH_SERVICE_KEY` は #698 で消した。staging に置くのは残りの 3 つである ([ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md) の Decision 3)。
     - `src/worker.ts` の入口は、同じ配列にある名前の binding のうち `get(): Promise<string>` を持つものを、最初の request の前に値に解き、文字列の binding と同じように `process.env` に写す。`get` を持つかどうかだけでは選ばない (DO の namespace も `get` を持つ)。今の `copyEnvToProcess` は文字列しか写さないので、この変更が無いと app は secret を読めない。`src/` は環境を判定しない (ADR-0021 の Decision 1)。本番は #308 では文字列の secret のままで、同じ入口でそのまま動く。
 12. **staging のメールは宛先で分ける**。
     - **開発用アカウント** の domain (`@example.com`) 宛ては、記録するだけで送らない。開発者ホームはその記録から link を取り出すので、選べる候補に足すのも記録する宛先の利用者だけにする。`example.com` はもともと届かない domain なので、失うものが無い。

@@ -14,6 +14,8 @@ ADR-0017 を定義元とし、以下の該当箇所は当時の設計として�
 (`requireMembership(..., "OWNER")`) へ移した。認可が use-case の存在判定より後にあり、非メンバーが 404 / 200 で
 company の存在と状態を観測できていたためである。use-case 側の OWNER の再確認は lock 後の TOCTOU 再検証として残す。
 
+(2026-12-17 追記) RPC 面 (`/rpc/*`、Connect、`X-Service-Key`) は #698 で消した ([ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md))。以下の RPC 面の記述は当時の設計として読む。
+
 ## Context
 
 直近の PR #103–#108 で membership guard の集約を進めた結果、認可の組み立ての target 側 (対象 membership の

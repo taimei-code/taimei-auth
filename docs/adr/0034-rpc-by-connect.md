@@ -6,6 +6,8 @@ Accepted (2026-03-21)。判断主体は maintainer。導入は commit `eb7e524e4
 
 (2026-12-10 追記) この ADR は [ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md) が置き換えた。移行の間はこの ADR の Connect と `/rpc` が動き続ける (ADR-0035 の Status)。
 
+(2026-12-17 追記) Connect と `/rpc` は #698 で、`.proto` と生成したコードは #700 で消した。
+
 ## Context
 
 consumer のバックエンドは、taimei-auth に session の検証や user の取得を問い合わせる。consumer は TypeScript とは限らない。SDK (`@taimei-code/auth-client`) は TypeScript だけで提供する。

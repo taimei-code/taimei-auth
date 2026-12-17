@@ -4,6 +4,8 @@
 
 Accepted (2026-09-04、設計レビュー完了)。判断主体は maintainer。Stage 1〜4 を `feat/effect-v4-stage1` で実装した (Stage 2〜4 は同日、同じ branch)。(2026-10-11 改訂) 共通画面 SPA (`web/`) を対象に加えた (「web への拡大」節)。(2026-10-11 再改訂) SPA が呼ぶ API の契約を Effect HttpApi で書く (「SPA の API 契約」節)。
 
+(2026-12-17 追記) RPC 面 (`/rpc/*`、Connect、`X-Service-Key`) は #698 で消した ([ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md))。以下の RPC 面の記述は当時の設計として読む。
+
 関連: ADR-0009 (supply chain、§C `trustedDependencies`、§H `minimumReleaseAge`)、ADR-0011 (Workers dual-runtime)、ADR-0012 (4 層と membership guard)、`docs/qa/manual-regression.md` の QA-MR-03 / QA-MR-11。
 
 ## Context
