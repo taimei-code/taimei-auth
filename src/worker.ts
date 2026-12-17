@@ -32,6 +32,7 @@ type WorkerOptions = {
   featureFlags?: Layer.Layer<FeatureFlags>;
   extendBeforeStatic?: (app: Hono) => void;
   beforeFirstRequest?: () => Promise<void>;
+  wrapHandler?: (handler: WorkerHandler) => WorkerHandler;
 };
 
 function copyEnvToProcess(env: Env): void {
@@ -74,23 +75,29 @@ const buildPublicApp = (options: WorkerOptions): Hono =>
 
 export type WorkerHandler = FetchHandler<Env, ExecutionContext>;
 
-export type WorkerHandlers = {
-  readonly publicRoutes: WorkerHandler;
-  readonly consumerApi: WorkerHandler;
-};
+const servedByCreateWorker = Symbol("served by createWorker");
+
+type ServedHandler = WorkerHandler & { readonly [servedByCreateWorker]: true };
 
 export type WorkerExports = {
-  readonly publicRoutes: WorkerHandler;
+  readonly publicRoutes: ServedHandler;
   readonly ConsumerEntrypoint: typeof WorkerEntrypoint<Env>;
 };
 
-export const createWorkerHandlers = (options: WorkerOptions = {}): WorkerHandlers => {
+const consumerEntrypointOf = (handler: ServedHandler): typeof WorkerEntrypoint<Env> =>
+  class extends WorkerEntrypoint<Env> {
+    override fetch(request: Request): Promise<Response> {
+      return handler.fetch(request, this.env, this.ctx);
+    }
+  };
+
+export const createWorker = (options: WorkerOptions = {}): WorkerExports => {
   const bootstrap = bootOnce(options);
   const resolvingSecrets = resolvingSecretsOnce();
   const beforeFirstRequest = onceUntilSucceeded(
     options.beforeFirstRequest ?? (() => Promise.resolve()),
   );
-  const serving = (respond: WorkerHandler["fetch"]): WorkerHandler => {
+  const serving = (respond: WorkerHandler["fetch"]): ServedHandler => {
     const handler: WorkerHandler = {
       async fetch(req, env, ctx) {
         bootstrap(env);
@@ -110,9 +117,12 @@ export const createWorkerHandlers = (options: WorkerOptions = {}): WorkerHandler
         });
       },
     };
-    return resolvingSecrets(
+    const served = resolvingSecrets(
       Sentry.withSentry<Env, unknown, unknown, WorkerHandler>(sentryOptions, handler),
     );
+    return Object.assign(options.wrapHandler ? options.wrapHandler(served) : served, {
+      [servedByCreateWorker]: true as const,
+    });
   };
   let publicApp: Hono | null = null;
   const respondToConsumerApi = consumerApiResponder();
@@ -121,23 +131,11 @@ export const createWorkerHandlers = (options: WorkerOptions = {}): WorkerHandler
       const app = (publicApp ??= buildPublicApp(options));
       return app.fetch(req, env, ctx);
     }),
-    consumerApi: serving((req) => respondToConsumerApi(req)),
+    ConsumerEntrypoint: consumerEntrypointOf(serving((req) => respondToConsumerApi(req))),
   };
 };
 
-const consumerEntrypointOf = (handler: WorkerHandler): typeof WorkerEntrypoint<Env> =>
-  class extends WorkerEntrypoint<Env> {
-    override fetch(request: Request): Promise<Response> {
-      return handler.fetch(request, this.env, this.ctx);
-    }
-  };
-
-export const workerExportsOf = ({ publicRoutes, consumerApi }: WorkerHandlers): WorkerExports => ({
-  publicRoutes,
-  ConsumerEntrypoint: consumerEntrypointOf(consumerApi),
-});
-
-const worker = workerExportsOf(createWorkerHandlers());
+const worker = createWorker();
 
 export default worker.publicRoutes;
 

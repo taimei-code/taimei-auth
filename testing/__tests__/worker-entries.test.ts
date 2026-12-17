@@ -171,6 +171,18 @@ describe("consumer の API 契約は、4 つの入口の名前付き entrypoint 
   );
 });
 
+describe("本番の値で動いた本番以外の入口は、boot も secret の解決も DB の pool も始めずに断る", () => {
+  test.each(ROWS.filter((row) => row.appEnv === "production"))(
+    "$name: 名前付き entrypoint と公開の default export が env から読むのは APP_ENV だけである",
+    async (row) => {
+      const report = await probeEntryOnce(row);
+
+      expect(report.envKeysRead).toEqual(["APP_ENV"]);
+    },
+    PROBE_TIMEOUT_MS + 5_000,
+  );
+});
+
 describe("公開の default export は、client が書いた IP の header を捨て、cf-connecting-ip を app と静的 file の配信に渡す", () => {
   test.each(ROWS)(
     "$name: 偽の x-taimei-client-ip と cf-connecting-ip を付けた契約外の path の要求で、assets の binding が受けた IP は決まった値になる",

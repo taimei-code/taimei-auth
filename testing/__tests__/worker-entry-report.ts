@@ -23,6 +23,7 @@ export const WorkerEntryReport = Schema.Struct({
   consumerEntrypoint: SeenContract,
   publicRoutes: SeenContract,
   assetsSawClientIp: Schema.NullOr(Schema.String),
+  envKeysRead: Schema.Array(Schema.String),
 });
 
 export const WorkerEntryReportJson = Schema.fromJsonString(WorkerEntryReport);
