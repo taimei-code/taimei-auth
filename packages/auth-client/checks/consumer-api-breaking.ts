@@ -4,13 +4,7 @@ import { HttpApi } from "effect/http-api";
 
 import { extractBase, REPO_ROOT } from "./base-ref";
 import { type BreakingChange, breakingChangesBetween } from "./breaking-changes";
-import {
-  exitCodeOfCheck,
-  FOUND_BREAKING,
-  NO_BREAKING,
-  reasonOf,
-  scratchDirectory,
-} from "./check-cli";
+import { exitCodeOfCheck, reasonOf, scratchDirectory } from "./check-cli";
 
 const SDK_SOURCE = "packages/auth-client/src";
 
@@ -49,7 +43,7 @@ const describeBreak = (found: BreakingChange) =>
     EndpointMissing: ({ endpoint }) => `${endpoint}: 変更後に無い`,
   });
 
-const compareAgainst = Effect.fnUntraced(
+const breaksAgainst = Effect.fnUntraced(
   function* (ref: string) {
     const dir = yield* scratchDirectory(cacheDir, "consumer-api-base-");
     yield* extractBase(ref, [SDK_SOURCE], dir);
@@ -58,31 +52,23 @@ const compareAgainst = Effect.fnUntraced(
     );
     const head = yield* importContract(HEAD_CONTRACT).pipe(Effect.orDie);
     const breaks = yield* breakingChangesBetween(base, head);
-    if (breaks.length === 0) {
-      console.log("consumer の API 契約: 破壊的変更なし");
-      return NO_BREAKING;
-    }
-    for (const found of breaks) console.error(describeBreak(found));
-    return FOUND_BREAKING;
+    return breaks.map(describeBreak);
   },
   Effect.scoped,
   Effect.catchTag("BaseUnreadable", ({ ref, reason }) =>
-    Effect.sync(() => {
-      console.error(
-        `consumer の API 契約: ${ref} の契約を今の effect で読めない (${reason})。effect の版か契約の file の場所を変えた変更として扱う`,
-      );
-      return FOUND_BREAKING;
-    }),
+    Effect.succeed([
+      `consumer の API 契約: ${ref} の契約を今の effect で読めない (${reason})。effect の版か契約の file の場所を変えた変更として扱う`,
+    ]),
   ),
 );
 
 process.exit(
   await Effect.runPromise(
     exitCodeOfCheck({
-      subject: "consumer の API 契約の検査",
+      subject: "consumer の API 契約",
       usage: "usage: bun packages/auth-client/checks/consumer-api-breaking.ts <base ref>",
       ref: process.argv[2],
-      compareAgainst,
+      breaksAgainst,
       describeFailure: Match.valueTags({
         BaseUnavailable: ({ ref, reason }) => `${ref} の契約を取り出せない (${reason})`,
         UnsupportedKinds: ({ kinds }) =>

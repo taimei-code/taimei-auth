@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { extractBase } from "../base-ref";
+import { git } from "./git-fixture";
 
 const directories: string[] = [];
 
@@ -15,27 +16,6 @@ const scratch = () => {
   const directory = mkdtempSync(join(tmpdir(), "base-ref-"));
   directories.push(directory);
   return directory;
-};
-
-const withoutGitVariables = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-);
-
-const git = (repo: string, ...args: string[]) => {
-  const result = Bun.spawnSync(
-    [
-      "git",
-      "-c",
-      "user.name=test",
-      "-c",
-      "user.email=test@example.com",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ],
-    { cwd: repo, env: withoutGitVariables },
-  );
-  expect(result.exitCode).toBe(0);
 };
 
 const repoWithCommittedSdk = () => {
