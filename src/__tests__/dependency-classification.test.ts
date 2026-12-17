@@ -18,8 +18,6 @@ const ALLOWED_DEV_DEPENDENCIES: Record<string, string> = {
   "@alchemy.run/cloudflare":
     "build-tool: infra/alchemy.run.ts が import する alchemy の Cloudflare の資源",
   "@biomejs/biome": "build-tool: format CLI。server コードから import しない",
-  "@bufbuild/buf": "build-tool: proto codegen CLI (host 実行)",
-  "@bufbuild/protoc-gen-es": "build-tool: buf generate の plugin (生成物のみ ship する)",
   "@effect/platform-bun":
     "build-tool: bunx alchemy が起動時に読む peer 依存 (Bun の入口では platform-node でなくこちらを読む)",
   "@effect/platform-node":
@@ -85,11 +83,19 @@ describe("依存分類 (oxlint の ban ↔ package.json) の config invariant", 
     expect(violations[0]).toContain("ALLOWED_DEV_DEPENDENCIES");
   });
 
-  test("@connectrpc/connect-node は dependencies にも devDependencies にも無い (import の禁止は lint の表の行が持つ)", () => {
-    const { dependencies, devDependencies } = readPackageJson();
-    expect(Object.keys({ ...dependencies, ...devDependencies })).not.toContain(
-      "@connectrpc/connect-node",
+  test("root と SDK の package.json は @connectrpc と @bufbuild の package を持たない (consumer の問い合わせは契約の HttpApi で受ける。ADR-0035)", () => {
+    const mentions = ["package.json", "packages/auth-client/package.json"].flatMap(
+      (file) =>
+        readFileSync(join(REPO_ROOT, file), "utf8").match(/"@(connectrpc|bufbuild)\/[^"]*"/g) ?? [],
     );
+    expect(mentions).toEqual([]);
+  });
+
+  test.each([
+    "@connectrpc/connect",
+    "@bufbuild/protobuf",
+  ])("%s は、ほかの依存が持ち込んでも、repo から解決できない", (name) => {
+    expect(() => Bun.resolveSync(name, REPO_ROOT)).toThrow();
   });
 
   test("oxlint は files の否定の glob を黙って無視するので、override の files に ! で始まる glob を書かない (除外は excludeFiles に書く)", () => {

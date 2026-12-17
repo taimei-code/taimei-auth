@@ -121,8 +121,8 @@ describe("SDK の版と、CHANGELOG・README の対応", () => {
 
   test("README の code の中に名前の無い export は、地の文に出ても漏れとして報告される", () => {
     expect(
-      exportsMissingFrom("`createAuthClient(options)` と NEW_EXPORT", [
-        "createAuthClient",
+      exportsMissingFrom("`buildAccountUrl(options)` と NEW_EXPORT", [
+        "buildAccountUrl",
         "NEW_EXPORT",
       ]),
     ).toEqual(["NEW_EXPORT"]);
@@ -143,13 +143,18 @@ const packedPaths = (): string[] => {
 };
 
 describe("SDK は consumer の本番のコードが使うものだけを配る", () => {
-  test("SDK は consumer の本番のコードが使うものだけを配るので、exports は本番の subpath (., ./server, ./guard, ./cookie, ./consumer-api) だけである", () => {
-    expect(Object.keys(packageJson.exports)).toEqual([
-      ".",
-      "./server",
-      "./guard",
-      "./cookie",
-      "./consumer-api",
+  test("SDK は URL builder と consumer の API 契約だけを配るので、exports は . と ./consumer-api だけである", () => {
+    expect(Object.keys(packageJson.exports)).toEqual([".", "./consumer-api"]);
+  });
+
+  test("root の実行時の export は URL builder だけである", async () => {
+    expect((await runtimeExportsOf(".")).toSorted()).toEqual([
+      "AUTH_ERROR_REASONS",
+      "buildAccountUrl",
+      "buildAuthErrorUrl",
+      "buildAuthLoginUrl",
+      "buildCompanySignupUrl",
+      "buildMembersUrl",
     ]);
   });
 
@@ -191,6 +196,15 @@ describe("SDK は consumer の本番のコードが使うものだけを配る",
     expect(migration).toContain("ConsumerEntrypoint");
     expect(migration).toContain('redirect: "manual"');
   });
+
+  test("8.0.0 の CHANGELOG は、7.1.0 の Deprecated に並べたものを消した Breaking changes と、移行の節を持つ", () => {
+    const section = changelogSection("8.0.0");
+
+    expect(section).toMatch(/^### Breaking changes$/m);
+    expect(section).toMatch(/^### 移行$/m);
+    expect(section).toContain("createAuthGuard");
+    expect(section).toContain("@connectrpc/connect");
+  });
 });
 
 const SDK_DOCUMENTATION = /\/\*\*[\s\S]*?\*\//g;
@@ -198,8 +212,7 @@ const SDK_DOCUMENTATION = /\/\*\*[\s\S]*?\*\//g;
 const sourceFilesOf = (dir: string): string[] =>
   readdirSync(join(PACKAGE_ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory())
-      return entry.name === "__tests__" || entry.name === "gen" ? [] : sourceFilesOf(path);
+    if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sourceFilesOf(path);
     return entry.name.endsWith(".ts") ? [path] : [];
   });
 
@@ -215,17 +228,8 @@ describe("SDK の JSDoc は consumer に見せる説明だけ", () => {
       .map((name) => readPackageFile(join("api", name)))
       .join("\n");
     const sources = sourceFilesOf("src").map(readPackageFile);
-    expect(
-      sources.flatMap((source) => source.match(SDK_DOCUMENTATION) ?? []).length,
-    ).toBeGreaterThan(0);
+    expect(sources.length).toBeGreaterThan(0);
     expect(undocumentedInApi(sources, api)).toEqual([]);
-  });
-
-  test("declare const の unique symbol の印は宣言の file に出ないので、guard の印の名前は公開の型 (api/guard.d.ts) に無い", () => {
-    const guardApi = readPackageFile("api/guard.d.ts");
-    expect(
-      ["externalTokenBrand", "internalSessionBrand"].filter((name) => guardApi.includes(name)),
-    ).toEqual([]);
   });
 
   test("公開の型に出ない JSDoc は、出ない説明として報告される", () => {

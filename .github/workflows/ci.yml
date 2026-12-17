@@ -61,7 +61,7 @@ jobs:
       - name: Apply migrations
         run: bun run db:migrate && bun run db:migrate-manual
 
-      - name: Check (SDK build, lint, generated files, typecheck, test)
+      - name: Check (SDK build, lint, typecheck, test)
         run: bun run check
 
   production-tree:
@@ -137,7 +137,7 @@ jobs:
       contents: read
 
     env:
-      EXPECTED_DEV_ASSERTS: "22"
+      EXPECTED_DEV_ASSERTS: "19"
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

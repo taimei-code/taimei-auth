@@ -1,6 +1,6 @@
 {
   "name": "@taimei-code/auth-client",
-  "version": "7.1.0",
+  "version": "8.0.0",
   "description": "taimei-auth 認証サービスのクライアント SDK",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -11,18 +11,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./server": {
-      "types": "./dist/server.d.ts",
-      "default": "./dist/server.js"
-    },
-    "./guard": {
-      "types": "./dist/guard.d.ts",
-      "default": "./dist/guard.js"
-    },
-    "./cookie": {
-      "types": "./dist/cookie.d.ts",
-      "default": "./dist/cookie.js"
     },
     "./consumer-api": {
       "types": "./dist/consumer-api.d.ts",
@@ -39,8 +27,6 @@
     "prepublishOnly": "bun run build"
   },
   "peerDependencies": {
-    "@bufbuild/protobuf": "^2.0.0",
-    "@connectrpc/connect": "^2.0.0",
     "effect": "^4.1.5"
   },
   "peerDependenciesMeta": {

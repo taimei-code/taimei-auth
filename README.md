@@ -11,12 +11,11 @@ docker compose up --build --watch
 
 http://auth.taimei-code.localhost:3100/ を開く。Magic Link と招待メールは送信されず、URL がサーバの log に出る。フィーチャーフラグは初めて起動した時はどれも off で、Local Explorer (http://localhost:3100/cdn-cgi/local/explorer/flagship/FLAGS) で作って切り替える。Local Explorer は開発者ホーム (http://auth.taimei-code.localhost:3100/dev-home) の「フィーチャーフラグ」の link からも開ける。この扱いと、切り替えが残る範囲と消し方は [ADR-0030](./docs/adr/0030-feature-flags-by-flagship.md) の Decision 6 にある。compose を使わない起動は `e2e/start-server.sh` に倣う。
 
-## スキーマと Proto の変更
+## スキーマの変更
 
 codegen は host の bun で実行し、生成物を commit する ([ADR-0014](./docs/adr/0014-docker-runner-dev-stage-separation.md))。
 
 - スキーマ: `db/schema.ts` を編集して `bun run db:generate`
-- Proto: `proto/` を編集して `bun run generate`
 
 ## 運用
 

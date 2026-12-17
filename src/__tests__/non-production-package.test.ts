@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
+import type { Role } from "@taimei-code/auth-client/consumer-api";
+import type { SignedInUserRequest } from "@taimei-code/auth-client-non-production";
 import { Schema } from "effect";
 import { decodeJson, REPO_ROOT } from "./config-invariant-helpers";
 
@@ -40,9 +42,17 @@ const readPackageJsonOf = (dir: string) =>
 const sdkPackageJson = () => readPackageJsonOf("auth-client");
 const nonProductionPackageJson = () => readPackageJsonOf("auth-client-non-production");
 
+type SameType<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+
 const CODE_IN_MARKDOWN = /```[\s\S]*?```|`[^`\n]+`/g;
 
 describe("本番以外の package は、SDK と同じ版で配る", () => {
+  test("試験 API の要求の role は契約の Role と同じ型で、effect を入れない consumer の型検査でも any にならない", () => {
+    const sameRole: SameType<SignedInUserRequest["companies"][number]["role"], Role> = true;
+    expect(sameRole).toBe(true);
+  });
+
   test("本番以外の package の CHANGELOG の最初の版の見出しは、package.json の version と同じ", () => {
     const changelog = readFileSync(
       join(REPO_ROOT, "packages/auth-client-non-production/CHANGELOG.md"),

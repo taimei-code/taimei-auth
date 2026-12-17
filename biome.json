@@ -14,7 +14,6 @@
       "!drizzle",
       "!worker-configuration.d.ts",
       "!packages/auth-client/dist",
-      "!packages/auth-client/src/gen",
       "!packages/*/api",
       "!bun.lock",
       "!web/src/index.css",

@@ -413,45 +413,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-web-only-dependency-in-server)"],
   },
   {
-    name: "management は @connectrpc を import できない",
-    path: "management/connect-node.ts",
-    source: 'import "@connectrpc/connect-node";',
-    expectedRules: ["taimei(no-connectrpc-or-bufbuild-in-auth-host)"],
-  },
-  {
-    name: "src/handlers は @connectrpc/connect を import できない",
-    path: "src/handlers/ConnectProbe.ts",
-    source: 'import { Code } from "@connectrpc/connect";\nexport const c = Code;',
-    expectedRules: ["taimei(no-connectrpc-or-bufbuild-in-auth-host)"],
-  },
-  {
-    name: "src は magic link の期限を SDK から import できない",
-    path: "src/membership/MagicLinkExpiryProbe.ts",
-    source:
-      'import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "@taimei-code/auth-client";\nexport const s = MAGIC_LINK_EXPIRES_IN_SECONDS;',
-    expectedRules: ["taimei(magic-link-expiry-from-auth-host)"],
-  },
-  {
-    name: "testing の試験は登録の直後の判定を SDK から import できない",
-    path: "testing/__tests__/JustSignedUpProbe.test.ts",
-    source:
-      'import { isJustSignedUp } from "@taimei-code/auth-client";\nexport const j = isJustSignedUp;',
-    expectedRules: ["taimei(magic-link-expiry-from-auth-host)"],
-  },
-  {
-    name: "src は magic link の期限を src/magic-link-expiry.ts から import できる",
-    path: "src/membership/MagicLinkExpiryAllowedProbe.ts",
-    source:
-      'import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "../magic-link-expiry";\nexport const s = MAGIC_LINK_EXPIRES_IN_SECONDS;',
-    expectedRules: [],
-  },
-  {
-    name: "testing は @bufbuild/protobuf を import できない",
-    path: "testing/ProtobufProbe.ts",
-    source: 'import { create } from "@bufbuild/protobuf";\nexport const c = create;',
-    expectedRules: ["taimei(no-connectrpc-or-bufbuild-in-auth-host)"],
-  },
-  {
     name: "image の smoke の probe は、consumer と同じく effect/http と effect/http-api を import できる (例外は表の行が持つ)",
     path: "testing/smoke/consumer-api.ts",
     source:
@@ -3949,15 +3910,16 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "consumer の API 契約が ./types を型で import すると、lint が止める",
+    name: "consumer の API 契約が SDK のほかの file を型で import すると、lint が止める",
     path: "packages/auth-client/src/consumer-api.ts",
-    source: 'import type { SessionData } from "./types";\nexport type S = SessionData;',
+    source:
+      'import type { BuildAuthLoginUrlOptions } from "./url-builder";\nexport type O = BuildAuthLoginUrlOptions;',
     expectedRules: ["taimei(consumer-api-imports-only-effect)"],
   },
   {
-    name: "consumer の API 契約が @connectrpc/connect を import すると、lint が止める",
+    name: "consumer の API 契約が SDK のほかの file を値で import すると、lint が止める",
     path: "packages/auth-client/src/consumer-api.ts",
-    source: 'import { Code } from "@connectrpc/connect";\nexport const c = Code;',
+    source: 'import { buildAccountUrl } from "./url-builder";\nexport const b = buildAccountUrl;',
     expectedRules: ["taimei(consumer-api-imports-only-effect)"],
   },
   {
@@ -3982,23 +3944,11 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "consumer の API 契約は effect・effect の subpath・./company-id を import できる",
+    name: "consumer の API 契約は effect と effect の subpath を import できる",
     path: "packages/auth-client/src/consumer-api.ts",
     source:
-      'import { Schema } from "effect";\nimport { HttpApi } from "effect/http-api";\nimport { COMPANY_ID_PATTERN } from "./company-id";\nexport const x = [Schema, HttpApi, COMPANY_ID_PATTERN];',
+      'import { Schema } from "effect";\nimport { HttpApi } from "effect/http-api";\nexport const x = [Schema, HttpApi];',
     expectedRules: [],
-  },
-  {
-    name: "consumer の API 契約が ./auth-host を import すると、lint が止める (auth-host は ./types を読む)",
-    path: "packages/auth-client/src/consumer-api.ts",
-    source: 'import { AUTH_RPC_PATH } from "./auth-host";\nexport const p = AUTH_RPC_PATH;',
-    expectedRules: ["taimei(consumer-api-imports-only-effect)"],
-  },
-  {
-    name: "consumer の API 契約が読む company-id.ts が ./types を型で import すると、lint が止める",
-    path: "packages/auth-client/src/company-id.ts",
-    source: 'import type { Role } from "./types";\nexport type R = Role;',
-    expectedRules: ["taimei(consumer-api-imports-only-effect)"],
   },
   {
     name: "SDK が hono を型で import すると、lint が止める",
@@ -4020,14 +3970,14 @@ const CASES: readonly Case[] = [
   },
   {
     name: "SDK は peerDependencies の package を import できる",
-    path: "packages/auth-client/src/ConnectProbe.ts",
-    source: 'import { Code } from "@connectrpc/connect";\nexport const c = Code;',
+    path: "packages/auth-client/src/consumer-api.ts",
+    source: 'import { Schema } from "effect";\nexport const s = Schema;',
     expectedRules: [],
   },
   {
     name: "SDK は peerDependencies の package の subpath を import できる",
-    path: "packages/auth-client/src/ProtobufProbe.ts",
-    source: 'import { fileDesc } from "@bufbuild/protobuf/codegenv2";\nexport const f = fileDesc;',
+    path: "packages/auth-client/src/consumer-api.ts",
+    source: 'import { HttpApi } from "effect/http-api";\nexport const h = HttpApi;',
     expectedRules: [],
   },
   {
@@ -4233,18 +4183,29 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(effect-subpath-in-contract-samples-only-http-api)"],
   },
   {
-    name: "session ごとの鍵を作る code は、SDK の cookie の reader で生の値を読めない",
-    path: "src/handlers/SdkCookieReaderProbe.ts",
-    source:
-      'import { getSessionToken } from "@taimei-code/auth-client";\nexport const token = getSessionToken(() => undefined);',
-    expectedRules: ["taimei(raw-session-cookie-only-in-entry-redirects)"],
-  },
-  {
     name: "session ごとの鍵を作る code は、session cookie の生の値を読めない (表記の違う同じ session が別の鍵になる)",
     path: "src/handlers/RawSessionCookieProbe.ts",
     source:
       'import { sessionCookieOf } from "../session-cookie";\nexport const subject = (headers: Headers) => sessionCookieOf(headers);',
     expectedRules: ["taimei(raw-session-cookie-only-in-entry-redirects)"],
+  },
+  {
+    name: "src は session cookie の名前を書けない (名前は src/session-cookie.ts の 1 か所が持つ)",
+    path: "src/handlers/SessionCookieNameProbe.ts",
+    source: 'export const name = "__Secure-better-auth.session_token";',
+    expectedRules: ["taimei(session-cookie-name-only-in-session-cookie)"],
+  },
+  {
+    name: "testing の smoke は session cookie の名前を書けない (受け取った cookie をそのまま渡す)",
+    path: "testing/smoke/SessionCookieNameProbe.ts",
+    source: 'export const name = "better-auth.session_token";',
+    expectedRules: ["taimei(session-cookie-name-only-in-session-cookie)"],
+  },
+  {
+    name: "src/session-cookie.ts は session cookie の名前を書ける",
+    path: "src/session-cookie.ts",
+    source: 'export const name = "__Secure-better-auth.session_token";',
+    expectedRules: [],
   },
   {
     name: "cookie の有無だけを見る入口は、session cookie の生の値を読める",
@@ -4887,13 +4848,7 @@ const SERVER_TEST_AND_TOOL_PATHS = [
 ];
 
 const BANNED_ACROSS_SERVER = [
-  ...withSubpaths([
-    ...WEB_ONLY_DEPENDENCIES,
-    "@connectrpc/connect",
-    "@connectrpc/connect-node",
-    "@bufbuild/protobuf",
-    "zod",
-  ]),
+  ...withSubpaths([...WEB_ONLY_DEPENDENCIES, "zod"]),
   "foldkit/html",
   ...withSubpaths(["foldkit/route"]),
   "lucide/icons",
@@ -5010,8 +4965,6 @@ const PROBED_SPECIFIERS = [
     "better-auth",
     "@core/x",
     "zod",
-    "@connectrpc-extra/x",
-    "@bufbuild-extra/x",
     "foldkit-extra",
     "lucide-react",
     "react-dom-extra",

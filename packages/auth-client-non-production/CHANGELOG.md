@@ -1,5 +1,19 @@
 # Changelog
 
+## 8.0.0 — 2026-12-17
+
+SDK (`@taimei-code/auth-client`) 8.0.0 が古い export を消したので、同じ major に上げる。試験の環境と開発環境は、service key の file 無しで起動する。
+
+### Breaking changes
+
+- `service-key.env` を package から消した。断片 (`compose.yml`) の `taimei-auth` は、service key の `env_file` を読まない
+- peerDependency の SDK を 8.0.0 に上げた
+
+### 移行
+
+- consumer の app の compose から、`node_modules/@taimei-code/auth-client-non-production/service-key.env` を読む `env_file` を外す。残すと、file が無いので compose が起動しない
+- SDK と同じ 8.0.0 に上げる。SDK の移行は SDK の `CHANGELOG.md` の 8.0.0 の「移行」にある
+
 ## 7.1.0 — 2026-12-15
 
 SDK (`@taimei-code/auth-client`) 7.1.0 が consumer の API 契約を足したので、この版の試験の環境もその契約に応える。export と file は 7.0.0 と同じである。
