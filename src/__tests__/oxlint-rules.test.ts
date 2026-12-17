@@ -2947,6 +2947,12 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "SDK の src の JSDoc も lint が止める (consumer への説明は README と型の名前に書く)",
+    path: "packages/auth-client/src/JsDocProbe.ts",
+    source: "/** 説明 */\nexport const probe = 1;",
+    expectedRules: ["taimei(no-code-comment)"],
+  },
+  {
     name: "directive 以外のコメント: src/membership に書くと lint が止める",
     path: "src/membership/Probe114.ts",
     source: "export const a = 1; // trailing",

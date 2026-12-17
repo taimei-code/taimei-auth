@@ -552,12 +552,6 @@ const isDirective = (comment: Comment) =>
     directive.test(comment.value),
   );
 
-const isSdkDocumentation = (path: string, comment: Comment) =>
-  comment.type === "Block" &&
-  comment.value.startsWith("*") &&
-  matchesAny(path, ["packages/auth-client/src/**"]) &&
-  !isTestPath(path);
-
 const TEST_FUNCTIONS = new Set(["describe", "it", "test"]);
 
 const isTestFunction = (callee: AstNode | undefined): boolean => {
@@ -1790,18 +1784,18 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report, path, context) => ({
+        visitors: (report, _path, context) => ({
           Program: () => {
             context.sourceCode
               .getAllComments()
-              .filter((comment) => !isDirective(comment) && !isSdkDocumentation(path, comment))
+              .filter((comment) => !isDirective(comment))
               .forEach((node) => report(node));
           },
         }),
       },
     ],
     message:
-      "TS にコメントを書かない。理由は名前・型・test 名へ移す。書けるのは directive (@ts-expect-error・oxlint-disable-next-line・/// <reference・@vite-ignore) と、SDK (packages/auth-client/src) の consumer に見せる JSDoc (/** */) だけ",
+      "TS にコメントを書かない。理由は名前・型・test 名へ移す。書けるのは directive (@ts-expect-error・oxlint-disable-next-line・/// <reference・@vite-ignore) だけ。SDK の consumer への説明は README と型の名前に書く",
   },
   {
     name: "no-design-number-in-test-name",

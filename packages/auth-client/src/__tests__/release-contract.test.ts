@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Predicate, Schema } from "effect";
 
@@ -217,37 +217,5 @@ describe("SDK は consumer の本番のコードが使うものだけを配る",
     expect(section).toMatch(/^### 移行$/m);
     expect(section).toContain("createAuthGuard");
     expect(section).toContain("@connectrpc/connect");
-  });
-});
-
-const SDK_DOCUMENTATION = /\/\*\*[\s\S]*?\*\//g;
-
-const sourceFilesOf = (dir: string): string[] =>
-  readdirSync(join(PACKAGE_ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sourceFilesOf(path);
-    return entry.name.endsWith(".ts") ? [path] : [];
-  });
-
-const undocumentedInApi = (sources: readonly string[], api: string) =>
-  sources
-    .flatMap((source) => source.match(SDK_DOCUMENTATION) ?? [])
-    .filter((doc) => !api.includes(doc));
-
-describe("SDK の JSDoc は consumer に見せる説明だけ", () => {
-  test("source の JSDoc は、どれも公開の型 (api/*.d.ts) に出る", () => {
-    const api = readdirSync(join(PACKAGE_ROOT, "api"))
-      .filter((name) => name.endsWith(".d.ts"))
-      .map((name) => readPackageFile(join("api", name)))
-      .join("\n");
-    const sources = sourceFilesOf("src").map(readPackageFile);
-    expect(sources.length).toBeGreaterThan(0);
-    expect(undocumentedInApi(sources, api)).toEqual([]);
-  });
-
-  test("公開の型に出ない JSDoc は、出ない説明として報告される", () => {
-    expect(undocumentedInApi(["/** 内部の事情 */\nconst x = 1;"], "export {};")).toEqual([
-      "/** 内部の事情 */",
-    ]);
   });
 });
