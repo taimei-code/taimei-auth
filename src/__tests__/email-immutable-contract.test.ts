@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { ConsumerApi } from "@taimei-code/auth-client/consumer-api";
 import { Effect } from "effect";
+import { Hono } from "hono";
 import { auth } from "../auth";
 import { tryAuthApi } from "../errors";
+import { mountConsumerApi } from "../handlers/consumer-http-api";
 import { createSessionFor } from "./session-helpers";
 import { dbTest } from "./live-runner";
 import { TestDb } from "./test-db";
@@ -52,9 +53,9 @@ describe("公開している経路からはメールアドレスを変更でき�
     ));
 
   test("consumer の API の endpoint は session と checkMemberships だけ (足す時は email を書き換えないか確かめ直す)", () => {
-    const endpoints = Object.values(ConsumerApi.groups)
-      .flatMap((group) => Object.values(group.endpoints))
-      .map((endpoint) => `${endpoint.method} ${endpoint.path}`);
+    const app = new Hono();
+    mountConsumerApi(app);
+    const endpoints = app.routes.map((route) => `${route.method} ${route.path}`);
 
     expect(endpoints.toSorted()).toEqual([
       "GET /consumer-api/session",
