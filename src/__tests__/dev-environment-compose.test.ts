@@ -112,12 +112,10 @@ describe("開発環境は固定の値を、consumer も読む 本番以外の pa
     );
   });
 
-  test("auth-service は Service Key の file も AUTH_SERVICE_KEY の変数も受けない (auth ホストは鍵を読まない)", () => {
+  test("auth-service は AUTH_SERVICE_KEY の変数を受けない (auth ホストは鍵を読まない)", () => {
     const names = authServiceEnvironmentNames();
-    const { env_file } = devCompose.services["auth-service"];
 
     expect(names.filter((name) => name?.startsWith("AUTH_SERVICE_KEY"))).toEqual([]);
-    expect(env_file.filter((file) => file.endsWith("service-key.env"))).toEqual([]);
   });
 
   test("auth-service の network の上の別名、PORT、公開する port は、本番以外の package の file の auth の住所と同じ host と port である (consumer は file の住所で auth に届く)", () => {

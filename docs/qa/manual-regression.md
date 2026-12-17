@@ -177,8 +177,8 @@
 
 ## QA-MR-14: 実物の consumer (taimei) を開発環境につなぎ、開発環境のログインが consumer から見える
 
-- **契機**: 開発環境の compose、本番以外の package の compose の上書きの file、service key の file、開発環境の固定の値の file、試験用の image の中継を変える PR
-- **契機の path**: `docker-compose.yml`、`packages/auth-client-non-production/compose.development.yml`、`packages/auth-client-non-production/service-key.env`、`packages/auth-client-non-production/development-environment.env`、`testing/dev-environment-relay.ts`
+- **契機**: 開発環境の compose、本番以外の package の compose の上書きの file、開発環境の固定の値の file、試験用の image の中継を変える PR
+- **契機の path**: `docker-compose.yml`、`packages/auth-client-non-production/compose.development.yml`、`packages/auth-client-non-production/development-environment.env`、`testing/dev-environment-relay.ts`
 - **前提**: 中継の起動と応答は `scripts/testing-image-smoke.sh` が確かめる。このケースは、実物の consumer の compose と開発環境を組み合わせた時の、browser のログインと失敗の止まり方を見る。macOS で行う (Linux の host は範囲の外)。taimei の repo を手元に置き、その `bun install` で入る `@taimei-code/auth-client-non-production` が上書きの file を含む版である。taimei の image を build するので、taimei の `NPM_TOKEN` が有効である。taimei の compose と開発環境の compose は、どちらも `down -v` を使わない (taimei の DB は 2 つの場面で同じものを使い続け、手順 7 がそれを見る)。起動は開発環境が先、taimei が後で、落とす時は taimei が先である。以下、「開発環境」は本 repo の compose、「つなぐ方」は taimei の `bun run up:auth-dev`、「つながない方」は taimei の `docker compose up --build --watch` を指す
 - **手順**:
   1. 本 repo で `docker compose up --build --watch` で開発環境を起動し、taimei の repo でつなぐ方を起動する。`http://app.taimei-code.localhost:3001/dev-home` を開いて `dev-owner@example.com` を選び、`http://app.taimei-code.localhost:3001/dashboard/teams` でチームを 1 つ作る

@@ -233,11 +233,8 @@ const sectionOf = (readme: string, heading: string) =>
   new RegExp(`^### ${heading}$[\\s\\S]*?(?=^##)`, "m").exec(readme)?.[0] ?? "";
 
 describe("本番以外の package の README は、試験の環境と開発環境につなぐ方法を consumer に示す", () => {
-  test("試験の環境の変数の表は TAIMEI_AUTH_SERVICE_KEY を持たず、service key を読む file を示す", () => {
-    const readme = nonProductionReadme();
-
-    expect(readme).not.toMatch(/^\| `TAIMEI_AUTH_SERVICE_KEY` \|/m);
-    expect(readme).toContain("`service-key.env`");
+  test("README は service key に触れない", () => {
+    expect(nonProductionReadme()).not.toMatch(/service.?key/i);
   });
 
   test("試験の環境の変数の表は、TAIMEI_AUTH_SECRET を任意と示す (consumer は secret を渡さずに試験の環境を起動できる)", () => {

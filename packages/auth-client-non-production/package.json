@@ -18,7 +18,6 @@
     "dist",
     "compose.yml",
     "compose.development.yml",
-    "service-key.env",
     "development-environment.env",
     "CHANGELOG.md"
   ],

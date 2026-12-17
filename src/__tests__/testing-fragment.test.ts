@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Schema } from "effect";
 import { AUTH_SECRET_MIN_LENGTH } from "../auth-secret";
 import {
@@ -266,34 +266,12 @@ describe("consumer が書く設定は TAIMEI_AUTH_* だけで、DB は断片の�
   });
 });
 
-const SERVICE_KEY_FILE = "service-key.env";
+describe("断片の auth ホストは、本番以外の package の file を読まずに起動する", () => {
+  test("断片の auth ホストは env_file を持たない", () => {
+    const authHost = composeService(TEMPLATE_PATH, "taimei-auth");
 
-describe("consumer と共有する service key は、本番以外の package に同梱する 1 つの file に置く", () => {
-  test("service key の file は git に無視されない", () => {
-    expect(run(["git", "check-ignore", "-q", SERVICE_KEY_FILE], NON_PRODUCTION_DIR).exitCode).toBe(
-      1,
-    );
-  });
-
-  test("service key の file は AUTH_SERVICE_KEY=<値> の 1 行だけを持ち、値は compose の env_file と wrangler の env-file の quote と展開に触れない文字だけでできている", () => {
-    expect(readFileSync(join(NON_PRODUCTION_DIR, SERVICE_KEY_FILE), "utf8")).toMatch(
-      /^AUTH_SERVICE_KEY=[A-Za-z0-9._-]+\n$/,
-    );
-  });
-
-  test("断片は AUTH_SERVICE_KEY を変数にも environment にも持たない (consumer の変数を求めず、environment の値は env_file の本番以外の package の file の値に勝つため)", () => {
-    expect(template()).not.toContain("AUTH_SERVICE_KEY");
-  });
-
-  test("断片は、service key を本番以外の package の file から読む (相対の env_file は、その compose の file の dir から解決される)", () => {
-    const lastEnvFile = (composePath: string, service: string) => {
-      const envFile = [composeService(composePath, service).env_file ?? []].flat().at(-1) ?? "";
-      return resolve(REPO_ROOT, dirname(composePath), envFile);
-    };
-
-    expect(lastEnvFile(TEMPLATE_PATH, "taimei-auth")).toBe(
-      join(NON_PRODUCTION_DIR, SERVICE_KEY_FILE),
-    );
+    expect(authHost).toHaveProperty("platform");
+    expect(authHost).not.toHaveProperty("env_file");
   });
 });
 
@@ -324,7 +302,10 @@ describe("本番以外の package は、package.json の files に名前を書�
       .map((file) => basename(file))
       .filter((name) => name !== basename(TEMPLATE_PATH));
 
-    expect(committedFiles.length).toBeGreaterThanOrEqual(3);
+    expect(committedFiles.sort()).toEqual([
+      "compose.development.yml",
+      "development-environment.env",
+    ]);
     expect(paths).toContain("dist/index.js");
     expect(paths.filter((path) => !path.startsWith("dist/")).sort()).toEqual(
       ["CHANGELOG.md", "README.md", "compose.yml", "package.json", ...committedFiles].sort(),
@@ -596,7 +577,7 @@ const publishTreeWithFragment = (fragmentOf: (templateText: string) => string | 
 };
 
 describe("publish の workflow が生成した断片を、本番以外の package が配る", () => {
-  test("publish の workflow が生成する断片を置いて publish の準備をすると、本番以外の package の npm pack の一覧は断片、上書き、service key と固定の値の file を含み、template を含まない", () => {
+  test("publish の workflow が生成する断片を置いて publish の準備をすると、本番以外の package の npm pack の一覧は断片、上書き、固定の値の file を含み、template を含まない", () => {
     const fragment = generateFragment(IMAGE_WITH_DIGEST).stdout;
     const nonProductionDir = publishTreeWithFragment(() => fragment);
 
@@ -607,7 +588,6 @@ describe("publish の workflow が生成した断片を、本番以外の packag
       expect.arrayContaining([
         "compose.yml",
         "compose.development.yml",
-        "service-key.env",
         "development-environment.env",
       ]),
     );
