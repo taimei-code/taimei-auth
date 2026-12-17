@@ -1,6 +1,6 @@
 # @taimei-code/auth-client-non-production
 
-taimei-auth (認証サービス) を本番以外で使うための package。試験の環境の compose の断片、開発環境につなぐ上書き、service key と開発環境の固定の値の file、開発者ホームの URL、試験 API の client を提供する。consumer の本番のコードが使うものは `@taimei-code/auth-client` (SDK) にある。
+taimei-auth (認証サービス) を本番以外で使うための package。試験の環境の compose の断片、開発環境につなぐ上書き、開発環境の固定の値の file、開発者ホームの URL、試験 API の client を提供する。consumer の本番のコードが使うものは `@taimei-code/auth-client` (SDK) にある。
 
 ## 導入
 
@@ -34,7 +34,7 @@ include:
 | `TAIMEI_AUTH_APP_NAME` | 必須。メールなどに出す service の表示名 |
 | `TAIMEI_AUTH_PORT` | 任意。auth ホストが container の中で待ち受ける port (既定 3100) |
 
-- auth ホストは service key をこの package の `service-key.env` の `AUTH_SERVICE_KEY` から読む。consumer の app も、試験の環境で auth ホストの RPC を呼ぶ時は、同じ file の値を service key として送る。compose なら、app の service の `env_file` でこの file を読む。`env_file` は変数の名前を変えないので、app が別の名前で service key を読むなら、名前を `AUTH_SERVICE_KEY` に合わせる。試験の環境でも service key の無い RPC は通さない。consumer の API 契約の path は service key を求めずに応える (client の作り方は SDK の README の「consumer の API 契約」にある)。この値は package に入って配られるので、本番の service key に使わない
+- consumer の app は試験の環境の auth ホストに consumer の API 契約で問い合わせる (client の作り方は SDK の README の「consumer の API 契約」にある)
 - auth ホストの service 名は `taimei-auth` である。auth ホストは migrate を終えて `/health` が 200 を返すと healthy になる。consumer の service は `depends_on: { taimei-auth: { condition: service_healthy } }` で待つ。
 - 断片は compose の project の `default` network を使う。consumer の service も `default` network に置き、`TAIMEI_AUTH_HOSTNAME` で auth ホストに届くようにする。
 - browser が container の中で動く時、Chromium は `*.localhost` を自分の loopback に向けるので、auth ホストに届かない。Chromium の起動引数に、host ごとに `--host-resolver-rules=MAP auth.example.localhost <auth ホストの container の host 名>, MAP <consumer の host> <consumer の container の host 名>` を付ける。1 行の wildcard では宛先を 1 つにしか向けられない
@@ -87,7 +87,7 @@ docker compose -f compose.yml -f ./node_modules/@taimei-code/auth-client-non-pro
 - 足すと、service `taimei-auth` は開発環境の auth へ通信を渡す中継になる。service の名前、network の上の別名、health check は変わらず、`taimei-auth` は開発環境が `/health` に答えた時に healthy になる。`depends_on` の `service_healthy` は、開発環境が答えるまでの待ちになる
 - 中継は開発環境の compose が名前を付けた network の中の auth の service へ渡す。host の port へは渡さないので、同じ port で動く別の auth にはつながらない
 - 試験の環境の DB は起動せず、`taimei-auth` は host の port を公開しない (override の file で足した `ports` も消える)。host の port は開発環境が持つ
-- 応える auth は開発環境なので、試験の環境とは違い、taimei-auth の版は開発環境の checkout の版で、フィーチャーフラグは開発環境で切り替えたとおりになる。`TAIMEI_AUTH_*` のうち、中継が使うのは `TAIMEI_AUTH_PORT` (中継が待ち受ける port) と `TAIMEI_AUTH_HOSTNAME` (network の上の別名) だけで、ほかの値は auth ホストに届かない。必須の変数は使われなくても値を書いておく (無いと compose が起動しない)。browser と consumer の app が同じ auth ホストに届くよう、`TAIMEI_AUTH_URL`、`TAIMEI_AUTH_HOSTNAME`、`TAIMEI_AUTH_PORT` を、file の `AUTH_SERVICE_URL` とその host 名と port にそろえる。service key は開発環境も `service-key.env` から読む
+- 応える auth は開発環境なので、試験の環境とは違い、taimei-auth の版は開発環境の checkout の版で、フィーチャーフラグは開発環境で切り替えたとおりになる。`TAIMEI_AUTH_*` のうち、中継が使うのは `TAIMEI_AUTH_PORT` (中継が待ち受ける port) と `TAIMEI_AUTH_HOSTNAME` (network の上の別名) だけで、ほかの値は auth ホストに届かない。必須の変数は使われなくても値を書いておく (無いと compose が起動しない)。browser と consumer の app が同じ auth ホストに届くよう、`TAIMEI_AUTH_URL`、`TAIMEI_AUTH_HOSTNAME`、`TAIMEI_AUTH_PORT` を、file の `AUTH_SERVICE_URL` とその host 名と port にそろえる
 
 失敗した時は次のようになる。
 
