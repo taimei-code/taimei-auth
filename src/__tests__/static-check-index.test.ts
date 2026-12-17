@@ -121,9 +121,7 @@ describe("import の禁止は lint の表の行が持ち、.oxlintrc.json に写
   });
 
   test(".oxlintrc.json は SDK の禁止 package の一覧を書かない (SDK の import は行 sdk-import-only-peer-dependencies が peerDependencies から決める)", () => {
-    expect(
-      oxlintConfigText().match(/"name": "(next|next\/[a-z]+|@connectrpc\/connect-web)"/g) ?? [],
-    ).toEqual([]);
+    expect(oxlintConfigText().match(/"name": "(next|next\/[a-z]+)"/g) ?? []).toEqual([]);
   });
 
   test(".oxlintrc.json は no-restricted-imports を設定しない (override は merge されず、範囲の重なる override が禁止を消すので、import の禁止は表の行に書く)", () => {

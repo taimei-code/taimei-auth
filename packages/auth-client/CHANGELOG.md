@@ -1,5 +1,31 @@
 # Changelog
 
+## 8.0.0 — 2026-12-17
+
+SDK が配るものを、consumer の API 契約 (`./consumer-api`) と URL builder (root) だけにした。7.1.0 の Deprecated に並べたものを消した。7.1.0 の移行を終えた consumer は import を変えずに上げられる。
+
+### Features
+
+- package を ESM と宣言した (`"type": "module"`)。Node は `dist/` を ESM として読み、root (URL builder) も bundler を通さずに import できる
+
+### Breaking changes
+
+- Connect の client と、それを組み立てる道具を消した。`createAuthClient`、`createServiceKeyInterceptor`、`createAuthGuard`、`AUTH_RPC_PATH`
+- cookie の helper を消した。`buildSessionCookieHeader`、`extractSessionTokenFromCookieHeader`、`getSessionToken`、`hasAuthCookie`、`CookieReader`
+- root の手書きの型を消した。`SessionData`、`VerifyResult`、`ListMembersResult`、`Member`、`Role`
+- proto から生成した `CompanyActivationStatus` と `Result` を消した
+- `COMPANY_ID_PATTERN`、`isJustSignedUp`、`MAGIC_LINK_EXPIRES_IN_SECONDS` を消した
+- subpath の `./server`、`./guard`、`./cookie` を消した。残る subpath は `.` (URL builder) と `./consumer-api` である
+- peerDependencies の `@bufbuild/protobuf` と `@connectrpc/connect` を外した。残る peerDependency は `effect` だけで、`./consumer-api` を使う時だけ入れる
+- 契約の `CompanyId` が確かめる正規表現に u flag を付けた。受け付ける値は変わらない
+
+### 移行
+
+- 7.1.0 の「移行」を終えてから上げる。終えていれば、import と呼び出しは変えなくてよい
+- 消えた名前の置き換えは 7.1.0 の「Deprecated」にある
+- `package.json` から `@bufbuild/protobuf`、`@connectrpc/connect`、Connect の transport (`@connectrpc/connect-web` など) を外す
+- `@taimei-code/auth-client` と `@taimei-code/auth-client-non-production` を、同じ 8.0.0 に上げる
+
 ## 7.1.0 — 2026-12-15
 
 consumer の API 契約 (`./consumer-api`) を足した。consumer は auth ホストの session と所属を、service key も Connect の transport も無しに、型のついた client で確かめられる。root と今ある subpath の export は変えていない。

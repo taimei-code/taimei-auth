@@ -1,7 +1,0 @@
-version: v2
-clean: true
-plugins:
-  - local: protoc-gen-es
-    out: packages/auth-client/src/gen
-    include_imports: true
-    opt: target=ts

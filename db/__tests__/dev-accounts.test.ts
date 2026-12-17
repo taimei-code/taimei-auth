@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { COMPANY_ID_PATTERN } from "@taimei-code/auth-client";
 import { count, eq, inArray } from "drizzle-orm";
 import { activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "../../src/magic-link-expiry";
@@ -60,10 +59,6 @@ describe("開発用アカウントは、何度起動しても重複せず、利�
         .flatMap((devUser) => devUser.memberships.map((m) => m.id))
         .sort(),
     });
-  });
-
-  test("開発用の事業所の id は、consumer が受け取る事業所 id の形に合う", () => {
-    for (const id of devCompanyIds) expect(id).toMatch(COMPANY_ID_PATTERN);
   });
 
   test("開発用アカウントは OWNER・ADMIN・MEMBER の所属をそろえ、2 つ以上の事業所に所属する人がいる", () => {

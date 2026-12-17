@@ -68,6 +68,7 @@ type Matcher =
   | {
       readonly kind: "custom";
       readonly visitors: (report: Report, path: string, context: RuleContext) => Visitors;
+      readonly packages?: readonly string[];
     };
 
 type RetireWhen = { readonly issue: number } & (
@@ -344,10 +345,6 @@ export const UNSAFE_TYPE_EXCEPTIONS: Readonly<Record<string, readonly string[]>>
     "Pool.query の 7 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
     "Pool.connect の 2 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
   ],
-  "packages/auth-client/src/guard.ts": [
-    "印は declare した unique symbol の型だけで実行時に値を持たないので、印の型を付けられるのはこの cast だけ",
-    "印は declare した unique symbol の型だけで実行時に値を持たないので、印の型を付けられるのはこの cast だけ",
-  ],
   "src/__tests__/live-runner.ts": [
     "試験の service の偽物は、渡していない method を呼ぶと die する Proxy で、method だけの型に限る",
   ],
@@ -409,12 +406,15 @@ const importOrTypeImport = (source: RegExp): Matcher => ({
   includesTypeImports: true,
 });
 
-const packageImport = (names: readonly string[]): Matcher => ({
+const packageImport = (packages: readonly string[]): Matcher => ({
   kind: "custom",
+  packages,
   visitors: (report) =>
     importVisitors(
       (source) =>
-        names.some((name) => source === name || source.startsWith(`${name}/`)) ? source : undefined,
+        packages.some((name) => source === name || source.startsWith(`${name}/`))
+          ? source
+          : undefined,
       "valueAndType",
       report,
     ),
@@ -555,12 +555,6 @@ const isDirective = (comment: Comment) =>
   (comment.type === "Line" ? LINE_DIRECTIVES : BLOCK_DIRECTIVES).some((directive) =>
     directive.test(comment.value),
   );
-
-const isSdkDocumentation = (path: string, comment: Comment) =>
-  comment.type === "Block" &&
-  comment.value.startsWith("*") &&
-  matchesAny(path, ["packages/auth-client/src/**"]) &&
-  !isTestPath(path);
 
 const TEST_FUNCTIONS = new Set(["describe", "it", "test"]);
 
@@ -1789,23 +1783,23 @@ const ROWS: readonly Row[] = [
       "lint/**",
       "packages/**",
     ],
-    allowedIn: ["**/*.d.ts", "**/gen/**", "**/*.gen.ts"],
+    allowedIn: ["**/*.d.ts"],
     includesTestFiles: true,
     matchers: [
       {
         kind: "custom",
-        visitors: (report, path, context) => ({
+        visitors: (report, _path, context) => ({
           Program: () => {
             context.sourceCode
               .getAllComments()
-              .filter((comment) => !isDirective(comment) && !isSdkDocumentation(path, comment))
+              .filter((comment) => !isDirective(comment))
               .forEach((node) => report(node));
           },
         }),
       },
     ],
     message:
-      "TS にコメントを書かない。理由は名前・型・test 名へ移す。書けるのは directive (@ts-expect-error・oxlint-disable-next-line・/// <reference・@vite-ignore) と、SDK (packages/auth-client/src) の consumer に見せる JSDoc (/** */) だけ",
+      "TS にコメントを書かない。理由は名前・型・test 名へ移す。書けるのは directive (@ts-expect-error・oxlint-disable-next-line・/// <reference・@vite-ignore) だけ。SDK の consumer への説明は README と型の名前に書く",
   },
   {
     name: "no-design-number-in-test-name",
@@ -2256,12 +2250,11 @@ const ROWS: readonly Row[] = [
     allowedIn: [
       "src/__tests__/live-runner.ts",
       "web/src/shared/__tests__/replying-spa-http-client.ts",
-      "packages/auth-client/src/__tests__/fake-auth-client.ts",
     ],
     includesTestFiles: true,
     matchers: [{ kind: "identifier", names: ["preconnect"] }],
     message:
-      "fetch の偽物は範囲ごとの fetchStub (src・testing は src/__tests__/live-runner.ts、web は web/src/shared/__tests__/replying-spa-http-client.ts、SDK は packages/auth-client/src/__tests__/fake-auth-client.ts) で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
+      "fetch の偽物は範囲ごとの fetchStub (src・testing は src/__tests__/live-runner.ts、web は web/src/shared/__tests__/replying-spa-http-client.ts) で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
   },
   {
     name: "health-ping-only-in-probe",
@@ -2967,10 +2960,10 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "consumer-api-imports-only-effect",
-    within: ["packages/auth-client/src/consumer-api.ts", "packages/auth-client/src/company-id.ts"],
-    matchers: [importOrTypeImport(/^(?!effect(\/|$)|\.\/company-id$)/)],
+    within: ["packages/auth-client/src/consumer-api.ts"],
+    matchers: [importOrTypeImport(/^(?!effect(\/|$))/)],
     message:
-      "consumer の API 契約 (consumer-api.ts) が import できるのは effect と ./company-id だけで、company-id.ts は何も import しない (型の import も .d.ts に出る)。consumer app が ./consumer-api を読む時に、proto の型 (./types) や transport (@connectrpc/connect) を引き込ませない (ADR-0035)",
+      "consumer の API 契約 (consumer-api.ts) が import できるのは effect だけ (型の import も .d.ts に出る)。consumer app が ./consumer-api を読む時に、SDK のほかの file を引き込ませない (ADR-0035)",
   },
   {
     name: "sdk-effect-only-in-consumer-api",
@@ -3006,7 +2999,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "本番以外の package は外部 package を値で import しない。SDK は import type で型だけを取る。consumer の e2e はこの package を Node で読み、SDK の root は Node で読めない (ADR-0028)",
+      "本番以外の package は外部 package を値で import しない。peerDependencies の SDK のほかに依存を持たず、consumer の e2e が Node でそのまま読める。要る型は import type で取る (ADR-0028)",
   },
   {
     name: "no-effect-die-in-web",
@@ -3101,35 +3094,6 @@ const ROWS: readonly Row[] = [
       "zod はこの repo の直接の依存ではない (better-auth が持ち込む)。入力の検査は effect の Schema で書く (docs/adr/0017-effect-v4-full-adoption.md)",
   },
   {
-    name: "no-connectrpc-or-bufbuild-in-auth-host",
-    within: SERVER_RUNTIME_ROOTS,
-    includesTestFiles: true,
-    matchers: [packageImport(["@connectrpc", "@bufbuild"])],
-    message:
-      "auth ホストは consumer の問い合わせを契約 (HttpApi) で受け、@connectrpc と @bufbuild を import しない",
-    retireWhen: {
-      issue: 700,
-      kind: "rootDependenciesRemoved",
-      names: ["@connectrpc/connect", "@bufbuild/protobuf"],
-    },
-  },
-  {
-    name: "magic-link-expiry-from-auth-host",
-    within: SERVER_RUNTIME_ROOTS,
-    includesTestFiles: true,
-    matchers: [
-      namedImport("@taimei-code/auth-client", ["MAGIC_LINK_EXPIRES_IN_SECONDS", "isJustSignedUp"]),
-    ],
-    message:
-      "magic link の期限と登録の直後の判定は auth ホストが持つ。src/magic-link-expiry.ts の MAGIC_LINK_EXPIRES_IN_SECONDS を読み、登録の直後は consumer の API の session の justSignedUp で見る",
-    retireWhen: {
-      issue: 700,
-      kind: "exportsRemoved",
-      module: "@taimei-code/auth-client",
-      names: ["MAGIC_LINK_EXPIRES_IN_SECONDS", "isJustSignedUp"],
-    },
-  },
-  {
     name: "no-effect-subpath-in-server",
     within: SERVER_RUNTIME_ROOTS,
     allowedIn: [...CONTRACT_FILES, ...HTTP_API_HANDLER_FILES, ...IMAGE_SMOKE_PROBE_FILES],
@@ -3180,16 +3144,19 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "identifier",
-        names: [
-          "sessionCookieOf",
-          "extractSessionTokenFromCookieHeader",
-          "getSessionToken",
-          "hasAuthCookie",
-        ],
+        names: ["sessionCookieOf"],
       },
     ],
     message:
       "session cookie の生の値を読むのは、cookie の有無だけを見る入口 (auth-entry-redirect.ts・login-shortcut.ts) だけ。session ごとの鍵 (試行枠の主体など) は、認証が解決した session (CurrentSession) の id から作る (表記の違う同じ session を別の鍵にしない。#514・#585)",
+  },
+  {
+    name: "session-cookie-name-only-in-session-cookie",
+    within: ["src/**", "testing/**"],
+    allowedIn: ["src/session-cookie.ts"],
+    matchers: [{ kind: "literal", pattern: /better-auth\.session_token/ }],
+    message:
+      "session cookie の名前を書くのは src/session-cookie.ts だけ。読む時は sessionCookieOf を使う (cookie の名前は src/session-cookie.ts の 1 か所が持つ)",
   },
   {
     name: "get-session-cookie-only-in-auth",
@@ -3197,7 +3164,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["src/auth.ts"],
     matchers: [namedImport("better-auth/cookies", ["getSessionCookie"])],
     message:
-      "session cookie は src/session-cookie.ts の sessionCookieOf で読む (cookie の名前は SDK の 1 か所が持つ)",
+      "session cookie は src/session-cookie.ts の sessionCookieOf で読む (cookie の名前は src/session-cookie.ts の 1 か所が持つ)",
   },
   {
     name: "no-server-implementation-in-contract",
@@ -3269,6 +3236,23 @@ const ROWS: readonly Row[] = [
       "dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog。docs/adr/0023-web-foldkit.md)",
   },
 ];
+
+export const packagesBannedOnEvery = (paths: readonly string[]) => [
+  ...new Set(
+    ROWS.filter((row) => paths.every((path) => appliesTo(row, path))).flatMap((row) =>
+      row.matchers.flatMap((matcher) =>
+        matcher.kind === "custom" ? (matcher.packages ?? []) : [],
+      ),
+    ),
+  ),
+];
+
+export const allowedGlobsMatchingNoFile = (files: readonly string[]) =>
+  ROWS.flatMap((row) =>
+    [...(row.allowedIn ?? []), ...Object.keys(row.allowedMatches ?? {})]
+      .filter((glob) => !files.some((file) => globPattern(glob).test(file)))
+      .map((glob) => `${row.name}: ${glob}`),
+  );
 
 export const RETIRING_ROWS = ROWS.flatMap((row) =>
   row.retireWhen === undefined ? [] : [{ name: row.name, retireWhen: row.retireWhen }],

@@ -1,7 +1,3 @@
-import {
-  buildSessionCookieHeader,
-  extractSessionTokenFromCookieHeader,
-} from "@taimei-code/auth-client/cookie";
 import { CompanyId, ConsumerApi } from "@taimei-code/auth-client/consumer-api";
 import { createTestingClient, DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect, Schema } from "effect";
@@ -17,13 +13,11 @@ const user = await createTestingClient(authUrl).createSignedInUser({
   returnTo: `${authUrl}/account`,
 });
 const login = await fetch(user.loginUrl, { redirect: "manual" });
-const token = extractSessionTokenFromCookieHeader(
-  login.headers
-    .getSetCookie()
-    .map((setCookie) => setCookie.split(";")[0])
-    .join("; "),
-);
-if (!token) throw new Error("loginUrl を開いても session cookie が付かない");
+const cookie = login.headers
+  .getSetCookie()
+  .map((setCookie) => setCookie.split(";")[0])
+  .join("; ");
+if (!cookie) throw new Error("loginUrl を開いても cookie が付かない");
 const session = Schema.decodeUnknownSync(
   Schema.NullOr(
     Schema.Struct({ user: Schema.optional(Schema.NullOr(Schema.Struct({ id: Schema.String }))) }),
@@ -31,7 +25,7 @@ const session = Schema.decodeUnknownSync(
 )(
   await (
     await fetch(`${authUrl}/api/auth/get-session`, {
-      headers: { cookie: buildSessionCookieHeader(token) },
+      headers: { cookie },
     })
   ).json(),
 );
@@ -42,7 +36,7 @@ const consumer = await Effect.runPromise(
   Effect.gen(function* () {
     const { consumer } = yield* HttpApiClient.make(ConsumerApi, { baseUrl: authUrl });
     return {
-      signedIn: yield* consumer.session({ headers: { cookie: buildSessionCookieHeader(token) } }),
+      signedIn: yield* consumer.session({ headers: { cookie } }),
       anonymous: yield* consumer
         .session({ headers: { cookie: undefined } })
         .pipe(Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "成功" })),

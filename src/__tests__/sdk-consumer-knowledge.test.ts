@@ -11,7 +11,6 @@ describe("auth-client は taimei-auth の決めごとだけを持ち、consumer 
   test("SDK と本番以外の package の code・試験・文書に、consumer の名前・host・path が出てこない (開発環境の固定の値の file は除く。開発環境が信頼する consumer の origin は consumer が合わせる値で、file の中身は testing-fragment.test.ts が固定する)", () => {
     const files = repoFiles(
       "packages",
-      ":!packages/auth-client/src/gen",
       ":!packages/auth-client-non-production/development-environment.env",
     );
     expect(files.length).toBeGreaterThan(10);

@@ -28,13 +28,7 @@
     "web/tailwind.config.ts"
   ],
   "ignorePatterns": ["repos/**", "packages/*/api/**"],
-  "ignoreFindings": ["packages/auth-client/src/gen/**"],
-  "ignoreDependencies": [
-    "@bufbuild/protoc-gen-es",
-    "@effect/tsgo",
-    "@effect/platform-bun",
-    "@effect/platform-node"
-  ],
+  "ignoreDependencies": ["@effect/tsgo", "@effect/platform-bun", "@effect/platform-node"],
   "usedClassMembers": [
     {
       "extends": "DurableObject",

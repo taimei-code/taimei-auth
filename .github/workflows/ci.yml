@@ -61,7 +61,7 @@ jobs:
       - name: Apply migrations
         run: bun run db:migrate && bun run db:migrate-manual
 
-      - name: Check (SDK build, lint, generated files, typecheck, test)
+      - name: Check (SDK build, lint, typecheck, test)
         run: bun run check
 
   production-tree:
@@ -136,9 +136,6 @@ jobs:
     permissions:
       contents: read
 
-    env:
-      EXPECTED_DEV_ASSERTS: "22"
-
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
@@ -196,16 +193,10 @@ jobs:
           smoke_status=0
           output=$(bash scripts/docker-smoke.sh dev smoke-dev) || smoke_status=$?
           echo "$output"
-          # FAIL 行を件数の突き合わせより先に出す (逆順だと assert を増やした PR で件数不一致が先に出て本当の契約違反が annotation から消える)
           if [ "$smoke_status" -ne 0 ]; then
             printf '%s\n' "$output" | sed -n 's/^FAIL: /::error::docker-smoke.sh dev: /p'
             echo "::error::docker-smoke.sh dev が失敗した (exit=$smoke_status)。上の FAIL 行が契約違反の内訳 (詳細: docs/adr/0014-docker-runner-dev-stage-separation.md)。"
             exit "$smoke_status"
-          fi
-          count=$(printf '%s\n' "$output" | sed -n 's/^asserts executed: //p')
-          if [ "$count" != "$EXPECTED_DEV_ASSERTS" ]; then
-            echo "::error::docker-smoke.sh dev の実行 assert 件数が期待値と不一致 (実行=${count:-none} / 期待=$EXPECTED_DEV_ASSERTS)。script の assert 増減に合わせて本 job の EXPECTED_DEV_ASSERTS を更新する。"
-            exit 1
           fi
 
       - name: Start the dev image with the compose fragment and sign in with the testing client

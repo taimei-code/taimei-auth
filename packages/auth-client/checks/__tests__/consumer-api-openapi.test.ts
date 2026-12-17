@@ -6,7 +6,6 @@ import {
   type JsonSchema,
   type SchemaRepresentation,
 } from "effect";
-import { COMPANY_ID_PATTERN } from "../../src/company-id";
 import { CONSUMER_API_PATH, ConsumerApi, MAX_CHECKED_USER_IDS } from "../../src/consumer-api";
 import { childrenOf, filtersIn, shapesOf } from "../breaking-changes";
 import { CONSUMER_API_OPENAPI_COPY, consumerApiOpenApi } from "../consumer-api-openapi";
@@ -58,7 +57,6 @@ describe("契約から出した OpenAPI の写しは、.d.ts に出ない契約�
                 "application/json": {
                   schema: {
                     properties: {
-                      companyId: { pattern: COMPANY_ID_PATTERN.source },
                       userIds: {
                         maxItems: MAX_CHECKED_USER_IDS,
                         items: { minLength: 1, maxLength: 64 },
@@ -92,7 +90,7 @@ describe("契約の check は、写しに正確に出る", () => {
     expect(inexactChecks).toEqual([]);
   });
 
-  test("契約の正規表現は flag を持たず、写しの pattern は検査する正規表現の source と同じ", () => {
+  test("契約の正規表現は u flag だけを持ち、写しの pattern は検査する正規表現の source と同じ", () => {
     const patterns = contractFilters()
       .filter(({ filter }) => filter.annotations?.representation?.id === "effect/schema/isPattern")
       .map((each) => ({
@@ -102,14 +100,14 @@ describe("契約の check は、写しに正確に出る", () => {
 
     expect(patterns.length).toBeGreaterThan(0);
     for (const { checked, written } of patterns) {
-      expect(checked).toMatchObject({ flags: "" });
+      expect(checked).toMatchObject({ flags: "u" });
       expect(written).toEqual({
         pattern: Predicate.hasProperty(checked, "source") ? checked.source : undefined,
       });
     }
   });
 
-  test("effect の isPattern は u flag の無い正規表現を JSON Schema (OpenAPI の schema) に出さない (契約が写し方を上書きする理由)", () => {
+  test("effect の isPattern は u flag の無い正規表現を JSON Schema (OpenAPI の schema) に出さない (契約の正規表現が u flag を持つ理由)", () => {
     expect(jsonSchemaWithPattern(/^a$/)).not.toContain(`"pattern"`);
     expect(jsonSchemaWithPattern(/^a$/u)).toContain(`"pattern"`);
   });

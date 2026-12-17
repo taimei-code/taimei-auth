@@ -377,11 +377,11 @@ describe("今の SDK の api/*.d.ts", () => {
     for (const names of read.values()) expect(names.size).toBeGreaterThan(0);
   });
 
-  test("root は createAuthClient を値、SessionData を型、ConsumerApi は ./consumer-api の値と型として読む", async () => {
+  test("root は buildAuthLoginUrl を値、BuildAuthLoginUrlOptions を型、ConsumerApi は ./consumer-api の値と型として読む", async () => {
     const read = await readSurface(AUTH_CLIENT_ROOT);
 
-    expect(read.get(".")?.get("createAuthClient")).toEqual(new Set(["value"]));
-    expect(read.get(".")?.get("SessionData")).toEqual(new Set(["type"]));
+    expect(read.get(".")?.get("buildAuthLoginUrl")).toEqual(new Set(["value"]));
+    expect(read.get(".")?.get("BuildAuthLoginUrlOptions")).toEqual(new Set(["type"]));
     expect(read.get("./consumer-api")?.get("ConsumerApi")).toEqual(new Set(["value", "type"]));
   });
 });

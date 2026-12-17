@@ -122,8 +122,10 @@ check_batch_item() {
 }
 
 forbidden_paths=""
+forbidden_path_count=0
 for entry in $forbidden_entries; do
   forbidden_paths="$forbidden_paths ${entry%%|*}"
+  forbidden_path_count=$((forbidden_path_count + 1))
 done
 # 意図的に unquoted (空白区切りを内側の sh の argv に分解させる)
 # shellcheck disable=SC2086
@@ -165,5 +167,13 @@ for specifier in $sdk_specifiers; do
   check_batch_item "dev image で SDK entrypoint $specifier が import できる" "$sdk_probe" "$specifier"
 done
 
+# 期待の件数は assert の定義 (禁止のパスの一覧、assert_in_image の呼び出し) と host の exports の key から導く。実行の途中で assert が抜けると件数が合わない
+sdk_export_count=$(node -p 'Object.keys(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).exports).length' "$(dirname "$0")/../packages/auth-client/package.json")
+in_image_assert_count=$(grep -c '^assert_in_image ' "$0")
+expected_asserts=$((forbidden_path_count + in_image_assert_count + sdk_export_count))
 echo "asserts executed: $asserts"
+echo "asserts expected: $expected_asserts"
+if [ "$asserts" -ne "$expected_asserts" ]; then
+  fail "実行した assert の件数 ($asserts) が、定義と exports の key から導いた件数 ($expected_asserts) と合わない"
+fi
 exit "${failed:-0}"

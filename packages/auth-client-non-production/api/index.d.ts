@@ -1,4 +1,4 @@
-import type { Role } from "@taimei-code/auth-client";
+type Role = "OWNER" | "ADMIN" | "MEMBER";
 export declare const TESTING_PATH = "/testing/v1";
 export declare const DEV_HOME_PATH = "/dev-home";
 export type BuildDevHomeUrlOptions = {
@@ -36,4 +36,5 @@ export declare const createTestingClient: (authBaseUrl: string) => {
         ok: true;
     }>;
 };
+export {};
 //# sourceMappingURL=index.d.ts.map

@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
-import { COMPANY_ID_PATTERN } from "./company-id";
 
 export const CONSUMER_API_PATH = "/consumer-api";
 export const MAX_CHECKED_USER_IDS = 1000;
@@ -8,11 +7,9 @@ export const MAX_CHECKED_USER_IDS = 1000;
 export const Role = Schema.Literals(["OWNER", "ADMIN", "MEMBER"]);
 export type Role = typeof Role.Type;
 
-export const CompanyId = Schema.String.check(
-  Schema.isPattern(COMPANY_ID_PATTERN, {
-    toJsonSchema: () => ({ pattern: COMPANY_ID_PATTERN.source }),
-  }),
-).pipe(Schema.brand("CompanyId"));
+export const CompanyId = Schema.String.check(Schema.isPattern(/^cmp_[A-Za-z0-9_-]{24}$/u)).pipe(
+  Schema.brand("CompanyId"),
+);
 export type CompanyId = typeof CompanyId.Type;
 
 const USER_ID_MIN_LENGTH = 1;

@@ -1,4 +1,4 @@
-import type { Role } from "@taimei-code/auth-client";
+type Role = "OWNER" | "ADMIN" | "MEMBER";
 
 export const TESTING_PATH = "/testing/v1";
 

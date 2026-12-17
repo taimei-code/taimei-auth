@@ -34,8 +34,6 @@ run_check() {
   fi
 }
 
-run_check "proto" "設定か $base_ref を確かめる" \
-  bunx @bufbuild/buf breaking --against ".git#ref=$base_ref"
 run_check "consumer の API 契約" "$cannot_judge_hint" \
   bun packages/auth-client/checks/consumer-api-breaking.ts "$base_ref"
 run_check "SDK の export" "$cannot_judge_hint" \

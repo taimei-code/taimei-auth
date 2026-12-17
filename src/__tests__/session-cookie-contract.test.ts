@@ -1,11 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import {
-  buildSessionCookieHeader,
-  extractSessionTokenFromCookieHeader,
-} from "@taimei-code/auth-client";
 import { Effect } from "effect";
 import { auth } from "../auth";
 import { AuthApi } from "../auth-service";
+import { sessionCookieOf } from "../session-cookie";
 import {
   attributeSet,
   deleteSessionEntities,
@@ -64,7 +61,7 @@ afterAll(async () => {
   await cleanup();
 });
 
-describe("発行した session cookie を SDK が読み、RPC の形式で戻すと server が検証できる", () => {
+describe("発行した session cookie を request の cookie header に戻すと、auth ホストが値を読み、session を検証できる", () => {
   test("AuthApi.issueSession は session cookie をちょうど 1 本、percent-encoded の署名付き値で発行する", () =>
     run(
       Effect.gen(function* () {
@@ -75,20 +72,19 @@ describe("発行した session cookie を SDK が読み、RPC の形式で戻す
       }),
     ));
 
-  test("SDK が抽出した値を Cookie header に戻すと AuthApi.getSession が同じ user を返す", () =>
+  test("AuthApi.issueSession の cookie を request の cookie header に戻すと、sessionCookieOf が発行した値を読み、AuthApi.getSession が同じ user を返す", () =>
     run(
       Effect.gen(function* () {
         const user = yield* (yield* TestDb).seedUser("t1-roundtrip");
         const [issued] = yield* issueViaAuthApi(user.id);
-        const extracted = extractSessionTokenFromCookieHeader(asRequestCookieHeader(issued));
-        expect(extracted).toBe(setCookieValue(issued));
-        const headers = new Headers({ cookie: buildSessionCookieHeader(extracted ?? "") });
+        const headers = new Headers({ cookie: asRequestCookieHeader(issued) });
+        expect(sessionCookieOf(headers)).toBe(setCookieValue(issued));
         const session = yield* (yield* AuthApi).getSession(headers);
         expect(session?.user.id).toBe(user.id);
       }),
     ));
 
-  test("better-auth 本体 (magic link ログイン) の percent-encoded な値も SDK 素通しで同じ user を返す", () =>
+  test("better-auth 本体 (magic link ログイン) の percent-encoded な値も、request の cookie header のまま読めて同じ user を返す", () =>
     run(
       Effect.gen(function* () {
         const user = yield* (yield* TestDb).seedUser("t1-primary-roundtrip");
@@ -97,9 +93,8 @@ describe("発行した session cookie を SDK が読み、RPC の形式で戻す
           callbackURL: CONSUMER_CALLBACK,
         });
         const [issued] = rememberForCleanup(yield* issuedSessionSetCookies(login.response.headers));
-        const extracted = extractSessionTokenFromCookieHeader(asRequestCookieHeader(issued));
-        expect(extracted).toBe(setCookieValue(issued));
-        const headers = new Headers({ cookie: buildSessionCookieHeader(extracted ?? "") });
+        const headers = new Headers({ cookie: asRequestCookieHeader(issued) });
+        expect(sessionCookieOf(headers)).toBe(setCookieValue(issued));
         const session = yield* (yield* AuthApi).getSession(headers);
         expect(session?.user.id).toBe(user.id);
       }),
