@@ -27,7 +27,7 @@ _Avoid_: status (より広義), state (将来、招待中など別の軸の状�
 _Avoid_: company_type (より広義), business_type (業種と紛らわしい)
 
 **メンバー (member)**:
-ある **事業所** の **membership** を持つ user を、その事業所の文脈で呼ぶ UI 上の呼称。「メンバーを事業所から削除」は membership を消すことを意味し、user 本体は残る。動詞句で範囲を明示して、user 本体の削除と読み違えないようにする。consumer app は auth-client を通じて **現在の事業所** のメンバー一覧を受け取る。また **Service Key** を使って、自分が知る user が今もその事業所のメンバーか、その事業所が使えるか、削除されたか、taimei-auth に無いかを確かめられる。
+ある **事業所** の **membership** を持つ user を、その事業所の文脈で呼ぶ UI 上の呼称。「メンバーを事業所から削除」は membership を消すことを意味し、user 本体は残る。動詞句で範囲を明示して、user 本体の削除と読み違えないようにする。consumer app は auth-client を通じて **現在の事業所** のメンバー一覧を受け取る。また **consumer の API 契約** で、自分が知る user が今もその事業所のメンバーか、その事業所が使えるか、削除されたか、taimei-auth に無いかを確かめられる。
 _Avoid_: ユーザー (より広義で、事業所をまたぐ user を指す時に使う), メンバーシップ (関係の方を指す時は **membership**)
 
 **role**:
@@ -60,7 +60,7 @@ _Avoid_: マイページ, account ページ
 _Avoid_: error page, エラーページ
 
 **auth ホスト**:
-`auth.taimei-code.com` への HTTP の要求をすべて受ける、taimei-auth の server。IdP、consumer app 向けの RPC、**`/login` ショートカット**、ヘルスチェック、**共通画面 SPA** の配信を同じ host で受け持つ。**共通画面 SPA** からの要求と consumer app からの RPC の両方を受ける。
+`auth.taimei-code.com` への HTTP の要求をすべて受ける、taimei-auth の server。IdP、**`/login` ショートカット**、ヘルスチェック、**共通画面 SPA** の配信を同じ host で受け持ち、**共通画面 SPA** からの要求を受ける。同じ server が consumer app からの **consumer の API 契約** の呼び出しも受けるが、`auth.taimei-code.com` では受けない。
 _Avoid_: Layer A (順序ラベルで内容を示さない), バックエンド, server (より広義), Hono server (実装名なので抽象を表せない)
 
 **共通画面 SPA**:
@@ -119,7 +119,7 @@ _Avoid_: メールリンク
 
 **パスキー**:
 user が端末か password manager に持ち、生体か PIN の確認を経て本人であることを示す、**auth ホスト** に登録した資格情報。**Magic Link**、GitHub OAuth と並ぶ一次認証の手段で、パスキーでのログインは **MFA チャレンジ** を作らずに **session** を確立する。詳細: ADR-0029。
-_Avoid_: Passkey (英字の表記。画面も「パスキー」と書く), WebAuthn / FIDO2 (仕組みの規格の名前で、登録した資格情報そのものではない), 生体認証 (確認の方法の 1 つで、PIN を含まない), セキュリティキー (物理の鍵だけを指す), credential (一般語で、**Service Key** などと紛らわしい)
+_Avoid_: Passkey (英字の表記。画面も「パスキー」と書く), WebAuthn / FIDO2 (仕組みの規格の名前で、登録した資格情報そのものではない), 生体認証 (確認の方法の 1 つで、PIN を含まない), セキュリティキー (物理の鍵だけを指す), credential (一般語で、何の資格情報かを示さない)
 
 **パスキーの提供元**:
 **パスキー** を作って保管する password manager か端末の仕組み (Google パスワードマネージャー、Windows Hello など)。**auth ホスト** は登録の時に受け取る識別子 (aaguid) から同梱の表で提供元の名前を引き、その名前を表示だけに使う。
@@ -196,10 +196,6 @@ _Avoid_: invalidate (より広義), terminate, kill
 **再認証**:
 認証手段を足す操作 (**多要素認証 (MFA)** の登録と有効化、**パスキー** の登録) の前に、本人であることを確かめ直すこと。操作した **session** の発行から 10 分以内なら済んだものとし、過ぎていれば操作を拒否する。user はログインし直して再認証を満たす。詳細: ADR-0031。
 _Avoid_: step-up (手段を強めることを含意する語), fresh session (外部ライブラリの設定の語), 再ログイン (ログインし直しの別表記)
-
-**Service Key**:
-consumer app が **auth ホスト** の RPC を呼ぶ時に示す、サービス間の認証のための共有の秘密の値。end user の **session** とは独立で、consumer app の server 側だけが持つ。入れ替えのため、新旧の 2 本を同時に受け付ける。新が設定されていない時 (旧だけの時を含む) は **fail-closed** にする。**本番以外** でも同じで、値を渡して動かす。手順: `docs/runbook/service-key-rotation.md`。
-_Avoid_: API key (end user 向けの credential と紛らわしい), shared secret (認証全体の署名の鍵と紛らわしい), サービスキー (カタカナ表記の混在)
 
 **membership guard**:
 **アカウント管理画面** の操作の認可の入口。**session** から操作する人 (actor) を決め (決められなければ拒否する。**fail-closed**)、**membership** があるかと **role** の階層 (OWNER > ADMIN > MEMBER) から操作できるかを判定する。操作の相手側の role の規則 (OWNER への操作は OWNER だけ、など) の判定も同じ語で指す。詳細: ADR-0012 / ADR-0017。
@@ -289,6 +285,7 @@ _Avoid_: 公開フラグ, kill switch (常設の緊急停止を指す別の語),
 - 「callbackURL」は外部ライブラリの API の引数名で、設計の議論では **redirect_url** を使う。ライブラリの内部では callbackURL、URL のクエリでは redirect_url である
 - 「after-signin」「after-signup」は **プロダクト** 側の path (例: taimei の `/auth/after-signin`) を指す別の概念である。taimei-auth 側の **redirect_url** / **sign_up_url** とは指す対象が違うので混同しない
 - 「twoFactor」「backupCodes」「2fa-*」は、外部ライブラリの機能を撤去したため、もう使っていない。設計の語彙と自前の名前では **多要素認証 (MFA)** / **リカバリーコード** を使う
+- 「Service Key」は、consumer app が **auth ホスト** の RPC を呼ぶ時に示した共有の秘密の値で、**consumer の API 契約** に移った時に RPC と一緒に消した。ADR と runbook に残る Service Key は、過去の記述か、consumer の API 契約が守れなくなった時の戻り先 (ADR-0035) を指す
 - 「actor」は **membership guard** が **session** から決める、操作する人を指す。解決済み: MFA の操作の主体も actor と呼び、別の語を作らない
 - 「rate limit」「quota」「attempt budget」が code 上で並存し、どれも同じ「一定の時間内に試せる回数の上限」を指していた。解決済み: 設計の語彙は **試行枠** に統一し、code の名前も attempt budget にそろえた。残る別名は client に返す失敗の `RateLimited` だけ
 - 「feature flag」は、kill switch の _Avoid_ 語と、SDK の proto の版の切り替え (`docs/migration-strategy.md`) の両方に使われていた。解決済み: **フィーチャーフラグ** を、機能を全体か事業所ごとに公開する期間限定の設定に canonical 化した。kill switch はそのままの名前で残し、proto の版の切り替えは feature flag と呼ばない
