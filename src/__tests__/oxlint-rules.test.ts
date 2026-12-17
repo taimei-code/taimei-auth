@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import taimeiPlugin, {
+  allowedGlobsMatchingNoFile,
   isUnsafeRule,
   parseDisableNextLine,
   UNSAFE_TYPE_EXCEPTIONS,
@@ -4740,6 +4741,12 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
     expect(enabled.length).toBeGreaterThan(0);
     const fixtures = readFileSync(import.meta.path, "utf8");
     expect(enabled.filter((rule) => !fixtures.includes(`typescript(${rule})`))).toEqual([]);
+  });
+
+  test("lint の行の例外 (allowedIn と allowedMatches) は、どれも repo にある file に当たる (消した file への例外を残さない)", () => {
+    const files = repoFiles().filter((file) => existsSync(join(REPO_ROOT, file)));
+    expect(files.length).toBeGreaterThan(0);
+    expect(allowedGlobsMatchingNoFile(files)).toEqual([]);
   });
 
   test("型検査を外す例外は、表に並べた path と理由の組ごとに、その file にちょうど 1 つある (写した directive と、directive の無い表の行を残さない)", () => {

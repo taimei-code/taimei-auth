@@ -1779,7 +1779,7 @@ const ROWS: readonly Row[] = [
       "lint/**",
       "packages/**",
     ],
-    allowedIn: ["**/*.d.ts", "**/gen/**", "**/*.gen.ts"],
+    allowedIn: ["**/*.d.ts"],
     includesTestFiles: true,
     matchers: [
       {
@@ -2246,12 +2246,11 @@ const ROWS: readonly Row[] = [
     allowedIn: [
       "src/__tests__/live-runner.ts",
       "web/src/shared/__tests__/replying-spa-http-client.ts",
-      "packages/auth-client/src/__tests__/fake-auth-client.ts",
     ],
     includesTestFiles: true,
     matchers: [{ kind: "identifier", names: ["preconnect"] }],
     message:
-      "fetch の偽物は範囲ごとの fetchStub (src・testing は src/__tests__/live-runner.ts、web は web/src/shared/__tests__/replying-spa-http-client.ts、SDK は packages/auth-client/src/__tests__/fake-auth-client.ts) で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
+      "fetch の偽物は範囲ごとの fetchStub (src・testing は src/__tests__/live-runner.ts、web は web/src/shared/__tests__/replying-spa-http-client.ts) で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
   },
   {
     name: "health-ping-only-in-probe",
@@ -3233,6 +3232,13 @@ const ROWS: readonly Row[] = [
       "dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog。docs/adr/0023-web-foldkit.md)",
   },
 ];
+
+export const allowedGlobsMatchingNoFile = (files: readonly string[]) =>
+  ROWS.flatMap((row) =>
+    [...(row.allowedIn ?? []), ...Object.keys(row.allowedMatches ?? {})]
+      .filter((glob) => !files.some((file) => globPattern(glob).test(file)))
+      .map((glob) => `${row.name}: ${glob}`),
+  );
 
 export const RETIRING_ROWS = ROWS.flatMap((row) =>
   row.retireWhen === undefined ? [] : [{ name: row.name, retireWhen: row.retireWhen }],
