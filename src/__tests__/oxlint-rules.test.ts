@@ -2009,6 +2009,19 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(error-reporter-only-in-reporter-http-api)"],
   },
   {
+    name: "handler が parseClientFacingError を直に呼ぶと lint が止める",
+    path: "src/handlers/Probe738.ts",
+    source: "export const c = parseClientFacingError(e);",
+    expectedRules: ["taimei(parse-client-facing-error-only-in-client-facing-error)"],
+  },
+  {
+    name: "client-facing-error.ts は parseClientFacingError を定義して呼べる",
+    path: "src/handlers/client-facing-error.ts",
+    source:
+      "export const parseClientFacingError = (e: unknown) => e;\nexport const c = parseClientFacingError(1);",
+    expectedRules: [],
+  },
+  {
     name: "reporter-http-api.ts は ErrorReporter で reporter を組んで登録できる",
     path: "src/handlers/reporter-http-api.ts",
     source:

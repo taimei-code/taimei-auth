@@ -5,7 +5,6 @@ import type { AuthApi } from "../auth-service";
 import { type AppServices, getRuntime } from "../runtime";
 import {
   internalErrorResponse,
-  parseClientFacingError,
   type RouteError,
   settleCause,
   clientFacingErrorResponse,
@@ -67,7 +66,7 @@ function causeToResponse(
   cause: Cause.Cause<RouteError>,
   adapter: Adapter,
 ): Response {
-  const { failure } = settleCause(cause, parseClientFacingError, {
+  const failure = settleCause(cause, {
     label: `[${adapter}] ${c.req.method} ${c.req.path}`,
     tags: { handler: adapter },
     extra: { method: c.req.method, path: c.req.path },

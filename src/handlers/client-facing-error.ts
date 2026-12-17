@@ -61,18 +61,14 @@ const send = ({ error, level }: ReturnType<typeof toInternal>, { label, ...conte
   }
 };
 
-export function settleCause<W>(
-  cause: Cause.Cause<unknown>,
-  parseClientFacing: (e: unknown) => W | undefined,
-  report: Report,
-): { failure: W | undefined; reported: readonly unknown[] } {
-  let failure: W | undefined;
+export function settleCause(cause: Cause.Cause<unknown>, report: Report): ClientFacing | undefined {
+  let failure: ClientFacing | undefined;
   const internal: ReturnType<typeof toInternal>[] = [];
   for (const reason of cause.reasons) {
     if (Cause.isFailReason(reason)) {
       const clientFacing = isBoundaryError(reason.error)
         ? undefined
-        : parseClientFacing(reason.error);
+        : parseClientFacingError(reason.error);
       if (clientFacing === undefined) internal.push(toInternal(reason.error));
       else failure ??= clientFacing;
     } else if (Cause.isDieReason(reason)) internal.push(toInternal(reason.defect));
@@ -81,7 +77,7 @@ export function settleCause<W>(
     internal.push(toInternal(new Error(Cause.pretty(cause))));
   }
   for (const r of internal) send(r, report);
-  return { failure, reported: internal.map((r) => r.error) };
+  return failure;
 }
 
 export function captureThrown(error: unknown, component: string): void {

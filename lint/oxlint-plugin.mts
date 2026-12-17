@@ -1553,6 +1553,14 @@ const ROWS: readonly Row[] = [
       "HttpApi の handler は Sentry への報告を httpApiErrorReporterLayer (reporter-http-api.ts) で登録する。ErrorReporter を直に使うと、元の失敗を Error に作り直す reporter (ErrorReporter.make) や、Sentry に送らない reporter を登録できてしまう",
   },
   {
+    name: "parse-client-facing-error-only-in-client-facing-error",
+    within: ["src/**"],
+    allowedIn: ["src/handlers/client-facing-error.ts"],
+    matchers: [{ kind: "identifier", names: ["parseClientFacingError"] }],
+    message:
+      "失敗が client-facing かを判定するのは settleCause (client-facing-error.ts) だけ。parseClientFacingError を直に呼ぶと、client に返す失敗と Sentry に送る失敗の分け方が呼び出し元ごとに分かれる",
+  },
+  {
     name: "auth-api-layer-only-in-run-route",
     within: ["src/**"],
     allowedIn: ["src/handlers/run-route.ts"],
