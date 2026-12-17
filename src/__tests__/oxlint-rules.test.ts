@@ -4221,6 +4221,18 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-effect-subpath-in-server-tests)"],
   },
   {
+    name: "契約の endpoint を試験に配る表は、契約の応答の status を読むために effect/http-api を import できる",
+    path: "src/__tests__/consumer-contract-samples.ts",
+    source: 'import { HttpApi } from "effect/http-api"; export { HttpApi };',
+    expectedRules: [],
+  },
+  {
+    name: "契約の endpoint を試験に配る表は、effect/http-api のほかの subpath を import できない",
+    path: "src/__tests__/consumer-contract-samples.ts",
+    source: 'import "effect/http";',
+    expectedRules: ["taimei(effect-subpath-in-contract-samples-only-http-api)"],
+  },
+  {
     name: "session ごとの鍵を作る code は、SDK の cookie の reader で生の値を読めない",
     path: "src/handlers/SdkCookieReaderProbe.ts",
     source:

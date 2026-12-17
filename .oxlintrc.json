@@ -234,6 +234,7 @@
     "taimei/no-effect-subpath-in-server": "error",
     "taimei/no-effect-subpath-in-server-tests": "error",
     "taimei/effect-subpath-in-contract-only-http-api": "error",
+    "taimei/effect-subpath-in-contract-samples-only-http-api": "error",
     "taimei/effect-subpath-in-http-api-handlers-only-http": "error",
     "taimei/effect-subpath-in-image-smoke-probes-only-http": "error",
     "taimei/raw-session-cookie-only-in-entry-redirects": "error",

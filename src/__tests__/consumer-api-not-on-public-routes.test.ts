@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { CONSUMER_API_PATH } from "@taimei-code/auth-client/consumer-api";
+import { CONTRACT_ENDPOINT_IDS, sampleRequestOf } from "./consumer-contract-samples";
 import { buildTestApp } from "./test-app";
 
 const STATIC_FALLBACK = "static fallback";
+const ORIGIN = "http://localhost";
 
 const publicRoutes = () =>
   buildTestApp((app) => {
@@ -10,25 +11,19 @@ const publicRoutes = () =>
   });
 
 describe("consumer の API 契約は、公開の route に載っていない", () => {
-  test("契約の path の GET と POST は、handler ではなく静的な配信に落ちる (呼び出し元を確かめない checkMemberships が公開の host から呼べない)", async () => {
+  test("契約のすべての endpoint の要求は、handler ではなく静的な配信に落ちる (呼び出し元を確かめない checkMemberships が公開の host から呼べない)", async () => {
     const app = publicRoutes();
 
-    const session = await app.request(`${CONSUMER_API_PATH}/session`, {
-      headers: { cookie: "__Secure-better-auth.session_token=any" },
-    });
-    const memberships = await app.request(`${CONSUMER_API_PATH}/check-memberships`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ companyId: `cmp_${"a".repeat(24)}`, userIds: [] }),
-    });
+    const answers = await Promise.all(
+      CONTRACT_ENDPOINT_IDS.map(async (id) => {
+        const request = sampleRequestOf(id, ORIGIN);
+        request.headers.set("cookie", "__Secure-better-auth.session_token=any");
+        const response = await app.request(request);
+        return [response.status, await response.text()];
+      }),
+    );
 
-    expect([
-      [session.status, await session.text()],
-      [memberships.status, await memberships.text()],
-    ]).toEqual([
-      [404, STATIC_FALLBACK],
-      [404, STATIC_FALLBACK],
-    ]);
+    expect(answers).toEqual(CONTRACT_ENDPOINT_IDS.map(() => [404, STATIC_FALLBACK]));
   });
 
   test("公開の route に /rpc の path の POST を送ると、RPC の handler ではなく静的な配信に落ちる (Connect の RPC を公開の host から呼べない)", async () => {

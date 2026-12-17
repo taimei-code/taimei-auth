@@ -2,13 +2,17 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MembershipAnswer, NotSignedIn } from "@taimei-code/auth-client/consumer-api";
-import { Schema } from "effect";
+import { Option, Record, Schema } from "effect";
 import {
   markNonProductionDatabase,
   unmarkNonProductionDatabase,
 } from "../../db/testing/non-production-database-mark";
 import { REPO_ROOT } from "../../src/__tests__/config-invariant-helpers";
+import {
+  type ContractEndpointId,
+  declaredResponsesOf,
+  type PerContractEndpoint,
+} from "../../src/__tests__/consumer-contract-samples";
 import { OUTSIDE_PRODUCTION_ONLY_MESSAGE } from "../serve-only-outside-production";
 import {
   EDGE_CONNECTING_IP,
@@ -22,44 +26,36 @@ const PROBE = join(import.meta.dir, "worker-entry-probe.ts");
 const CLOUDFLARE_WORKERS_STUB = join(import.meta.dir, "cloudflare-workers-stub.ts");
 const REDIRECT_HOSTS_PLUGIN = join(import.meta.dir, "../redirect-hosts-plugin.ts");
 
-const decodedTag = <A extends { readonly _tag: string }>(
-  schema: Schema.Codec<A, unknown>,
-  { status, body }: SeenResponse,
-  expectedStatus: number,
-): string | null => {
-  const answer = Schema.decodeOption(Schema.fromJsonString(schema))(body);
-  return answer._tag === "Some" && status === expectedStatus
-    ? `contract:${answer.value._tag}`
-    : null;
-};
+const declaredByContract = (id: ContractEndpointId, { status, body }: SeenResponse): boolean =>
+  declaredResponsesOf(id, status).some((schema) =>
+    Option.isSome(Schema.decodeOption(Schema.fromJsonString(Schema.toEncoded(schema)))(body)),
+  );
 
-const answerOf = (seen: SeenResponse, contract: string | null): string => {
+const answerOf = (seen: SeenResponse, id: ContractEndpointId): string => {
   if (seen.body === STATIC_SERVING_MARKER) return "static";
   if (seen.status === 500 && seen.body === OUTSIDE_PRODUCTION_ONLY_MESSAGE) {
     return "outside-production-only";
   }
-  return contract ?? `other:${seen.status} ${seen.body}`;
+  const answer = `${seen.status} ${seen.body}`;
+  return declaredByContract(id, seen) ? `contract:${answer}` : `other:${answer}`;
 };
 
-const answersOf = ({ session, checkMemberships }: SeenContract) => ({
-  session: answerOf(session, decodedTag(NotSignedIn, session, 401)),
-  checkMemberships: answerOf(checkMemberships, decodedTag(MembershipAnswer, checkMemberships, 200)),
-});
+const answersOf = (seen: SeenContract): PerContractEndpoint<string> => Record.map(seen, answerOf);
 
-const CONTRACT = { session: "contract:NotSignedIn", checkMemberships: "contract:NotFound" };
-const STATIC = { session: "static", checkMemberships: "static" };
-const OUTSIDE_PRODUCTION_ONLY = {
-  session: "outside-production-only",
-  checkMemberships: "outside-production-only",
+const CONTRACT: PerContractEndpoint<string> = {
+  session: 'contract:401 {"_tag":"NotSignedIn"}',
+  checkMemberships: 'contract:200 {"_tag":"NotFound"}',
 };
+const STATIC = Record.map(CONTRACT, () => "static");
+const OUTSIDE_PRODUCTION_ONLY = Record.map(CONTRACT, () => "outside-production-only");
 
 type EntryRow = {
   readonly name: string;
   readonly entry: string;
   readonly appEnv: "test" | "production";
   readonly redirectHostsPlugin: boolean;
-  readonly consumerEntrypoint: typeof CONTRACT | typeof OUTSIDE_PRODUCTION_ONLY;
-  readonly publicRoutes: typeof CONTRACT | typeof STATIC | typeof OUTSIDE_PRODUCTION_ONLY;
+  readonly consumerEntrypoint: PerContractEndpoint<string>;
+  readonly publicRoutes: PerContractEndpoint<string>;
   readonly assetsSawClientIp: typeof EDGE_CONNECTING_IP | null;
 };
 
@@ -162,7 +158,7 @@ afterAll(unmarkNonProductionDatabase);
 
 describe("consumer の API 契約は、4 つの入口の名前付き entrypoint だけが受ける", () => {
   test.each(ROWS)(
-    "$name: 名前付き entrypoint を先に、公開の default export を後に、契約の 2 つの path を送ると、それぞれ決まった答えを返す",
+    "$name: 名前付き entrypoint を先に、公開の default export を後に、契約のすべての endpoint の要求を送ると、それぞれ決まった答えを返す",
     async (row) => {
       const report = await probeEntryOnce(row);
 

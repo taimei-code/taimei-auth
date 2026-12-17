@@ -1,5 +1,8 @@
-import { CONSUMER_API_PATH } from "@taimei-code/auth-client/consumer-api";
 import { Schema } from "effect";
+import {
+  CONTRACT_ENDPOINT_IDS,
+  sampleRequestOf,
+} from "../../src/__tests__/consumer-contract-samples";
 import { CLIENT_IP_HEADER } from "../../src/client-ip";
 import {
   ASSETS_SAW_CLIENT_IP_HEADER,
@@ -7,7 +10,8 @@ import {
   EDGE_CONNECTING_IP,
   FORGED_CLIENT_IP,
   STATIC_SERVING_MARKER,
-  type SeenContract,
+  SeenContract,
+  type SeenResponse,
   WorkerEntryReport,
   WorkerEntryReportJson,
 } from "./worker-entry-report";
@@ -74,18 +78,6 @@ const env: ProbedEnv = {
 
 const CONTRACT_ORIGIN = "http://auth.probe.test";
 
-const UNKNOWN_COMPANY_ID = `cmp_${"x".repeat(24)}`;
-
-const contractRequests = {
-  session: () => new Request(`${CONTRACT_ORIGIN}${CONSUMER_API_PATH}/session`),
-  checkMemberships: () =>
-    new Request(`${CONTRACT_ORIGIN}${CONSUMER_API_PATH}/check-memberships`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ companyId: UNKNOWN_COMPANY_ID, userIds: [] }),
-    }),
-};
-
 const NON_CONTRACT_PATH = "/probe-non-contract-path";
 
 const clientIpSeenByAssets = async (
@@ -102,14 +94,12 @@ const clientIpSeenByAssets = async (
 const seenContract = async (
   send: (request: Request) => Promise<Response>,
 ): Promise<SeenContract> => {
-  const seen = async (request: Request) => {
-    const response = await send(request);
-    return { status: response.status, body: await response.text() };
-  };
-  return {
-    session: await seen(contractRequests.session()),
-    checkMemberships: await seen(contractRequests.checkMemberships()),
-  };
+  const seen: Array<readonly [string, SeenResponse]> = [];
+  for (const id of CONTRACT_ENDPOINT_IDS) {
+    const response = await send(sampleRequestOf(id, CONTRACT_ORIGIN));
+    seen.push([id, { status: response.status, body: await response.text() }]);
+  }
+  return Schema.decodeUnknownSync(SeenContract)(Object.fromEntries(seen));
 };
 
 const [entryPath = "", reportPath = ""] = process.argv.slice(2);

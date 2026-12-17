@@ -693,6 +693,8 @@ const SERVER_RUNTIME_ROOTS = SERVER_RUNTIME_DIRS.map((dir) => `${dir}/**`);
 
 const CONTRACT_FILES = ["src/**/*-contract.ts", "src/spa-contract-table.ts"];
 
+const CONTRACT_SAMPLE_FILES_FOR_TESTS = ["src/__tests__/consumer-contract-samples.ts"];
+
 const HTTP_API_HANDLER_FILES = ["src/handlers/*-http-api.ts"];
 const WEB_HANDLER_BUILDERS = [
   "toWebHandler",
@@ -707,7 +709,7 @@ const EFFECT_FROM_ROOT_MESSAGE =
   "effect は root から import する。effect/http や effect/sql などの area module は @stability unstable で、minor で breaking し得る (docs/adr/0017-effect-v4-full-adoption.md)";
 
 const DECIDED_EFFECT_SUBPATHS_MESSAGE =
-  "effect の subpath は使い道を決めたものだけ許す。契約 (*-contract.ts) は effect/http-api、Hono に載せる実装 (handlers/*-http-api.ts) は加えて effect/http (docs/adr/0017-effect-v4-full-adoption.md)";
+  "effect の subpath は使い道を決めたものだけ許す。契約 (*-contract.ts) と、契約の endpoint を試験に配る表 (src/__tests__/consumer-contract-samples.ts) は effect/http-api、Hono に載せる実装 (handlers/*-http-api.ts) は加えて effect/http (docs/adr/0017-effect-v4-full-adoption.md)";
 
 const BROWSER_GLOBALS = new Set([
   "window",
@@ -3137,10 +3139,17 @@ const ROWS: readonly Row[] = [
   {
     name: "no-effect-subpath-in-server-tests",
     within: SERVER_RUNTIME_DIRS.map((dir) => `${dir}/**/__tests__/**`),
-    allowedIn: ["src/__tests__/feature-gate.test.ts"],
+    allowedIn: ["src/__tests__/feature-gate.test.ts", ...CONTRACT_SAMPLE_FILES_FOR_TESTS],
     includesTestFiles: true,
     matchers: [importOrTypeImport(/^effect\//)],
     message: EFFECT_FROM_ROOT_MESSAGE,
+  },
+  {
+    name: "effect-subpath-in-contract-samples-only-http-api",
+    within: CONTRACT_SAMPLE_FILES_FOR_TESTS,
+    includesTestFiles: true,
+    matchers: [importOrTypeImport(/^effect\/(?!http-api$)/)],
+    message: DECIDED_EFFECT_SUBPATHS_MESSAGE,
   },
   {
     name: "effect-subpath-in-contract-only-http-api",
