@@ -11,10 +11,12 @@ import { Hono } from "hono";
 import type { UserRow } from "@/db/repositories/user";
 import { dbTest, partial } from "../../__tests__/live-runner";
 import { recordSentry } from "../../__tests__/sentry-recorder";
+import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
 import { MembershipRepo } from "../../membership/ports";
 import { AuthApiError, DbError } from "../../errors";
 import {
+  authFailing,
   authLayer,
   type Membership,
   membershipRepoFailing,
@@ -26,6 +28,8 @@ import {
 } from "../../membership/__tests__/test-layers";
 import type { AppServices } from "../../runtime";
 import { JSON_HEADERS } from "../client-facing-error";
+import { listMembers } from "../../membership/list-members";
+import { memberForTest } from "../../membership/__tests__/verified-for-test";
 import { mountConsumerApi } from "../consumer-http-api";
 import { runtimeServices } from "../request-http-api";
 
@@ -37,6 +41,7 @@ const CHECK_URL = "/consumer-api/check-memberships";
 const NO_STORE = "private, no-store";
 const COOKIE = "__Secure-better-auth.session_token=consumer-session";
 const COMPANY = CompanyId.make("cmp_0123456789abcdefghijklmn");
+const OTHER_COMPANY = "cmp_other";
 const UNKNOWN_COMPANY = "cmp_zzzzzzzzzzzzzzzzzzzzzzzz";
 const PINNED_NOW = Date.parse("2026-06-01T00:00:00Z");
 const SIGN_UP_WINDOW_MS = MAGIC_LINK_EXPIRES_IN_SECONDS * 1000;
@@ -175,14 +180,15 @@ describe("consumer の API の session", () => {
     expect(decodeNotSignedIn(await res.json())._tag).toBe("NotSignedIn");
   });
 
-  test("session が無い・user が削除済み・revision が古い、のどれも 401 NotSignedIn", async () => {
+  test("session が無い・user が削除済み・revision が古い、のどれも一覧を読まずに 401 NotSignedIn", async () => {
     const user = ownerAt(longAgo);
     const outdated = authLayer(() => sessionOf(user.id, { revision: user.revision + 1 }));
     const deleted = authLayer(() => sessionOfUser(user));
+    const unreadable = membershipRepoFailing(new Error("must not be read"));
     const layers = [
-      Layer.mergeAll(signedOut(), membershipRepoLayer([])),
-      Layer.mergeAll(deleted, userRepoLayer([]), membershipRepoLayer([])),
-      Layer.mergeAll(outdated, userRepoLayer([user]), membershipRepoLayer([])),
+      Layer.mergeAll(signedOut(), unreadable),
+      Layer.mergeAll(deleted, userRepoLayer([]), unreadable),
+      Layer.mergeAll(outdated, userRepoLayer([user]), unreadable),
     ];
 
     const seen = await Promise.all(
@@ -199,7 +205,7 @@ describe("consumer の API の session", () => {
     ]);
   });
 
-  test("revision が古い session を消せなかった記録は、consumerApiSession の名前で Sentry に届く", async () => {
+  test("revision が古い session を消せなかった記録は、cause と warning の level と consumerApiSession の名前で Sentry に届く", async () => {
     const user = ownerAt(longAgo);
     const signOutCause = new Error("sign out failed");
     const layer = Layer.mergeAll(
@@ -214,7 +220,74 @@ describe("consumer の API の session", () => {
     const res = await getSession(appWith(layer));
 
     expect(res.status).toBe(401);
-    expect(captured.map(([, ctx]) => ctx?.tags?.handler)).toEqual(["consumerApiSession"]);
+    expect(captured.map(([error, ctx]) => [error, ctx?.level, ctx?.tags?.handler])).toEqual([
+      [signOutCause, "warning", "consumerApiSession"],
+    ]);
+  });
+
+  test("better-auth の getSession が失敗したら、Cache-Control 付きの 500 で、consumerApi の名前と cause が Sentry に届く", async () => {
+    const authCause = new Error("auth down");
+    const layer = Layer.mergeAll(
+      authFailing(authCause),
+      userRepoLayer([]),
+      membershipRepoLayer([]),
+    );
+
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await getSession(appWith(layer));
+
+      expect([res.status, res.headers.get("cache-control")]).toEqual([500, NO_STORE]);
+      expect(captured.map(([error, ctx]) => [error, ctx?.tags?.handler])).toEqual([
+        [authCause, "consumerApi"],
+      ]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  test("複数の事業所に所属する利用者には、現在の事業所の role とメンバーだけを返し、空の name はそのまま返す", async () => {
+    const rows: Membership[] = [
+      {
+        userId: "u_owner",
+        companyId: COMPANY,
+        role: "ADMIN",
+        userName: "Olivia Owner",
+        userEmail: "owner@example.com",
+      },
+      {
+        userId: "u_owner",
+        companyId: OTHER_COMPANY,
+        role: "OWNER",
+        userName: "Olivia Owner",
+        userEmail: "owner@example.com",
+      },
+      {
+        userId: "u_blank",
+        companyId: COMPANY,
+        role: "MEMBER",
+        userName: "",
+        userEmail: "blank@example.com",
+      },
+      {
+        userId: "u_elsewhere",
+        companyId: OTHER_COMPANY,
+        role: "MEMBER",
+        userName: "Else Where",
+        userEmail: "else@example.com",
+      },
+    ];
+
+    const res = await getSession(appWith(cookieSignedIn(ownerAt(longAgo), rows)));
+
+    expect(res.status).toBe(200);
+    expect(decodeSessionAnswer(await res.json())).toMatchObject({
+      currentCompany: { companyId: COMPANY, role: "ADMIN" },
+      members: [
+        { userId: "u_owner", name: "Olivia Owner", email: "owner@example.com", role: "ADMIN" },
+        { userId: "u_blank", name: "", email: "blank@example.com", role: "MEMBER" },
+      ],
+    });
   });
 
   test("成功 (200) と NotSignedIn (401) のどちらにも Cache-Control: private, no-store を付ける", async () => {
@@ -246,6 +319,82 @@ describe("consumer の API の session", () => {
       consoleError.mockRestore();
     }
   });
+});
+
+describe("consumer の API の session (実 DB)", () => {
+  const { run, cleanup } = dbTest("consumer-session-");
+  beforeEach(cleanup);
+  afterAll(cleanup);
+
+  const dbApp = (userId: string) =>
+    appWith(authLayer(() => sessionOf(userId, { id: `consumer-session-s-${userId}` })));
+
+  test("実 DB の join で引いた名前・メールアドレス・role を返し、メンバーの並びは画面のメンバーの一覧と同じ", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const co = yield* db.seedCompany("same-order");
+        const other = yield* db.seedCompany("other");
+        const late = yield* db.seedUser("late", { lastUsedCompanyId: co });
+        const early = yield* db.seedUser("early");
+        const elsewhere = yield* db.seedUser("elsewhere");
+        yield* db.seedMembership(late.id, co, "MEMBER", new Date("2026-02-01T00:00:00Z"));
+        yield* db.seedMembership(early.id, co, "OWNER", new Date("2026-01-01T00:00:00Z"));
+        yield* db.seedMembership(elsewhere.id, other, "OWNER");
+
+        const res = yield* Effect.promise(() => getSession(dbApp(late.id)));
+        const onScreen = yield* listMembers(memberForTest(late.id, co, "MEMBER"));
+        const answer = decodeSessionAnswer(yield* Effect.promise(() => res.json()));
+
+        expect(res.status).toBe(200);
+        expect(answer.currentCompany).toEqual({ companyId: CompanyId.make(co), role: "MEMBER" });
+        expect(answer.members).toEqual([
+          { userId: early.id, name: "User early", email: early.email, role: "OWNER" },
+          { userId: late.id, name: "User late", email: late.email, role: "MEMBER" },
+        ]);
+        expect(answer.members.map((m) => m.userId)).toEqual(onScreen.map((m) => m.userId));
+      }),
+    ));
+
+  test("現在の事業所が削除済みなら、所属の記録が残っていても currentCompany が null で members が空", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const deleted = yield* db.seedCompany("deleted");
+        const user = yield* db.seedUser("deleted-current", { lastUsedCompanyId: deleted });
+        yield* db.seedMembership(user.id, deleted, "OWNER");
+        yield* db.markCompanyDeleted(deleted);
+
+        const res = yield* Effect.promise(() => getSession(dbApp(user.id)));
+
+        expect(res.status).toBe(200);
+        expect(decodeSessionAnswer(yield* Effect.promise(() => res.json()))).toMatchObject({
+          currentCompany: null,
+          members: [],
+        });
+      }),
+    ));
+
+  test("実際の better-auth の session cookie で、session が 200 を返す", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const co = yield* db.seedCompany("real-cookie");
+        const user = yield* db.seedUser("real-cookie", { lastUsedCompanyId: co });
+        yield* db.seedMembership(user.id, co, "ADMIN");
+        const { headers } = yield* createSessionFor(user.id);
+
+        const res = yield* Effect.promise(() =>
+          getSession(liveApp(), { cookie: headers.get("cookie") ?? "" }),
+        );
+
+        expect(res.status).toBe(200);
+        expect(decodeSessionAnswer(yield* Effect.promise(() => res.json()))).toMatchObject({
+          user: { id: user.id },
+          currentCompany: { companyId: co, role: "ADMIN" },
+        });
+      }),
+    ));
 });
 
 describe("consumer の API の checkMemberships", () => {
@@ -295,6 +444,54 @@ describe("consumer の API の checkMemberships", () => {
         });
       }),
     ));
+
+  test("別の事業所だけに所属する人は、Active の memberUserIds に入らない", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* TestDb;
+        const own = CompanyId.make(yield* db.seedCompany("own"));
+        const other = yield* db.seedCompany("other");
+        const member = yield* db.seedUser("own-member");
+        const elsewhere = yield* db.seedUser("elsewhere");
+        yield* db.seedMembership(member.id, own, "OWNER");
+        yield* db.seedMembership(elsewhere.id, other, "OWNER");
+
+        const res = yield* Effect.promise(() =>
+          postCheck(liveApp(), { companyId: own, userIds: [member.id, elsewhere.id] }),
+        );
+
+        expect(decodeMembershipAnswer(yield* Effect.promise(() => res.json()))).toEqual({
+          _tag: "Active",
+          memberUserIds: [member.id],
+        });
+      }),
+    ));
+
+  test("userIds が空でも、使える事業所は Active で memberUserIds が空", () =>
+    run(
+      Effect.gen(function* () {
+        const companyId = CompanyId.make(yield* TestDb.use((db) => db.seedCompany("empty")));
+
+        const res = yield* Effect.promise(() => postCheck(liveApp(), { companyId, userIds: [] }));
+
+        expect([
+          res.status,
+          decodeMembershipAnswer(yield* Effect.promise(() => res.json())),
+        ]).toEqual([200, { _tag: "Active", memberUserIds: [] }]);
+      }),
+    ));
+
+  test("userIds は 1000 件と 64 文字の user id まで受け、65 文字の user id は 400", async () => {
+    const app = liveApp();
+    const accepted = await postCheck(app, {
+      companyId: UNKNOWN_COMPANY,
+      userIds: Array.from({ length: 1000 }, (_, i) => `${prefix}u${i}`),
+    });
+    const longest = await postCheck(app, { companyId: UNKNOWN_COMPANY, userIds: ["u".repeat(64)] });
+    const tooLong = await postCheck(app, { companyId: UNKNOWN_COMPANY, userIds: ["u".repeat(65)] });
+
+    expect([accepted.status, longest.status, tooLong.status]).toEqual([200, 200, 400]);
+  });
 
   test("削除済みの事業所は Deleted で、記録の無い事業所は NotFound", () =>
     run(

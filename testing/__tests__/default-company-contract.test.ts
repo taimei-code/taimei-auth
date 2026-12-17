@@ -9,7 +9,7 @@ import { createSignedInUser } from "../create-signed-in-user";
 const P = "tdcc-test-";
 const { run } = dbTest(P);
 
-describe("試験 API が作る利用者も、VerifySession と GetSession で ACTIVE な所属のどれかを現在の事業所として見せる", () => {
+describe("試験 API が作る利用者も、consumer の API の session で ACTIVE な所属のどれかを現在の事業所として見せる", () => {
   test("試験 API が OWNER と ADMIN の所属を持つ利用者を作る", () =>
     run(
       Effect.gen(function* () {
