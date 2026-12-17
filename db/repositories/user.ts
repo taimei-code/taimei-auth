@@ -16,15 +16,6 @@ export async function findUserById(id: string): Promise<UserRow | undefined> {
     .then((rows) => rows.at(0));
 }
 
-export async function findUserByEmail(email: string): Promise<UserRow | undefined> {
-  return db
-    .select()
-    .from(user)
-    .where(eq(user.email, email))
-    .limit(1)
-    .then((rows) => rows.at(0));
-}
-
 export async function deleteUser(id: string, txOrDb: DbOrTx = db): Promise<UserRow | undefined> {
   return txOrDb
     .delete(user)

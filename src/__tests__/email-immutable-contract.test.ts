@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
+import { Hono } from "hono";
 import { auth } from "../auth";
 import { tryAuthApi } from "../errors";
-import { AuthService, CompanyService, UserService } from "../gen/auth/v1/auth_pb";
+import { mountConsumerApi } from "../handlers/consumer-http-api";
 import { createSessionFor } from "./session-helpers";
 import { dbTest } from "./live-runner";
 import { TestDb } from "./test-db";
@@ -51,19 +52,14 @@ describe("公開している経路からはメールアドレスを変更でき�
       }),
     ));
 
-  test("service key で呼べる AuthService の RPC は getSession と listCurrentCompanyMembers と verifySession だけ (足す時は email を書き換えないか確かめ直す)", () => {
-    expect(Object.keys(AuthService.method).sort()).toEqual([
-      "getSession",
-      "listCurrentCompanyMembers",
-      "verifySession",
+  test("consumer の API の endpoint は session と checkMemberships だけ (足す時は email を書き換えないか確かめ直す)", () => {
+    const app = new Hono();
+    mountConsumerApi(app);
+    const endpoints = app.routes.map((route) => `${route.method} ${route.path}`);
+
+    expect(endpoints.toSorted()).toEqual([
+      "GET /consumer-api/session",
+      "POST /consumer-api/check-memberships",
     ]);
-  });
-
-  test("service key で呼べる UserService の RPC は findUserByEmail だけ (足す時は email を書き換えないか確かめ直す)", () => {
-    expect(Object.keys(UserService.method).sort()).toEqual(["findUserByEmail"]);
-  });
-
-  test("service key で呼べる CompanyService の RPC は checkMemberships だけ (足す時は email を書き換えないか確かめ直す)", () => {
-    expect(Object.keys(CompanyService.method).sort()).toEqual(["checkMemberships"]);
   });
 });

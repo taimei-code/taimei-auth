@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { COMPANY_ID_PATTERN, isJustSignedUp } from "@taimei-code/auth-client";
+import { COMPANY_ID_PATTERN } from "@taimei-code/auth-client";
 import { count, eq, inArray } from "drizzle-orm";
 import { activeCompanyColumns, deletedCompanyColumns } from "../active-company";
+import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "../../src/magic-link-expiry";
 import { db } from "../client";
 import { auditLog, company, membership, user } from "../schema";
 import { deleteUsersByIds } from "../testing/cleanup";
@@ -80,20 +81,9 @@ describe("開発用アカウントは、何度起動しても重複せず、利�
     for (const id of devUserIds) {
       const row = await readUser(id);
       if (!row) throw new Error(`dev account ${id} is missing`);
-      const createdAt = row.createdAt.toISOString();
-      expect(
-        isJustSignedUp({
-          user: {
-            id,
-            name: row.name,
-            email: row.email,
-            emailVerified: true,
-            createdAt,
-            updatedAt: createdAt,
-          },
-          session: { id: "s", expiresAt: "", kind: "user" },
-        }),
-      ).toBe(false);
+      expect(Date.now() - row.createdAt.getTime()).toBeGreaterThanOrEqual(
+        MAGIC_LINK_EXPIRES_IN_SECONDS * 1000,
+      );
     }
   });
 

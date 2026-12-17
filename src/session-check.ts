@@ -1,10 +1,11 @@
+import { NotSignedIn } from "@taimei-code/auth-client/consumer-api";
 import { Effect } from "effect";
 import type { UserRow } from "@/db/repositories/user";
 import { UserRepo } from "./account/ports";
 import type { Session } from "./auth";
 import { AuthApi } from "./auth-service";
 import type { AuthApiError, DbError } from "./errors";
-import { captureCause, type SentryHandlerTag, type SentryService } from "./sentry";
+import { captureCause, type SentryService } from "./sentry";
 
 type SessionStatus =
   | { readonly _tag: "NoSession" }
@@ -20,27 +21,23 @@ export const checkSession = Effect.fnUntraced(function* (
   return user ? { _tag: "Active", session, user } : { _tag: "UserDeleted" };
 });
 
-type SessionRejection = "SESSION_NOT_FOUND" | "USER_DELETED" | "REVISION_OUTDATED";
-
-type VerifiedSession =
-  | { readonly _tag: "Verified"; readonly user: UserRow; readonly session: Session["session"] }
-  | { readonly _tag: "Rejected"; readonly reason: SessionRejection };
-
-export const verifiedSessionOf = Effect.fnUntraced(function* (
+export const verifiedUserOf = Effect.fnUntraced(function* (
   headers: Headers,
-  handler: SentryHandlerTag,
-): Effect.fn.Return<VerifiedSession, AuthApiError | DbError, AuthApi | UserRepo | SentryService> {
+): Effect.fn.Return<
+  UserRow,
+  NotSignedIn | AuthApiError | DbError,
+  AuthApi | UserRepo | SentryService
+> {
   const status = yield* checkSession(headers);
-  if (status._tag === "NoSession") return { _tag: "Rejected", reason: "SESSION_NOT_FOUND" };
-  if (status._tag === "UserDeleted") return { _tag: "Rejected", reason: "USER_DELETED" };
+  if (status._tag !== "Active") return yield* new NotSignedIn();
 
   const { session, user } = status;
   if (user.revision !== session.user.revision) {
     yield* AuthApi.use((authApi) => authApi.signOut(headers)).pipe(
-      Effect.catch(captureCause({ tags: { handler } })),
+      Effect.catch(captureCause({ tags: { handler: "consumerApiSession" } })),
     );
-    return { _tag: "Rejected", reason: "REVISION_OUTDATED" };
+    return yield* new NotSignedIn();
   }
 
-  return { _tag: "Verified", user, session: session.session };
+  return user;
 });

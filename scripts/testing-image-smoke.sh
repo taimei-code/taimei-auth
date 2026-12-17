@@ -21,7 +21,6 @@ consumer="$work/compose.yml"
 override="$work/override.yml"
 relay_consumer="$work/relay-compose.yml"
 relay_override="$work/relay-override.yml"
-service_key=$(sed -n 's/^AUTH_SERVICE_KEY=//p' "$(dirname "$template")/service-key.env")
 
 printf 'include:\n  - path:\n      - "%s"\n      - "%s"\n' "$template" "$override" > "$consumer"
 printf 'include:\n  - path:\n      - "%s"\n      - "%s"\n' "$template" "$relay_override" > "$relay_consumer"
@@ -50,7 +49,6 @@ export TAIMEI_AUTH_HOSTNAME=localhost
 export TAIMEI_AUTH_COOKIE_DOMAIN=
 export TAIMEI_AUTH_CONSUMER_ORIGINS=http://localhost:3000
 unset TAIMEI_AUTH_SECRET
-export TAIMEI_AUTH_SERVICE_KEY=testing-image-smoke-ignored-service-key
 export TAIMEI_AUTH_APP_NAME=testing-image-smoke
 export TAIMEI_AUTH_PORT="$port"
 
@@ -114,21 +112,11 @@ compose up --wait --quiet-pull
 curl -fsS -o /dev/null "$TAIMEI_AUTH_URL/health"
 echo "ok: /health は 200"
 
-expect_rpc_status() {
-  local status
-  status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$1/rpc/auth.v1.UserService/FindUserByEmail" \
-    -H 'Content-Type: application/json' -H "X-Service-Key: $2" -d '{"email":"nobody@example.com"}')
-  [ "$status" = "$3" ] || { echo "$4 の service key を送った RPC が $3 でなく $status を返す" >&2; exit 1; }
-}
-expect_rpc_status "$TAIMEI_AUTH_URL" "$service_key" 200 "本番以外の package の file"
-expect_rpc_status "$TAIMEI_AUTH_URL" "$TAIMEI_AUTH_SERVICE_KEY" 401 TAIMEI_AUTH_SERVICE_KEY
-echo "ok: 本番以外の package の file の service key の RPC は 200、TAIMEI_AUTH_SERVICE_KEY の値の RPC は 401"
-
 wait_until 60 relay_is_healthy || fail_relay "宛先が起動しても、中継が healthy にならない"
 [ "$(relay_state StartedAt)" = "$relay_started_at" ] || fail_relay "中継の container が起動し直された"
-docker run --rm --network "${relay_project}_default" -e RELAY_URL="http://$relay_hostname:$relay_port" -e SERVICE_KEY="$service_key" \
+docker run --rm --network "${relay_project}_default" -e RELAY_URL="http://$relay_hostname:$relay_port" \
   --entrypoint bun "$image" testing/smoke/relay.ts || fail_relay "consumer の network の別名の先から、宛先の auth の応答が返らない"
-echo "ok: 宛先が後から起動すると、中継は起動し直さずに healthy になり、consumer の network の別名の先から /health と RPC を宛先へ渡す"
+echo "ok: 宛先が後から起動すると、中継は起動し直さずに healthy になり、consumer の network の別名の先から /health と consumer の API を宛先へ渡す"
 
 compose exec -T -e TAIMEI_AUTH_URL="http://localhost:$port" taimei-auth bun testing/smoke/consumer-api.ts
 

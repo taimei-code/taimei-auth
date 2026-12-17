@@ -1,0 +1,1 @@
+export const MAGIC_LINK_EXPIRES_IN_SECONDS = 300;

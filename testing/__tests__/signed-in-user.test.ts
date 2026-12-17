@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { isJustSignedUp, type SessionData } from "@taimei-code/auth-client";
 import { buildTestApp } from "../../src/__tests__/test-app";
 import {
   createTestingClient,
@@ -8,10 +7,11 @@ import {
 } from "@taimei-code/auth-client-non-production";
 import { Effect, Schema } from "effect";
 import { companySeenByConsumer } from "../../src/__tests__/consumer-company-view";
-import { Role as ProtoRole } from "../../src/gen/auth/v1/auth_pb";
 import { getTrustedOrigins } from "../../src/env";
 import { dbTest } from "../../src/__tests__/live-runner";
 import { TestDb } from "../../src/__tests__/test-db";
+import { authLayer, sessionOf } from "../../src/membership/__tests__/test-layers";
+import { consumerSessionOf } from "../../src/membership/consumer-session";
 import { testingApiRoutes } from "../routes";
 
 const decodeCompanyPayload = Schema.decodeUnknownSync(Schema.Struct({ company_id: Schema.String }));
@@ -64,18 +64,6 @@ const switchAuditCount = (userId: string) =>
   TestDb.use((db) => db.readAuditRows(userId, "company_switched")).pipe(
     Effect.map((rows) => rows.length),
   );
-
-const sessionDataOf = (createdAt: Date): SessionData => ({
-  user: {
-    id: "u",
-    name: "n",
-    email: "e",
-    emailVerified: false,
-    createdAt: createdAt.toISOString(),
-    updatedAt: createdAt.toISOString(),
-  },
-  session: { id: "s", expiresAt: "", kind: "user" },
-});
 
 describe("試験 API で作る利用者と事業所", () => {
   beforeEach(cleanup);
@@ -259,13 +247,14 @@ describe("試験 API で作る利用者と事業所", () => {
       }),
     ));
 
-  test("作った直後の利用者は、SDK の isJustSignedUp で登録の直後と判定される", () =>
+  test("作った直後の利用者は、consumer の API の session で justSignedUp が true になる", () =>
     run(
       Effect.gen(function* () {
         const signedIn = yield* createSignedInUser({ companies: [], returnTo: RETURN_TO });
-        const row = yield* TestDb.use((db) => db.readUser(signedIn.userId));
-        if (!row) throw new Error("user not created");
-        expect(isJustSignedUp(sessionDataOf(row.createdAt))).toBe(true);
+        const session = yield* consumerSessionOf(new Headers()).pipe(
+          Effect.provide(authLayer(() => sessionOf(signedIn.userId))),
+        );
+        expect(session.justSignedUp).toBe(true);
       }),
     ));
 });
@@ -434,8 +423,7 @@ describe("試験 API で試験の利用者の現在の事業所を切り替え�
 
         expect(result).toEqual({ ok: true });
         const seen = yield* companySeenByConsumer(P, signedIn.userId);
-        expect(seen.verifySession).toEqual({ companyId: second, role: ProtoRole.ADMIN });
-        expect(seen.getSession).toEqual(seen.verifySession);
+        expect(seen).toEqual({ companyId: second, role: "ADMIN" });
         const switched = yield* TestDb.use((db) =>
           db.readAuditRows(signedIn.userId, "company_switched"),
         );

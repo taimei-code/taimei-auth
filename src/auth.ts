@@ -1,4 +1,4 @@
-import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "@taimei-code/auth-client";
+import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "./magic-link-expiry";
 import { betterAuth } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";

@@ -33,7 +33,7 @@ export const STAGES = {
     hyperdriveName: "taimei-auth-staging",
     entry: "./staging-bundle/staging-worker.js",
     servedAt: { kind: "workersDevBehindAccess" },
-    secrets: ["AUTH_SECRET", "AUTH_SERVICE_KEY", "AUTH_RESEND_KEY", "MFA_TOTP_ENCRYPTION_KEYS"],
+    secrets: ["AUTH_SECRET", "AUTH_RESEND_KEY", "MFA_TOTP_ENCRYPTION_KEYS"],
     vars: {
       APP_ENV: "staging",
       APP_NAME: "taimei",

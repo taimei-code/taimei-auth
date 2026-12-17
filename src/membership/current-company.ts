@@ -12,12 +12,6 @@ export const activeMembershipsOf = (userId: string) =>
 
 type CurrentCompanyOwner = Pick<Actor, "id" | "lastUsedCompanyId">;
 
-export const currentCompanyOf = Effect.fnUntraced(function* (owner: CurrentCompanyOwner) {
-  const companyId = owner.lastUsedCompanyId;
-  if (companyId === null) return undefined;
-  return yield* MembershipRepo.use((repo) => repo.findCurrentCompanyOfUser(owner.id, companyId));
-});
-
 export const currentCompanyMembersOf = Effect.fnUntraced(function* (owner: CurrentCompanyOwner) {
   const companyId = owner.lastUsedCompanyId;
   if (companyId === null) return undefined;

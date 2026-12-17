@@ -44,7 +44,7 @@ const scenario = (writer: string, name: string, body: Scenario) => {
   test(`${writer}: ${name}`, () => run(body));
 };
 
-describe("VerifySession と GetSession の defaultCompanyId は同じ値で、user の ACTIVE な所属のどれかか空で、currentRole はその所属の role", () => {
+describe("consumer の API の session の currentCompany は、user の ACTIVE な所属のどれかか空で、role はその所属の role", () => {
   beforeEach(cleanup);
   afterAll(cleanup);
 

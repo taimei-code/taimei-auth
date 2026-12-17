@@ -64,20 +64,6 @@ export async function findActiveMembershipsByUserId(
     .orderBy(...oldestJoinedFirst);
 }
 
-export async function findCurrentCompanyOfUser(
-  userId: string,
-  companyId: string,
-  txOrDb: DbOrTx = db,
-): Promise<CurrentCompany | undefined> {
-  return txOrDb
-    .select({ companyId: membership.companyId, role: membership.role })
-    .from(membership)
-    .innerJoin(company, activeCompanyOfMembership)
-    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
-    .limit(1)
-    .then((rows) => rows.at(0));
-}
-
 export async function countActiveMembershipsByUserId(
   userId: string,
   txOrDb: DbOrTx = db,

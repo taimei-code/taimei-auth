@@ -6,7 +6,6 @@ import {
   findActiveMembershipsByUserId,
   findCompaniesBlockingUserDeletion,
   findCurrentCompanyMembers,
-  findCurrentCompanyOfUser,
   findMembersByCompanyId,
 } from "../repositories/membership";
 import {
@@ -121,7 +120,7 @@ describe("所属の読み出しは ACTIVE な事業所だけを、参加の古�
     expect(members.map((member) => member.userId)).toEqual([early.id, late.id]);
   });
 
-  test("findCurrentCompanyMembers は本人が所属する ACTIVE な事業所の全員を参加の古い順に返し、findCurrentCompanyOfUser は本人の role を返す", async () => {
+  test("findCurrentCompanyMembers は本人が所属する ACTIVE な事業所の全員を参加の古い順に返す", async () => {
     const companyId = await seed.seedCompany("current");
     const caller = await seed.seedUser("current-caller");
     const other = await seed.seedUser("current-other");
@@ -134,10 +133,6 @@ describe("所属の読み出しは ACTIVE な事業所だけを、参加の古�
       [other.id, "OWNER"],
       [caller.id, "ADMIN"],
     ]);
-    expect(await findCurrentCompanyOfUser(caller.id, companyId)).toEqual({
-      companyId,
-      role: "ADMIN",
-    });
   });
 
   test("現在の事業所の読み出しは、本人が所属しない事業所と DELETED な事業所では何も返さない", async () => {
@@ -152,7 +147,6 @@ describe("所属の読み出しは ACTIVE な事業所だけを、参加の古�
 
     for (const companyId of [outsiderCompany, deletedCompany]) {
       expect(await findCurrentCompanyMembers(caller.id, companyId)).toEqual([]);
-      expect(await findCurrentCompanyOfUser(caller.id, companyId)).toBeUndefined();
     }
   });
 });

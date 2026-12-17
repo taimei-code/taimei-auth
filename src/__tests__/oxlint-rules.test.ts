@@ -114,10 +114,17 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "RPC は公開中の機能と flag の宣言を import できない",
-    path: "src/rpc/FlagContractProbe.ts",
+    name: "consumer の API の handler は公開中の機能と flag の宣言を import できない",
+    path: "src/handlers/consumer-http-api.ts",
     source:
       'import { ReleasedFeaturesGroup } from "../feature-flag-contract";\nexport const group = ReleasedFeaturesGroup;',
+    expectedRules: ["taimei(no-flag-contract-in-consumer-paths)"],
+  },
+  {
+    name: "SDK は公開中の機能と flag の宣言を import できない",
+    path: "packages/auth-client/src/FlagContractProbe.ts",
+    source:
+      'import { ReleasedFeaturesGroup } from "../../../src/feature-flag-contract";\nexport const group = ReleasedFeaturesGroup;',
     expectedRules: ["taimei(no-flag-contract-in-consumer-paths)"],
   },
   {
@@ -406,10 +413,43 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-web-only-dependency-in-server)"],
   },
   {
-    name: "management は削除済みの connect-node を import できない",
+    name: "management は @connectrpc を import できない",
     path: "management/connect-node.ts",
     source: 'import "@connectrpc/connect-node";',
-    expectedRules: ["taimei(no-connect-node)"],
+    expectedRules: ["taimei(no-connectrpc-or-bufbuild-in-auth-host)"],
+  },
+  {
+    name: "src/handlers は @connectrpc/connect を import できない",
+    path: "src/handlers/ConnectProbe.ts",
+    source: 'import { Code } from "@connectrpc/connect";\nexport const c = Code;',
+    expectedRules: ["taimei(no-connectrpc-or-bufbuild-in-auth-host)"],
+  },
+  {
+    name: "src は magic link の期限を SDK から import できない",
+    path: "src/membership/MagicLinkExpiryProbe.ts",
+    source:
+      'import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "@taimei-code/auth-client";\nexport const s = MAGIC_LINK_EXPIRES_IN_SECONDS;',
+    expectedRules: ["taimei(magic-link-expiry-from-auth-host)"],
+  },
+  {
+    name: "testing の試験は登録の直後の判定を SDK から import できない",
+    path: "testing/__tests__/JustSignedUpProbe.test.ts",
+    source:
+      'import { isJustSignedUp } from "@taimei-code/auth-client";\nexport const j = isJustSignedUp;',
+    expectedRules: ["taimei(magic-link-expiry-from-auth-host)"],
+  },
+  {
+    name: "src は magic link の期限を src/magic-link-expiry.ts から import できる",
+    path: "src/membership/MagicLinkExpiryAllowedProbe.ts",
+    source:
+      'import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "../magic-link-expiry";\nexport const s = MAGIC_LINK_EXPIRES_IN_SECONDS;',
+    expectedRules: [],
+  },
+  {
+    name: "testing は @bufbuild/protobuf を import できない",
+    path: "testing/ProtobufProbe.ts",
+    source: 'import { create } from "@bufbuild/protobuf";\nexport const c = create;',
+    expectedRules: ["taimei(no-connectrpc-or-bufbuild-in-auth-host)"],
   },
   {
     name: "image の smoke の probe は、consumer と同じく effect/http と effect/http-api を import できる (例外は表の行が持つ)",
@@ -1925,13 +1965,6 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "user 行の lastUsedCompanyId は列を読む file だけ: src/rpc に書くと lint が止める",
-    path: "src/rpc/Probe652.ts",
-    source:
-      "export const r = (row: { lastUsedCompanyId: string | null }) => row.lastUsedCompanyId;",
-    expectedRules: ["taimei(last-used-company-column-only-in-listed-files)"],
-  },
-  {
     name: "user 行の lastUsedCompanyId は列を読む file だけ: src/handlers に書くと lint が止める",
     path: "src/handlers/Probe652.ts",
     source:
@@ -2091,14 +2124,14 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "古い session の判定 (signOut) は session-check.ts だけ: src/rpc に書くと lint が止める",
-    path: "src/rpc/Probe148.ts",
+    name: "古い session の判定 (signOut) は session-check.ts だけ: src/handlers に書くと lint が止める",
+    path: "src/handlers/Probe148.ts",
     source: "export const r = (api: { signOut(): void }) => api.signOut();",
     expectedRules: ["taimei(stale-session-only-in-session-check)"],
   },
   {
-    name: "古い session の判定 (revision の比較) は session-check.ts だけ: src/rpc に書くと lint が止める",
-    path: "src/rpc/Probe149.ts",
+    name: "古い session の判定 (revision の比較) は session-check.ts だけ: src/handlers に書くと lint が止める",
+    path: "src/handlers/Probe149.ts",
     source:
       "export const r = (s: { user: { revision: number } }, user: { revision: number }) => s.user.revision !== user.revision;",
     expectedRules: ["taimei(stale-session-only-in-session-check)"],
@@ -2290,62 +2323,6 @@ const CASES: readonly Case[] = [
     name: "試験の header を信じる buildTestApp は試験からだけ import する: 試験の file では lint が止めない",
     path: "src/__tests__/Probe688.test.ts",
     source: 'import { buildTestApp } from "./test-app"; export const app = buildTestApp();',
-    expectedRules: [],
-  },
-  {
-    name: "AUTH_SERVICE_KEY の読み手は service-key.ts だけ: testing/server.ts に書くと lint が止める",
-    path: "testing/server.ts",
-    source: "export const key = process.env.AUTH_SERVICE_KEY;",
-    expectedRules: ["taimei(service-key-env-only-in-service-key)"],
-  },
-  {
-    name: "Service Key の設定の誤りの状態は service-key.ts だけが書く: testing/server.ts に書くと lint が止める",
-    path: "testing/server.ts",
-    source: 'export const bad = (keys: { _tag: string }) => keys._tag === "PreviousOnly";',
-    expectedRules: ["taimei(service-key-misconfigured-states-only-in-service-key)"],
-  },
-  {
-    name: "Service Key の設定の誤りの状態は service-key.ts だけが書く: src/service-key.ts では lint が止めない",
-    path: "src/service-key.ts",
-    source: 'export const bad = (keys: { _tag: string }) => keys._tag === "PreviousOnly";',
-    expectedRules: [],
-  },
-  {
-    name: "AUTH_SERVICE_KEY の読み手は service-key.ts だけ: src/handlers に書くと lint が止める",
-    path: "src/handlers/Probe081.ts",
-    source: "export const key = process.env.AUTH_SERVICE_KEY;",
-    expectedRules: ["taimei(service-key-env-only-in-service-key)"],
-  },
-  {
-    name: "AUTH_SERVICE_KEY の読み手は service-key.ts だけ: src/service-key.ts では lint が止めない",
-    path: "src/service-key.ts",
-    source: "export const key = process.env.AUTH_SERVICE_KEY;",
-    expectedRules: [],
-  },
-  {
-    name: "鍵の比較に includes を使わない: src に書くと lint が止める",
-    path: "src/service-key.ts",
-    source: "export const ok = (keys: string[], presented: string) => keys.includes(presented);",
-    expectedRules: ["taimei(service-key-compare-only-in-timing-safe-equal)"],
-  },
-  {
-    name: "鍵の比較に === を使わない: src に書くと lint が止める",
-    path: "src/service-key.ts",
-    source: "export const ok = (key: string, presented: string) => key === presented;",
-    expectedRules: ["taimei(service-key-compare-only-in-timing-safe-equal)"],
-  },
-  {
-    name: "X-Service-Key header の読み手は app.ts だけ: src/handlers に書くと lint が止める",
-    path: "src/handlers/Probe082.ts",
-    source:
-      'export const h = (c: { req: { header(name: string): string } }) => c.req.header("X-Service-Key");',
-    expectedRules: ["taimei(service-key-header-only-in-app)"],
-  },
-  {
-    name: "X-Service-Key header の読み手は app.ts だけ: src では lint が止めない",
-    path: "src/app.ts",
-    source:
-      'export const h = (c: { req: { header(name: string): string } }) => c.req.header("X-Service-Key");',
     expectedRules: [],
   },
   {
@@ -2548,7 +2525,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "key を落とさずに受ける schema は UnknownRecord だけ: 試験の file で Schema.Record(Schema.String, Schema.Unknown) を作ると lint が止める",
-    path: "src/rpc/__tests__/UnknownRecordProbe.ts",
+    path: "src/handlers/__tests__/UnknownRecordProbe.ts",
     source:
       'import { Schema } from "effect";\nexport const Body = Schema.Record(Schema.String, Schema.Unknown);',
     expectedRules: ["taimei(unknown-record-schema-only-in-config-invariant-helpers)"],
@@ -2618,7 +2595,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "型検査を外す例外は表に並べた場所だけ: 別名の @typescript-eslint/no-unsafe-type-assertion も lint が止める",
-    path: "src/rpc/__tests__/UnsafeCastAliasProbe.ts",
+    path: "src/handlers/__tests__/UnsafeCastAliasProbe.ts",
     source:
       "// oxlint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- 理由\nexport const k = 1;",
     expectedRules: ["taimei(unsafe-type-exception-only-in-listed-places)"],
@@ -3672,13 +3649,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(run-background-only-in-background)"],
   },
   {
-    name: "run-rpc.ts の外が ConnectError を書くと、lint が止める",
-    path: "src/rpc/ConnectProbe.ts",
-    source:
-      'import { Code, ConnectError } from "@connectrpc/connect";\nexport const failed = new ConnectError("x", Code.Internal);',
-    expectedRules: ["taimei(connect-error-only-in-run-rpc)"],
-  },
-  {
     name: "HttpApiSchema.WithHeaders を書くと、lint が止める",
     path: "src/handlers/HeadersProbe.ts",
     source:
@@ -3711,13 +3681,13 @@ const CASES: readonly Case[] = [
   },
   {
     name: "Transport が transaction を import すると、lint が止める",
-    path: "src/rpc/TxProbe.ts",
+    path: "src/handlers/TxProbe.ts",
     source: 'import * as transaction from "../transaction";\nexport const t = transaction;',
     expectedRules: ["taimei(no-policy-or-transaction-in-transport)"],
   },
   {
     name: "一覧に無い Transport の file が port を import すると、lint が止める",
-    path: "src/rpc/PortProbe.ts",
+    path: "src/handlers/PortProbe.ts",
     source: 'import * as ports from "../company/ports";\nexport const p = ports;',
     expectedRules: ["taimei(port-import-only-in-reading-transport)"],
   },
@@ -3757,13 +3727,6 @@ const CASES: readonly Case[] = [
     path: "src/background.ts",
     source:
       'import { Effect } from "effect";\nexport const forked = Effect.forkDetach(Effect.void);',
-    expectedRules: [],
-  },
-  {
-    name: "run-rpc.ts は ConnectError を書ける",
-    path: "src/rpc/run-rpc.ts",
-    source:
-      'import { Code, ConnectError } from "@connectrpc/connect";\nexport const failed = new ConnectError("x", Code.Internal);',
     expectedRules: [],
   },
   {
@@ -4498,7 +4461,7 @@ const TYPE_AWARE_CASES: readonly Case[] = [
   },
   {
     name: "型を使う lint: 型の別名を経由しても、試験の file でも、型を狭める cast を書けない (no-unsafe-type-assertion)",
-    path: "src/rpc/__tests__/aliased-cast.test.ts",
+    path: "src/handlers/__tests__/aliased-cast.test.ts",
     source:
       "type Session = { user: { id: string } };\ntype S = Session;\nexport const s = {} as S;",
     expectedRules: ["typescript(no-unsafe-type-assertion)"],
@@ -4869,7 +4832,13 @@ const SERVER_TEST_AND_TOOL_PATHS = [
 ];
 
 const BANNED_ACROSS_SERVER = [
-  ...withSubpaths([...WEB_ONLY_DEPENDENCIES, "@connectrpc/connect-node", "zod"]),
+  ...withSubpaths([
+    ...WEB_ONLY_DEPENDENCIES,
+    "@connectrpc/connect",
+    "@connectrpc/connect-node",
+    "@bufbuild/protobuf",
+    "zod",
+  ]),
   "foldkit/html",
   ...withSubpaths(["foldkit/route"]),
   "lucide/icons",
@@ -4984,10 +4953,10 @@ const PROBED_SPECIFIERS = [
     "foldkit/html",
     "effect",
     "better-auth",
-    "@connectrpc/connect",
     "@core/x",
     "zod",
-    "@connectrpc/connect-node-extra",
+    "@connectrpc-extra/x",
+    "@bufbuild-extra/x",
     "foldkit-extra",
     "lucide-react",
     "react-dom-extra",

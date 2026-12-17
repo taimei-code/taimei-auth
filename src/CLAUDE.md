@@ -14,7 +14,7 @@
 
 ## test
 
-- domain のテストは `<domain>/__tests__/` に、Transport のテストは `handlers/__tests__/` / `rpc/__tests__/` に、複数 domain にまたがる invariant は `src/__tests__/` に置く。
+- domain のテストは `<domain>/__tests__/` に、Transport のテストは `handlers/__tests__/` に、複数 domain にまたがる invariant は `src/__tests__/` に置く。
 - DB に接触するテストは、失敗を `Effect.flip` / `Effect.exit` で failure class として観測する。
 - workerd 固有の挙動は local のテストで完了扱いにせず、manual regression か `wrangler dev --remote` で確認する。
 

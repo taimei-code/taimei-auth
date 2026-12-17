@@ -70,6 +70,11 @@ type Matcher =
       readonly visitors: (report: Report, path: string, context: RuleContext) => Visitors;
     };
 
+type RetireWhen = { readonly issue: number } & (
+  | { readonly kind: "rootDependenciesRemoved"; readonly names: readonly string[] }
+  | { readonly kind: "exportsRemoved"; readonly module: string; readonly names: readonly string[] }
+);
+
 type Row = {
   readonly name: string;
   readonly within: readonly string[];
@@ -78,6 +83,7 @@ type Row = {
   readonly includesTestFiles?: true;
   readonly matchers: readonly Matcher[];
   readonly message: string;
+  readonly retireWhen?: RetireWhen;
 };
 
 export const SOURCE_ROOTS = [
@@ -371,9 +377,6 @@ export const UNSAFE_TYPE_EXCEPTIONS: Readonly<Record<string, readonly string[]>>
   "src/membership/guard/verified.ts": ["Verified の印は guard の検査を通した値にだけ付ける"],
   "src/passkey/__tests__/helpers.ts": [
     "非 string の transports を載せた応答で verifyRegistration の絞り込みを試すため、string でない要素を含む配列を string[] として渡す",
-  ],
-  "src/rpc/__tests__/run-rpc.test.ts": [
-    "catalog の外の status の failure が届いた時の守りを試すため、型の外の値を RouteError として渡す",
   ],
   "src/transaction.ts": [
     "RollbackSignal を投げるのは inside だけで、運ぶのはこの program の E の失敗",
@@ -1301,30 +1304,25 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "port-import-only-in-reading-transport",
-    within: ["src/handlers/**", "src/rpc/**"],
-    allowedIn: [
-      "src/handlers/spa-http-api.ts",
-      "src/handlers/auth-entry-redirect.ts",
-      "src/rpc/company-handler.ts",
-      "src/rpc/user-handler.ts",
-    ],
+    within: ["src/handlers/**"],
+    allowedIn: ["src/handlers/spa-http-api.ts", "src/handlers/auth-entry-redirect.ts"],
     matchers: [{ kind: "valueImport", source: /\/ports$/ }],
     message:
       "Transport は repository の port を値で import せず、guard の値を use-case か読み出しの関数に渡す (repository へ直接 write しない)。許した file は port を読み出しにだけ使う",
   },
   {
     name: "no-policy-or-transaction-in-transport",
-    within: ["src/handlers/**", "src/rpc/**"],
+    within: ["src/handlers/**"],
     matchers: [{ kind: "valueImport", source: /(^|\/)(policy|transaction)$/ }],
     message:
-      "Transport (handlers/・rpc/) は policy 述語と transaction を持たない。認可は Guard、transaction は Use-case が受け持つ (ADR-0012)",
+      "Transport (handlers/) は policy 述語と transaction を持たない。認可は Guard、transaction は Use-case が受け持つ (ADR-0012)",
   },
   {
     name: "no-audit-in-transport",
-    within: ["src/handlers/**", "src/rpc/**"],
+    within: ["src/handlers/**"],
     matchers: [{ kind: "valueImport", source: /(^|\/)audit\/(append|ports)$/ }],
     message:
-      "Transport (handlers/・rpc/) は audit event を記帳しない。記帳は操作の成立を知る use-case が受け持ち、handler は要求の header を渡すだけ (ADR-0012)",
+      "Transport (handlers/) は audit event を記帳しない。記帳は操作の成立を知る use-case が受け持ち、handler は要求の header を渡すだけ (ADR-0012)",
   },
   {
     name: "no-effect-in-db",
@@ -1530,7 +1528,7 @@ const ROWS: readonly Row[] = [
     ],
     matchers: [{ kind: "identifier", names: ["lastUsedCompanyId"] }],
     message:
-      "user 行の lastUsedCompanyId を読めるのは、現在の事業所の書き込みと Actor を作る file だけ。現在の事業所と role は currentCompanyOf の組で受け取る (組が無い所属の無い事業所を、事業所として返さないため)",
+      "user 行の lastUsedCompanyId を読めるのは、現在の事業所の書き込みと Actor を作る file だけ。現在の事業所と role は currentCompanyMembersOf の current の組で受け取る (組が無い所属の無い事業所を、事業所として返さないため)",
   },
   {
     name: "settle-cause-only-in-adapters",
@@ -1539,13 +1537,12 @@ const ROWS: readonly Row[] = [
       "src/handlers/client-facing-error.ts",
       "src/handlers/reporter-http-api.ts",
       "src/handlers/run-route.ts",
-      "src/rpc/run-rpc.ts",
       "src/auth.ts",
       "src/app.ts",
     ],
     matchers: [{ kind: "identifier", names: ["settleCause", "captureThrown"], callOnly: true }],
     message:
-      "failure と defect を client-facing の応答と Sentry への報告に分けるのは adapter (run-route・run-rpc)、HttpApi の reporter (reporter-http-api.ts)、better-auth の結線 (auth.ts・app.ts) だけ",
+      "failure と defect を client-facing の応答と Sentry への報告に分けるのは adapter (run-route)、HttpApi の reporter (reporter-http-api.ts)、better-auth の結線 (auth.ts・app.ts) だけ",
   },
   {
     name: "error-reporter-only-in-reporter-http-api",
@@ -1662,7 +1659,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["src/auth-wiring.ts", "src/session-check.ts"],
     matchers: [{ kind: "member", paths: [".getSession"] }],
     message:
-      "有効な session の判定 (AuthApi.getSession) を呼ぶのは session-check.ts だけ (入口・SPA の guard・RPC が同じ判定を使う)",
+      "有効な session の判定 (AuthApi.getSession) を呼ぶのは session-check.ts だけ (入口・SPA の guard・consumer の API が同じ判定を使う)",
   },
   {
     name: "stale-session-only-in-session-check",
@@ -1673,7 +1670,7 @@ const ROWS: readonly Row[] = [
       { kind: "member", paths: ["user.revision"] },
     ],
     message:
-      "session の user の revision を比べて古い session を終える (AuthApi.signOut) のは session-check.ts の verifiedSessionOf だけ",
+      "session の user の revision を比べて古い session を終える (AuthApi.signOut) のは session-check.ts の verifiedUserOf だけ",
   },
   {
     name: "api-error-shape-only-in-auth-wiring",
@@ -1850,56 +1847,6 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "importTarget", target: /^src\/__tests__\/test-app(\.ts)?$/ }],
     message:
       "src/__tests__/test-app.ts の buildTestApp は、試験が付けた client の IP の header をそのまま信じる。試験の外から import しない",
-  },
-  {
-    name: "service-key-env-only-in-service-key",
-    within: ["src/**", "testing/**"],
-    allowedIn: ["src/service-key.ts"],
-    matchers: [
-      {
-        kind: "member",
-        paths: ["process.env.AUTH_SERVICE_KEY", "process.env.AUTH_SERVICE_KEY_PREVIOUS"],
-      },
-    ],
-    message:
-      "AUTH_SERVICE_KEY を読むのは service-key.ts の serviceKeysFromEnv だけ (Bun の入口 testing/server.ts も同じ述語 isMisconfigured を呼ぶ)",
-  },
-  {
-    name: "service-key-misconfigured-states-only-in-service-key",
-    within: ["src/**", "testing/**"],
-    allowedIn: ["src/service-key.ts"],
-    matchers: [{ kind: "literal", pattern: /^(Unset|PreviousOnly)$/ }],
-    message:
-      "Service Key の設定の誤り (Unset・PreviousOnly) の状態を書くのは src/service-key.ts だけ (呼び出し側は述語 isMisconfigured を呼ぶ)",
-  },
-  {
-    name: "service-key-compare-only-in-timing-safe-equal",
-    within: ["src/service-key.ts"],
-    matchers: [
-      { kind: "member", paths: [".includes"], callOnly: true },
-      {
-        kind: "custom",
-        visitors: (report) => ({
-          BinaryExpression: (node) => {
-            if (
-              (node.operator === "===" || node.operator === "!==") &&
-              (node.left?.name === "presented" || node.right?.name === "presented")
-            ) {
-              report(node);
-            }
-          },
-        }),
-      },
-    ],
-    message:
-      "service key の比較は timingSafeEqual (digest 経由) だけで、includes や === を使わない",
-  },
-  {
-    name: "service-key-header-only-in-app",
-    within: ["src/**"],
-    allowedIn: ["src/app.ts"],
-    matchers: [{ kind: "literal", pattern: /^X-Service-Key$/ }],
-    message: "X-Service-Key の header を読むのは app.ts の /rpc/* の middleware だけ",
   },
   {
     name: "no-hand-written-error-body",
@@ -2121,12 +2068,13 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "機能の code、handler、RPC、画面はフィーチャーフラグを評価しない。endpoint は contract の宣言で gate(flag) を付けて守り、画面は公開中の機能の応答に従う。評価して応答にするのは src/handlers/feature-flag-http-api.ts だけ (ADR-0030)",
+      "機能の code、handler、画面はフィーチャーフラグを評価しない。endpoint は contract の宣言で gate(flag) を付けて守り、画面は公開中の機能の応答に従う。評価して応答にするのは src/handlers/feature-flag-http-api.ts だけ (ADR-0030)",
   },
   {
     name: "no-flag-contract-in-consumer-paths",
     within: [
-      "src/rpc/**",
+      "src/handlers/consumer-http-api.ts",
+      "src/membership/consumer-session.ts",
       "packages/auth-client/src/**",
       "packages/auth-client-non-production/src/**",
     ],
@@ -2138,7 +2086,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "RPC と auth-client は consumer に届くので、フィーチャーフラグの宣言も公開中の機能も扱わない (ADR-0030 の Decision 2)",
+      "consumer の API の handler と auth-client は consumer に届くので、フィーチャーフラグの宣言も公開中の機能も扱わない (ADR-0030 の Decision 2)",
   },
   {
     name: "listed-import-only-in-management",
@@ -2588,7 +2536,6 @@ const ROWS: readonly Row[] = [
     within: ["src/**"],
     allowedIn: [
       "src/handlers/run-route.ts",
-      "src/rpc/run-rpc.ts",
       "src/transaction.ts",
       "src/background.ts",
       "src/auth.ts",
@@ -2613,7 +2560,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "Effect を走らせ、failure と defect を応答に変えるのは adapter (runRoute・runMiddleware・runRpc) だけ。ほかに走らせてよいのは、runtime の外から呼ばれる口 (transaction の callback、切り離した fiber、better-auth の hook、検証の library が呼ぶ challenge の照合) の file だけ。program は Effect を返す",
+      "Effect を走らせ、failure と defect を応答に変えるのは adapter (runRoute・runMiddleware) だけ。ほかに走らせてよいのは、runtime の外から呼ばれる口 (transaction の callback、切り離した fiber、better-auth の hook、検証の library が呼ぶ challenge の照合) の file だけ。program は Effect を返す",
   },
   {
     name: "clock-and-id-only-in-services",
@@ -2641,14 +2588,6 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "メールは EmailSender の service で送る。send-* を値で import し、renderAndSendEmail を呼ぶのは email/wiring.ts と email/send-*.ts だけ",
-  },
-  {
-    name: "connect-error-only-in-run-rpc",
-    within: ["src/**"],
-    allowedIn: ["src/rpc/run-rpc.ts"],
-    matchers: [{ kind: "identifier", names: ["ConnectError"] }],
-    message:
-      "失敗を Connect の応答 (ConnectError) に変えるのは adapter の rpc/run-rpc.ts だけ。handler は failure class で失敗する",
   },
   {
     name: "no-with-headers-in-http-api",
@@ -3135,11 +3074,33 @@ const ROWS: readonly Row[] = [
       "zod はこの repo の直接の依存ではない (better-auth が持ち込む)。入力の検査は effect の Schema で書く (docs/adr/0017-effect-v4-full-adoption.md)",
   },
   {
-    name: "no-connect-node",
+    name: "no-connectrpc-or-bufbuild-in-auth-host",
     within: SERVER_RUNTIME_ROOTS,
     includesTestFiles: true,
-    matchers: [packageImport(["@connectrpc/connect-node"])],
-    message: "削除済み依存。再導入しない (ADR-0011 / ADR-0014)",
+    matchers: [packageImport(["@connectrpc", "@bufbuild"])],
+    message:
+      "auth ホストは consumer の問い合わせを契約 (HttpApi) で受け、@connectrpc と @bufbuild を import しない",
+    retireWhen: {
+      issue: 700,
+      kind: "rootDependenciesRemoved",
+      names: ["@connectrpc/connect", "@bufbuild/protobuf"],
+    },
+  },
+  {
+    name: "magic-link-expiry-from-auth-host",
+    within: SERVER_RUNTIME_ROOTS,
+    includesTestFiles: true,
+    matchers: [
+      namedImport("@taimei-code/auth-client", ["MAGIC_LINK_EXPIRES_IN_SECONDS", "isJustSignedUp"]),
+    ],
+    message:
+      "magic link の期限と登録の直後の判定は auth ホストが持つ。src/magic-link-expiry.ts の MAGIC_LINK_EXPIRES_IN_SECONDS を読み、登録の直後は consumer の API の session の justSignedUp で見る",
+    retireWhen: {
+      issue: 700,
+      kind: "exportsRemoved",
+      module: "@taimei-code/auth-client",
+      names: ["MAGIC_LINK_EXPIRES_IN_SECONDS", "isJustSignedUp"],
+    },
   },
   {
     name: "no-effect-subpath-in-server",
@@ -3274,6 +3235,10 @@ const ROWS: readonly Row[] = [
       "dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog。docs/adr/0023-web-foldkit.md)",
   },
 ];
+
+export const RETIRING_ROWS = ROWS.flatMap((row) =>
+  row.retireWhen === undefined ? [] : [{ name: row.name, retireWhen: row.retireWhen }],
+);
 
 export default {
   meta: { name: "taimei" },

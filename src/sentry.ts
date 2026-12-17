@@ -1,17 +1,8 @@
 import { Context, Effect, Layer } from "effect";
 
-const TRANSPORT_HANDLER_TAGS = [
-  "spaApi",
-  "consumerApi",
-  "runRoute",
-  "runMiddleware",
-  "runRpc",
-] as const;
+const TRANSPORT_HANDLER_TAGS = ["spaApi", "consumerApi", "runRoute", "runMiddleware"] as const;
 
 const OPERATION_HANDLER_TAGS = [
-  "verifySession",
-  "listCurrentCompanyMembers",
-  "getSession",
   "health",
   "loginShortcut",
   "authEntryRedirect",
