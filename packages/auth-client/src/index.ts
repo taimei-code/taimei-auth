@@ -7,4 +7,4 @@ export {
   buildMembersUrl,
   type AuthErrorReason,
   type BuildAuthLoginUrlOptions,
-} from "./url-builder";
+} from "./url-builder.js";

@@ -147,6 +147,19 @@ describe("SDK は consumer の本番のコードが使うものだけを配る",
     expect(Object.keys(packageJson.exports)).toEqual([".", "./consumer-api"]);
   });
 
+  test.each(
+    Object.keys(packageJson.exports),
+  )("%s は bundler を通さない Node の ESM で import できる", (subpath) => {
+    const specifier =
+      subpath === "." ? packageJson.name : `${packageJson.name}/${subpath.slice(2)}`;
+    const result = Bun.spawnSync(
+      ["node", "--input-type=module", "-e", `await import(${JSON.stringify(specifier)});`],
+      { cwd: PACKAGE_ROOT },
+    );
+    expect(result.stderr.toString()).toBe("");
+    expect(result.exitCode).toBe(0);
+  });
+
   test("root の実行時の export は URL builder だけである", async () => {
     expect((await runtimeExportsOf(".")).toSorted()).toEqual([
       "AUTH_ERROR_REASONS",

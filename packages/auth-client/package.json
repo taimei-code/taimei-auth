@@ -2,6 +2,7 @@
   "name": "@taimei-code/auth-client",
   "version": "8.0.0",
   "description": "taimei-auth 認証サービスのクライアント SDK",
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "publishConfig": {

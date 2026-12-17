@@ -4,6 +4,10 @@
 
 SDK が配るものを、consumer の API 契約 (`./consumer-api`) と URL builder (root) だけにした。7.1.0 の Deprecated に並べたものを消した。7.1.0 の移行を終えた consumer は import を変えずに上げられる。
 
+### Features
+
+- package を ESM と宣言した (`"type": "module"`)。Node は `dist/` を ESM として読み、root (URL builder) も bundler を通さずに import できる
+
 ### Breaking changes
 
 - Connect の client と、それを組み立てる道具を消した。`createAuthClient`、`createServiceKeyInterceptor`、`createAuthGuard`、`AUTH_RPC_PATH`

@@ -3002,7 +3002,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "本番以外の package は外部 package を値で import しない。SDK は import type で型だけを取る。consumer の e2e はこの package を Node で読み、SDK の root は Node で読めない (ADR-0028)",
+      "本番以外の package は外部 package を値で import しない。peerDependencies の SDK のほかに依存を持たず、consumer の e2e が Node でそのまま読める。要る型は import type で取る (ADR-0028)",
   },
   {
     name: "no-effect-die-in-web",
