@@ -1,5 +1,5 @@
 import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
+import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import type { Hono } from "hono";
 import { csrf } from "hono/csrf";
@@ -23,8 +23,8 @@ import { InvitationHandlers } from "./invitation-http-api";
 import { MembershipHandlers } from "./membership-http-api";
 import { MfaChallengeHandlers, MfaHandlers } from "./mfa-http-api";
 import { PasskeyHandlers, PasskeySignInHandlers } from "./passkey-http-api";
-import { httpApiErrorReporterLayer } from "./reporter-http-api";
-import { headersOf, runtimeServices } from "./request-http-api";
+import { headersOf } from "./request-http-api";
+import { httpApiResponder } from "./web-handler-http-api";
 
 const AuthenticatedLive = Layer.effect(
   Authenticated,
@@ -72,35 +72,23 @@ const ReauthenticatedLive = Layer.effect(
   }),
 );
 
-const makeSpaApiHandler = (services: Layer.Layer<AppServices>) =>
-  HttpRouter.toWebHandler(
-    HttpApiBuilder.layer(SpaApi).pipe(
-      Layer.provide([
-        AccountHandlers,
-        MembershipHandlers,
-        CompanyHandlers,
-        InvitationHandlers,
-        MfaHandlers,
-        MfaChallengeHandlers,
-        PasskeyHandlers,
-        PasskeySignInHandlers,
-        ReleasedFeaturesHandlers,
-      ]),
-      Layer.provide([AuthenticatedLive, AttemptBudgetsLive, ReauthenticatedLive, FeatureGateLive]),
-      HttpRouter.provideRequest(services),
-      Layer.provide(services),
-      Layer.provide(httpApiErrorReporterLayer("spaApi")),
-      Layer.provide(HttpServer.layerServices),
-    ),
-    { disableLogger: true },
-  );
+const spaRoutes = HttpApiBuilder.layer(SpaApi).pipe(
+  Layer.provide([
+    AccountHandlers,
+    MembershipHandlers,
+    CompanyHandlers,
+    InvitationHandlers,
+    MfaHandlers,
+    MfaChallengeHandlers,
+    PasskeyHandlers,
+    PasskeySignInHandlers,
+    ReleasedFeaturesHandlers,
+  ]),
+  Layer.provide([AuthenticatedLive, AttemptBudgetsLive, ReauthenticatedLive, FeatureGateLive]),
+);
 
 export function mountSpaApi(app: Hono, services?: Layer.Layer<AppServices>): void {
-  let spaHandler: ReturnType<typeof makeSpaApiHandler> | undefined;
-  const respond = (request: Request) => {
-    spaHandler ??= makeSpaApiHandler(services ?? runtimeServices());
-    return spaHandler.handler(request);
-  };
+  const respond = httpApiResponder(spaRoutes, "spaApi", services);
   const csrfProtection = csrf();
   for (const { method, path } of spaEndpointTable()) {
     app.on(method, path, csrfProtection, (c) => respond(c.req.raw));

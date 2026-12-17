@@ -694,6 +694,12 @@ const SERVER_RUNTIME_ROOTS = SERVER_RUNTIME_DIRS.map((dir) => `${dir}/**`);
 const CONTRACT_FILES = ["src/**/*-contract.ts", "src/spa-contract-table.ts"];
 
 const HTTP_API_HANDLER_FILES = ["src/handlers/*-http-api.ts"];
+const WEB_HANDLER_BUILDERS = [
+  "toWebHandler",
+  "toWebHandlerWith",
+  "toWebHandlerLayer",
+  "toWebHandlerLayerWith",
+];
 
 const IMAGE_SMOKE_PROBE_FILES = ["testing/smoke/*.ts"];
 
@@ -1551,6 +1557,17 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "identifier", names: ["ErrorReporter"] }],
     message:
       "HttpApi の handler は Sentry への報告を httpApiErrorReporterLayer (reporter-http-api.ts) で登録する。ErrorReporter を直に使うと、元の失敗を Error に作り直す reporter (ErrorReporter.make) や、Sentry に送らない reporter を登録できてしまう",
+  },
+  {
+    name: "to-web-handler-only-in-web-handler-http-api",
+    within: ["src/**", "testing/**"],
+    allowedIn: ["src/handlers/web-handler-http-api.ts"],
+    matchers: [
+      { kind: "member", paths: WEB_HANDLER_BUILDERS.map((name) => `.${name}`) },
+      { kind: "identifier", names: WEB_HANDLER_BUILDERS },
+    ],
+    message:
+      "HttpApi の契約を web handler にするのは httpApiResponder (web-handler-http-api.ts) だけ。HttpRouter と HttpEffect の toWebHandler の仲間を直に呼ぶと、request ごとの services、Sentry への報告、Layer を当てる順番が handler ごとに分かれる",
   },
   {
     name: "parse-client-facing-error-only-in-client-facing-error",

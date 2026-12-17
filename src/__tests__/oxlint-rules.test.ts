@@ -2009,6 +2009,30 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(error-reporter-only-in-reporter-http-api)"],
   },
   {
+    name: "HttpApi の handler が HttpRouter.toWebHandler を直に呼ぶと lint が止める",
+    path: "src/handlers/consumer-http-api.ts",
+    source: "export const h = HttpRouter.toWebHandler(routes);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
+    name: "HttpApi の handler が HttpRouter から取り出した toWebHandler を呼んでも lint が止める",
+    path: "src/handlers/spa-http-api.ts",
+    source: "const { toWebHandler } = HttpRouter;\nexport const h = toWebHandler(routes);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
+    name: "HttpApi の handler が HttpEffect.toWebHandlerLayerWith で web handler を作っても lint が止める",
+    path: "src/handlers/company-http-api.ts",
+    source: "export const h = HttpEffect.toWebHandlerLayerWith(layer, options);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
+    name: "本番以外の入口が HttpRouter.toWebHandler を直に呼ぶと lint が止める",
+    path: "testing/Probe742.ts",
+    source: "export const h = HttpRouter.toWebHandler(routes);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
     name: "handler が parseClientFacingError を直に呼ぶと lint が止める",
     path: "src/handlers/Probe738.ts",
     source: "export const c = parseClientFacingError(e);",
@@ -2019,6 +2043,12 @@ const CASES: readonly Case[] = [
     path: "src/handlers/client-facing-error.ts",
     source:
       "export const parseClientFacingError = (e: unknown) => e;\nexport const c = parseClientFacingError(1);",
+    expectedRules: [],
+  },
+  {
+    name: "web-handler-http-api.ts は HttpRouter.toWebHandler で web handler を作れる",
+    path: "src/handlers/web-handler-http-api.ts",
+    source: "export const h = HttpRouter.toWebHandler(routes);",
     expectedRules: [],
   },
   {
