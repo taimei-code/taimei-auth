@@ -13,41 +13,58 @@ import {
 import { REPO_ROOT } from "../base-ref";
 
 const stderr = spyOn(console, "error").mockImplementation(() => {});
+const stdout = spyOn(console, "log").mockImplementation(() => {});
 
 afterEach(() => {
   stderr.mockClear();
+  stdout.mockClear();
 });
 
 afterAll(() => {
   stderr.mockRestore();
+  stdout.mockRestore();
 });
 
 const exitCodeOf = (
   ref: string | undefined,
-  compareAgainst: (ref: string) => Effect.Effect<number, string>,
+  breaksAgainst: (ref: string) => Effect.Effect<ReadonlyArray<string>, string>,
+  subject = "対象",
 ) =>
   Effect.runPromise(
     exitCodeOfCheck({
-      subject: "対象の検査",
+      subject,
       usage: "usage: <ref>",
       ref,
-      compareAgainst,
+      breaksAgainst,
       describeFailure: (failure) => `失敗: ${failure}`,
     }),
   );
 
 describe("検査の CLI は、壊れなしを 0、壊れありを 100、判定できないを 2 の exit code にする", () => {
-  test("base の ref を渡すと、比べた結果の exit code をそのまま返す", async () => {
-    expect(await exitCodeOf("origin/main", () => Effect.succeed(NO_BREAKING))).toBe(NO_BREAKING);
-    expect(await exitCodeOf("origin/main", () => Effect.succeed(FOUND_BREAKING))).toBe(
-      FOUND_BREAKING,
-    );
+  test("壊れの一覧が空だと、破壊的変更なしを stdout に出して壊れなし (0)", async () => {
+    expect(await exitCodeOf("origin/main", () => Effect.succeed([]))).toBe(NO_BREAKING);
+    expect(stdout.mock.calls).toEqual([["対象: 破壊的変更なし"]]);
     expect(stderr).not.toHaveBeenCalled();
   });
 
+  test("壊れの一覧があると、説明を 1 行ずつ stderr に出して壊れあり (100)", async () => {
+    expect(await exitCodeOf("origin/main", () => Effect.succeed(["a が無い", "b が無い"]))).toBe(
+      FOUND_BREAKING,
+    );
+    expect(stderr.mock.calls).toEqual([["a が無い"], ["b が無い"]]);
+    expect(stdout).not.toHaveBeenCalled();
+  });
+
   test("base の ref が無いと、使い方を出して判定できない (2)", async () => {
-    expect(await exitCodeOf(undefined, () => Effect.succeed(NO_BREAKING))).toBe(CANNOT_JUDGE);
+    expect(await exitCodeOf(undefined, () => Effect.succeed([]))).toBe(CANNOT_JUDGE);
     expect(stderr).toHaveBeenCalledWith("対象の検査は判定できない: usage: <ref>");
+  });
+
+  test("対象の名前が ASCII の文字で終わると、検査の名前との間に空白を 1 つ入れる", async () => {
+    expect(await exitCodeOf(undefined, () => Effect.succeed([]), "SDK の export")).toBe(
+      CANNOT_JUDGE,
+    );
+    expect(stderr).toHaveBeenCalledWith("SDK の export の検査は判定できない: usage: <ref>");
   });
 
   test("比べる処理が型付きの失敗を返すと、その説明を出して判定できない (2)", async () => {

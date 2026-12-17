@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
+import { sampleRequestOf } from "../../src/__tests__/consumer-contract-samples";
 import { buildTestApp } from "../../src/__tests__/test-app";
 import { join } from "node:path";
 import {
@@ -9,7 +10,6 @@ import {
   TESTING_PATH,
 } from "@taimei-code/auth-client-non-production";
 import {
-  CONSUMER_API_PATH,
   MembershipAnswer,
   NotSignedIn,
   SessionAnswer,
@@ -228,12 +228,8 @@ describe("試験の環境の server は、consumer の API の契約の path に
 
   test("cookie なしの session は 401 NotSignedIn、知らない事業所は NotFound、ログイン URL で得た cookie の session は 200 の SessionAnswer で、どれも Cache-Control: private, no-store", async () => {
     const seen = await withTestingServer(async (baseUrl) => {
-      const anonymous = await fetch(`${baseUrl}${CONSUMER_API_PATH}/session`);
-      const unknownCompany = await fetch(`${baseUrl}${CONSUMER_API_PATH}/check-memberships`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId: `cmp_${"z".repeat(24)}`, userIds: [] }),
-      });
+      const anonymous = await fetch(sampleRequestOf("session", baseUrl));
+      const unknownCompany = await fetch(sampleRequestOf("checkMemberships", baseUrl));
       const signedIn = await createTestingClient(baseUrl).createSignedInUser({
         companies: [{ name: CONSUMER_COMPANY_NAME, role: "OWNER" }],
         returnTo: `${getTrustedOrigins()[0]}/`,
@@ -241,9 +237,9 @@ describe("試験の環境の server は、consumer の API の契約の path に
       try {
         const { pathname, search } = new URL(signedIn.loginUrl);
         const login = await fetch(`${baseUrl}${pathname}${search}`, { redirect: "manual" });
-        const session = await fetch(`${baseUrl}${CONSUMER_API_PATH}/session`, {
-          headers: { cookie: sessionTokenCookieWithoutCookieCache(login) },
-        });
+        const signedInSession = sampleRequestOf("session", baseUrl);
+        signedInSession.headers.set("cookie", sessionTokenCookieWithoutCookieCache(login));
+        const session = await fetch(signedInSession);
         return {
           signedIn,
           anonymous: [anonymous.status, decodeNotSignedIn(await anonymous.json())._tag],

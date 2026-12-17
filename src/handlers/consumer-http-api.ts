@@ -1,14 +1,14 @@
 import { CompanyId, ConsumerApi, type SessionAnswer } from "@taimei-code/auth-client/consumer-api";
 import { Effect, Layer } from "effect";
-import { HttpEffect, HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
+import { HttpEffect, HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
 import type { Hono } from "hono";
 import type { MemberRow } from "@/db/repositories/membership";
 import { membershipAnswerOf } from "../company/membership-answer";
 import { consumerSessionOf } from "../membership/consumer-session";
 import type { AppServices } from "../runtime";
-import { httpApiErrorReporterLayer } from "./reporter-http-api";
-import { dieOnBoundary, runtimeServices } from "./request-http-api";
+import { dieOnBoundary } from "./request-http-api";
+import { httpApiResponder } from "./web-handler-http-api";
 
 const memberSeenByConsumer = (row: MemberRow): SessionAnswer["members"][number] => ({
   userId: row.userId,
@@ -52,27 +52,12 @@ const ConsumerHandlers = HttpApiBuilder.group(ConsumerApi, "consumer", (handlers
     ),
 );
 
-const makeConsumerApiHandler = (services: Layer.Layer<AppServices>) =>
-  HttpRouter.toWebHandler(
-    Layer.mergeAll(HttpApiBuilder.layer(ConsumerApi), noStoreResponses).pipe(
-      Layer.provide(ConsumerHandlers),
-      HttpRouter.provideRequest(services),
-      Layer.provide(services),
-      Layer.provide(httpApiErrorReporterLayer("consumerApi")),
-      Layer.provide(HttpServer.layerServices),
-    ),
-    { disableLogger: true },
-  );
+const consumerRoutes = Layer.mergeAll(HttpApiBuilder.layer(ConsumerApi), noStoreResponses).pipe(
+  Layer.provide(ConsumerHandlers),
+);
 
-export const consumerApiResponder = (
-  services?: Layer.Layer<AppServices>,
-): ((request: Request) => Promise<Response>) => {
-  let consumerHandler: ReturnType<typeof makeConsumerApiHandler> | undefined;
-  return (request) => {
-    consumerHandler ??= makeConsumerApiHandler(services ?? runtimeServices());
-    return consumerHandler.handler(request);
-  };
-};
+export const consumerApiResponder = (services?: Layer.Layer<AppServices>) =>
+  httpApiResponder(consumerRoutes, "consumerApi", services);
 
 export function mountConsumerApi(app: Hono, services?: Layer.Layer<AppServices>): void {
   const respond = consumerApiResponder(services);

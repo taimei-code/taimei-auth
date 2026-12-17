@@ -1,10 +1,5 @@
 import type { Hono } from "hono";
-import {
-  createWorkerHandlers,
-  type WorkerExports,
-  type WorkerHandler,
-  workerExportsOf,
-} from "../src/worker";
+import { createWorker, type WorkerExports, type WorkerHandler } from "../src/worker";
 import type { LocalFlagStoreApp } from "./dev-home";
 import type { FakeFlagship } from "./feature-flags";
 import { mountNonProductionRoutes } from "./non-production-routes";
@@ -32,8 +27,8 @@ export const nonProductionWorker = ({
   featureFlags?: FakeFlagship;
   localFlagStoreApp?: LocalFlagStoreApp;
   beforeFirstRequest: () => Promise<void>;
-}): WorkerExports => {
-  const { publicRoutes, consumerApi } = createWorkerHandlers({
+}): WorkerExports =>
+  createWorker({
     emailSender: email.sender,
     featureFlags: featureFlags?.layer,
     beforeFirstRequest,
@@ -43,9 +38,5 @@ export const nonProductionWorker = ({
       localFlagStoreApp,
       consumerApiOverHttp,
     }),
+    wrapHandler: servedOnlyInNonProduction,
   });
-  return workerExportsOf({
-    publicRoutes: servedOnlyInNonProduction(publicRoutes),
-    consumerApi: servedOnlyInNonProduction(consumerApi),
-  });
-};

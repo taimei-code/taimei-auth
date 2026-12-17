@@ -155,31 +155,27 @@ describe("settleCause", () => {
     const forbidden = new Forbidden();
     const settled = settleCause(
       Cause.combine(Cause.fail(new DbError({ cause })), Cause.fail(forbidden)),
-      parseClientFacingError,
       report,
     );
-    expect(settled.failure?.tag).toBe("Forbidden");
-    expect(settled.reported).toEqual([cause]);
+    expect(settled?.tag).toBe("Forbidden");
     expect(captured).toEqual([[cause, { tags: report.tags, level: "warning" }]]);
   });
 
   test("client-facing 形でない failure は failure 無しで error として送る", () => {
     const rogue = { _tag: "Rogue" };
-    const settled = settleCause(Cause.fail(rogue), parseClientFacingError, report);
-    expect(settled.failure).toBeUndefined();
-    expect(settled.reported).toEqual([rogue]);
-    expect(captured[0]?.[1]?.level).toBe("error");
+    const settled = settleCause(Cause.fail(rogue), report);
+    expect(settled).toBeUndefined();
+    expect(captured).toEqual([[rogue, { tags: report.tags, level: "error" }]]);
   });
 
   test("client-facing failure は Sentry に送らない (2 つあっても最初の 1 つを返すだけ)", () => {
     const first = new Forbidden();
     const settled = settleCause(
       Cause.combine(Cause.fail(first), Cause.fail(new NotFound())),
-      parseClientFacingError,
       report,
     );
-    expect(settled.failure?.tag).toBe("Forbidden");
-    expect(settled.reported).toEqual([]);
+    expect(settled?.tag).toBe("Forbidden");
+    expect(captured).toEqual([]);
   });
 
   test("Sentry への送信が例外を投げても外に漏らさず、client-facing の失敗を返し、残りの失敗は送り、送れなかったことを console に残す", () => {
@@ -188,10 +184,9 @@ describe("settleCause", () => {
     const [lost, sent] = [new Error("lost"), new Error("sent")];
     const settled = settleCause(
       Cause.combine(Cause.die(lost), Cause.combine(Cause.die(sent), Cause.fail(new Forbidden()))),
-      parseClientFacingError,
       report,
     );
-    expect(settled.failure?.tag).toBe("Forbidden");
+    expect(settled?.tag).toBe("Forbidden");
     expect(captured.map(([e]) => e)).toEqual([sent]);
     expect(spy.mock.calls).toEqual([
       ["[t]", lost],
@@ -201,10 +196,10 @@ describe("settleCause", () => {
   });
 
   test("interrupt だけの Cause は Cause.pretty の Error を 1 件送る", () => {
-    const settled = settleCause(Cause.interrupt(), parseClientFacingError, report);
-    expect(settled.failure).toBeUndefined();
-    expect(settled.reported.length).toBe(1);
-    const [reported] = settled.reported;
+    const settled = settleCause(Cause.interrupt(), report);
+    expect(settled).toBeUndefined();
+    expect(captured.length).toBe(1);
+    const [reported] = captured[0] ?? [];
     expect(reported).toBeInstanceOf(Error);
     if (!(reported instanceof Error)) throw new Error("reported[0] が Error でない");
     expect(reported.message).toMatch(/interrupt/i);

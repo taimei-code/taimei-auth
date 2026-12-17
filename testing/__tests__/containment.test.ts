@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { CONTRACT_ENDPOINTS } from "../../src/__tests__/consumer-contract-samples";
 import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
-import { CONSUMER_API_PATH } from "@taimei-code/auth-client/consumer-api";
 import { requireAuthHostOrigin } from "../auth-host-origin";
 import { consumerApiOverHttp } from "../consumer-api-over-http";
 import { fakeFlagship } from "../feature-flags";
@@ -26,7 +26,7 @@ describe("本番以外の route の POST は、auth ホストの Origin を確�
     );
 
     expect(routesNotCheckingOrigin.sort()).toEqual([
-      `POST ${CONSUMER_API_PATH}/check-memberships`,
+      `${CONTRACT_ENDPOINTS.checkMemberships.method} ${CONTRACT_ENDPOINTS.checkMemberships.path}`,
       `POST ${TESTING_PATH}/current-company`,
       `POST ${TESTING_PATH}/feature-flags`,
       `POST ${TESTING_PATH}/feature-flags/reset`,

@@ -194,7 +194,7 @@
 ## QA-MR-15: 名前付き entrypoint を service binding で呼ぶ (実 workerd)
 
 - **契機**: Worker の入口、本番以外の入口を作る共通の file、consumer の API の handler を変える PR
-- **契機の path**: `src/worker.ts`、`testing/non-production-worker.ts`、`src/handlers/consumer-http-api.ts`
+- **契機の path**: `src/worker.ts`、`testing/non-production-worker.ts`、`src/handlers/consumer-http-api.ts`、`src/handlers/web-handler-http-api.ts`
 - **前提**: bun の試験 (`testing/__tests__/worker-entries.test.ts`) は `cloudflare:workers` を差し替えて入口を動かすので、workerd が名前付き entrypoint を見つけて呼ぶことは確かめない。このケースは e2e の入口を `wrangler dev` で動かし、binding を張った別の Worker から呼ぶ。手順 1 の前提は `bun run test:e2e` と同じである (`e2e/CLAUDE.md`)
 - **手順**:
   1. 本 repo で `bash e2e/start-server.sh` を起動し、`curl -s -o /dev/null -w '%{http_code}' http://localhost:3110/health` が `200` を返すまで待つ

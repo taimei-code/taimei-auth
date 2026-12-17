@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { CONTRACT_ENDPOINT_IDS } from "../../src/__tests__/consumer-contract-samples";
 
 export const CONSUMER_ENTRYPOINT_NAME = "ConsumerEntrypoint";
 
@@ -14,7 +15,7 @@ const SeenResponse = Schema.Struct({ status: Schema.Finite, body: Schema.String 
 
 export type SeenResponse = typeof SeenResponse.Type;
 
-const SeenContract = Schema.Struct({ session: SeenResponse, checkMemberships: SeenResponse });
+export const SeenContract = Schema.Record(Schema.Literals(CONTRACT_ENDPOINT_IDS), SeenResponse);
 
 export type SeenContract = typeof SeenContract.Type;
 
@@ -22,6 +23,7 @@ export const WorkerEntryReport = Schema.Struct({
   consumerEntrypoint: SeenContract,
   publicRoutes: SeenContract,
   assetsSawClientIp: Schema.NullOr(Schema.String),
+  envKeysRead: Schema.Array(Schema.String),
 });
 
 export const WorkerEntryReportJson = Schema.fromJsonString(WorkerEntryReport);

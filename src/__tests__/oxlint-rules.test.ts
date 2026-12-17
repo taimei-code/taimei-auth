@@ -2009,6 +2009,49 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(error-reporter-only-in-reporter-http-api)"],
   },
   {
+    name: "HttpApi の handler が HttpRouter.toWebHandler を直に呼ぶと lint が止める",
+    path: "src/handlers/consumer-http-api.ts",
+    source: "export const h = HttpRouter.toWebHandler(routes);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
+    name: "HttpApi の handler が HttpRouter から取り出した toWebHandler を呼んでも lint が止める",
+    path: "src/handlers/spa-http-api.ts",
+    source: "const { toWebHandler } = HttpRouter;\nexport const h = toWebHandler(routes);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
+    name: "HttpApi の handler が HttpEffect.toWebHandlerLayerWith で web handler を作っても lint が止める",
+    path: "src/handlers/company-http-api.ts",
+    source: "export const h = HttpEffect.toWebHandlerLayerWith(layer, options);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
+    name: "本番以外の入口が HttpRouter.toWebHandler を直に呼ぶと lint が止める",
+    path: "testing/Probe742.ts",
+    source: "export const h = HttpRouter.toWebHandler(routes);",
+    expectedRules: ["taimei(to-web-handler-only-in-web-handler-http-api)"],
+  },
+  {
+    name: "handler が parseClientFacingError を直に呼ぶと lint が止める",
+    path: "src/handlers/Probe738.ts",
+    source: "export const c = parseClientFacingError(e);",
+    expectedRules: ["taimei(parse-client-facing-error-only-in-client-facing-error)"],
+  },
+  {
+    name: "client-facing-error.ts は parseClientFacingError を定義して呼べる",
+    path: "src/handlers/client-facing-error.ts",
+    source:
+      "export const parseClientFacingError = (e: unknown) => e;\nexport const c = parseClientFacingError(1);",
+    expectedRules: [],
+  },
+  {
+    name: "web-handler-http-api.ts は HttpRouter.toWebHandler で web handler を作れる",
+    path: "src/handlers/web-handler-http-api.ts",
+    source: "export const h = HttpRouter.toWebHandler(routes);",
+    expectedRules: [],
+  },
+  {
     name: "reporter-http-api.ts は ErrorReporter で reporter を組んで登録できる",
     path: "src/handlers/reporter-http-api.ts",
     source:
@@ -4176,6 +4219,18 @@ const CASES: readonly Case[] = [
     path: "src/company/__tests__/effect-subpath.ts",
     source: 'import "effect/sql";',
     expectedRules: ["taimei(no-effect-subpath-in-server-tests)"],
+  },
+  {
+    name: "契約の endpoint を試験に配る表は、契約の応答の status を読むために effect/http-api を import できる",
+    path: "src/__tests__/consumer-contract-samples.ts",
+    source: 'import { HttpApi } from "effect/http-api"; export { HttpApi };',
+    expectedRules: [],
+  },
+  {
+    name: "契約の endpoint を試験に配る表は、effect/http-api のほかの subpath を import できない",
+    path: "src/__tests__/consumer-contract-samples.ts",
+    source: 'import "effect/http";',
+    expectedRules: ["taimei(effect-subpath-in-contract-samples-only-http-api)"],
   },
   {
     name: "session ごとの鍵を作る code は、SDK の cookie の reader で生の値を読めない",

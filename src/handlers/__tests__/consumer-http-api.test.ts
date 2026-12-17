@@ -9,6 +9,7 @@ import {
 import { Effect, Layer, Schema } from "effect";
 import { Hono } from "hono";
 import type { UserRow } from "@/db/repositories/user";
+import { CONTRACT_ENDPOINTS } from "../../__tests__/consumer-contract-samples";
 import { dbTest, partial } from "../../__tests__/live-runner";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { createSessionFor } from "../../__tests__/session-helpers";
@@ -36,8 +37,8 @@ import { runtimeServices } from "../request-http-api";
 const { exceptions: captured } = recordSentry();
 const dbCause = new Error("db timeout");
 
-const SESSION_URL = "/consumer-api/session";
-const CHECK_URL = "/consumer-api/check-memberships";
+const SESSION_URL = CONTRACT_ENDPOINTS.session.path;
+const CHECK_URL = CONTRACT_ENDPOINTS.checkMemberships.path;
 const NO_STORE = "private, no-store";
 const COOKIE = "__Secure-better-auth.session_token=consumer-session";
 const COMPANY = CompanyId.make("cmp_0123456789abcdefghijklmn");
@@ -100,7 +101,11 @@ const getSession = (app: Hono, headers: Record<string, string> = { cookie: COOKI
 
 const postCheck = (app: Hono, body: unknown) =>
   Promise.resolve(
-    app.request(CHECK_URL, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) }),
+    app.request(CHECK_URL, {
+      method: CONTRACT_ENDPOINTS.checkMemberships.method,
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }),
   );
 
 const longAgo = new Date("2020-01-01T00:00:00Z");

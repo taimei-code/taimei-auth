@@ -1,6 +1,6 @@
 import { Cause, Context, ErrorReporter } from "effect";
 import { HttpServerRequest } from "effect/http";
-import { parseClientFacingError, settleCause } from "./client-facing-error";
+import { settleCause } from "./client-facing-error";
 import type { SentryHandlerTag } from "../sentry";
 
 const reported = new WeakSet<object>();
@@ -22,7 +22,7 @@ const httpApiErrorReporter = (handler: SentryHandlerTag): ErrorReporter.ErrorRep
     const request = Context.getOrUndefined(fiber.context, HttpServerRequest.HttpServerRequest);
     const method = request?.method;
     const path = request && URL.parse(request.url, "http://localhost")?.pathname;
-    settleCause(Cause.fromReasons(reportable), parseClientFacingError, {
+    settleCause(Cause.fromReasons(reportable), {
       label: `[${handler}] ${method} ${path}`,
       tags: { handler },
       extra: { method, path },

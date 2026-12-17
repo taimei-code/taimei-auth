@@ -1,20 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-  CompanyId,
-  ConsumerApi,
-  MAX_CHECKED_USER_IDS,
-} from "@taimei-code/auth-client/consumer-api";
+import { CompanyId, MAX_CHECKED_USER_IDS } from "@taimei-code/auth-client/consumer-api";
 import { Option, Schema } from "effect";
 import { REPO_ROOT } from "./config-invariant-helpers";
+import {
+  CONTRACT_ENDPOINTS,
+  type ContractEndpoint,
+  type PerContractEndpoint,
+} from "./consumer-contract-samples";
 
 const SMOKE_SCRIPT = join(REPO_ROOT, "scripts/preview-smoke.sh");
 const WORKER = "taimei-auth";
 const VERSION = "00000000-0000-4000-8000-000000000000";
-
-const CONTRACT_ENDPOINTS = ConsumerApi.groups.consumer.endpoints;
-type ContractEndpoint = (typeof CONTRACT_ENDPOINTS)[keyof typeof CONTRACT_ENDPOINTS];
 
 const CheckMembershipsPayload = Schema.fromJsonString(
   Schema.Struct({
@@ -23,12 +21,10 @@ const CheckMembershipsPayload = Schema.fromJsonString(
   }),
 );
 
-const CONTRACT_FAKES: {
-  readonly [Id in ContractEndpoint["identifier"]]: {
-    readonly accepts: (request: Request) => Promise<boolean>;
-    readonly answer: () => Response;
-  };
-} = {
+const CONTRACT_FAKES: PerContractEndpoint<{
+  readonly accepts: (request: Request) => Promise<boolean>;
+  readonly answer: () => Response;
+}> = {
   session: {
     accepts: async () => true,
     answer: () => Response.json({ _tag: "NotSignedIn" }, { status: 401 }),

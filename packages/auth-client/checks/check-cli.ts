@@ -18,27 +18,40 @@ export const scratchDirectory = (parent: string, prefix: string) =>
     (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
   );
 
+const ENDS_WITH_ASCII = /[!-~]$/;
+
 export const exitCodeOfCheck = <E>({
   subject,
   usage,
   ref,
-  compareAgainst,
+  breaksAgainst,
   describeFailure,
 }: {
   readonly subject: string;
   readonly usage: string;
   readonly ref: string | undefined;
-  readonly compareAgainst: (ref: string) => Effect.Effect<number, E>;
+  readonly breaksAgainst: (ref: string) => Effect.Effect<ReadonlyArray<string>, E>;
   readonly describeFailure: (failure: E) => string;
 }): Effect.Effect<number> => {
+  const checkName = `${subject}${ENDS_WITH_ASCII.test(subject) ? " " : ""}の検査`;
   const reportCannotJudge = (message: string) =>
     Effect.sync(() => {
-      console.error(`${subject}は判定できない: ${message}`);
+      console.error(`${checkName}は判定できない: ${message}`);
       return CANNOT_JUDGE;
+    });
+  const reportBreaks = (breaks: ReadonlyArray<string>) =>
+    Effect.sync(() => {
+      if (breaks.length === 0) {
+        console.log(`${subject}: 破壊的変更なし`);
+        return NO_BREAKING;
+      }
+      for (const found of breaks) console.error(found);
+      return FOUND_BREAKING;
     });
   return ref === undefined
     ? reportCannotJudge(usage)
-    : compareAgainst(ref).pipe(
+    : breaksAgainst(ref).pipe(
+        Effect.flatMap(reportBreaks),
         Effect.catch((failure) => reportCannotJudge(describeFailure(failure))),
         Effect.catchCause((cause) => reportCannotJudge(Cause.pretty(cause))),
       );

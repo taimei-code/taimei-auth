@@ -693,7 +693,15 @@ const SERVER_RUNTIME_ROOTS = SERVER_RUNTIME_DIRS.map((dir) => `${dir}/**`);
 
 const CONTRACT_FILES = ["src/**/*-contract.ts", "src/spa-contract-table.ts"];
 
+const CONTRACT_SAMPLE_FILES_FOR_TESTS = ["src/__tests__/consumer-contract-samples.ts"];
+
 const HTTP_API_HANDLER_FILES = ["src/handlers/*-http-api.ts"];
+const WEB_HANDLER_BUILDERS = [
+  "toWebHandler",
+  "toWebHandlerWith",
+  "toWebHandlerLayer",
+  "toWebHandlerLayerWith",
+];
 
 const IMAGE_SMOKE_PROBE_FILES = ["testing/smoke/*.ts"];
 
@@ -701,7 +709,7 @@ const EFFECT_FROM_ROOT_MESSAGE =
   "effect は root から import する。effect/http や effect/sql などの area module は @stability unstable で、minor で breaking し得る (docs/adr/0017-effect-v4-full-adoption.md)";
 
 const DECIDED_EFFECT_SUBPATHS_MESSAGE =
-  "effect の subpath は使い道を決めたものだけ許す。契約 (*-contract.ts) は effect/http-api、Hono に載せる実装 (handlers/*-http-api.ts) は加えて effect/http (docs/adr/0017-effect-v4-full-adoption.md)";
+  "effect の subpath は使い道を決めたものだけ許す。契約 (*-contract.ts) と、契約の endpoint を試験に配る表 (src/__tests__/consumer-contract-samples.ts) は effect/http-api、Hono に載せる実装 (handlers/*-http-api.ts) は加えて effect/http (docs/adr/0017-effect-v4-full-adoption.md)";
 
 const BROWSER_GLOBALS = new Set([
   "window",
@@ -1551,6 +1559,25 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "identifier", names: ["ErrorReporter"] }],
     message:
       "HttpApi の handler は Sentry への報告を httpApiErrorReporterLayer (reporter-http-api.ts) で登録する。ErrorReporter を直に使うと、元の失敗を Error に作り直す reporter (ErrorReporter.make) や、Sentry に送らない reporter を登録できてしまう",
+  },
+  {
+    name: "to-web-handler-only-in-web-handler-http-api",
+    within: ["src/**", "testing/**"],
+    allowedIn: ["src/handlers/web-handler-http-api.ts"],
+    matchers: [
+      { kind: "member", paths: WEB_HANDLER_BUILDERS.map((name) => `.${name}`) },
+      { kind: "identifier", names: WEB_HANDLER_BUILDERS },
+    ],
+    message:
+      "HttpApi の契約を web handler にするのは httpApiResponder (web-handler-http-api.ts) だけ。HttpRouter と HttpEffect の toWebHandler の仲間を直に呼ぶと、request ごとの services、Sentry への報告、Layer を当てる順番が handler ごとに分かれる",
+  },
+  {
+    name: "parse-client-facing-error-only-in-client-facing-error",
+    within: ["src/**"],
+    allowedIn: ["src/handlers/client-facing-error.ts"],
+    matchers: [{ kind: "identifier", names: ["parseClientFacingError"] }],
+    message:
+      "失敗が client-facing かを判定するのは settleCause (client-facing-error.ts) だけ。parseClientFacingError を直に呼ぶと、client に返す失敗と Sentry に送る失敗の分け方が呼び出し元ごとに分かれる",
   },
   {
     name: "auth-api-layer-only-in-run-route",
@@ -3112,10 +3139,17 @@ const ROWS: readonly Row[] = [
   {
     name: "no-effect-subpath-in-server-tests",
     within: SERVER_RUNTIME_DIRS.map((dir) => `${dir}/**/__tests__/**`),
-    allowedIn: ["src/__tests__/feature-gate.test.ts"],
+    allowedIn: ["src/__tests__/feature-gate.test.ts", ...CONTRACT_SAMPLE_FILES_FOR_TESTS],
     includesTestFiles: true,
     matchers: [importOrTypeImport(/^effect\//)],
     message: EFFECT_FROM_ROOT_MESSAGE,
+  },
+  {
+    name: "effect-subpath-in-contract-samples-only-http-api",
+    within: CONTRACT_SAMPLE_FILES_FOR_TESTS,
+    includesTestFiles: true,
+    matchers: [importOrTypeImport(/^effect\/(?!http-api$)/)],
+    message: DECIDED_EFFECT_SUBPATHS_MESSAGE,
   },
   {
     name: "effect-subpath-in-contract-only-http-api",
