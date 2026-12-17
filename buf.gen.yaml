@@ -2,11 +2,6 @@ version: v2
 clean: true
 plugins:
   - local: protoc-gen-es
-    out: src/gen
-    include_imports: true
-    opt: target=ts
-  # SDK 側のコピー。cp では削除や rename が反映されないため buf に両方へ生成させる
-  - local: protoc-gen-es
     out: packages/auth-client/src/gen
     include_imports: true
     opt: target=ts

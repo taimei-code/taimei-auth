@@ -1,28 +1,14 @@
 import { Cause, Predicate, Schema } from "effect";
 import { type BoundaryError, isBoundaryError } from "../errors";
 import { isWireStatus, type WireFailure, type WireStatus } from "../failure";
-import type {
-  Forbidden,
-  InvalidArgument,
-  NotFound,
-  RateLimited,
-  ServiceKeyMisconfigured,
-  ServiceKeyRejected,
-} from "../failures";
+import type { Forbidden, InvalidArgument, NotFound, RateLimited } from "../failures";
 import { type CaptureContext, Sentry } from "../sentry";
 
 type OnlyWireFailures<E extends WireFailure> = E;
 
 export type RouteError =
   | BoundaryError
-  | OnlyWireFailures<
-      | Forbidden
-      | InvalidArgument
-      | NotFound
-      | RateLimited
-      | ServiceKeyRejected
-      | ServiceKeyMisconfigured
-    >;
+  | OnlyWireFailures<Forbidden | InvalidArgument | NotFound | RateLimited>;
 
 export type ClientFacing = {
   readonly failure: object;

@@ -19,10 +19,9 @@ afterEach(() => {
 });
 
 describe("Secrets Store の binding は、最初の request の前に process.env の値になる", () => {
-  test("binding にする secret は、本番の Worker が持つ 8 つ", () => {
+  test("binding にする secret は、本番の Worker が持つ 7 つ", () => {
     expect([...SECRET_BINDING_NAMES]).toEqual([
       "AUTH_SECRET",
-      "AUTH_SERVICE_KEY",
       "AUTH_RESEND_KEY",
       "MFA_TOTP_ENCRYPTION_KEYS",
       "AUTH_GITHUB_ID",

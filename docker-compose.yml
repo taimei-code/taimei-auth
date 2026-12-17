@@ -52,7 +52,6 @@ services:
     env_file:
       - .env
       - packages/auth-client-non-production/development-environment.env
-      - packages/auth-client-non-production/service-key.env
     environment:
       PORT: "3100"
       DATABASE_URL: postgres://postgres:password@auth-postgres:5432/auth
@@ -61,7 +60,6 @@ services:
       APP_NAME: taimei
       # taimei 側の compose と同じ値にする (Cookie の署名検証を一致させる)
       AUTH_SECRET: dev-secret-for-local-development-32chars
-      AUTH_SERVICE_KEY_PREVIOUS: ${AUTH_SERVICE_KEY_PREVIOUS:-}
     depends_on:
       auth-postgres:
         condition: service_healthy

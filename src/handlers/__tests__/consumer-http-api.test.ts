@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "@taimei-code/auth-client";
+import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "../../magic-link-expiry";
 import {
   CompanyId,
   MembershipAnswer,

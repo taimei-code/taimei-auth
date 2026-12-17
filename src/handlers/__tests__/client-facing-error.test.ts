@@ -12,15 +12,7 @@ import { InvalidCode, Locked, MfaNotFound } from "../../mfa/errors";
 import { AlreadyExists } from "../../company/errors";
 import { ExpiredOrUsed, NotFoundOrNotPending } from "../../invitation/errors";
 import { LastOwner } from "../../membership/errors";
-import {
-  Forbidden,
-  InvalidArgument,
-  NotFound,
-  RateLimited,
-  ServiceKeyMisconfigured,
-  ServiceKeyRejected,
-  Unauthorized,
-} from "../../failures";
+import { Forbidden, InvalidArgument, NotFound, RateLimited, Unauthorized } from "../../failures";
 import {
   captureThrown,
   internalErrorResponse,
@@ -115,8 +107,6 @@ describe("失敗の宣言", () => {
       Locked: 429,
       MfaNotFound: 404,
       NotEnabled: 409,
-      ServiceKeyMisconfigured: 503,
-      ServiceKeyRejected: 401,
     });
   });
 });
@@ -141,8 +131,6 @@ describe("失敗の class の応答への直列化", () => {
     [new InvalidCode(), 400, '{"_tag":"InvalidCode"}'],
     [new Locked(), 429, '{"_tag":"Locked"}'],
     [new MfaNotFound(), 404, '{"_tag":"MfaNotFound"}'],
-    [new ServiceKeyRejected(), 401, '{"_tag":"ServiceKeyRejected"}'],
-    [new ServiceKeyMisconfigured(), 503, '{"_tag":"ServiceKeyMisconfigured"}'],
   ];
   for (const [failure, status, body] of table) {
     test(`${body} → ${status}`, async () => {

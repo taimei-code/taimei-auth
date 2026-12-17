@@ -1,4 +1,4 @@
-import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "@taimei-code/auth-client";
+import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "../magic-link-expiry";
 import { br, button, type EmailBody, fallbackUrl, paragraph, section } from "./layout";
 
 const EXPIRES_IN_MINUTES = MAGIC_LINK_EXPIRES_IN_SECONDS / 60;

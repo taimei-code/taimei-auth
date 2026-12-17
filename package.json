@@ -12,7 +12,7 @@
     "build:web": "vite build --configLoader runner --config web/vite.config.ts",
     "build:web:non-production": "vite build --configLoader runner --config web/non-production/vite.config.ts",
     "generate": "buf generate",
-    "generate:check": "diff -r src/gen packages/auth-client/src/gen",
+    "generate:check": "out=$(mktemp -d) && buf generate -o \"$out\" && diff -r \"$out/packages/auth-client/src/gen\" packages/auth-client/src/gen; status=$?; rm -rf \"$out\"; exit $status",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run db/migrate.ts",
     "db:migrate-manual": "bun run db/migrate-manual.ts",

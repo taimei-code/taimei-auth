@@ -28,7 +28,7 @@
     "web/tailwind.config.ts"
   ],
   "ignorePatterns": ["repos/**", "packages/*/api/**"],
-  "ignoreFindings": ["src/gen/**", "packages/auth-client/src/gen/**"],
+  "ignoreFindings": ["packages/auth-client/src/gen/**"],
   "ignoreDependencies": [
     "@bufbuild/protoc-gen-es",
     "@effect/tsgo",
@@ -56,10 +56,6 @@
     {
       "file": "src/membership/policy.ts",
       "exports": ["Role"]
-    },
-    {
-      "file": "src/gen/auth/v1/auth_pb.ts",
-      "exports": ["Session"]
     },
     {
       "file": "web/src/app/*/main.ts",

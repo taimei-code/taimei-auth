@@ -1,6 +1,6 @@
 import { Predicate, Schema } from "effect";
 
-export const WIRE_STATUSES = [400, 401, 403, 404, 409, 410, 429, 503] as const;
+const WIRE_STATUSES = [400, 401, 403, 404, 409, 410, 429] as const;
 
 export type WireStatus = (typeof WIRE_STATUSES)[number];
 

@@ -3,7 +3,6 @@ import { prepareNonProductionTables } from "../db/testing/non-production-tables"
 import { postgresTtlStore } from "../db/testing/ttl-store";
 import { featureFlagsAllOff } from "../src/feature-flags";
 import { proxyTrustFromEnv } from "../src/request-context";
-import { isMisconfigured, serviceKeysFromEnv } from "../src/service-key";
 import { mergeSessionIndex } from "../src/session-index";
 import { startBunServer } from "./bun-server";
 import { consumerApiOverHttp } from "./consumer-api-over-http";
@@ -25,13 +24,6 @@ if (!isOutsideProduction(process.env.APP_ENV)) {
 
 if (!usesNonProductionRedirectHosts()) {
   console.error(REDIRECT_HOSTS_NOT_SWAPPED_IN_SERVER);
-  process.exit(1);
-}
-
-if (isMisconfigured(serviceKeysFromEnv())) {
-  console.error(
-    "FATAL: AUTH_SERVICE_KEY is required (AUTH_SERVICE_KEY_PREVIOUS alone is not accepted).",
-  );
   process.exit(1);
 }
 

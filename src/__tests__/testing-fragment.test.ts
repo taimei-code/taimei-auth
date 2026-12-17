@@ -285,16 +285,13 @@ describe("consumer と共有する service key は、本番以外の package に
     expect(template()).not.toContain("AUTH_SERVICE_KEY");
   });
 
-  test("開発環境の compose と断片は、service key を同じ本番以外の package の file から読む (相対の env_file は、その compose の file の dir から解決される)", () => {
+  test("断片は、service key を本番以外の package の file から読む (相対の env_file は、その compose の file の dir から解決される)", () => {
     const lastEnvFile = (composePath: string, service: string) => {
       const envFile = [composeService(composePath, service).env_file ?? []].flat().at(-1) ?? "";
       return resolve(REPO_ROOT, dirname(composePath), envFile);
     };
 
     expect(lastEnvFile(TEMPLATE_PATH, "taimei-auth")).toBe(
-      join(NON_PRODUCTION_DIR, SERVICE_KEY_FILE),
-    );
-    expect(lastEnvFile("docker-compose.yml", "auth-service")).toBe(
       join(NON_PRODUCTION_DIR, SERVICE_KEY_FILE),
     );
   });

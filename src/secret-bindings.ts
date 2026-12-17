@@ -2,7 +2,6 @@ import { onceUntilSucceeded } from "./once-until-succeeded";
 
 export const SECRET_BINDING_NAMES = [
   "AUTH_SECRET",
-  "AUTH_SERVICE_KEY",
   "AUTH_RESEND_KEY",
   "MFA_TOTP_ENCRYPTION_KEYS",
   "AUTH_GITHUB_ID",

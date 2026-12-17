@@ -1,22 +1,18 @@
-import { AUTH_RPC_PATH } from "@taimei-code/auth-client";
-import { Effect } from "effect";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { auth } from "./auth";
-import { handleRpc } from "./rpc/fetch-handler";
 import { loginShortcut } from "./handlers/login-shortcut";
 import { canaryToken } from "./handlers/canary-token";
 import { health } from "./handlers/health";
 import { mountSpaApi } from "./handlers/spa-http-api";
 import { authEntryRedirect } from "./handlers/auth-entry-redirect";
-import { CONTINUE, runMiddleware, runRoute } from "./handlers/run-route";
+import { runRoute } from "./handlers/run-route";
 import { captureThrown, internalErrorResponse } from "./handlers/client-facing-error";
 import { NotFound } from "./failures";
 import { ATTEMPT_BUDGETS } from "./attempt-budget";
 import { attemptBudgetMiddleware } from "./handlers/attempt-budget-hono";
 import { getClientContext } from "./request-context";
 import { withClientIp } from "./client-ip";
-import { verifyServiceKey } from "./service-key";
 import { getTrustedOrigins } from "./env";
 import {
   clearSiteDataOnSignOut,
@@ -52,22 +48,9 @@ export function buildApp(options: AppOptions): Hono {
     cors({
       origin: allowedOrigins,
       credentials: true,
-      allowHeaders: ["Content-Type", "Authorization", "X-Service-Key", "Connect-Protocol-Version"],
+      allowHeaders: ["Content-Type", "Authorization"],
       allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     }),
-  );
-
-  app.use(`${AUTH_RPC_PATH}/*`, (c, next) =>
-    runMiddleware(
-      c,
-      next,
-      verifyServiceKey(c.req.header("X-Service-Key")).pipe(Effect.as(CONTINUE)),
-    ),
-  );
-
-  app.all(
-    `${AUTH_RPC_PATH}/*`,
-    async (c) => (await handleRpc(c.req.raw)) ?? runRoute(c, new NotFound()),
   );
 
   app.route("/", loginShortcut);

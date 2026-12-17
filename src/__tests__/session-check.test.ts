@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { NotSignedIn } from "@taimei-code/auth-client/consumer-api";
 import { Effect, Exit, Layer } from "effect";
 import type { UserRow } from "@/db/repositories/user";
 import type { UserRepo } from "../account/ports";
@@ -8,14 +9,14 @@ import { AuthApiError, DbError } from "../errors";
 import {
   authFailing,
   authLayer,
-  runOk,
   sessionOf,
   signedIn,
   userRepoFailing,
   userRepoLayer,
   userRowOf,
 } from "../membership/__tests__/test-layers";
-import { checkSession, verifiedSessionOf } from "../session-check";
+import { SentryLive } from "../sentry";
+import { checkSession, verifiedUserOf } from "../session-check";
 import { recordSentry } from "./sentry-recorder";
 
 const userRow = userRowOf("u1", { revision: 7 });
@@ -81,37 +82,35 @@ const verify = (
   signOut: (headers: Headers) => Effect.Effect<Headers, AuthApiError> = () =>
     Effect.succeed(new Headers()),
 ) =>
-  runOk(
-    verifiedSessionOf(new Headers({ cookie: "c" }), "verifySession").pipe(
+  Effect.runPromiseExit(
+    verifiedUserOf(new Headers({ cookie: "c" })).pipe(
       Effect.provide(
         Layer.mergeAll(
           authLayer(() => session, signOut),
           userRepoLayer([...users]),
+          SentryLive,
         ),
       ),
     ),
   );
 
-describe("verifiedSessionOf は確かめた user と session か、拒んだ理由を返す", () => {
+describe("verifiedUserOf は確かめた user 行を返すか、NotSignedIn で失敗する", () => {
   const sentry = recordSentry();
 
   test.each([
-    ["session が無い", "SESSION_NOT_FOUND", null, [userRow]],
-    ["user 行が無い", "USER_DELETED", sessionOf("u1", { revision: 7 }), []],
-    ["revision が古い", "REVISION_OUTDATED", sessionOf("u1", { revision: 3 }), [userRow]],
-  ] as const)("%s時は Rejected の %s を返す", async (_, reason, session, users) => {
-    expect(await verify(session, users)).toEqual({ _tag: "Rejected", reason });
+    ["session が無い", null, [userRow]],
+    ["user 行が無い", sessionOf("u1", { revision: 7 }), []],
+    ["revision が古い", sessionOf("u1", { revision: 3 }), [userRow]],
+  ] as const)("%s時は NotSignedIn で失敗する", async (_, session, users) => {
+    expect(await verify(session, users)).toEqual(Exit.fail(new NotSignedIn()));
   });
 
-  test("revision が同じ時は session を終えずに、Verified で user 行と session を返す", async () => {
-    const session = sessionOf("u1", { revision: 7 });
+  test("revision が同じ時は session を終えずに、user 行を返す", async () => {
     const signOut = mock((_: Headers) => Effect.succeed(new Headers()));
 
-    expect(await verify(session, [userRow], signOut)).toEqual({
-      _tag: "Verified",
-      user: userRow,
-      session: session.session,
-    });
+    expect(await verify(sessionOf("u1", { revision: 7 }), [userRow], signOut)).toEqual(
+      Exit.succeed(userRow),
+    );
     expect(signOut).not.toHaveBeenCalled();
   });
 
@@ -123,26 +122,26 @@ describe("verifiedSessionOf は確かめた user と session か、拒んだ理�
     expect(signOut.mock.calls.map(([headers]) => headers.get("cookie"))).toEqual(["c"]);
   });
 
-  test("session を終えられなくても REVISION_OUTDATED を返し、Sentry に呼び手の名前で送る", async () => {
+  test("session を終えられなくても NotSignedIn で失敗し、Sentry に consumerApiSession の名前で送る", async () => {
     sentry.reset();
 
-    const verified = await verify(sessionOf("u1", { revision: 3 }), [userRow], () =>
+    const exit = await verify(sessionOf("u1", { revision: 3 }), [userRow], () =>
       Effect.fail(new AuthApiError({ cause: "down" })),
     );
 
-    expect(verified).toEqual({ _tag: "Rejected", reason: "REVISION_OUTDATED" });
+    expect(exit).toEqual(Exit.fail(new NotSignedIn()));
     expect(sentry.exceptions.map(([, context]) => context?.tags)).toEqual([
-      { handler: "verifySession" },
+      { handler: "consumerApiSession" },
     ]);
   });
 
-  test("試験の signedIn の session と user 行は revision が揃い、Verified になる", async () => {
-    const verified = await runOk(
-      verifiedSessionOf(new Headers({ cookie: "c" }), "verifySession").pipe(
-        Effect.provide(signedIn()),
+  test("試験の signedIn の session と user 行は revision が揃い、user 行を返す", async () => {
+    const exit = await Effect.runPromiseExit(
+      verifiedUserOf(new Headers({ cookie: "c" })).pipe(
+        Effect.provide(Layer.mergeAll(signedIn(), SentryLive)),
       ),
     );
 
-    expect(verified._tag).toBe("Verified");
+    expect(Exit.isSuccess(exit)).toBe(true);
   });
 });

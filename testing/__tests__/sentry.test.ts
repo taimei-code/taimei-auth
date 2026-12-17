@@ -128,14 +128,13 @@ describe("initBunSentry", () => {
 });
 
 describe("Sentry の SDK は既定で request の header・本文・query を event に載せるので、送る前に secret になりうる部分を落とす", () => {
-  test("service key・cookie・本文・query を落とし、method・path・user-agent は残す", () => {
+  test("cookie・本文・query を落とし、method・path・user-agent は残す", () => {
     const event: SentryEvent = {
       message: "m",
       request: {
         method: "POST",
         url: "https://auth.example.com/api/auth/magic-link/verify?token=t1#h",
         headers: {
-          "X-Service-Key": "k1",
           cookie: "c1",
           authorization: "a1",
           "user-agent": "ua",

@@ -24,18 +24,6 @@ export class ReauthenticationRequired extends failure<ReauthenticationRequired>(
 
 export class RateLimited extends failure<RateLimited>()("RateLimited", {}, 429) {}
 
-export class ServiceKeyRejected extends failure<ServiceKeyRejected>()(
-  "ServiceKeyRejected",
-  {},
-  401,
-) {}
-
-export class ServiceKeyMisconfigured extends failure<ServiceKeyMisconfigured>()(
-  "ServiceKeyMisconfigured",
-  {},
-  503,
-) {}
-
 export class FeatureUnavailable extends failure<FeatureUnavailable>()(
   "FeatureUnavailable",
   {},
