@@ -12,7 +12,7 @@ ADR-0020 は consumer の試験の環境 (compose の断片と、digest で固�
 
 ## Decision
 
-1. SDK (`@taimei-code/auth-client`) は consumer の本番のコードが使うものだけを配る。本番以外のもの (試験 API の client と型、開発者ホームの URL builder と path、試験の環境の断片と service key の file、開発環境につなぐ上書きと固定の値の file) は `@taimei-code/auth-client-non-production` で配る。package の名前を **試験の環境** でなく **本番以外** にするのは、consumer の staging の入口も開発者ホームの URL を使うためである
+1. SDK (`@taimei-code/auth-client`) は consumer の本番のコードが使うものだけを配る。本番以外のもの (試験 API の client と型、開発者ホームの URL builder と path、試験の環境の断片と service key の file、開発環境につなぐ上書きと固定の値の file) は `@taimei-code/auth-client-non-production` で配る。package の名前を **試験の環境** でなく **本番以外** にするのは、consumer の staging の入口も開発者ホームの URL を使うためである (2026-12-17 追記: service key の file は #699 で消した)
 2. 2 つは同じ版で同時に publish する。本番以外の package は SDK を同じ版に固定した peerDependency で宣言する。本番以外の package は SDK の公開の口に依存してよく、SDK は本番以外の package に依存しない
 3. 移行は expand–contract で行う。expand の間 (6.x) は SDK の `/testing` と `testing/` を残し、本番以外の package が配る code と file の元も SDK に置く。本番以外の package は SDK の `/testing` を re-export し、file は publish の前に SDK の `testing/` から写す。写しを手で直す道を作らないためと、依存の向き (本番以外 → SDK) を保ったまま写せるためである。SDK の major で `/testing` と `testing/` を消し、code と file の元を本番以外の package に移す
 4. 本番以外の package は file を package の root に置く。consumer の移行は import と file の path の `@taimei-code/auth-client/testing` を `@taimei-code/auth-client-non-production` に置き換える 1 つの規則で済む

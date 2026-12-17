@@ -23,4 +23,3 @@ codegen は host の bun で実行し、生成物を commit する ([ADR-0014](.
 - `MFA_CHALLENGE_ENABLED=false` で MFA チャレンジを緊急停止する
 - `AUTH_TRUSTED_PROXY_HOPS`: 本番以外の Bun の server が client IP を導出する proxy の段数
 - `MFA_TOTP_ENCRYPTION_KEYS` のローテーション: 新しい version を追記して deploy し、旧 version はその version で暗号化した行が 0 になるまで残す ([ADR-0016](./docs/adr/0016-mfa-self-owned-totp.md))
-- `AUTH_SERVICE_KEY` のローテーション: [runbook](./docs/runbook/service-key-rotation.md)

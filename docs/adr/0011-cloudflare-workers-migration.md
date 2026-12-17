@@ -8,6 +8,7 @@ Decision 3 (Redis の 2 実装) と Consequences の Upstash の項は [ADR-0019
 [`0011-cloudflare-workers-migration.analysis.md`](./0011-cloudflare-workers-migration.analysis.md)
 (spike 台帳) に記録している。この ADR は決定と理由を担う。デプロイで初めて当たったバグは「本番デプロイで発見した
 workerd 固有 2 点」を参照。
+(2026-12-17 追記) RPC 面 (`/rpc/*`、Connect、`AUTH_SERVICE_KEY`) は #698 で消した ([ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md))。以下の RPC 面と `AUTH_SERVICE_KEY` の記述は当時の設計として読む。
 
 ## Context
 

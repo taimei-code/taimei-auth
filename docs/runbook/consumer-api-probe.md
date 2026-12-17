@@ -19,8 +19,10 @@ default export が返すはずの応答は、`scripts/preview-smoke.sh` の `exp
    ```
 
 3. 届くなら、名前付き entrypoint を閉じ、consumer app を **Service Key** で守る経路に戻す
-   - 公開の `/rpc` と **Service Key** を消す前 (#698・#700 が閉じる前): consumer app を `/rpc` と **Service Key** の経路に戻す。その後で **auth ホスト** の 4 つの入口から `ConsumerEntrypoint` の export を外して deploy する。export を求める検査 (`scripts/check-consumer-entrypoint-export.sh` を呼ぶ 2 つの script と、`testing/__tests__/worker-entries.test.ts` の名前付き entrypoint の期待) も同じ変更で外す。残すと deploy の前に CI が止める
-   - 消した後: 消した commit を revert し、**Service Key** を使う version を deploy し直す。鍵の配り方は [Service Key 緊急 rotation 手順](./service-key-rotation.md) に従う
+   - 鍵を作り直す。#698 で binding から外した値が Secrets Store に残っていても使い回さない。`openssl rand -hex 32` の値を、本番と **staging** の Secrets Store と consumer app の secret に `AUTH_SERVICE_KEY` の名前で入れ、ほかの secret には触れない
+   - 1 つの変更で、#698・#699・#700・#701 の PR (#736・#744・#745 の merge commit と、#701 の PR の merge commit) を revert し、**auth ホスト** の 4 つの入口から `ConsumerEntrypoint` の export を外す。export を求める検査 (`scripts/check-consumer-entrypoint-export.sh` を呼ぶ 2 つの script と、`testing/__tests__/worker-entries.test.ts` の名前付き entrypoint の期待) も同じ変更で外す。残すと deploy の前に CI が止める。間に merge した PR (#743 など) と衝突したら、解いてから進める
+   - この変更を 1 回で deploy する。revert だけの version は、default export が契約に応える間、deploy の gate の probe (`scripts/preview-smoke.sh`) で落ちて前の version に戻る
+   - deploy の後、consumer app の SDK を 7.1.0 (Connect の client と契約の両方を持つ最後の版) に戻し、`/rpc` と **Service Key** の経路で deploy する。それまで consumer app の問い合わせは失敗する
    - その後、ADR-0035 の戻り先 (公開の default export に契約を置き、**Service Key** で守る案。Considered Options の最後の行) に移る時は、この probe を、鍵の無い request が拒まれることを確かめる probe に替える。今の probe は契約の JSON を受けて smoke を落とす
 4. 届かないなら、落ちた deploy の version だけが届いている。その version を出さずに、差分のどこが契約を公開の route に載せたかを調べる
 

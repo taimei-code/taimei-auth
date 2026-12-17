@@ -6,6 +6,8 @@ Accepted (2026-12-10)。判断主体は maintainer。設計の全体は taimei-c
 
 移行は expand–contract で進める ([ADR-0032](./0032-sdk-split-production-and-non-production.md) と同じ進め方)。expand では consumer の API 契約と名前付き entrypoint を足し、Connect と **Service Key** を残す。consumer app が移った後の contract (taimei-code/taimei-auth#698・#700) で、公開の `/rpc`、Connect、**Service Key** を消す。
 
+(2026-12-17 追記) contract は #698・#700 で終えた。本番以外の package の service key の file は #699 で消した。
+
 関連: [ADR-0017](./0017-effect-v4-full-adoption.md) の「SDK は `effect` の対象外」は、この ADR の Decision 5 が改める (ADR-0017 に書いた)。ADR-0017 の「`effect` は exact pin する」は、**auth ホスト** の root の依存について保つ。
 
 ## Context

@@ -9,12 +9,12 @@
 
 ## 1 回だけの手順
 
-2026-11-04 に済んだ。記録として残す。
+2026-11-04 に済んだ。記録として残す。下の 8 つの secret は当時の数で、`AUTH_SERVICE_KEY` は今は無い。下の「今の値の無い secret を作り直す」からも外した ([ADR-0035](../adr/0035-consumer-api-by-httpapi-and-named-entrypoint.md) の Decision 3)。
 
 taimei の本番は Worker の名前 `taimei-auth`、`AUTH_SERVICE_KEY` の値、custom domain に依存している。どれも変えない。取り込みから merge まで、main に他の PR を merge しない (main の deploy はまだ wrangler の経路で、Secrets Store の binding を落とす)。
 
 1. 予行演習: 本番のアカウントに、wrangler で使い捨ての Worker (custom domain・SQLite の DO・`secret_text`・vars つき) を作り、repo の外に写した定義で ADR-0022 の R1〜R7 を確かめる。終わったら Worker・custom domain・Secrets Store の secret を消す。どれかが通らなければ止める
-2. 棚卸し: 本番の 8 つの secret の値を持っているか確かめる。`AUTH_SECRET` と `MFA_TOTP_ENCRYPTION_KEYS` は今の本番と同じ値でなければならない (`AUTH_SECRET` が違うと全員がログアウトし、`MFA_TOTP_ENCRYPTION_KEYS` が違うと MFA の利用者がログインできなくなる)。この 2 つと `AUTH_SERVICE_KEY` の値が無ければ、下の「今の値の無い secret を作り直す」で作り直すか、止める (`service-key-rotation.md` は今の値を `AUTH_SERVICE_KEY_PREVIOUS` に入れるので、値が無いと使えない)。`AUTH_RESEND_KEY`・`AUTH_GITHUB_SECRET`・`BLOB_READ_WRITE_TOKEN` は発行し直してよい。`AUTH_GITHUB_ID` と `SENTRY_DSN` は各サービスの画面で読める
+2. 棚卸し: 本番の 8 つの secret の値を持っているか確かめる。`AUTH_SECRET` と `MFA_TOTP_ENCRYPTION_KEYS` は今の本番と同じ値でなければならない (`AUTH_SECRET` が違うと全員がログアウトし、`MFA_TOTP_ENCRYPTION_KEYS` が違うと MFA の利用者がログインできなくなる)。この 2 つと `AUTH_SERVICE_KEY` の値が無ければ、下の「今の値の無い secret を作り直す」で作り直すか、止める。`AUTH_RESEND_KEY`・`AUTH_GITHUB_SECRET`・`BLOB_READ_WRITE_TOKEN` は発行し直してよい。`AUTH_GITHUB_ID` と `SENTRY_DSN` は各サービスの画面で読める
 3. 本番の Secrets Store (無ければ作る) に 8 つの secret を、`src/secret-bindings.ts` の名前で入れる
 4. 本番の tree を作る: `bash scripts/build-production-tree.sh <空の dir>`。tree は HEAD から作るので、先に PR の branch の変更を commit する。以下は tree の中で行う
 5. 取り込みの前の確かめ (済み。取り込みの方式 `adopt` は消した)
@@ -26,11 +26,10 @@ taimei の本番は Worker の名前 `taimei-auth`、`AUTH_SERVICE_KEY` の値�
 
 切り替えで全員が一度ログアウトし、MFA の利用者は認証アプリを登録し直す。先に `select user_id from mfa_totp where verified_at is not null` で MFA の利用者を見て、この手間で捌けるかを決める。本番の DB は Hyperdrive `taimei-auth-prod` の接続先の database `auth` で、Neon の既定の `neondb` ではない (別の database を見ると、行が無いと誤って読み、下の `<N>` を前の鍵と同じ version にしてしまう)。VPN を付けたままでは、手元からの接続が時間切れになることがある。
 
-1. 新しい値を作る。`AUTH_SECRET` と `AUTH_SERVICE_KEY` は `openssl rand -hex 32`。`MFA_TOTP_ENCRYPTION_KEYS` は `v<N>:` に続けて `openssl rand -base64 32` の値で、`<N>` は `select max(key_version) from mfa_totp` より大きい数にする。消し忘れた MFA の行は、鍵の version が無いとはっきり失敗する
+1. 新しい値を作る。`AUTH_SECRET` は `openssl rand -hex 32`。`MFA_TOTP_ENCRYPTION_KEYS` は `v<N>:` に続けて `openssl rand -base64 32` の値で、`<N>` は `select max(key_version) from mfa_totp` より大きい数にする。消し忘れた MFA の行は、鍵の version が無いとはっきり失敗する
 2. 手順 7 で 0% に加えたら、MFA の利用者ごとに `DATABASE_URL=<本番の接続文字列> AUTH_SECRET=<新しい値> bun run management/disable-user-mfa.ts <userId>` を流す (本人に通知のメールが届く。`AUTH_RESEND_KEY` が無いと `notified: false` になる)
 3. 手順 7 の確認は、今のログインが続くことの代わりに、override header を付けたブラウザで新しくログインできることと、MFA を登録してログインできることを見る。登録した MFA の行は新しい鍵で暗号化され、100% の前の version では読めないので、確かめたらすぐ `<new>@100%` にする
-4. `AUTH_SERVICE_KEY` を作り直した時は、`<new>@100%` の直後に taimei の `AUTH_SERVICE_KEY` を同じ値にして deploy する。taimei の deploy が終わるまで、taimei から auth への RPC は 401 になる (今の値が無いので、新旧の両方を受け付ける期間を作れない)
-5. 100% にした後、ほかの MFA の利用者に認証アプリを登録し直してもらう
+4. 100% にした後、ほかの MFA の利用者に認証アプリを登録し直してもらう
 
 ## 0% の version を手で確かめる
 
