@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import taimeiPlugin, {
   allowedGlobsMatchingNoFile,
+  packagesBannedOnEvery,
   isUnsafeRule,
   parseDisableNextLine,
   UNSAFE_TYPE_EXCEPTIONS,
-  WEB_ONLY_DEPENDENCIES,
 } from "../../lint/oxlint-plugin.mjs";
 import { Schema } from "effect";
 import {
@@ -4861,7 +4861,9 @@ const SERVER_TEST_AND_TOOL_PATHS = [
 ];
 
 const BANNED_ACROSS_SERVER = [
-  ...withSubpaths([...WEB_ONLY_DEPENDENCIES, "zod"]),
+  ...withSubpaths(
+    packagesBannedOnEvery([...SERVER_IMPLEMENTATION_PATHS, ...SERVER_TEST_AND_TOOL_PATHS]),
+  ),
   "foldkit/html",
   ...withSubpaths(["foldkit/route"]),
   "lucide/icons",

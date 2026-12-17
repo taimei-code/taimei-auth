@@ -68,6 +68,7 @@ type Matcher =
   | {
       readonly kind: "custom";
       readonly visitors: (report: Report, path: string, context: RuleContext) => Visitors;
+      readonly packages?: readonly string[];
     };
 
 type RetireWhen = { readonly issue: number } & (
@@ -405,12 +406,15 @@ const importOrTypeImport = (source: RegExp): Matcher => ({
   includesTypeImports: true,
 });
 
-const packageImport = (names: readonly string[]): Matcher => ({
+const packageImport = (packages: readonly string[]): Matcher => ({
   kind: "custom",
+  packages,
   visitors: (report) =>
     importVisitors(
       (source) =>
-        names.some((name) => source === name || source.startsWith(`${name}/`)) ? source : undefined,
+        packages.some((name) => source === name || source.startsWith(`${name}/`))
+          ? source
+          : undefined,
       "valueAndType",
       report,
     ),
@@ -3231,6 +3235,16 @@ const ROWS: readonly Row[] = [
     message:
       "dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog。docs/adr/0023-web-foldkit.md)",
   },
+];
+
+export const packagesBannedOnEvery = (paths: readonly string[]) => [
+  ...new Set(
+    ROWS.filter((row) => paths.every((path) => appliesTo(row, path))).flatMap((row) =>
+      row.matchers.flatMap((matcher) =>
+        matcher.kind === "custom" ? (matcher.packages ?? []) : [],
+      ),
+    ),
+  ),
 ];
 
 export const allowedGlobsMatchingNoFile = (files: readonly string[]) =>
