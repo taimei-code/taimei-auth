@@ -192,6 +192,13 @@ install 時の RCE は今回の TanStack worm の主経路だった (payload は
 - lockfile が固定している版は、同じ節の期限 (2026-11-09 21:08 UTC) を過ぎ、18 個とも公開から 7 日を超えた
 - lockfile がある `bun install` は公開からの日数を調べない (`minimumReleaseAge` を 8 日にしても `--frozen-lockfile` は通る)。だから撤去できることは、18 個だけを lockfile と同じ版で依存に書いた、lockfile の無い project の `bun install --lockfile-only` で確かめた。`minimumReleaseAge` が 7 日なら通り、8 日なら `alchemy`・`@alchemy.run/*`・`@distilled.cloud/*` が `failed to resolve` で落ちる
 
+### override を依存元の範囲に合わせる (2026-12-18)
+
+`overrides` は依存元が宣言した範囲を無視して 1 つの版を入れる。修正版の下限として置いた版は、依存元が後から範囲を上げても古いまま残る。effect 4.2.1 の `@effect/platform-node-shared` が `ws ^8.23.1` を求めたのに、override の 8.23.0 がそのまま入ったことで分かった。
+
+- 範囲を満たす版があるものは、override を上げた。`ws` 8.23.0 → 8.23.2、`source-map-js` ^1.2.2 → ^1.2.4 (postcss が `^1.2.4` を求めていた)、`esbuild` 0.28.1 → 0.28.2 (wrangler が exact で 0.28.2 を求めていた。`@esbuild/*` の 26 platform も同じ版になった)。どれも修正版の下限を下回らず、公開から 7 日を超えている
+- 範囲を満たせない組は残し、理由とともに `src/__tests__/overrides-satisfy-dependents.test.ts` の例外の表に置いた。この test は、範囲の外にある組の一覧が表と一致しなければ落ちる。override を足すか上げる時は、この表も直す
+
 ## Did not adopt
 
 ### D. publish-auth-client.yml の environment + required reviewers
