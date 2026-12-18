@@ -22,6 +22,7 @@ import { sentLinkIn } from "../testing/local-delivery-log";
 import { SIGN_IN_LANDING_PATH } from "../web/src/shared/landing-paths";
 import { routeEndpoint } from "./contract-mock";
 import type { ConsumableFixture } from "./fixture-names";
+import { totpStepAt, waitBeforeTotpCodeMs } from "./totp-step";
 
 const REPO_ROOT = join(__dirname, "..");
 const SERVER_LOG = join(__dirname, ".server.log");
@@ -293,18 +294,22 @@ const secretFromTotpUri = (totpUri: string): string => {
   return decodeTotpSecret(encoded);
 };
 
-export const totpCode = (secret: string, stepOffset = 0): Promise<string> => {
-  const otp = createOTP(secret, { period: TOTP_PERIOD_SECONDS, digits: TOTP_DIGITS });
-  if (stepOffset === 0) return otp.totp();
-  return otp.hotp(Math.floor(Date.now() / (TOTP_PERIOD_SECONDS * 1000)) + stepOffset);
+const totpCodeAtStep = (secret: string, step: number): Promise<string> =>
+  createOTP(secret, { period: TOTP_PERIOD_SECONDS, digits: TOTP_DIGITS }).hotp(step);
+
+export const totpCode = async (secret: string, stepOffset = 0): Promise<string> => {
+  const waitMs = waitBeforeTotpCodeMs(Date.now(), stepOffset);
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  return totpCodeAtStep(secret, totpStepAt(Date.now()) + stepOffset);
 };
 
 export const wrongTotpCode = async (secret: string): Promise<string> => {
-  const acceptedOffsets = Array.from(
+  const step = totpStepAt(Date.now());
+  const acceptedSteps = Array.from(
     { length: TOTP_WINDOW_STEPS * 2 + 1 },
-    (_, i) => i - TOTP_WINDOW_STEPS,
+    (_, i) => step + i - TOTP_WINDOW_STEPS,
   );
-  const accepted = await Promise.all(acceptedOffsets.map((offset) => totpCode(secret, offset)));
+  const accepted = await Promise.all(acceptedSteps.map((at) => totpCodeAtStep(secret, at)));
   for (let candidate = 0; candidate < 1000; candidate++) {
     const code = String(candidate).padStart(TOTP_DIGITS, "0");
     if (!accepted.includes(code)) return code;

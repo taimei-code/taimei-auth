@@ -151,6 +151,8 @@ Effect を走らせてよい file、時刻と ID の取り方、TTL store の dr
 
 2026-11-29 に 4.1.2 → 4.1.5 を、@effect/tsgo 0.56.0 → 0.73.2 とともに 1 PR で上げた (#641)。API 差によるコードの修正は要らなかった。effect の言語サービス (tsgo) が勧める書き方を守るために、tsgo の suggestion を `tsc` の終了コードに効かせた (`tsconfig.json` の `ignoreEffectSuggestionsInTscExitCode: false`)。0.73.2 の suggestion 5 件は勧めのとおりに直した。suggestion を出すのは、tsgo が既定で有効にしている規則だけである。既定で止まっている規則は、有効にすると suggestion が約 6000 件出て、この ADR の決定 (`Data.TaggedError`、`db/` の Promise の境界、`console.*` の運用契約) とぶつかるものがあるので有効にしない。4.1.5 に上げると `bun install` が `@foldkit/vite-plugin` の入れ子に `@effect/platform-node-shared@4.1.2` を残すので、その行を lockfile から消して 4.1.5 に寄せた。worker の bundle は Total 6407.01 KiB → 6434.65 KiB、gzip 1153.32 KiB → 1159.46 KiB だった。
 
+2026-12-18 に 4.1.5 → 4.2.1 を 1 PR で上げた (#754)。@effect/tsgo は 0.73.2 のままで、API 差によるコードの修正は要らなかった。Foldkit 0.170.0 は `effect` と `@effect/platform-browser` を `~4.1.0` の peer で宣言しており、4.2.1 はその範囲の外になる。この外れは Foldkit を effect/ui へ移す計画 (#748) で受け入れた。DB につないだ `bun test` と e2e が Foldkit を変えずに通ることを確かめた。`@foldkit/vite-plugin` は `@effect/platform-node` と `@effect/platform-node-shared` を `~4.1.0` の dependency で持つので、lockfile に入れ子の 4.1.5 が残る。4.1.5 に上げた時は入れ子の行を消して root の版に寄せたが、4.2.1 はこの範囲を満たさないので消せない。入れ子の 2 つの peer の `effect` は root の 4.2.1 に解決され、2 つは build の時にだけ動く。Foldkit を依存から外す時 (#748) に消える。worker の bundle は Total 6175.98 KiB → 6202.12 KiB、gzip 1111.34 KiB → 1120.68 KiB だった。
+
 `tsconfig.json` の `allowedUnstableApis` が許す unstable な module の理由は「SPA の API 契約」節と 4.0.6 の段落に、`schemaClassMissingBrand` を止める理由は 4.0.6 の段落にある。ほかに止めている規則の理由は次のとおりである。
 
 - `lazyEffect`: runtime や配列を呼んだ時点で読むために、Layer と Effect を関数で返すから
