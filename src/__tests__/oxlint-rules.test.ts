@@ -1006,11 +1006,196 @@ const CASES: readonly Case[] = [
     expectedRules: [FOLDKIT_IMPURE_CALL],
   },
   {
-    name: "web/src の file は、effect/ui/html の export * で BrowserHost・BrowserRouter・HtmlHydrate を読み込めない",
+    name: "web/src の effect/ui の file は、Effect の実行・browser の global・timer・*-atom の import を 1 つの file に書いても、4 つとも止まる",
+    path: "web/src/mfa/EveryEffectUiForm.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Html } from "effect/ui/html";\nimport { mfaStatusAtom } from "./mfa-atom";\nexport const all = () => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, Html];',
+    expectedRules: [
+      ATOM_IMPORT_IN_FOLDKIT,
+      BROWSER_GLOBAL_OUTSIDE_COMMAND,
+      EFFECT_RUN_IN_WEB,
+      TIMER_CLOCK_RANDOM_IN_FOLDKIT,
+    ],
+  },
+  {
+    name: "effect/ui を import する file は SpaHttpClient を import できる",
+    path: "web/src/shared/EffectUiSpaHttpClient.ts",
+    source:
+      'import { Command } from "effect/ui";\nimport { SpaHttpClient } from "./spa-http-client";\nexport const c = [SpaHttpClient, Command];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui に名前が似ているだけの import (effect/uix・effect/UI・./effect/ui) では、effect/ui の file にならず timer を止めない",
+    path: "web/src/mfa/EffectUiLookAlike.ts",
+    source:
+      'import "effect/uix";\nimport "effect/UI";\nimport "./effect/ui";\nexport const later = () => setTimeout(() => undefined, 1);',
+    expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
+  },
+  {
+    name: "@foldkit/ui だけを import する file も Foldkit の file で、timer を使えない",
+    path: "web/src/mfa/FoldkitUiOnlyTimer.ts",
+    source:
+      'import { Button } from "@foldkit/ui";\nexport const later = () => [setTimeout(() => undefined, 1), Button];',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "foldkit-extra・@foldkit-extra/x のような名前が似ているだけの import では、Foldkit の file にならず timer を止めない",
+    path: "web/src/mfa/FoldkitExtraLookAlike.ts",
+    source:
+      'import { extra } from "foldkit-extra";\nimport { scoped } from "@foldkit-extra/x";\nexport const later = () => [setTimeout(() => undefined, 1), extra, scoped];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui/html からの再 export だけが framework への参照の file も、effect/ui の file で、timer を止める",
+    path: "web/src/mfa/EffectUiReExportOnlyTimer.ts",
+    source:
+      'export { Html } from "effect/ui/html";\nexport const later = () => setTimeout(() => undefined, 1);',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "effect/ui/html の export * だけが framework への参照の file も、effect/ui の file で、timer を止める",
     path: "web/src/mfa/EffectUiExportAllTimer.ts",
     source:
       'export * from "effect/ui/html";\nexport const later = () => setTimeout(() => undefined, 1);',
-    expectedRules: [BROWSER_MOUNT_OUTSIDE_ENTRY],
+    expectedRules: [BROWSER_MOUNT_OUTSIDE_ENTRY, TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "effect/ui の file でも、Effect.gen・Effect.fn・Effect.fnUntraced の中なら window を読める",
+    path: "web/src/mfa/EffectUiWindowInEffectGen.ts",
+    source: [
+      'import { Command } from "effect/ui";',
+      'import { Effect } from "effect";',
+      "export const read = Effect.gen(function* () {",
+      "  yield* Effect.void;",
+      "  return window.location.href;",
+      "});",
+      'export const readNamed = Effect.fn("read")(function* () {',
+      "  yield* Effect.void;",
+      "  return window.location.href;",
+      "});",
+      "export const readUntraced = Effect.fnUntraced(function* () {",
+      "  yield* Effect.void;",
+      "  return window.location.href;",
+      "});",
+      "export { Command };",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file でも、Effect.map・Effect.tryPromise などに渡す関数の中なら window を読める",
+    path: "web/src/mfa/EffectUiWindowInEffectFunction.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { Command } from "effect/ui";',
+      "export const href = (effect: Effect.Effect<number>) =>",
+      "  Effect.map(effect, () => window.location.href);",
+      "export const create = Effect.tryPromise({",
+      '  try: () => Promise.resolve(localStorage.getItem("key")),',
+      "  catch: (cause) => cause,",
+      "});",
+      "export { Command };",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file で、Effect.succeed の引数 (関数ではない値) で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEffectSucceed.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const href = [Effect.succeed(window.location.href), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Effect の値の method (Effect.void.pipe) に渡す関数は作る時に走るので、中で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEffectValuePipe.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const piped = [Effect.void.pipe((self) => [window.location.href, self]), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、eager な Effect の関数 (Effect.mapEager) に渡す関数は済んだ値にすぐ走るので、中で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEagerMap.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const mapped = [Effect.mapEager(Effect.void, () => window.location.href), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Effect.fnUntracedEager が作った関数に渡す関数は呼んだ時に走るので、中で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEagerCurried.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const run = [Effect.fnUntracedEager(function* (read: () => unknown) { yield* Effect.succeed(read()); })(() => window.location.href), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Command.make に似た名前 (Command.makeX) に渡す関数で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInCommandMakeLookAlike.ts",
+    source:
+      'import { Html } from "effect/ui/html";\ndeclare const Command: { readonly makeX: (name: string, args: object, body: () => unknown) => unknown };\nexport const made = [Command.makeX("Read", {}, () => window.location.href), Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "Foldkit の Command の execute は、Effect.sync で包まなくても中で window を読める",
+    path: "web/src/mfa/FoldkitExecuteWithoutSync.ts",
+    source:
+      'import { Command } from "foldkit";\nexport const command = [{ execute: () => window.location.href }, Command];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file で、Effect.fnUntraced が作った関数に渡す関数は Effect を走らせた時に走るので、中で window を読める",
+    path: "web/src/mfa/EffectUiWindowInUntracedCurried.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const run = [Effect.fnUntraced(function* (read: () => unknown) { yield* Effect.succeed(read()); })(() => window.location.href), Command];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file で、toLayer に似た名前 (toLayerX) に渡す関数で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInToLayerLookAlike.ts",
+    source:
+      'import { Html } from "effect/ui/html";\ndeclare const Svc: { readonly toLayerX: (body: () => unknown) => unknown };\nexport const layer = [Svc.toLayerX(() => window.location.href), Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file の view (普通の関数) で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInView.ts",
+    source:
+      'import { Html } from "effect/ui/html";\nexport const view = () => [window.location.href, Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file の view で、generator 式をその場で呼んで window を読んでも止まる",
+    path: "web/src/mfa/EffectUiWindowInBareGenerator.ts",
+    source:
+      'import { Html } from "effect/ui/html";\nexport const view = () => [...(function* () { yield window.location.href; })(), Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Effect.succeed に渡す object の関数 (read: () => window.location.href) で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEffectSucceedObjectFunction.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const reader = [Effect.succeed({ read: () => window.location.href }), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file でも、Command.make の body と X.toLayer・this.toLayer に渡す関数の中なら window を読める",
+    path: "web/src/mfa/EffectUiWindowInCommandBody.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { Command } from "effect/ui";',
+      'export const read = Command.make("Read", {}, () => Effect.succeed(window.location.href));',
+      "declare const Svc: { readonly toLayer: (body: () => unknown) => unknown };",
+      "export const layer = Svc.toLayer(() => Effect.succeed(window.location.href));",
+      "export class Holder {",
+      "  readonly toLayer = (body: () => unknown) => body;",
+      "  readonly layer = this.toLayer(() => Effect.succeed(window.location.href));",
+      "}",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "web/src の file が import type { View } from effect/ui だけを framework への参照にしても、effect/ui の file で、timer を止める",
+    path: "web/src/mfa/EffectUiTypeOnlyTimer.ts",
+    source:
+      'import type { View } from "effect/ui";\nexport const later = (view: View) => [setTimeout(() => undefined, 1), view];',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
   {
     name: "web の本番の file が effect/ui/testing/extra を import すると、止めるのは listed 以外の subpath の rule だけで、effect/ui/testing の rule は止めない",

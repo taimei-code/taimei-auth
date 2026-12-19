@@ -603,8 +603,14 @@ const isTagMember = (node: AstNode | undefined) =>
 const isImportFrom = (statement: AstNode, source: RegExp) =>
   statement.type === "ImportDeclaration" && source.test(stringOf(statement.source) ?? "");
 
-const importsFoldkit = (program: AstNode) =>
-  (program.body ?? []).some((statement) => isImportFrom(statement, /^(foldkit|@foldkit\/)/));
+const SCREEN_FRAMEWORK_SOURCE = /^(foldkit(\/|$)|@foldkit\/|effect\/ui(\/|$))/;
+
+const SCREEN_FRAMEWORK_FILE = "Foldkit か effect/ui を import する file";
+
+const importsScreenFramework = (program: AstNode) =>
+  (program.body ?? []).some((statement) =>
+    SCREEN_FRAMEWORK_SOURCE.test(stringOf(statement.source) ?? ""),
+  );
 
 const isSpaHttpClientValueImport = (statement: AstNode) =>
   isImportFrom(statement, /(^|\/)spa-http-client$/) && !isTypeOnlyImport(statement);
@@ -724,18 +730,47 @@ const FORM_ELEMENTS = new Set(["button", "input", "textarea", "select"]);
 
 const APPLICATION_STARTS = new Set(["Runtime.makeApplication", "Runtime.run"]);
 
-const DEFERRED_EFFECT_CONSTRUCTORS = new Set(
-  ["sync", "try", "tryPromise", "promise", "suspend", "callback"].map((name) => `Effect.${name}`),
-);
-
 const isExecuteProperty = (node: AstNode) =>
   node.type === "Property" && node.key?.name === "execute";
 
-const isDeferredEffectCall = (node: AstNode) =>
-  node.type === "CallExpression" && DEFERRED_EFFECT_CONSTRUCTORS.has(memberPathOf(node.callee));
+const isFunctionNode = (node: AstNode) =>
+  node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
+
+const EFFECT_OBJECT_FORM_CONSTRUCTORS = new Set(["Effect.try", "Effect.tryPromise"]);
+
+const DEFERRING_EFFECT_FUNCTION = /^Effect\.(?!\w*Eager$)\w+$/;
+
+const CURRIED_EFFECT_FUNCTIONS = new Set(["Effect.fn", "Effect.fnUntraced"]);
+
+const isEffectCallee = (callee: AstNode | undefined): boolean =>
+  DEFERRING_EFFECT_FUNCTION.test(memberPathOf(callee)) ||
+  (callee?.type === "CallExpression" && CURRIED_EFFECT_FUNCTIONS.has(memberPathOf(callee.callee)));
+
+const isCommandBodyCallee = (callee: AstNode | undefined) =>
+  memberPathOf(callee) === "Command.make" ||
+  (callee?.type === "MemberExpression" &&
+    callee.computed !== true &&
+    callee.property?.name === "toLayer");
+
+const isDirectArgument = (node: AstNode, accepts: (callee: AstNode | undefined) => boolean) =>
+  node.parent?.type === "CallExpression" &&
+  node.parent.arguments?.includes(node) === true &&
+  accepts(node.parent.callee);
+
+const isObjectFormEffectProperty = (node: AstNode) =>
+  node.parent?.type === "Property" &&
+  node.parent.value === node &&
+  node.parent.parent?.type === "ObjectExpression" &&
+  isDirectArgument(node.parent.parent, (callee) =>
+    EFFECT_OBJECT_FORM_CONSTRUCTORS.has(memberPathOf(callee)),
+  );
 
 const isDeferredByRuntime = (node: AstNode) =>
-  isExecuteProperty(node) || isDeferredEffectCall(node);
+  isExecuteProperty(node) ||
+  (isFunctionNode(node) &&
+    (isDirectArgument(node, isEffectCallee) ||
+      isDirectArgument(node, isCommandBodyCallee) ||
+      isObjectFormEffectProperty(node)));
 
 const isDeclaredIn = (scope: Scope | null, name: string): boolean =>
   scope !== null && (scope.set.has(name) || isDeclaredIn(scope.upper, name));
@@ -749,15 +784,17 @@ const isPropertyName = (node: AstNode) =>
 const isGlobalReference = (context: RuleContext, node: AstNode, name: string) =>
   !isPropertyName(node) && !isDeclaredIn(context.sourceCode.getScope(node), name);
 
-const inFoldkitFiles = (create: (context: RuleContext, report: Report) => Visitors): Matcher => ({
+const inScreenFrameworkFiles = (
+  create: (context: RuleContext, report: Report) => Visitors,
+): Matcher => ({
   kind: "custom",
   visitors: (report, _path, context) => {
-    let isFoldkitFile = false;
+    let isScreenFrameworkFile = false;
     const visitors = Object.entries(create(context, report)).map(
       ([selector, visit]): [string, (node: AstNode) => void] => [
         selector,
         (node: AstNode) => {
-          if (isFoldkitFile) {
+          if (isScreenFrameworkFile) {
             visit(node);
           }
         },
@@ -767,7 +804,7 @@ const inFoldkitFiles = (create: (context: RuleContext, report: Report) => Visito
       [
         "Program",
         (node: AstNode) => {
-          isFoldkitFile = importsFoldkit(node);
+          isScreenFrameworkFile = importsScreenFramework(node);
         },
       ],
       ...visitors,
@@ -855,14 +892,14 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "web の画面は Effect を自分で走らせない。Foldkit の update か init が Command を返し、runtime が走らせる",
+      "web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる",
   },
   {
     name: "no-browser-global-outside-command",
     within: SCREEN_PATHS,
     allowedIn: APPLICATION_ENTRY_PATHS,
     matchers: [
-      inFoldkitFiles((context, report) => ({
+      inScreenFrameworkFiles((context, report) => ({
         Identifier: (node) => {
           const name = node.name ?? "";
           if (
@@ -875,14 +912,13 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message:
-      "Foldkit の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Command の execute か、Effect.sync などの中に置く",
+    message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Foldkit の Command の execute、effect/ui の Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
   },
   {
     name: "no-timer-clock-random-in-foldkit",
     within: SCREEN_PATHS,
     matchers: [
-      inFoldkitFiles((context, report) => ({
+      inScreenFrameworkFiles((context, report) => ({
         Identifier: (node) => {
           const name = node.name ?? "";
           if (TIMER_GLOBALS.has(name) && isGlobalReference(context, node, name)) {
@@ -896,14 +932,13 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message:
-      "Foldkit の file は setTimeout・setInterval・requestAnimationFrame・Date.now・Math.random・crypto.randomUUID を使わない。待つのは Effect.sleep、次の描画は Foldkit の Subscription で書き、時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う",
+    message: `${SCREEN_FRAMEWORK_FILE} は setTimeout・setInterval・requestAnimationFrame・Date.now・Math.random・crypto.randomUUID を使わない。待つのは Effect.sleep、次の描画は Subscription で書き、時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う`,
   },
   {
     name: "no-atom-import-in-foldkit",
     within: SCREEN_PATHS,
     matchers: [
-      inFoldkitFiles((_context, report) => ({
+      inScreenFrameworkFiles((_context, report) => ({
         ImportDeclaration: (node) => {
           if (/-atom(\.tsx?)?$/.test(stringOf(node.source) ?? "")) {
             report(node);
@@ -911,7 +946,7 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message: "Foldkit の file は *-atom.ts を import しない。状態は Model、通信は Command に置く",
+    message: `${SCREEN_FRAMEWORK_FILE} は *-atom.ts を import しない。状態は Model、通信は Command に置く`,
   },
   {
     name: "no-raw-form-element",
@@ -1022,7 +1057,7 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           Program: (program) => {
-            if (!importsFoldkit(program)) {
+            if (!importsScreenFramework(program)) {
               (program.body ?? [])
                 .filter(isSpaHttpClientValueImport)
                 .forEach((node) => report(node));
@@ -1031,8 +1066,7 @@ const ROWS: readonly Row[] = [
         }),
       },
     ],
-    message:
-      "SpaHttpClient を使うのは Foldkit の file (Command の中) と application の起動 (app/*/entry.ts) だけ",
+    message: `SpaHttpClient を使うのは ${SCREEN_FRAMEWORK_FILE} (Command の中) と application の起動 (app/*/entry.ts) だけ`,
   },
   {
     name: "no-effect-http-value-import-in-web",
