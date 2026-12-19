@@ -36,6 +36,7 @@ type AstNode = {
   readonly alternate?: AstNode | null;
   readonly expressions?: readonly AstNode[];
   readonly id?: AstNode;
+  readonly init?: AstNode | null;
   readonly body?: readonly AstNode[];
   readonly parent?: AstNode;
 };
@@ -752,6 +753,9 @@ const CLOCK_AND_RANDOM_CALLS = new Set(["Date.now", "Math.random", "crypto.rando
 
 const FORM_ELEMENTS = new Set(["button", "input", "textarea", "select"]);
 
+const isFormElementKey = (key: AstNode | undefined, computed: boolean | undefined) =>
+  FORM_ELEMENTS.has((computed === true ? stringOf(key) : (key?.name ?? stringOf(key))) ?? "");
+
 const APPLICATION_STARTS = new Set(["Runtime.makeApplication", "Runtime.run"]);
 
 const isExecuteProperty = (node: AstNode) =>
@@ -1124,10 +1128,16 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           MemberExpression: (node) => {
+            if (node.object?.name === "h" && isFormElementKey(node.property, node.computed)) {
+              report(node);
+            }
+          },
+          Property: (node) => {
             if (
-              node.computed !== true &&
-              node.object?.name === "h" &&
-              FORM_ELEMENTS.has(node.property?.name ?? "")
+              node.parent?.type === "ObjectPattern" &&
+              node.parent.parent?.type === "VariableDeclarator" &&
+              node.parent.parent.init?.name === "h" &&
+              isFormElementKey(node.key, node.computed)
             ) {
               report(node);
             }

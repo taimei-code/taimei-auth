@@ -4259,6 +4259,20 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-raw-form-element)"],
   },
   {
+    name: "画面は h を分割代入して h.button の禁止を迂回できない",
+    path: "web/src/mfa/DestructuredButtonProbe.ts",
+    source:
+      "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown };\nexport const view = (h: Builder) => {\n  const { button: make } = h;\n  return make([], []);\n};",
+    expectedRules: ["taimei(no-raw-form-element)"],
+  },
+  {
+    name: '画面は h["input"] と書いて h.input の禁止を迂回できない',
+    path: "web/src/mfa/BracketInputProbe.ts",
+    source:
+      'type Builder = { readonly input: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h["input"]([]);',
+    expectedRules: ["taimei(no-raw-form-element)"],
+  },
+  {
     name: "domain の file は Runtime.makeApplication を呼べない",
     path: "web/src/mfa/MakeApplicationProbe.ts",
     source:
