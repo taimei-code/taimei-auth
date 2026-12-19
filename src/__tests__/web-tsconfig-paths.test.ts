@@ -2,7 +2,14 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { decodeJsonc, REPO_ROOT, UnknownRecord } from "./config-invariant-helpers";
+import {
+  decodeJsonc,
+  diagnosticsOf,
+  REPO_ROOT,
+  TYPECHECK_TIMEOUT_MS,
+  typecheckProject,
+  UnknownRecord,
+} from "./config-invariant-helpers";
 
 const WebTsconfigCompilerOptions = Schema.Struct({
   compilerOptions: Schema.Struct({
@@ -52,3 +59,66 @@ test("web/tsconfig.json は exactOptionalPropertyTypes を有効にし、domain 
     });
   }
 });
+
+const RootTsconfigPlugins = Schema.Struct({
+  compilerOptions: Schema.Struct({ plugins: Schema.Array(UnknownRecord) }),
+});
+
+const EFFECT_UI_USE_SOURCE = [
+  'import { Route } from "effect/ui";',
+  'import { BrowserHost } from "effect/ui/html";',
+  'import { HtmlScene } from "effect/ui/html/testing";',
+  'import { Dialog } from "effect/ui/kit";',
+  'import { Story } from "effect/ui/testing";',
+  "export const uses = [Route.make, BrowserHost.mount, Dialog, Story.make, HtmlScene.make];",
+].join("\n");
+
+const EFFECT_UI_FILES = [
+  "web/src/probe.ts",
+  "web/non-production/probe.ts",
+  "web/src/probe/__tests__/probe.test.ts",
+  "src/probe.ts",
+  "infra/probe.ts",
+];
+
+const EXPERIMENTAL_API_WARNING = "TS377135";
+
+const filesWithExperimentalApiWarning = (output: string): string[] =>
+  [
+    ...new Set(
+      diagnosticsOf(output)
+        .filter(({ code }) => code === EXPERIMENTAL_API_WARNING)
+        .flatMap(({ location }) => (location === undefined ? [] : [location.file])),
+    ),
+  ].toSorted();
+
+test(
+  "effect/ui の experimental API の警告 (TS377135) は web の file (src・non-production・__tests__) では出ず、src と infra では出る (override の include は web/** だと file に当たらず黙って効かないので、web/**/* で書く)",
+  () => {
+    const { compilerOptions } = decodeJsonc(
+      RootTsconfigPlugins,
+      readFileSync(join(REPO_ROOT, "tsconfig.json"), "utf8"),
+    );
+    const { exitCode, output } = typecheckProject({
+      prefix: "web-effect-ui-allowed-",
+      files: Object.fromEntries(EFFECT_UI_FILES.map((name) => [name, EFFECT_UI_USE_SOURCE])),
+      tsconfig: {
+        compilerOptions: {
+          strict: true,
+          target: "ES2023",
+          module: "esnext",
+          moduleResolution: "bundler",
+          skipLibCheck: true,
+          noEmit: true,
+          types: [],
+          lib: ["ES2023", "DOM", "DOM.Iterable"],
+          plugins: compilerOptions.plugins,
+        },
+        include: ["web/**/*.ts", "src/**/*.ts", "infra/**/*.ts"],
+      },
+    });
+    expect(filesWithExperimentalApiWarning(output)).toEqual(["infra/probe.ts", "src/probe.ts"]);
+    expect(exitCode).not.toBe(0);
+  },
+  TYPECHECK_TIMEOUT_MS,
+);

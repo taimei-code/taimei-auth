@@ -64,6 +64,10 @@ const MODULE_LEVEL_MUTABLE_STATE = "foldkit(no-module-level-mutable-state)";
 const BRACES_REQUIRED = "eslint(curly)";
 const TYPE_ASSERTION = "typescript(consistent-type-assertions)";
 const FOLDKIT_IMPURE_CALL = "foldkit(no-impure-call-at-decision-time)";
+const BROWSER_MOUNT_OUTSIDE_ENTRY = "taimei(browser-mount-only-in-entries)";
+const QUERY_OR_ATOM_IN_WEB = "taimei(no-query-or-atom-in-web)";
+const EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS = "taimei(effect-ui-testing-only-in-web-tests)";
+const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 
 const RAW_BUTTON_SOURCE =
   "type Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h.button([]);";
@@ -1000,6 +1004,228 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/PlainClockUse.ts",
     source: "export const all = () => [Date.now(), Math.random()];",
     expectedRules: [FOLDKIT_IMPURE_CALL],
+  },
+  {
+    name: "web/src の effect/ui の file は、Effect の実行・browser の global・timer・*-atom の import を 1 つの file に書いても、4 つとも止まる",
+    path: "web/src/mfa/EveryEffectUiForm.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Html } from "effect/ui/html";\nimport { mfaStatusAtom } from "./mfa-atom";\nexport const all = () => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, Html];',
+    expectedRules: [
+      ATOM_IMPORT_IN_FOLDKIT,
+      BROWSER_GLOBAL_OUTSIDE_COMMAND,
+      EFFECT_RUN_IN_WEB,
+      TIMER_CLOCK_RANDOM_IN_FOLDKIT,
+    ],
+  },
+  {
+    name: "effect/ui を import する file は SpaHttpClient を import できる",
+    path: "web/src/shared/EffectUiSpaHttpClient.ts",
+    source:
+      'import { Command } from "effect/ui";\nimport { SpaHttpClient } from "./spa-http-client";\nexport const c = [SpaHttpClient, Command];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui に名前が似ているだけの import (effect/uix・effect/UI・./effect/ui) では、effect/ui の file にならず timer を止めない",
+    path: "web/src/mfa/EffectUiLookAlike.ts",
+    source:
+      'import "effect/uix";\nimport "effect/UI";\nimport "./effect/ui";\nexport const later = () => setTimeout(() => undefined, 1);',
+    expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
+  },
+  {
+    name: "@foldkit/ui だけを import する file も Foldkit の file で、timer を使えない",
+    path: "web/src/mfa/FoldkitUiOnlyTimer.ts",
+    source:
+      'import { Button } from "@foldkit/ui";\nexport const later = () => [setTimeout(() => undefined, 1), Button];',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "foldkit-extra・@foldkit-extra/x のような名前が似ているだけの import では、Foldkit の file にならず timer を止めない",
+    path: "web/src/mfa/FoldkitExtraLookAlike.ts",
+    source:
+      'import { extra } from "foldkit-extra";\nimport { scoped } from "@foldkit-extra/x";\nexport const later = () => [setTimeout(() => undefined, 1), extra, scoped];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui/html からの再 export だけが framework への参照の file も、effect/ui の file で、timer を止める",
+    path: "web/src/mfa/EffectUiReExportOnlyTimer.ts",
+    source:
+      'export { Html } from "effect/ui/html";\nexport const later = () => setTimeout(() => undefined, 1);',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "effect/ui/html の export * だけが framework への参照の file も、effect/ui の file で、timer を止める",
+    path: "web/src/mfa/EffectUiExportAllTimer.ts",
+    source:
+      'export * from "effect/ui/html";\nexport const later = () => setTimeout(() => undefined, 1);',
+    expectedRules: [BROWSER_MOUNT_OUTSIDE_ENTRY, TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "effect/ui の file でも、Effect.gen・Effect.fn・Effect.fnUntraced の中なら window を読める",
+    path: "web/src/mfa/EffectUiWindowInEffectGen.ts",
+    source: [
+      'import { Command } from "effect/ui";',
+      'import { Effect } from "effect";',
+      "export const read = Effect.gen(function* () {",
+      "  yield* Effect.void;",
+      "  return window.location.href;",
+      "});",
+      'export const readNamed = Effect.fn("read")(function* () {',
+      "  yield* Effect.void;",
+      "  return window.location.href;",
+      "});",
+      "export const readUntraced = Effect.fnUntraced(function* () {",
+      "  yield* Effect.void;",
+      "  return window.location.href;",
+      "});",
+      "export { Command };",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file でも、Effect.map・Effect.tryPromise などに渡す関数の中なら window を読める",
+    path: "web/src/mfa/EffectUiWindowInEffectFunction.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { Command } from "effect/ui";',
+      "export const href = (effect: Effect.Effect<number>) =>",
+      "  Effect.map(effect, () => window.location.href);",
+      "export const create = Effect.tryPromise({",
+      '  try: () => Promise.resolve(localStorage.getItem("key")),',
+      "  catch: (cause) => cause,",
+      "});",
+      "export { Command };",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file で、Effect.succeed の引数 (関数ではない値) で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEffectSucceed.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const href = [Effect.succeed(window.location.href), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Effect の値の method (Effect.void.pipe) に渡す関数は作る時に走るので、中で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEffectValuePipe.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const piped = [Effect.void.pipe((self) => [window.location.href, self]), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、eager な Effect の関数 (Effect.mapEager) に渡す関数は済んだ値にすぐ走るので、中で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEagerMap.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const mapped = [Effect.mapEager(Effect.void, () => window.location.href), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Effect.fnUntracedEager が作った関数に渡す関数は呼んだ時に走るので、中で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEagerCurried.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const run = [Effect.fnUntracedEager(function* (read: () => unknown) { yield* Effect.succeed(read()); })(() => window.location.href), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Command.make に似た名前 (Command.makeX) に渡す関数で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInCommandMakeLookAlike.ts",
+    source:
+      'import { Html } from "effect/ui/html";\ndeclare const Command: { readonly makeX: (name: string, args: object, body: () => unknown) => unknown };\nexport const made = [Command.makeX("Read", {}, () => window.location.href), Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "Foldkit の Command の execute は、Effect.sync で包まなくても中で window を読める",
+    path: "web/src/mfa/FoldkitExecuteWithoutSync.ts",
+    source:
+      'import { Command } from "foldkit";\nexport const command = [{ execute: () => window.location.href }, Command];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file で、Effect.fnUntraced が作った関数に渡す関数は Effect を走らせた時に走るので、中で window を読める",
+    path: "web/src/mfa/EffectUiWindowInUntracedCurried.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const run = [Effect.fnUntraced(function* (read: () => unknown) { yield* Effect.succeed(read()); })(() => window.location.href), Command];',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の file で、toLayer に似た名前 (toLayerX) に渡す関数で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInToLayerLookAlike.ts",
+    source:
+      'import { Html } from "effect/ui/html";\ndeclare const Svc: { readonly toLayerX: (body: () => unknown) => unknown };\nexport const layer = [Svc.toLayerX(() => window.location.href), Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file の view (普通の関数) で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInView.ts",
+    source:
+      'import { Html } from "effect/ui/html";\nexport const view = () => [window.location.href, Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file の view で、generator 式をその場で呼んで window を読んでも止まる",
+    path: "web/src/mfa/EffectUiWindowInBareGenerator.ts",
+    source:
+      'import { Html } from "effect/ui/html";\nexport const view = () => [...(function* () { yield window.location.href; })(), Html];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file で、Effect.succeed に渡す object の関数 (read: () => window.location.href) で window を読むと止まる",
+    path: "web/src/mfa/EffectUiWindowInEffectSucceedObjectFunction.ts",
+    source:
+      'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nexport const reader = [Effect.succeed({ read: () => window.location.href }), Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file でも、Command.make の body と X.toLayer・this.toLayer に渡す関数の中なら window を読める",
+    path: "web/src/mfa/EffectUiWindowInCommandBody.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { Command } from "effect/ui";',
+      'export const read = Command.make("Read", {}, () => Effect.succeed(window.location.href));',
+      "declare const Svc: { readonly toLayer: (body: () => unknown) => unknown };",
+      "export const layer = Svc.toLayer(() => Effect.succeed(window.location.href));",
+      "export class Holder {",
+      "  readonly toLayer = (body: () => unknown) => body;",
+      "  readonly layer = this.toLayer(() => Effect.succeed(window.location.href));",
+      "}",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "web/src の file が import type { View } from effect/ui だけを framework への参照にしても、effect/ui の file で、timer を止める",
+    path: "web/src/mfa/EffectUiTypeOnlyTimer.ts",
+    source:
+      'import type { View } from "effect/ui";\nexport const later = (view: View) => [setTimeout(() => undefined, 1), view];',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "web の本番の file が effect/ui/testing/extra を import すると、止めるのは listed 以外の subpath の rule だけで、effect/ui/testing の rule は止めない",
+    path: "web/src/mfa/EffectUiTestingExtra.ts",
+    source: 'import { Story } from "effect/ui/testing/extra";\nexport { Story };',
+    expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
+  },
+  {
+    name: "web の試験の file が effect/ui/testing/extra を import しても、止めるのは listed 以外の subpath の rule だけ",
+    path: "web/src/mfa/__tests__/EffectUiTestingExtra.test.ts",
+    source: 'import { Story } from "effect/ui/testing/extra";\nexport { Story };',
+    expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
+  },
+  {
+    name: "web の本番の file が x/effect/ui/testing のような前に path が付いた import を書いても、effect/ui/testing の rule は止めない",
+    path: "web/src/mfa/EffectUiTestingPrefixed.ts",
+    source: 'import { Story } from "x/effect/ui/testing";\nexport { Story };',
+    expectedRules: [],
+  },
+  {
+    name: "web は effect/ui の Query を import できない",
+    path: "web/src/mfa/EffectUiQueryProbe.ts",
+    source: 'import { Query } from "effect/ui";\nexport { Query };',
+    expectedRules: [QUERY_OR_ATOM_IN_WEB],
+  },
+  {
+    name: "web の本番の file は effect/ui/testing を import できない",
+    path: "web/src/mfa/EffectUiTestingProbe.ts",
+    source: 'import { Story } from "effect/ui/testing";\nexport { Story };',
+    expectedRules: [EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS],
   },
   {
     name: "shared/ui の下の深い階層の部品も h.button を書ける",
@@ -4800,11 +5026,13 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
   });
 });
 
+type NamedImport = readonly [string, string];
+
 type ImportBanZone = {
   readonly name: string;
   readonly paths: readonly string[];
   readonly everyForm: readonly string[];
-  readonly named: readonly (readonly [string, string])[];
+  readonly named: readonly NamedImport[];
 };
 
 const SERVER_EFFECT_SUBPATHS = [
@@ -4812,16 +5040,25 @@ const SERVER_EFFECT_SUBPATHS = [
   "effect/http",
   "effect/http/HttpClient",
   "effect/persistence",
+  "effect/reactivity",
   "effect/sql",
   "effect/testing",
+  "effect/ui",
+  "effect/ui/html",
+  "effect/ui/html/MarkdownContent",
+  "effect/ui/html/testing",
+  "effect/ui/kit",
+  "effect/ui/testing",
   "effect/unstable/http",
 ];
 
 const WEB_EFFECT_SUBPATHS = [
   "effect/http-api",
   "effect/http/HttpClient",
+  "effect/reactivity",
   "effect/sql",
   "effect/testing",
+  "effect/ui/html/MarkdownContent",
   "effect/unstable/http",
 ];
 
@@ -4874,6 +5111,53 @@ const BANNED_ACROSS_WEB = [...WEB_EFFECT_SUBPATHS, ...WEB_FORBIDDEN_SPECIFIERS];
 
 const BANNED_OUTSIDE_DIALOG_VIEW = [...BANNED_ACROSS_WEB, "@foldkit/ui/dialog"];
 
+const EFFECT_UI_TESTING_SPECIFIERS = ["effect/ui/testing", "effect/ui/html/testing"];
+
+const QUERY_AND_ATOM_NAMES: readonly NamedImport[] = [
+  ["effect/ui", "Query"],
+  ["effect/ui", "QueryPersistence"],
+  ["effect/ui", "UiAtom"],
+  ["effect/ui", "UiHttpApi"],
+  ["effect/ui", "UiRpc"],
+];
+
+const DIALOG_NAMES: readonly NamedImport[] = [
+  ["@foldkit/ui", "Dialog"],
+  ["effect/ui/kit", "Dialog"],
+  ["effect/ui/kit", "AlertDialog"],
+];
+
+const ROUTE_NAMES: readonly NamedImport[] = [
+  ["foldkit", "Route"],
+  ["effect/ui", "Route"],
+];
+
+const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
+  ["effect/ui/html", "BrowserHost"],
+  ["effect/ui/html", "BrowserRouter"],
+  ["effect/ui/html", "HtmlHydrate"],
+];
+
+const WEB_STOPPED_NAMES: readonly NamedImport[] = [
+  ...DIALOG_NAMES,
+  ...ROUTE_NAMES,
+  ...BROWSER_MOUNT_NAMES,
+  ...QUERY_AND_ATOM_NAMES,
+];
+
+const WEB_STOPPED_SPECIFIERS = [
+  ...BANNED_OUTSIDE_DIALOG_VIEW,
+  ...withSubpaths(["foldkit/route", "zod"]),
+  ...EFFECT_UI_TESTING_SPECIFIERS,
+];
+
+const keyOf = (item: string | NamedImport): string => JSON.stringify(item);
+
+const without = <Item extends string | NamedImport>(
+  items: readonly Item[],
+  allowed: readonly Item[],
+): Item[] => items.filter((item) => !allowed.some((entry) => keyOf(entry) === keyOf(item)));
+
 const IMPORT_BAN_ZONES: ImportBanZone[] = [
   {
     name: "server の実装 (src と testing の test 以外)",
@@ -4918,32 +5202,40 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: [],
   },
   {
-    name: "web の画面と shared",
+    name: "web の画面と shared (試験の file 以外)",
     paths: [
       "web/src/company/probe.ts",
-      "web/src/company/__tests__/probe.test.ts",
       "web/src/app/account/main.ts",
       "web/src/shared/ui/toast-view.ts",
       "web/non-production/probe.ts",
       "web/vite.config.ts",
     ],
-    everyForm: [...BANNED_OUTSIDE_DIALOG_VIEW, ...withSubpaths(["foldkit/route", "zod"])],
-    named: [
-      ["@foldkit/ui", "Dialog"],
-      ["foldkit", "Route"],
-    ],
+    everyForm: WEB_STOPPED_SPECIFIERS,
+    named: WEB_STOPPED_NAMES,
+  },
+  {
+    name: "web の試験 (__tests__ の下。effect/ui/testing と effect/ui/html/testing を import できる)",
+    paths: ["web/src/company/__tests__/probe.test.ts", "web/src/app/account/__tests__/probe.ts"],
+    everyForm: without(WEB_STOPPED_SPECIFIERS, EFFECT_UI_TESTING_SPECIFIERS),
+    named: WEB_STOPPED_NAMES,
   },
   {
     name: "web の route (web/src/app/*/route.ts)",
     paths: ["web/src/app/account/route.ts"],
-    everyForm: [...BANNED_OUTSIDE_DIALOG_VIEW, ...withSubpaths(["zod"])],
-    named: [["@foldkit/ui", "Dialog"]],
+    everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
+    named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
-    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts)",
+    name: "web の application の entry (web/src/app/*/entry.ts と web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
+    paths: ["web/src/app/auth/entry.ts", "web/non-production/main.ts"],
+    everyForm: WEB_STOPPED_SPECIFIERS,
+    named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
+  },
+  {
+    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog を import できる)",
     paths: ["web/src/shared/ui/dialog-view.ts"],
-    everyForm: [...BANNED_ACROSS_WEB, ...withSubpaths(["foldkit/route", "zod"])],
-    named: [["foldkit", "Route"]],
+    everyForm: without(WEB_STOPPED_SPECIFIERS, ["@foldkit/ui/dialog"]),
+    named: without(WEB_STOPPED_NAMES, DIALOG_NAMES),
   },
   {
     name: "e2e/fixtures.ts (effect は使えるが、zod は使えない)",
@@ -4988,17 +5280,24 @@ const PROBED_SPECIFIERS = [
   ]),
 ];
 
-const PROBED_NAMES: readonly (readonly [string, string])[] = [
-  ["better-auth/cookies", "getSessionCookie"],
+const CONTROL_NAMES: readonly NamedImport[] = [
   ["better-auth/cookies", "parseCookies"],
-  ["effect/http-api", "HttpApiBuilder"],
-  ["effect/http-api", "HttpApiTest"],
   ["effect/http-api", "HttpApiEndpoint"],
-  ["foldkit", "Route"],
   ["foldkit", "Command"],
-  ["@foldkit/ui", "Dialog"],
   ["@foldkit/ui", "Button"],
   ["@foldkit/ui/dialog", "Dialog"],
+  ["effect/ui", "Router"],
+  ["effect/ui", "Command"],
+  ["effect/ui/html", "Html"],
+  ["effect/ui/kit", "Button"],
+];
+
+const PROBED_NAMES: readonly NamedImport[] = [
+  ...new Map(
+    [...IMPORT_BAN_ZONES.flatMap((zone) => zone.named), ...CONTROL_NAMES].map(
+      (name): [string, NamedImport] => [keyOf(name), name],
+    ),
+  ).values(),
 ];
 
 const IMPORT_CELLS: readonly ImportCell[] = (() => {

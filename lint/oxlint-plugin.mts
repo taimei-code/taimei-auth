@@ -603,8 +603,14 @@ const isTagMember = (node: AstNode | undefined) =>
 const isImportFrom = (statement: AstNode, source: RegExp) =>
   statement.type === "ImportDeclaration" && source.test(stringOf(statement.source) ?? "");
 
-const importsFoldkit = (program: AstNode) =>
-  (program.body ?? []).some((statement) => isImportFrom(statement, /^(foldkit|@foldkit\/)/));
+const SCREEN_FRAMEWORK_SOURCE = /^(foldkit(\/|$)|@foldkit\/|effect\/ui(\/|$))/;
+
+const SCREEN_FRAMEWORK_FILE = "Foldkit か effect/ui を import する file";
+
+const importsScreenFramework = (program: AstNode) =>
+  (program.body ?? []).some((statement) =>
+    SCREEN_FRAMEWORK_SOURCE.test(stringOf(statement.source) ?? ""),
+  );
 
 const isSpaHttpClientValueImport = (statement: AstNode) =>
   isImportFrom(statement, /(^|\/)spa-http-client$/) && !isTypeOnlyImport(statement);
@@ -724,18 +730,47 @@ const FORM_ELEMENTS = new Set(["button", "input", "textarea", "select"]);
 
 const APPLICATION_STARTS = new Set(["Runtime.makeApplication", "Runtime.run"]);
 
-const DEFERRED_EFFECT_CONSTRUCTORS = new Set(
-  ["sync", "try", "tryPromise", "promise", "suspend", "callback"].map((name) => `Effect.${name}`),
-);
-
 const isExecuteProperty = (node: AstNode) =>
   node.type === "Property" && node.key?.name === "execute";
 
-const isDeferredEffectCall = (node: AstNode) =>
-  node.type === "CallExpression" && DEFERRED_EFFECT_CONSTRUCTORS.has(memberPathOf(node.callee));
+const isFunctionNode = (node: AstNode) =>
+  node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
+
+const EFFECT_OBJECT_FORM_CONSTRUCTORS = new Set(["Effect.try", "Effect.tryPromise"]);
+
+const DEFERRING_EFFECT_FUNCTION = /^Effect\.(?!\w*Eager$)\w+$/;
+
+const CURRIED_EFFECT_FUNCTIONS = new Set(["Effect.fn", "Effect.fnUntraced"]);
+
+const isEffectCallee = (callee: AstNode | undefined): boolean =>
+  DEFERRING_EFFECT_FUNCTION.test(memberPathOf(callee)) ||
+  (callee?.type === "CallExpression" && CURRIED_EFFECT_FUNCTIONS.has(memberPathOf(callee.callee)));
+
+const isCommandBodyCallee = (callee: AstNode | undefined) =>
+  memberPathOf(callee) === "Command.make" ||
+  (callee?.type === "MemberExpression" &&
+    callee.computed !== true &&
+    callee.property?.name === "toLayer");
+
+const isDirectArgument = (node: AstNode, accepts: (callee: AstNode | undefined) => boolean) =>
+  node.parent?.type === "CallExpression" &&
+  node.parent.arguments?.includes(node) === true &&
+  accepts(node.parent.callee);
+
+const isObjectFormEffectProperty = (node: AstNode) =>
+  node.parent?.type === "Property" &&
+  node.parent.value === node &&
+  node.parent.parent?.type === "ObjectExpression" &&
+  isDirectArgument(node.parent.parent, (callee) =>
+    EFFECT_OBJECT_FORM_CONSTRUCTORS.has(memberPathOf(callee)),
+  );
 
 const isDeferredByRuntime = (node: AstNode) =>
-  isExecuteProperty(node) || isDeferredEffectCall(node);
+  isExecuteProperty(node) ||
+  (isFunctionNode(node) &&
+    (isDirectArgument(node, isEffectCallee) ||
+      isDirectArgument(node, isCommandBodyCallee) ||
+      isObjectFormEffectProperty(node)));
 
 const isDeclaredIn = (scope: Scope | null, name: string): boolean =>
   scope !== null && (scope.set.has(name) || isDeclaredIn(scope.upper, name));
@@ -749,15 +784,17 @@ const isPropertyName = (node: AstNode) =>
 const isGlobalReference = (context: RuleContext, node: AstNode, name: string) =>
   !isPropertyName(node) && !isDeclaredIn(context.sourceCode.getScope(node), name);
 
-const inFoldkitFiles = (create: (context: RuleContext, report: Report) => Visitors): Matcher => ({
+const inScreenFrameworkFiles = (
+  create: (context: RuleContext, report: Report) => Visitors,
+): Matcher => ({
   kind: "custom",
   visitors: (report, _path, context) => {
-    let isFoldkitFile = false;
+    let isScreenFrameworkFile = false;
     const visitors = Object.entries(create(context, report)).map(
       ([selector, visit]): [string, (node: AstNode) => void] => [
         selector,
         (node: AstNode) => {
-          if (isFoldkitFile) {
+          if (isScreenFrameworkFile) {
             visit(node);
           }
         },
@@ -767,7 +804,7 @@ const inFoldkitFiles = (create: (context: RuleContext, report: Report) => Visito
       [
         "Program",
         (node: AstNode) => {
-          isFoldkitFile = importsFoldkit(node);
+          isScreenFrameworkFile = importsScreenFramework(node);
         },
       ],
       ...visitors,
@@ -795,6 +832,49 @@ const reportCompanyJoinWithoutActiveCompany = (report: Report): Visitors => ({
 
 const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
+const APPLICATION_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/non-production/main.ts"];
+
+const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
+  "effect/http",
+  "effect/crypto",
+  "effect/persistence",
+  "effect/ui",
+  "effect/ui/html",
+  "effect/ui/kit",
+] as const;
+
+const WEB_EFFECT_SUBPATHS_FOR_TESTS = ["effect/ui/testing", "effect/ui/html/testing"] as const;
+
+const WEB_EFFECT_SUBPATHS: readonly string[] = [
+  ...WEB_EFFECT_SUBPATHS_FOR_SCREENS,
+  ...WEB_EFFECT_SUBPATHS_FOR_TESTS,
+];
+
+const effectSubpathImport = (reports: (source: string) => boolean): Matcher => ({
+  kind: "custom",
+  visitors: (report) =>
+    importVisitors((source) => (reports(source) ? source : undefined), "valueAndType", report),
+});
+
+const effectSubpathOutside = (allowed: readonly string[]) =>
+  effectSubpathImport((source) => source.startsWith("effect/") && !allowed.includes(source));
+
+const effectSubpathIn = (listed: readonly string[]) =>
+  effectSubpathImport((source) => listed.includes(source));
+
+const namedImportOnly = (module: string, names: readonly string[]) =>
+  `${module} を namespace (import * as) や export * で読むと ${names.join("・")} も入るので、ほかの file は named import で書く`;
+
+const ROUTE_NAMES = ["Route"];
+
+const BROWSER_MOUNT_NAMES = ["BrowserHost", "BrowserRouter", "HtmlHydrate"];
+
+const QUERY_OR_ATOM_NAMES = ["Query", "QueryPersistence", "UiAtom", "UiHttpApi", "UiRpc"];
+
+const FOLDKIT_DIALOG_NAMES = ["Dialog"];
+
+const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
+
 const ROWS: readonly Row[] = [
   {
     name: "no-effect-run-in-web",
@@ -812,14 +892,14 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "web の画面は Effect を自分で走らせない。Foldkit の update か init が Command を返し、runtime が走らせる",
+      "web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる",
   },
   {
     name: "no-browser-global-outside-command",
     within: SCREEN_PATHS,
-    allowedIn: ["web/src/app/*/entry.ts", "web/non-production/main.ts"],
+    allowedIn: APPLICATION_ENTRY_PATHS,
     matchers: [
-      inFoldkitFiles((context, report) => ({
+      inScreenFrameworkFiles((context, report) => ({
         Identifier: (node) => {
           const name = node.name ?? "";
           if (
@@ -832,14 +912,13 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message:
-      "Foldkit の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Command の execute か、Effect.sync などの中に置く",
+    message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Foldkit の Command の execute、effect/ui の Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
   },
   {
     name: "no-timer-clock-random-in-foldkit",
     within: SCREEN_PATHS,
     matchers: [
-      inFoldkitFiles((context, report) => ({
+      inScreenFrameworkFiles((context, report) => ({
         Identifier: (node) => {
           const name = node.name ?? "";
           if (TIMER_GLOBALS.has(name) && isGlobalReference(context, node, name)) {
@@ -853,14 +932,13 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message:
-      "Foldkit の file は setTimeout・setInterval・requestAnimationFrame・Date.now・Math.random・crypto.randomUUID を使わない。待つのは Effect.sleep、次の描画は Foldkit の Subscription で書き、時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う",
+    message: `${SCREEN_FRAMEWORK_FILE} は setTimeout・setInterval・requestAnimationFrame・Date.now・Math.random・crypto.randomUUID を使わない。待つのは Effect.sleep、次の描画は Subscription で書き、時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う`,
   },
   {
     name: "no-atom-import-in-foldkit",
     within: SCREEN_PATHS,
     matchers: [
-      inFoldkitFiles((_context, report) => ({
+      inScreenFrameworkFiles((_context, report) => ({
         ImportDeclaration: (node) => {
           if (/-atom(\.tsx?)?$/.test(stringOf(node.source) ?? "")) {
             report(node);
@@ -868,7 +946,7 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message: "Foldkit の file は *-atom.ts を import しない。状態は Model、通信は Command に置く",
+    message: `${SCREEN_FRAMEWORK_FILE} は *-atom.ts を import しない。状態は Model、通信は Command に置く`,
   },
   {
     name: "no-raw-form-element",
@@ -979,7 +1057,7 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           Program: (program) => {
-            if (!importsFoldkit(program)) {
+            if (!importsScreenFramework(program)) {
               (program.body ?? [])
                 .filter(isSpaHttpClientValueImport)
                 .forEach((node) => report(node));
@@ -988,8 +1066,7 @@ const ROWS: readonly Row[] = [
         }),
       },
     ],
-    message:
-      "SpaHttpClient を使うのは Foldkit の file (Command の中) と application の起動 (app/*/entry.ts) だけ",
+    message: `SpaHttpClient を使うのは ${SCREEN_FRAMEWORK_FILE} (Command の中) と application の起動 (app/*/entry.ts) だけ`,
   },
   {
     name: "no-effect-http-value-import-in-web",
@@ -3214,26 +3291,53 @@ const ROWS: readonly Row[] = [
       "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
       "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
     },
-    matchers: [importOrTypeImport(/^effect\/(?!(http|crypto|persistence)$)/)],
-    message:
-      "web で使える effect の subpath は effect/http・effect/crypto・effect/persistence だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts) の effect/testing だけ",
+    matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
     allowedIn: ["web/src/app/*/route.ts"],
     includesTestFiles: true,
-    matchers: [packageImport(["foldkit/route"]), namedImport("foldkit", ["Route"])],
-    message: "route は app/*/route.ts だけが定義する (docs/adr/0023-web-foldkit.md)",
+    matchers: [
+      packageImport(["foldkit/route"]),
+      namedImport("foldkit", ROUTE_NAMES),
+      namedImport("effect/ui", ROUTE_NAMES),
+    ],
+    message: `route は app/*/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "browser-mount-only-in-entries",
+    within: ["web/**"],
+    allowedIn: APPLICATION_ENTRY_PATHS,
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui/html", BROWSER_MOUNT_NAMES)],
+    message: `${BROWSER_MOUNT_NAMES.join("・")} は application の起動 (web/src/app/*/entry.ts と web/non-production/main.ts) だけが import する。${namedImportOnly("effect/ui/html", BROWSER_MOUNT_NAMES)}。試験は TestHost を使う`,
+  },
+  {
+    name: "no-query-or-atom-in-web",
+    within: ["web/**"],
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui", QUERY_OR_ATOM_NAMES)],
+    message: `web は effect/ui の ${QUERY_OR_ATOM_NAMES.join("・")} を import しない。UiAtom は effect/reactivity と同じ Atom の仕組みなので、UiHttpApi・UiRpc は Query と Command 以外の通信を作るので止める。状態は Model、通信は Command に置く。${namedImportOnly("effect/ui", QUERY_OR_ATOM_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "effect-ui-testing-only-in-web-tests",
+    within: ["web/**"],
+    matchers: [effectSubpathIn(WEB_EFFECT_SUBPATHS_FOR_TESTS)],
+    message: `${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} を import するのは web の試験 (__tests__ の下) だけ。本番の file は import しない`,
   },
   {
     name: "foldkit-dialog-only-in-dialog-view",
     within: ["web/**"],
     allowedIn: ["web/src/shared/ui/dialog-view.ts"],
     includesTestFiles: true,
-    matchers: [packageImport(["@foldkit/ui/dialog"]), namedImport("@foldkit/ui", ["Dialog"])],
-    message:
-      "dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog。docs/adr/0023-web-foldkit.md)",
+    matchers: [
+      packageImport(["@foldkit/ui/dialog"]),
+      namedImport("@foldkit/ui", FOLDKIT_DIALOG_NAMES),
+      namedImport("effect/ui/kit", KIT_DIALOG_NAMES),
+    ],
+    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} と、effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
 ];
 
