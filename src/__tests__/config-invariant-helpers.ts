@@ -304,6 +304,40 @@ export function typecheckProject({
   }
 }
 
+const DIAGNOSTIC_SEVERITIES = ["error", "warning", "message", "suggestion"] as const;
+
+type DiagnosticLocation = {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+};
+
+type Diagnostic = {
+  readonly location: DiagnosticLocation | undefined;
+  readonly severity: (typeof DIAGNOSTIC_SEVERITIES)[number];
+  readonly code: string;
+};
+
+const DIAGNOSTIC_LINE = new RegExp(
+  `^(?:(.+?)\\((\\d+),(\\d+)\\): )?(${DIAGNOSTIC_SEVERITIES.join("|")}) (TS\\d+):`,
+  "gm",
+);
+
+export const diagnosticsOf = (output: string): readonly Diagnostic[] =>
+  [...output.matchAll(DIAGNOSTIC_LINE)].flatMap(([, file, line, column, severity, code]) => {
+    const matched = DIAGNOSTIC_SEVERITIES.find((each) => each === severity);
+    return code === undefined || matched === undefined
+      ? []
+      : [
+          {
+            location:
+              file === undefined ? undefined : { file, line: Number(line), column: Number(column) },
+            severity: matched,
+            code,
+          },
+        ];
+  });
+
 export function typecheckFixture({
   prefix,
   fileName,

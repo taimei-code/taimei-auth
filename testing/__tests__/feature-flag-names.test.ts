@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Record } from "effect";
-import { REPO_ROOT, typecheckProject } from "../../src/__tests__/config-invariant-helpers";
+import {
+  diagnosticsOf,
+  REPO_ROOT,
+  typecheckProject,
+} from "../../src/__tests__/config-invariant-helpers";
 import { FEATURE_FLAG_REGISTRY } from "../../src/feature-flag-registry";
 import {
   TEST_FLAG_REGISTRY,
@@ -58,8 +62,10 @@ const typecheckProbedCalls = () => {
     },
   });
   const codesByLine = new Map<number, string[]>();
-  for (const [, line, code] of output.matchAll(/^fixture\.ts\((\d+),\d+\): error (TS\d+)/gm)) {
-    codesByLine.set(Number(line), [...(codesByLine.get(Number(line)) ?? []), code]);
+  for (const { location, severity, code } of diagnosticsOf(output)) {
+    if (location?.file === "fixture.ts" && severity === "error") {
+      codesByLine.set(location.line, [...(codesByLine.get(location.line) ?? []), code]);
+    }
   }
   const lineOf = (index: number) => header.length + index + 1;
   const callLines = new Set(PROBED_CALLS.map((_, index) => lineOf(index)));

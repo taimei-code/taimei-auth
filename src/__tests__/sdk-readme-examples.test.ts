@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import {
   decodeJson,
+  diagnosticsOf,
   REPO_ROOT,
   TYPECHECK_TIMEOUT_MS,
   typecheckProject,
@@ -110,8 +111,6 @@ const sdkSourcePaths = Object.fromEntries(
 
 const BROKEN_LINE = 'export const brokenExample: number = "README";';
 
-const TYPECHECK_ERROR = /^(\S+)\((\d+),\d+\): error (TS\d+)/gm;
-
 const typecheckReadmeBlocksWithBrokenLine = (blocks: readonly ReadmeBlock[]) => {
   const files = typecheckedOf(blocks).map(({ fileName, declarations, body }) => {
     const source = `${declarations}\n${body}\nexport {};\n`;
@@ -133,14 +132,13 @@ const typecheckReadmeBlocksWithBrokenLine = (blocks: readonly ReadmeBlock[]) => 
       files: files.map(({ fileName }) => fileName),
     },
   });
+  const errors = diagnosticsOf(output).filter(({ severity }) => severity === "error");
   return {
     expected: files.map(({ fileName, brokenLine }) => [fileName, String(brokenLine), "TS2322"]),
-    reported: [...output.matchAll(TYPECHECK_ERROR)].map(([, file, line, code]) => [
-      file,
-      line,
-      code,
-    ]),
-    errorCount: output.match(/error TS\d+/g)?.length ?? 0,
+    reported: errors.flatMap(({ location, code }) =>
+      location === undefined ? [] : [[location.file, String(location.line), code]],
+    ),
+    errorCount: errors.length,
   };
 };
 
@@ -253,5 +251,85 @@ describe("SDK の README の型検査する例は、そのまま書き写せる"
     expect(
       clientBlocks.filter(({ body }) => !body.includes(MANUAL_REDIRECT)).map(({ line }) => line),
     ).toEqual([]);
+  });
+});
+
+describe("tsgo の診断の出力は、位置 (file・行・列)・重大度・code に分けて読む", () => {
+  test("path に空白があっても file として読み、code が TS の後の数字全部になり、重大度ごとに読み分け、位置の無い診断 (tsconfig の誤りなど) も読み、診断でない行は読まない", () => {
+    expect(
+      diagnosticsOf(
+        [
+          "my dir/a b.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+          "src/x.ts(10,2): warning TS377135: experimental API",
+          "src/y.ts(1,1): suggestion TS80006: could be simpler",
+          "src/z.ts(2,5): message TS6133: unused",
+          "src/long.ts(4,4): error TS3771350: code longer than the warning code",
+          "error TS5023: Unknown compiler option 'probe'.",
+          "Found 2 errors in 2 files.",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      {
+        location: { file: "my dir/a b.ts", line: 3, column: 7 },
+        severity: "error",
+        code: "TS2322",
+      },
+      {
+        location: { file: "src/x.ts", line: 10, column: 2 },
+        severity: "warning",
+        code: "TS377135",
+      },
+      {
+        location: { file: "src/y.ts", line: 1, column: 1 },
+        severity: "suggestion",
+        code: "TS80006",
+      },
+      { location: { file: "src/z.ts", line: 2, column: 5 }, severity: "message", code: "TS6133" },
+      {
+        location: { file: "src/long.ts", line: 4, column: 4 },
+        severity: "error",
+        code: "TS3771350",
+      },
+      { location: undefined, severity: "error", code: "TS5023" },
+    ]);
+  });
+});
+
+describe("tsgo の診断の出力の読み方は、行頭・大文字小文字・区切りの : まで厳密に決まっている", () => {
+  test("path に括弧があり、message にも (n,n): error TSn: が入る行は、最初の位置で 1 件だけ読む", () => {
+    expect(
+      diagnosticsOf("src/(g)/p.ts(1,2): error TS1005: expected '(3,4): error TS9: z'"),
+    ).toEqual([
+      { location: { file: "src/(g)/p.ts", line: 1, column: 2 }, severity: "error", code: "TS1005" },
+    ]);
+  });
+
+  test("code の後の : が無い行・重大度が大文字や code が小文字の行・file が空の位置・行頭に無い診断は読まない", () => {
+    expect(
+      diagnosticsOf(
+        [
+          "src/a.ts(1,1): error TS2322 no colon",
+          "src/a.ts(1,1): ERROR TS2322: x",
+          "src/a.ts(1,1): error ts2322: x",
+          "(1,2): error TS2322: empty file",
+          "note: error TS9: not at the start of a line",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("字下げした診断は、字下げを含めた file として読む", () => {
+    expect(diagnosticsOf("  src/a.ts(1,1): error TS2322: x")).toEqual([
+      { location: { file: "  src/a.ts", line: 1, column: 1 }, severity: "error", code: "TS2322" },
+    ]);
+  });
+
+  test("CRLF で区切った出力も、行ごとに読む", () => {
+    expect(
+      diagnosticsOf("src/c.ts(5,6): error TS2322: x\r\nsrc/d.ts(7,8): warning TS1: y\r\n"),
+    ).toEqual([
+      { location: { file: "src/c.ts", line: 5, column: 6 }, severity: "error", code: "TS2322" },
+      { location: { file: "src/d.ts", line: 7, column: 8 }, severity: "warning", code: "TS1" },
+    ]);
   });
 });
