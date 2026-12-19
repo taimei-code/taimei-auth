@@ -20,13 +20,15 @@ const passkeys = (count: number): ReadonlyArray<ListedPasskey> =>
     provider_name: null,
   }));
 
-test("パスキーが 10 本ある時、「登録する」は押せず、不要なパスキーの削除を促す文言が出る", async ({
+test("パスキーが 10 本ある時、「登録する」は押せず、不要なパスキーの削除を促す文言が出て、「登録する」の説明として読み上げられる", async ({
   page,
 }) => {
   await openSecurityListing(page, passkeys(10));
 
   await expect(registerPasskeyButton(page)).toBeDisabled();
-  await expect(passkeyRow(page).getByText(DELETION_PROMPT)).toBeVisible();
+  const prompt = passkeyRow(page).getByText(DELETION_PROMPT);
+  await expect(prompt).toBeVisible();
+  await expect(registerPasskeyButton(page)).toHaveAccessibleDescription(await prompt.innerText());
 });
 
 test("10 本あって「登録する」を押せない一覧から 1 本を削除すると、「登録する」を押せるようになる", async ({
@@ -42,10 +44,11 @@ test("10 本あって「登録する」を押せない一覧から 1 本を削�
   await expect(registerPasskeyButton(page)).toBeEnabled();
 });
 
-test("パスキーが 9 本ある時は、「登録する」を押せる", async ({ page }) => {
+test("パスキーが 9 本ある時は、「登録する」を押せ、説明の文言は付かない", async ({ page }) => {
   await openSecurityListing(page, passkeys(9));
 
   await expect(registerPasskeyButton(page)).toBeEnabled();
+  await expect(registerPasskeyButton(page)).toHaveAccessibleDescription("");
 });
 
 test("MFA が有効な user も、パスキーが 10 本ある時は「登録する」を押せず、不要なパスキーの削除を促す文言が出る", async ({

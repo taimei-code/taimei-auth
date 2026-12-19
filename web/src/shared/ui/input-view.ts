@@ -57,7 +57,7 @@ export const inputView = <Message>(
       type: config.type,
       value: config.value,
       placeholder: config.placeholder,
-      onInput: config.onInput,
+      ...(config.onInput === undefined ? {} : { onInput: config.onInput }),
       isDisabled: config.isDisabled === true || Submission.guards.Submitting(config.submission),
       toView: (attributes) =>
         h.div(
