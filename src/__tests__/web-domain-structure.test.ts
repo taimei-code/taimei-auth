@@ -82,10 +82,20 @@ describe("actual web/src structure", () => {
 
 const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
 
-const foldkitPages = () =>
-  repoFiles(":(glob)web/src/*/pages/*.ts", ":(glob)web/non-production/*.ts").filter((path) => {
+const isFoldkitPage = (source: string) =>
+  /from\s+["']foldkit(\/[^"']*)?["']/.test(source) && /export const update\b/.test(source);
+
+const isEffectUiPage = (source: string) => /\bHtml\.component\(/.test(source);
+
+const pageCandidates = () =>
+  repoFiles(":(glob)web/src/*/pages/*.ts", ":(glob)web/non-production/*.ts");
+
+const foldkitPages = () => pageCandidates().filter((path) => isFoldkitPage(read(path)));
+
+const pages = () =>
+  pageCandidates().filter((path) => {
     const source = read(path);
-    return /from\s+["']foldkit(\/[^"']*)?["']/.test(source) && /export const update\b/.test(source);
+    return isFoldkitPage(source) || isEffectUiPage(source);
   });
 
 const testsOf = (page: string) => {
@@ -117,14 +127,16 @@ const DOMAINS_SHARING_RACE_TESTS = [["account", "invitation"], ["company"], ["au
 const namesOfStoryTests = (pages: readonly string[]) =>
   pages.map((page) => testsOf(page).story).flatMap(testNamesIn);
 
-describe("Foldkit の page", () => {
+describe("Foldkit と effect/ui の page", () => {
   test("page ごとに、同じ domain の __tests__ に Story テストと Scene テストがある", () => {
-    const pages = foldkitPages();
-    expect(pages.length).toBeGreaterThanOrEqual(12);
-    const tests = pages.flatMap((page) => Object.values(testsOf(page)));
+    const found = pages();
+    expect(found.length).toBeGreaterThanOrEqual(12);
+    const tests = found.flatMap((page) => Object.values(testsOf(page)));
     expect(repoFiles(...tests).sort()).toEqual([...tests].sort());
   });
+});
 
+describe("Foldkit の page", () => {
   test("page は Model・Message・init・update・view を直接 export する", () => {
     const missing = foldkitPages().flatMap((page) =>
       ["Model", "Message", "init", "update", "view"]

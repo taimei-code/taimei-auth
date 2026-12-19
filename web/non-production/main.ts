@@ -1,18 +1,17 @@
 import { Effect, Layer, Schema } from "effect";
+import { BrowserHost } from "effect/ui/html";
 
-import { startApplicationWithFlags } from "../src/app/start-application";
-import { crashView } from "../src/shared/foldkit/crash-view";
-import * as DevHome from "./DevHome";
+import { crashView } from "../src/shared/crash-view";
+import { DevHome } from "./DevHome";
 import { PAGE_PROPS_ELEMENT_ID, PagePropsFromJson } from "./page-props";
 
-startApplicationWithFlags({
-  ...DevHome,
-  flags: Effect.succeed(
-    Schema.decodeUnknownOption(PagePropsFromJson)(
-      document.getElementById(PAGE_PROPS_ELEMENT_ID)?.textContent,
-    ),
-  ),
-  container: document.getElementById("root"),
-  crash: { view: crashView },
-  resources: Layer.empty,
-});
+const root = document.getElementById("root");
+if (root === null) {
+  throw new Error("root element #root not found");
+}
+
+const props = Schema.decodeUnknownOption(PagePropsFromJson)(
+  document.getElementById(PAGE_PROPS_ELEMENT_ID)?.textContent,
+);
+
+Layer.launch(BrowserHost.mount(DevHome, props, root, { fallback: crashView })).pipe(Effect.runFork);

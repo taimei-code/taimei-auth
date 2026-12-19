@@ -970,7 +970,9 @@ const reportCompanyJoinWithoutActiveCompany = (report: Report): Visitors => ({
 
 const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
-const APPLICATION_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/non-production/main.ts"];
+const EFFECT_UI_ENTRY_PATHS = ["web/non-production/main.ts"];
+
+const APPLICATION_ENTRY_PATHS = ["web/src/app/*/entry.ts", ...EFFECT_UI_ENTRY_PATHS];
 
 const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
   "effect/http",
@@ -1025,6 +1027,7 @@ const ROWS: readonly Row[] = [
   {
     name: "no-effect-run-in-web",
     within: SCREEN_PATHS,
+    allowedIn: EFFECT_UI_ENTRY_PATHS,
     matchers: [
       {
         kind: "custom",
@@ -1037,8 +1040,7 @@ const ROWS: readonly Row[] = [
         }),
       },
     ],
-    message:
-      "web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる",
+    message: `web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる。Effect.run* を書けるのは、BrowserHost.mount の Layer を launch する effect/ui の application の起動の file (${EFFECT_UI_ENTRY_PATHS.join("・")}) だけで、そこでも launch の 1 回にとどめる`,
   },
   {
     name: "no-browser-global-outside-command",

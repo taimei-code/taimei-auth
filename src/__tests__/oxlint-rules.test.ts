@@ -974,34 +974,37 @@ const CASES: readonly Case[] = [
     {
       exemption: "shared/ui の部品は h.button を書けるが",
       path: "web/src/shared/ui/EveryScreenForm.ts",
-      allowed: RAW_FORM_ELEMENT,
+      allowed: [RAW_FORM_ELEMENT],
     },
     {
       exemption: "shared/foldkit/ui の部品は h.button を書けるが",
       path: "web/src/shared/foldkit/ui/EveryScreenForm.ts",
-      allowed: RAW_FORM_ELEMENT,
+      allowed: [RAW_FORM_ELEMENT],
     },
     {
       exemption: "起動の関数の file は application を起動できるが",
       path: "web/src/app/start-application.ts",
-      allowed: DIRECT_APPLICATION_START,
+      allowed: [DIRECT_APPLICATION_START],
     },
     {
       exemption: "application の entry は Foldkit の view で window を読めるが",
       path: "web/src/app/auth/entry.ts",
-      allowed: BROWSER_GLOBAL_OUTSIDE_COMMAND,
+      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
     },
     {
-      exemption: "本番以外の shell の main.ts は Foldkit の view で window を読めるが",
+      exemption: "本番以外の shell の main.ts は window を読み、Effect を走らせて mount できるが",
       path: "web/non-production/main.ts",
-      allowed: BROWSER_GLOBAL_OUTSIDE_COMMAND,
+      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND, EFFECT_RUN_IN_WEB],
     },
-  ].map(({ exemption, path, allowed }) => ({
-    name: `${exemption}、6 つの止める形のうち残りの 5 つは止まる`,
-    path,
-    source: EVERY_SCREEN_FORM_SOURCE,
-    expectedRules: EVERY_SCREEN_FORM_RULES.filter((rule) => rule !== allowed),
-  })),
+  ].map(({ exemption, path, allowed }) => {
+    const expectedRules = EVERY_SCREEN_FORM_RULES.filter((rule) => !allowed.includes(rule));
+    return {
+      name: `${exemption}、6 つの止める形のうち残りの ${expectedRules.length} つは止まる`,
+      path,
+      source: EVERY_SCREEN_FORM_SOURCE,
+      expectedRules,
+    };
+  }),
   {
     name: "Foldkit を import しない file は、window・setTimeout・*-atom の import を書ける",
     path: "web/src/mfa/PlainBrowserUse.ts",
