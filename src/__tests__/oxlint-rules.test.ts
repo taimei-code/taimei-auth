@@ -70,6 +70,8 @@ const EFFECT_UI_UPDATE_NOT_RECORD = "taimei(effect-ui-update-is-handler-record)"
 const ERROR_IN_COMMAND_SERVICE = "taimei(no-error-in-effect-ui-command-service)";
 const EFFECT_UI_HANDLER_RETURNS_NON_STEP = "taimei(effect-ui-handler-returns-step)";
 const EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS = "taimei(effect-ui-testing-only-in-web-tests)";
+const EFFECT_UI_TEST_BYPASSES_RUNNERS = "taimei(effect-ui-test-runs-through-runners)";
+const SCREEN_FRAMEWORK_DYNAMIC_IMPORT = "taimei(screen-framework-static-import-only)";
 const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 
 const RAW_BUTTON_SOURCE =
@@ -1847,6 +1849,142 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/EffectUiTestingProbe.ts",
     source: 'import { Story } from "effect/ui/testing";\nexport { Story };',
     expectedRules: [EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS],
+  },
+  ...[
+    { cursor: "Story", module: "effect/ui/testing" },
+    { cursor: "Scene", module: "effect/ui/testing" },
+    { cursor: "HtmlScene", module: "effect/ui/html/testing" },
+  ].map(
+    ({ cursor, module }): Case => ({
+      name: `${module} を import する試験は、${cursor}.start で end check の無い cursor を作れない`,
+      path: `web/src/mfa/__tests__/${cursor}StartProbe.test.ts`,
+      source: [
+        `import { ${cursor} } from "${module}";`,
+        `declare const Todo: Parameters<typeof ${cursor}.start>[0];`,
+        `export const s = ${cursor}.start(Todo, {});`,
+      ].join("\n"),
+      expectedRules: [EFFECT_UI_TEST_BYPASSES_RUNNERS],
+    }),
+  ),
+  {
+    name: "effect/ui/testing を namespace で import する試験も、T.Story.start で end check の無い cursor を作れない",
+    path: "web/src/mfa/__tests__/NamespaceStoryStartProbe.test.ts",
+    source: [
+      'import * as T from "effect/ui/testing";',
+      "declare const Todo: Parameters<typeof T.Story.start>[0];",
+      "export const s = T.Story.start(Todo, {});",
+    ].join("\n"),
+    expectedRules: [EFFECT_UI_TEST_BYPASSES_RUNNERS],
+  },
+  {
+    name: "effect/ui/testing を export from で読む試験も、Effect.runPromise を直接書けない",
+    path: "web/src/mfa/__tests__/ReexportRunPromiseProbe.test.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'export { Story } from "effect/ui/testing";',
+      "export const run = () => Effect.runPromise(Effect.void);",
+    ].join("\n"),
+    expectedRules: [EFFECT_UI_TEST_BYPASSES_RUNNERS],
+  },
+  {
+    name: "effect/ui/html/testing を import する試験は、Effect.runPromise で Scene を直接走らせられない",
+    path: "web/src/mfa/__tests__/SceneRunPromiseProbe.test.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { HtmlScene } from "effect/ui/html/testing";',
+      "export const run = () => [Effect.runPromise(Effect.void), HtmlScene];",
+    ].join("\n"),
+    expectedRules: [EFFECT_UI_TEST_BYPASSES_RUNNERS],
+  },
+  {
+    name: "effect/ui/testing を型だけ import する試験も、Effect.runSync で Story を直接走らせられない",
+    path: "web/src/mfa/__tests__/StoryRunSyncProbe.test.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import type { Story } from "effect/ui/testing";',
+      "export const run = (s: Story.Steps<never>) => [Effect.runSync(Effect.void), s];",
+    ].join("\n"),
+    expectedRules: [EFFECT_UI_TEST_BYPASSES_RUNNERS],
+  },
+  ...["effect/ui/testing", "effect/ui/html/testing"].map(
+    (module, index): Case => ({
+      name: `${module} を import() で読む試験は、helper に通す行が見分けられないので落ちる`,
+      path: `web/src/mfa/__tests__/DynamicImportProbe${index}.test.ts`,
+      source: `export const load = () => import("${module}");`,
+      expectedRules: [SCREEN_FRAMEWORK_DYNAMIC_IMPORT],
+    }),
+  ),
+  {
+    name: "web の画面は Foldkit を import() で読めない (画面の行が見分けられない)",
+    path: "web/src/company/DynamicFoldkitProbe.ts",
+    source:
+      'export const load = async () => { const { Command } = await import("foldkit"); return [Command, window.location.href]; };',
+    expectedRules: [SCREEN_FRAMEWORK_DYNAMIC_IMPORT],
+  },
+  {
+    name: "web の画面は Foldkit・effect/ui 以外の module を import() で読める",
+    path: "web/src/company/DynamicOtherProbe.ts",
+    source: 'export const load = () => import("./company-view");',
+    expectedRules: [],
+  },
+  {
+    name: "effect-ui-runners の試験は、TestClock.adjust のために effect/testing を import できる",
+    path: "web/src/shared/__tests__/effect-ui-runners.test.ts",
+    source: 'import { TestClock } from "effect/testing";\nexport { TestClock };',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui/testing を import する試験でも、名前が Story で終わるだけの別の object の start は止めない",
+    path: "web/src/mfa/__tests__/OtherStartProbe.test.ts",
+    source: [
+      'import { Story } from "effect/ui/testing";',
+      "const MyStory = { start: () => 1 };",
+      "export const s = [MyStory.start(), Story];",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui/testing を import する試験は、Scope を持たない Story.explore と Story.fromLog を書ける",
+    path: "web/src/mfa/__tests__/StoryExploreProbe.test.ts",
+    source: [
+      'import { Story } from "effect/ui/testing";',
+      "export const tools = [Story.explore, Story.fromLog];",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の testing を import する試験は、runScoped と runOnTestHost を通せば通る",
+    path: "web/src/mfa/__tests__/ThroughRunnersProbe.test.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { Story } from "effect/ui/testing";',
+      'import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";',
+      "declare const Todo: Parameters<typeof Story.make>[0];",
+      "export const story = () => runScoped(Story.make(Todo, {}));",
+      "export const play = () => runOnTestHost(Effect.void);",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の testing を import しない試験 (Foldkit の試験・画面を通さない Layer の試験) は Effect.runPromise を直接書ける",
+    path: "web/src/mfa/__tests__/FoldkitRunPromiseProbe.test.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { Command } from "foldkit";',
+      "export const run = () => [Effect.runPromise(Effect.void), Command];",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "effect-ui-runners.ts は effect/ui/testing と effect/testing を import して Effect.runPromise を書ける",
+    path: "web/src/shared/__tests__/effect-ui-runners.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { TestClock } from "effect/testing";',
+      'import { TestHost } from "effect/ui/testing";',
+      "export const run = () => [Effect.runPromise(Effect.void), TestHost, TestClock];",
+    ].join("\n"),
+    expectedRules: [],
   },
   {
     name: "shared/ui の下の深い階層の部品も h.button を書ける",
@@ -5999,6 +6137,7 @@ const RULES_STOPPING_IMPORTS_FOR_OTHER_REASONS = new Set([
   "taimei(no-effect-http-value-import-in-web)",
   "taimei(no-effect-in-db)",
   "taimei(no-react-outside-web)",
+  "taimei(screen-framework-static-import-only)",
   "taimei(scripts-import-only-node-builtins)",
   "taimei(sdk-effect-only-in-consumer-api)",
   "taimei(sdk-import-only-peer-dependencies)",
