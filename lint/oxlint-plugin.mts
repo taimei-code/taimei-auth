@@ -243,18 +243,21 @@ const importTargetOf = (filename: string, specifier: string): string => {
 
 type CheckedImports = "valueOnly" | "valueAndType";
 
-const importVisitors = (
-  matchedTextOf: (source: string) => string | undefined,
-  checkedImports: CheckedImports,
-  report: Report,
-): Visitors => {
-  const check = (node: AstNode) => {
+const importSourceCheck =
+  (matchedTextOf: (source: string) => string | undefined, report: Report) => (node: AstNode) => {
     const source = stringOf(node.source);
     const matchedText = source === undefined ? undefined : matchedTextOf(source);
     if (matchedText !== undefined) {
       report(node, matchedText);
     }
   };
+
+const importVisitors = (
+  matchedTextOf: (source: string) => string | undefined,
+  checkedImports: CheckedImports,
+  report: Report,
+): Visitors => {
+  const check = importSourceCheck(matchedTextOf, report);
   const checkDeclaration = (node: AstNode) => {
     if (checkedImports === "valueAndType" || !isTypeOnlyImport(node)) {
       check(node);
@@ -1056,6 +1059,23 @@ const ROWS: readonly Row[] = [
       })),
     ],
     message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Foldkit の Command の execute、effect/ui の Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
+  },
+  {
+    name: "screen-framework-static-import-only",
+    within: ["web/**"],
+    includesTestFiles: true,
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          ImportExpression: importSourceCheck(
+            (source) => (isScreenFrameworkSource(source) ? source : undefined),
+            report,
+          ),
+        }),
+      },
+    ],
+    message: `web は Foldkit と effect/ui を import 文で読み、import() で読まない。${SCREEN_FRAMEWORK_FILE} に効く行と、effect/ui の試験を helper に通す行は、file の先頭の import 文で対象の file を見分けるので、import() で読む file には効かない`,
   },
   {
     name: "no-timer-clock-random-in-foldkit",

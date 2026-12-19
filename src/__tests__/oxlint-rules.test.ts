@@ -71,6 +71,7 @@ const ERROR_IN_COMMAND_SERVICE = "taimei(no-error-in-effect-ui-command-service)"
 const EFFECT_UI_HANDLER_RETURNS_NON_STEP = "taimei(effect-ui-handler-returns-step)";
 const EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS = "taimei(effect-ui-testing-only-in-web-tests)";
 const EFFECT_UI_TEST_BYPASSES_RUNNERS = "taimei(effect-ui-test-runs-through-runners)";
+const SCREEN_FRAMEWORK_DYNAMIC_IMPORT = "taimei(screen-framework-static-import-only)";
 const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 
 const RAW_BUTTON_SOURCE =
@@ -1904,6 +1905,27 @@ const CASES: readonly Case[] = [
       "export const run = (s: Story.Steps<never>) => [Effect.runSync(Effect.void), s];",
     ].join("\n"),
     expectedRules: [EFFECT_UI_TEST_BYPASSES_RUNNERS],
+  },
+  ...["effect/ui/testing", "effect/ui/html/testing"].map(
+    (module, index): Case => ({
+      name: `${module} を import() で読む試験は、helper に通す行が見分けられないので落ちる`,
+      path: `web/src/mfa/__tests__/DynamicImportProbe${index}.test.ts`,
+      source: `export const load = () => import("${module}");`,
+      expectedRules: [SCREEN_FRAMEWORK_DYNAMIC_IMPORT],
+    }),
+  ),
+  {
+    name: "web の画面は Foldkit を import() で読めない (画面の行が見分けられない)",
+    path: "web/src/company/DynamicFoldkitProbe.ts",
+    source:
+      'export const load = async () => { const { Command } = await import("foldkit"); return [Command, window.location.href]; };',
+    expectedRules: [SCREEN_FRAMEWORK_DYNAMIC_IMPORT],
+  },
+  {
+    name: "web の画面は Foldkit・effect/ui 以外の module を import() で読める",
+    path: "web/src/company/DynamicOtherProbe.ts",
+    source: 'export const load = () => import("./company-view");',
+    expectedRules: [],
   },
   {
     name: "effect-ui-runners の試験は、TestClock.adjust のために effect/testing を import できる",
@@ -6115,6 +6137,7 @@ const RULES_STOPPING_IMPORTS_FOR_OTHER_REASONS = new Set([
   "taimei(no-effect-http-value-import-in-web)",
   "taimei(no-effect-in-db)",
   "taimei(no-react-outside-web)",
+  "taimei(screen-framework-static-import-only)",
   "taimei(scripts-import-only-node-builtins)",
   "taimei(sdk-effect-only-in-consumer-api)",
   "taimei(sdk-import-only-peer-dependencies)",
