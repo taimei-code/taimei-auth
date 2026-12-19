@@ -31,6 +31,10 @@ type AstNode = {
   readonly qualifier?: AstNode | null;
   readonly discriminant?: AstNode;
   readonly declaration?: AstNode | null;
+  readonly argument?: AstNode | null;
+  readonly consequent?: AstNode;
+  readonly alternate?: AstNode | null;
+  readonly expressions?: readonly AstNode[];
   readonly id?: AstNode;
   readonly body?: readonly AstNode[];
   readonly parent?: AstNode;
@@ -798,6 +802,113 @@ const isPropertyName = (node: AstNode) =>
 
 const isGlobalReference = (context: RuleContext, node: AstNode, name: string) =>
   !isPropertyName(node) && !isDeclaredIn(context.sourceCode.getScope(node), name);
+
+const COMPONENT_DEFINERS = new Set(["make", "logic"]);
+
+const isComponentDefiner = (callee: AstNode | undefined) =>
+  callee?.type === "MemberExpression" &&
+  callee.computed !== true &&
+  COMPONENT_DEFINERS.has(callee.property?.name ?? "");
+
+const COMPONENT_PARTS_BESIDE_UPDATE = ["init", "view"];
+
+const componentUpdateOf = (call: AstNode): AstNode | undefined => {
+  const options = withoutAssertion(call.arguments?.[0]);
+  return isComponentDefiner(call.callee) &&
+    options?.type === "ObjectExpression" &&
+    COMPONENT_PARTS_BESIDE_UPDATE.some((name) => propertyNamed(options, name) !== undefined)
+    ? withoutAssertion(nodeOrUndefined(propertyNamed(options, "update")?.value))
+    : undefined;
+};
+
+const updateHandlersOf = (update: AstNode | undefined): AstNode[] =>
+  update?.type === "ObjectExpression"
+    ? (update.properties ?? []).flatMap((property) => {
+        const handler =
+          property.type === "Property"
+            ? withoutAssertion(nodeOrUndefined(property.value))
+            : undefined;
+        return handler !== undefined && isFunctionNode(handler) ? [handler] : [];
+      })
+    : [];
+
+const RETURN_BRANCHES: Readonly<
+  Record<string, (node: AstNode) => readonly (AstNode | null | undefined)[]>
+> = {
+  ConditionalExpression: (node) => [node.consequent, node.alternate],
+  LogicalExpression: (node) => [node.left, node.right],
+  SequenceExpression: (node) => [(node.expressions ?? []).at(-1)],
+};
+
+const expandedReturnsOf = (expression: AstNode | null | undefined): AstNode[] => {
+  const node = withoutAssertion(expression ?? undefined);
+  if (node === undefined) {
+    return [];
+  }
+  const branches = RETURN_BRANCHES[node.type]?.(node);
+  return branches === undefined ? [node] : branches.flatMap(expandedReturnsOf);
+};
+
+const isNestedFunction = (node: AstNode) =>
+  isFunctionNode(node) || node.type === "FunctionDeclaration";
+
+const returnStatementsIn = (node: AstNode): AstNode[] =>
+  node.type === "ReturnStatement"
+    ? [node]
+    : childNodesOf(node)
+        .filter((child) => !isNestedFunction(child))
+        .flatMap(returnStatementsIn);
+
+const returnedExpressionsOf = (fn: AstNode): AstNode[] => {
+  const body = nodeOrUndefined(fn.body);
+  if (body?.type === "BlockStatement") {
+    return returnStatementsIn(body).flatMap((statement) => expandedReturnsOf(statement.argument));
+  }
+  return expandedReturnsOf(body);
+};
+
+const isModelBuiltOutsideStep = (expression: AstNode) =>
+  expression.type === "ObjectExpression" ||
+  (expression.type === "CallExpression" &&
+    endsWithPath(memberPathOf(expression.callee), "UiStruct.evolve"));
+
+const commandServiceOptionsOf = (call: AstNode): AstNode | undefined => {
+  const options = withoutAssertion(call.arguments?.[1]);
+  return call.callee?.type === "CallExpression" &&
+    endsWithPath(memberPathOf(call.callee.callee), "Command.Service") &&
+    options?.type === "ObjectExpression"
+    ? options
+    : undefined;
+};
+
+const reportedOnCall = (find: (call: AstNode) => readonly (AstNode | undefined)[]): Matcher => ({
+  kind: "custom",
+  visitors: (report) => ({
+    CallExpression: (node) => {
+      for (const found of find(node)) {
+        if (found !== undefined) {
+          report(found);
+        }
+      }
+    },
+  }),
+});
+
+const effectUiUpdateIsHandlerRecord = reportedOnCall((call) => {
+  const update = componentUpdateOf(call);
+  return update?.type === "ObjectExpression" ? [] : [update];
+});
+
+const noErrorInCommandService = reportedOnCall((call) => {
+  const options = commandServiceOptionsOf(call);
+  return [options === undefined ? undefined : propertyNamed(options, "error")];
+});
+
+const effectUiHandlerReturnsStep = reportedOnCall((call) =>
+  updateHandlersOf(componentUpdateOf(call))
+    .flatMap(returnedExpressionsOf)
+    .filter(isModelBuiltOutsideStep),
+);
 
 const inScreenFrameworkFiles = (
   create: (context: RuleContext, report: Report) => Visitors,
@@ -3335,6 +3446,30 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     matchers: [namedImport("effect/ui", QUERY_OR_ATOM_NAMES)],
     message: `web の状態は Model に置き、取得は init か update で Command を run して、結果の message で Model に持つ。effect/ui の ${QUERY_OR_ATOM_NAMES.join("・")} は import しない。UiAtom は effect/reactivity と同じ Atom の仕組みなので、UiHttpApi・UiRpc は Query と Command 以外の通信を作るので止める。${namedImportOnly("effect/ui", QUERY_OR_ATOM_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "effect-ui-update-is-handler-record",
+    within: ["web/**"],
+    includesTestFiles: true,
+    matchers: [effectUiUpdateIsHandlerRecord],
+    message:
+      "effect/ui の component の update は、message の tag ごとに handler を並べた object literal で書く (`update: { Tag: ($, message) => ... }`)。tag を足すと handler を書くまで型エラーになるので、1 つの関数・変数・Def.update(...) を渡さない",
+  },
+  {
+    name: "no-error-in-effect-ui-command-service",
+    within: ["web/**"],
+    includesTestFiles: true,
+    matchers: [noErrorInCommandService],
+    message:
+      "web の Command.Service は error を書かず、body の中で失敗を message に変えて success の message で返す。Foldkit の Command.define と同じ形で、失敗の変え忘れは toLayer の型エラーになるので、options に error を書かない",
+  },
+  {
+    name: "effect-ui-handler-returns-step",
+    within: ["web/**"],
+    includesTestFiles: true,
+    matchers: [effectUiHandlerReturnsStep],
+    message:
+      "effect/ui の update の handler は $.evolve(...)・$.set(...) などの $ の step を返し、何も変えない時は $.model を返す。object literal や UiStruct.evolve(...) で作った Model を返さない",
   },
   {
     name: "effect-ui-testing-only-in-web-tests",
