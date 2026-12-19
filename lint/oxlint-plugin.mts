@@ -588,13 +588,23 @@ const ownRouteNamesOf = (program: AstNode): ReadonlySet<string> =>
       .flatMap((statement) => (statement.specifiers ?? []).map((each) => each.local?.name ?? "")),
   );
 
+const nodeOrUndefined = (value: unknown): AstNode | undefined =>
+  isAstNode(value) ? value : undefined;
+
+const propertyNamed = (object: AstNode, name: string): AstNode | undefined =>
+  (object.properties ?? []).find(
+    (property) =>
+      property.type === "Property" &&
+      property.computed !== true &&
+      (property.key?.name === name || stringOf(property.key) === name),
+  );
+
 const hrefOf = (call: AstNode): AstNode | undefined => {
   const [first] = call.arguments ?? [];
   if (first?.type !== "ObjectExpression") {
     return first;
   }
-  const href = (first.properties ?? []).find((property) => property.key?.name === "href")?.value;
-  return isAstNode(href) ? href : undefined;
+  return nodeOrUndefined(propertyNamed(first, "href")?.value);
 };
 
 const isOwnRouteCall = (node: AstNode | undefined, ownRoutes: ReadonlySet<string>) =>

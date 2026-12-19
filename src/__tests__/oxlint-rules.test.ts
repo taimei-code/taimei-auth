@@ -3395,6 +3395,13 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(client-navigation-uses-own-routes)"],
   },
   {
+    name: "PushUrl の href を文字列の key で書いて自分の application の router の path を渡しても、lint は止めない",
+    path: "web/src/app/account/ProbeQuotedOwnHref.ts",
+    source:
+      'import * as DocumentNavigation from "../document-navigation";\nimport { companiesRouter } from "./route";\nexport const go = () => DocumentNavigation.PushUrl({ "href": companiesRouter() });',
+    expectedRules: [],
+  },
+  {
     name: "PushUrl に自分の application の router の path を渡す: web/src/app/account では lint が止めない",
     path: "web/src/app/account/Probe145.ts",
     source:
