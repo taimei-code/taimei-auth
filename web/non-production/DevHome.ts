@@ -198,7 +198,8 @@ const accountListView = (
   const shownBrowserAccounts = accountsMatching(props.browserAccounts, query);
   const isFilterShown =
     props.devAccounts.length + props.browserAccounts.length > FILTER_SHOWN_ABOVE_ITEM_COUNT;
-  const isNothingShown = shownDevAccounts.length + shownBrowserAccounts.length === 0;
+  const isNothingMatched =
+    query.trim() !== "" && shownDevAccounts.length + shownBrowserAccounts.length === 0;
 
   return View.build(
     h.section.class("space-y-3 border-t pt-6").attr("aria-labelledby", "accounts-heading"),
@@ -224,7 +225,7 @@ const accountListView = (
         .children(
           matchingGroupView(h, "開発用アカウント", shownDevAccounts, maybeSignedInId),
           browserGroupView(h, props, shownBrowserAccounts, maybeSignedInId),
-          isNothingShown && listMessageView(h, `「${query}」に一致する利用者はいません。`),
+          isNothingMatched && listMessageView(h, `「${query}」に一致する利用者はいません。`),
         ),
     ],
   );

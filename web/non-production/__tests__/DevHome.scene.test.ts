@@ -234,6 +234,15 @@ describe("開発者ホームは、ログイン中の利用者と、選んでロ�
     );
   });
 
+  test("候補が 1 人もいなければ、一致が無いという文言を出さない", async () => {
+    await runScoped(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(DevHome, devHome({ devAccounts: [] }));
+        s.expect(inList(Locator.text("「」に一致する利用者はいません。"))).toBeAbsent();
+      }),
+    );
+  });
+
   test("候補が 8 人を超えたら絞り込み欄を出し、入れた文字に一致しない利用者を隠し、一致が無ければそう出す", async () => {
     await runScoped(
       Effect.gen(function* () {
