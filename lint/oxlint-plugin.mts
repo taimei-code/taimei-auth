@@ -1023,6 +1023,8 @@ const FOLDKIT_DIALOG_NAMES = ["Dialog"];
 
 const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
+const KIT_FORM_PART_NAMES = ["Button", "Input"];
+
 const ROWS: readonly Row[] = [
   {
     name: "no-effect-run-in-web",
@@ -3533,6 +3535,14 @@ const ROWS: readonly Row[] = [
       })),
     ],
     message: `${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} を import する試験は、${EFFECT_UI_TEST_RUNNERS} の runScoped (Story・Scene) か runOnTestHost (Play) で走らせ、${CURSORS_WITHOUT_END_CHECK.join("・")}・Effect.run* を直接書かない。Scope を閉じる時の検査 (解決していない Command と、受け取っていない event や send で落とす) は、Story.make・Scene.make・HtmlScene.make を helper の Scope で走らせた時だけ効く`,
+  },
+  {
+    name: "kit-form-parts-only-in-shared-ui",
+    within: ["web/**"],
+    allowedIn: ["web/src/shared/ui/**"],
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui/kit", KIT_FORM_PART_NAMES)],
+    message: `effect/ui/kit の ${KIT_FORM_PART_NAMES.join("・")} は button と input の要素を描くので、h.button・h.input と同じく shared/ui/ の部品だけが import する。画面はその部品を使う。${namedImportOnly("effect/ui/kit", KIT_FORM_PART_NAMES)}`,
   },
   {
     name: "foldkit-dialog-only-in-dialog-view",

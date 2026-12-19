@@ -902,6 +902,12 @@ const CASES: readonly Case[] = [
     expectedRules: [RAW_FORM_ELEMENT],
   },
   {
+    name: "画面は shared/ui の部品を使い、effect/ui/kit の Button を直に import して h.button の禁止を迂回できない",
+    path: "web/non-production/KitButton.ts",
+    source: 'import { Button } from "effect/ui/kit"; export const button = Button;',
+    expectedRules: ["taimei(kit-form-parts-only-in-shared-ui)"],
+  },
+  {
     name: "shared/ui の部品は h.button を書ける",
     path: "web/src/shared/ui/form-button.ts",
     source:
@@ -5919,6 +5925,11 @@ const ROUTE_NAMES: readonly NamedImport[] = [
   ["effect/ui", "Route"],
 ];
 
+const KIT_FORM_PART_NAMES: readonly NamedImport[] = [
+  ["effect/ui/kit", "Button"],
+  ["effect/ui/kit", "Input"],
+];
+
 const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
   ["effect/ui/html", "BrowserHost"],
   ["effect/ui/html", "BrowserRouter"],
@@ -5930,6 +5941,7 @@ const WEB_STOPPED_NAMES: readonly NamedImport[] = [
   ...ROUTE_NAMES,
   ...BROWSER_MOUNT_NAMES,
   ...QUERY_AND_ATOM_NAMES,
+  ...KIT_FORM_PART_NAMES,
 ];
 
 const WEB_STOPPED_SPECIFIERS = [
@@ -5993,12 +6005,17 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     paths: [
       "web/src/company/probe.ts",
       "web/src/app/account/main.ts",
-      "web/src/shared/ui/toast-view.ts",
       "web/non-production/probe.ts",
       "web/vite.config.ts",
     ],
     everyForm: WEB_STOPPED_SPECIFIERS,
     named: WEB_STOPPED_NAMES,
+  },
+  {
+    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input を import できる)",
+    paths: ["web/src/shared/ui/toast-view.ts"],
+    everyForm: WEB_STOPPED_SPECIFIERS,
+    named: without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES),
   },
   {
     name: "web の試験 (__tests__ の下。effect/ui/testing と effect/ui/html/testing を import できる)",
@@ -6019,10 +6036,10 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
   },
   {
-    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog を import できる)",
+    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog・Button・Input を import できる)",
     paths: ["web/src/shared/ui/dialog-view.ts"],
     everyForm: without(WEB_STOPPED_SPECIFIERS, ["@foldkit/ui/dialog"]),
-    named: without(WEB_STOPPED_NAMES, DIALOG_NAMES),
+    named: without(WEB_STOPPED_NAMES, [...DIALOG_NAMES, ...KIT_FORM_PART_NAMES]),
   },
   {
     name: "e2e/fixtures.ts (effect は使えるが、zod は使えない)",
@@ -6076,7 +6093,7 @@ const CONTROL_NAMES: readonly NamedImport[] = [
   ["effect/ui", "Router"],
   ["effect/ui", "Command"],
   ["effect/ui/html", "Html"],
-  ["effect/ui/kit", "Button"],
+  ["effect/ui/kit", "Select"],
 ];
 
 const PROBED_NAMES: readonly NamedImport[] = [
