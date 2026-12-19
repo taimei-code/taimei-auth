@@ -3334,7 +3334,7 @@ const ROWS: readonly Row[] = [
     within: ["web/**"],
     includesTestFiles: true,
     matchers: [namedImport("effect/ui", QUERY_OR_ATOM_NAMES)],
-    message: `web は effect/ui の ${QUERY_OR_ATOM_NAMES.join("・")} を import しない。UiAtom は effect/reactivity と同じ Atom の仕組みなので、UiHttpApi・UiRpc は Query と Command 以外の通信を作るので止める。状態は Model、通信は Command に置く。${namedImportOnly("effect/ui", QUERY_OR_ATOM_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `web の状態は Model に置き、取得は init か update で Command を run して、結果の message で Model に持つ。effect/ui の ${QUERY_OR_ATOM_NAMES.join("・")} は import しない。UiAtom は effect/reactivity と同じ Atom の仕組みなので、UiHttpApi・UiRpc は Query と Command 以外の通信を作るので止める。${namedImportOnly("effect/ui", QUERY_OR_ATOM_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
   {
     name: "effect-ui-testing-only-in-web-tests",
