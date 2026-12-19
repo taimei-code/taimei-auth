@@ -36,6 +36,7 @@ type AstNode = {
   readonly alternate?: AstNode | null;
   readonly expressions?: readonly AstNode[];
   readonly id?: AstNode;
+  readonly init?: AstNode | null;
   readonly body?: readonly AstNode[];
   readonly parent?: AstNode;
 };
@@ -752,6 +753,9 @@ const CLOCK_AND_RANDOM_CALLS = new Set(["Date.now", "Math.random", "crypto.rando
 
 const FORM_ELEMENTS = new Set(["button", "input", "textarea", "select"]);
 
+const isFormElementKey = (key: AstNode | undefined, computed: boolean | undefined) =>
+  FORM_ELEMENTS.has((computed === true ? stringOf(key) : (key?.name ?? stringOf(key))) ?? "");
+
 const APPLICATION_STARTS = new Set(["Runtime.makeApplication", "Runtime.run"]);
 
 const isExecuteProperty = (node: AstNode) =>
@@ -970,7 +974,9 @@ const reportCompanyJoinWithoutActiveCompany = (report: Report): Visitors => ({
 
 const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
-const APPLICATION_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/non-production/main.ts"];
+const EFFECT_UI_ENTRY_PATHS = ["web/non-production/main.ts"];
+
+const APPLICATION_ENTRY_PATHS = ["web/src/app/*/entry.ts", ...EFFECT_UI_ENTRY_PATHS];
 
 const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
   "effect/http",
@@ -1021,10 +1027,13 @@ const FOLDKIT_DIALOG_NAMES = ["Dialog"];
 
 const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
+const KIT_FORM_PART_NAMES = ["Button", "Input"];
+
 const ROWS: readonly Row[] = [
   {
     name: "no-effect-run-in-web",
     within: SCREEN_PATHS,
+    allowedIn: EFFECT_UI_ENTRY_PATHS,
     matchers: [
       {
         kind: "custom",
@@ -1037,8 +1046,7 @@ const ROWS: readonly Row[] = [
         }),
       },
     ],
-    message:
-      "web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる",
+    message: `web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる。Effect.run* を書けるのは、BrowserHost.mount の Layer を launch する effect/ui の application の起動の file (${EFFECT_UI_ENTRY_PATHS.join("・")}) だけで、そこでも launch の 1 回にとどめる`,
   },
   {
     name: "no-browser-global-outside-command",
@@ -1120,10 +1128,16 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           MemberExpression: (node) => {
+            if (node.object?.name === "h" && isFormElementKey(node.property, node.computed)) {
+              report(node);
+            }
+          },
+          Property: (node) => {
             if (
-              node.computed !== true &&
-              node.object?.name === "h" &&
-              FORM_ELEMENTS.has(node.property?.name ?? "")
+              node.parent?.type === "ObjectPattern" &&
+              node.parent.parent?.type === "VariableDeclarator" &&
+              node.parent.parent.init?.name === "h" &&
+              isFormElementKey(node.key, node.computed)
             ) {
               report(node);
             }
@@ -3531,6 +3545,14 @@ const ROWS: readonly Row[] = [
       })),
     ],
     message: `${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} を import する試験は、${EFFECT_UI_TEST_RUNNERS} の runScoped (Story・Scene) か runOnTestHost (Play) で走らせ、${CURSORS_WITHOUT_END_CHECK.join("・")}・Effect.run* を直接書かない。Scope を閉じる時の検査 (解決していない Command と、受け取っていない event や send で落とす) は、Story.make・Scene.make・HtmlScene.make を helper の Scope で走らせた時だけ効く`,
+  },
+  {
+    name: "kit-form-parts-only-in-shared-ui",
+    within: ["web/**"],
+    allowedIn: ["web/src/shared/ui/**"],
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui/kit", KIT_FORM_PART_NAMES)],
+    message: `effect/ui/kit の ${KIT_FORM_PART_NAMES.join("・")} は button と input の要素を描くので、h.button・h.input と同じく shared/ui/ の部品だけが import する。画面はその部品を使う。${namedImportOnly("effect/ui/kit", KIT_FORM_PART_NAMES)}`,
   },
   {
     name: "foldkit-dialog-only-in-dialog-view",

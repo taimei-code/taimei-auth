@@ -252,6 +252,7 @@
     "taimei/effect-ui-testing-only-in-web-tests": "error",
     "taimei/effect-ui-test-runs-through-runners": "error",
     "taimei/screen-framework-static-import-only": "error",
+    "taimei/kit-form-parts-only-in-shared-ui": "error",
     "taimei/foldkit-dialog-only-in-dialog-view": "error",
     "taimei/no-effect-run-in-web": "error",
     "taimei/no-browser-global-outside-command": "error",

@@ -902,6 +902,12 @@ const CASES: readonly Case[] = [
     expectedRules: [RAW_FORM_ELEMENT],
   },
   {
+    name: "画面は shared/ui の部品を使い、effect/ui/kit の Button を直に import して h.button の禁止を迂回できない",
+    path: "web/non-production/KitButton.ts",
+    source: 'import { Button } from "effect/ui/kit"; export const button = Button;',
+    expectedRules: ["taimei(kit-form-parts-only-in-shared-ui)"],
+  },
+  {
     name: "shared/ui の部品は h.button を書ける",
     path: "web/src/shared/ui/form-button.ts",
     source:
@@ -974,34 +980,37 @@ const CASES: readonly Case[] = [
     {
       exemption: "shared/ui の部品は h.button を書けるが",
       path: "web/src/shared/ui/EveryScreenForm.ts",
-      allowed: RAW_FORM_ELEMENT,
+      allowed: [RAW_FORM_ELEMENT],
     },
     {
       exemption: "shared/foldkit/ui の部品は h.button を書けるが",
       path: "web/src/shared/foldkit/ui/EveryScreenForm.ts",
-      allowed: RAW_FORM_ELEMENT,
+      allowed: [RAW_FORM_ELEMENT],
     },
     {
       exemption: "起動の関数の file は application を起動できるが",
       path: "web/src/app/start-application.ts",
-      allowed: DIRECT_APPLICATION_START,
+      allowed: [DIRECT_APPLICATION_START],
     },
     {
       exemption: "application の entry は Foldkit の view で window を読めるが",
       path: "web/src/app/auth/entry.ts",
-      allowed: BROWSER_GLOBAL_OUTSIDE_COMMAND,
+      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
     },
     {
-      exemption: "本番以外の shell の main.ts は Foldkit の view で window を読めるが",
+      exemption: "本番以外の shell の main.ts は window を読み、Effect を走らせて mount できるが",
       path: "web/non-production/main.ts",
-      allowed: BROWSER_GLOBAL_OUTSIDE_COMMAND,
+      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND, EFFECT_RUN_IN_WEB],
     },
-  ].map(({ exemption, path, allowed }) => ({
-    name: `${exemption}、6 つの止める形のうち残りの 5 つは止まる`,
-    path,
-    source: EVERY_SCREEN_FORM_SOURCE,
-    expectedRules: EVERY_SCREEN_FORM_RULES.filter((rule) => rule !== allowed),
-  })),
+  ].map(({ exemption, path, allowed }) => {
+    const expectedRules = EVERY_SCREEN_FORM_RULES.filter((rule) => !allowed.includes(rule));
+    return {
+      name: `${exemption}、6 つの止める形のうち残りの ${expectedRules.length} つは止まる`,
+      path,
+      source: EVERY_SCREEN_FORM_SOURCE,
+      expectedRules,
+    };
+  }),
   {
     name: "Foldkit を import しない file は、window・setTimeout・*-atom の import を書ける",
     path: "web/src/mfa/PlainBrowserUse.ts",
@@ -4250,6 +4259,20 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-raw-form-element)"],
   },
   {
+    name: "画面は h を分割代入して h.button の禁止を迂回できない",
+    path: "web/src/mfa/DestructuredButtonProbe.ts",
+    source:
+      "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown };\nexport const view = (h: Builder) => {\n  const { button: make } = h;\n  return make([], []);\n};",
+    expectedRules: ["taimei(no-raw-form-element)"],
+  },
+  {
+    name: '画面は h["input"] と書いて h.input の禁止を迂回できない',
+    path: "web/src/mfa/BracketInputProbe.ts",
+    source:
+      'type Builder = { readonly input: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h["input"]([]);',
+    expectedRules: ["taimei(no-raw-form-element)"],
+  },
+  {
     name: "domain の file は Runtime.makeApplication を呼べない",
     path: "web/src/mfa/MakeApplicationProbe.ts",
     source:
@@ -5916,6 +5939,11 @@ const ROUTE_NAMES: readonly NamedImport[] = [
   ["effect/ui", "Route"],
 ];
 
+const KIT_FORM_PART_NAMES: readonly NamedImport[] = [
+  ["effect/ui/kit", "Button"],
+  ["effect/ui/kit", "Input"],
+];
+
 const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
   ["effect/ui/html", "BrowserHost"],
   ["effect/ui/html", "BrowserRouter"],
@@ -5927,6 +5955,7 @@ const WEB_STOPPED_NAMES: readonly NamedImport[] = [
   ...ROUTE_NAMES,
   ...BROWSER_MOUNT_NAMES,
   ...QUERY_AND_ATOM_NAMES,
+  ...KIT_FORM_PART_NAMES,
 ];
 
 const WEB_STOPPED_SPECIFIERS = [
@@ -5990,12 +6019,17 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     paths: [
       "web/src/company/probe.ts",
       "web/src/app/account/main.ts",
-      "web/src/shared/ui/toast-view.ts",
       "web/non-production/probe.ts",
       "web/vite.config.ts",
     ],
     everyForm: WEB_STOPPED_SPECIFIERS,
     named: WEB_STOPPED_NAMES,
+  },
+  {
+    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input を import できる)",
+    paths: ["web/src/shared/ui/toast-view.ts"],
+    everyForm: WEB_STOPPED_SPECIFIERS,
+    named: without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES),
   },
   {
     name: "web の試験 (__tests__ の下。effect/ui/testing と effect/ui/html/testing を import できる)",
@@ -6016,10 +6050,10 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
   },
   {
-    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog を import できる)",
+    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog・Button・Input を import できる)",
     paths: ["web/src/shared/ui/dialog-view.ts"],
     everyForm: without(WEB_STOPPED_SPECIFIERS, ["@foldkit/ui/dialog"]),
-    named: without(WEB_STOPPED_NAMES, DIALOG_NAMES),
+    named: without(WEB_STOPPED_NAMES, [...DIALOG_NAMES, ...KIT_FORM_PART_NAMES]),
   },
   {
     name: "e2e/fixtures.ts (effect は使えるが、zod は使えない)",
@@ -6073,7 +6107,7 @@ const CONTROL_NAMES: readonly NamedImport[] = [
   ["effect/ui", "Router"],
   ["effect/ui", "Command"],
   ["effect/ui/html", "Html"],
-  ["effect/ui/kit", "Button"],
+  ["effect/ui/kit", "Select"],
 ];
 
 const PROBED_NAMES: readonly NamedImport[] = [
