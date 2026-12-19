@@ -250,6 +250,7 @@
     "taimei/no-error-in-effect-ui-command-service": "error",
     "taimei/effect-ui-handler-returns-step": "error",
     "taimei/effect-ui-testing-only-in-web-tests": "error",
+    "taimei/effect-ui-test-runs-through-runners": "error",
     "taimei/foldkit-dialog-only-in-dialog-view": "error",
     "taimei/no-effect-run-in-web": "error",
     "taimei/no-browser-global-outside-command": "error",

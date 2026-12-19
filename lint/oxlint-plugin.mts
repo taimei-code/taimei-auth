@@ -626,10 +626,12 @@ const SCREEN_FRAMEWORK_SOURCE = /^(foldkit(\/|$)|@foldkit\/|effect\/ui(\/|$))/;
 
 const SCREEN_FRAMEWORK_FILE = "Foldkit か effect/ui を import する file";
 
-const importsScreenFramework = (program: AstNode) =>
-  (program.body ?? []).some((statement) =>
-    SCREEN_FRAMEWORK_SOURCE.test(stringOf(statement.source) ?? ""),
-  );
+const importsFrom = (program: AstNode, isSource: (source: string) => boolean) =>
+  (program.body ?? []).some((statement) => isSource(stringOf(statement.source) ?? ""));
+
+const isScreenFrameworkSource = (source: string) => SCREEN_FRAMEWORK_SOURCE.test(source);
+
+const isEffectRunPath = (memberPath: string) => memberPath.startsWith("Effect.run");
 
 const isSpaHttpClientValueImport = (statement: AstNode) =>
   isImportFrom(statement, /(^|\/)spa-http-client$/) && !isTypeOnlyImport(statement);
@@ -910,33 +912,40 @@ const effectUiHandlerReturnsStep = reportedOnCall((call) =>
     .filter(isModelBuiltOutsideStep),
 );
 
-const inScreenFrameworkFiles = (
-  create: (context: RuleContext, report: Report) => Visitors,
+type VisitorsAfterProgram = Visitors & { readonly Program?: never };
+
+const inFilesImporting = (
+  isSource: (source: string) => boolean,
+  create: (context: RuleContext, report: Report) => VisitorsAfterProgram,
 ): Matcher => ({
   kind: "custom",
   visitors: (report, _path, context) => {
-    let isScreenFrameworkFile = false;
+    let isImportingFile = false;
     const visitors = Object.entries(create(context, report)).map(
       ([selector, visit]): [string, (node: AstNode) => void] => [
         selector,
         (node: AstNode) => {
-          if (isScreenFrameworkFile) {
+          if (isImportingFile) {
             visit(node);
           }
         },
       ],
     );
     return Object.fromEntries<(node: AstNode) => void>([
+      ...visitors,
       [
         "Program",
         (node: AstNode) => {
-          isScreenFrameworkFile = importsScreenFramework(node);
+          isImportingFile = importsFrom(node, isSource);
         },
       ],
-      ...visitors,
     ]);
   },
 });
+
+const inScreenFrameworkFiles = (
+  create: (context: RuleContext, report: Report) => VisitorsAfterProgram,
+) => inFilesImporting(isScreenFrameworkSource, create);
 
 const COMPANY_JOINS = new Set(["innerJoin", "leftJoin", "rightJoin", "fullJoin"]);
 
@@ -976,7 +985,16 @@ const WEB_EFFECT_SUBPATHS: readonly string[] = [
   ...WEB_EFFECT_SUBPATHS_FOR_TESTS,
 ];
 
+const isEffectUiTestingSource = (source: string) =>
+  WEB_EFFECT_SUBPATHS_FOR_TESTS.some((subpath) => subpath === source);
+
 const EFFECT_UI_TEST_RUNNERS = "web/src/shared/__tests__/effect-ui-runners.ts";
+
+const CURSORS_WITHOUT_END_CHECK = ["Story.start", "Scene.start", "HtmlScene.start"];
+
+const bypassesRunners = (memberPath: string) =>
+  isEffectRunPath(memberPath) ||
+  CURSORS_WITHOUT_END_CHECK.some((cursor) => endsWithPath(memberPath, cursor));
 
 const effectSubpathImport = (reports: (source: string) => boolean): Matcher => ({
   kind: "custom",
@@ -986,9 +1004,6 @@ const effectSubpathImport = (reports: (source: string) => boolean): Matcher => (
 
 const effectSubpathOutside = (allowed: readonly string[]) =>
   effectSubpathImport((source) => source.startsWith("effect/") && !allowed.includes(source));
-
-const effectSubpathIn = (listed: readonly string[]) =>
-  effectSubpathImport((source) => listed.includes(source));
 
 const namedImportOnly = (module: string, names: readonly string[]) =>
   `${module} を namespace (import * as) や export * で読むと ${names.join("・")} も入るので、ほかの file は named import で書く`;
@@ -1012,7 +1027,7 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           MemberExpression: (node) => {
-            if (memberPathOf(node).startsWith("Effect.run")) {
+            if (isEffectRunPath(memberPathOf(node))) {
               report(node);
             }
           },
@@ -1185,7 +1200,7 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           Program: (program) => {
-            if (!importsScreenFramework(program)) {
+            if (!importsFrom(program, isScreenFrameworkSource)) {
               (program.body ?? [])
                 .filter(isSpaHttpClientValueImport)
                 .forEach((node) => report(node));
@@ -3478,8 +3493,24 @@ const ROWS: readonly Row[] = [
   {
     name: "effect-ui-testing-only-in-web-tests",
     within: ["web/**"],
-    matchers: [effectSubpathIn(WEB_EFFECT_SUBPATHS_FOR_TESTS)],
+    matchers: [effectSubpathImport(isEffectUiTestingSource)],
     message: `${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} を import するのは web の試験 (__tests__ の下) だけ。本番の file は import しない`,
+  },
+  {
+    name: "effect-ui-test-runs-through-runners",
+    within: ["web/**/__tests__/**"],
+    allowedIn: [EFFECT_UI_TEST_RUNNERS],
+    includesTestFiles: true,
+    matchers: [
+      inFilesImporting(isEffectUiTestingSource, (_context, report) => ({
+        MemberExpression: (node) => {
+          if (bypassesRunners(memberPathOf(node))) {
+            report(node);
+          }
+        },
+      })),
+    ],
+    message: `${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} を import する試験は、${EFFECT_UI_TEST_RUNNERS} の runScoped (Story・Scene) か runOnTestHost (Play) で走らせ、${CURSORS_WITHOUT_END_CHECK.join("・")}・Effect.run* を直接書かない。Scope を閉じる時の検査 (解決していない Command と、受け取っていない event や send で落とす) は、Story.make・Scene.make・HtmlScene.make を helper の Scope で走らせた時だけ効く`,
   },
   {
     name: "foldkit-dialog-only-in-dialog-view",
