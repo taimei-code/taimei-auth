@@ -7,7 +7,7 @@ import { TestDb } from "../../__tests__/test-db";
 import { mountSpaApi } from "../spa-http-api";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { JSON_HEADERS } from "../client-facing-error";
-import { buildTestApp, requestApp, responseJson } from "./helpers";
+import { buildAppAs, requestApp, responseJson } from "./helpers";
 
 const P = "acdel-test-";
 const { run, cleanup } = dbTest(P);
@@ -26,7 +26,7 @@ describe("POST /api/account/delete", () => {
         const actor = yield* db.seedUser("alone");
         expect((yield* auditRowsFor(actor.id, "account_delete")).length).toBe(0);
 
-        const res = yield* deleteAccount(buildTestApp(actor), JSON_HEADERS);
+        const res = yield* deleteAccount(buildAppAs(actor), JSON_HEADERS);
 
         expect(res.status).toBe(200);
         expect(yield* responseJson(res, UnknownRecord)).toEqual({ ok: true });
@@ -43,7 +43,7 @@ describe("POST /api/account/delete", () => {
         const co = yield* db.seedCompany("sole");
         yield* db.seedMembership(owner.id, co, "OWNER");
 
-        const res = yield* deleteAccount(buildTestApp(owner), JSON_HEADERS);
+        const res = yield* deleteAccount(buildAppAs(owner), JSON_HEADERS);
 
         expect(res.status).toBe(409);
         expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "LastOwner" });
@@ -57,7 +57,7 @@ describe("POST /api/account/delete", () => {
         const db = yield* TestDb;
         const actor = yield* db.seedUser("cross-site");
 
-        const res = yield* deleteAccount(buildTestApp(actor), { "sec-fetch-site": "cross-site" });
+        const res = yield* deleteAccount(buildAppAs(actor), { "sec-fetch-site": "cross-site" });
 
         expect(res.status).toBe(403);
         expect(yield* db.readUser(actor.id)).toBeDefined();
@@ -70,7 +70,7 @@ describe("POST /api/account/delete", () => {
         const db = yield* TestDb;
         const actor = yield* db.seedUser("same-origin");
 
-        const res = yield* deleteAccount(buildTestApp(actor), { "sec-fetch-site": "same-origin" });
+        const res = yield* deleteAccount(buildAppAs(actor), { "sec-fetch-site": "same-origin" });
 
         expect(res.status).toBe(200);
         expect(yield* db.readUser(actor.id)).toBeUndefined();

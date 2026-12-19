@@ -71,7 +71,7 @@ export function buildAppWith<A extends AppServices>(overrides: Layer.Layer<A>): 
   return app;
 }
 
-export const buildTestApp = (actor: StubActor, overrides?: Partial<AuthApi["Service"]>): Hono =>
+export const buildAppAs = (actor: StubActor, overrides?: Partial<AuthApi["Service"]>): Hono =>
   buildAppWith(stubAuthApi(actor, overrides));
 
 export const requestApp = (app: Hono, url: string, init?: RequestInit) =>

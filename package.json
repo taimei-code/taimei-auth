@@ -19,7 +19,7 @@
     "audit": "bun audit --audit-level=high --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-fc5q-39xc-vjpf",
     "test:e2e": "playwright test",
     "check": "bun run typecheck && bun run lint && bun run types:check && bun test",
-    "lint": "oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives && biome format && fallow audit",
+    "lint": "oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives && biome format && fallow dead-code && fallow audit",
     "lint:fix": "oxlint --type-aware --disable-nested-config --fix && bun run format",
     "format": "biome format --write",
     "typecheck": "bash scripts/typecheck.sh",
