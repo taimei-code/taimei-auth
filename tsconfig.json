@@ -33,6 +33,12 @@
                 "missingEffectError": "off"
               }
             }
+          },
+          {
+            "include": ["web/**/*"],
+            "options": {
+              "allowedExperimentalApis": ["effect/ui"]
+            }
           }
         ]
       }
