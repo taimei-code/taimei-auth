@@ -9,6 +9,7 @@ import {
   text,
   within,
 } from "foldkit/scene";
+import type { Html } from "foldkit/html";
 import { Command, given, message, model, story } from "foldkit/story";
 import { fromString } from "foldkit/url";
 
@@ -1344,22 +1345,16 @@ const CURRENT_LINK_CLASSES = [
   "text-accent-foreground",
 ];
 
-type VNodeLike = {
-  data?: {
-    class?: Record<string, boolean>;
-    attrs?: Record<string, unknown>;
-    props?: Record<string, unknown>;
-  };
-};
+type VNode = NonNullable<Html>;
 
-const attributeOf = (vnode: VNodeLike, name: string): string | undefined => {
-  const value = vnode.data?.attrs?.[name] ?? vnode.data?.props?.[name];
+const attributeOf = (vnode: VNode, name: string): string | undefined => {
+  const value: unknown = vnode.data?.attrs?.[name] ?? vnode.data?.props?.[name];
   return typeof value === "string" ? value : undefined;
 };
 
 const VARIANT = /^(data|aria)-\[([a-z-]+)(?:=([^\]]+))?\]:(.+)$/;
 
-const appliedClasses = (vnode: VNodeLike): string[] =>
+const appliedClasses = (vnode: VNode): string[] =>
   Object.entries(vnode.data?.class ?? {})
     .filter(([, isActive]) => isActive)
     .map(([token]) => token)
@@ -1387,7 +1382,7 @@ describe("サイドバーの nav", () => {
         expect(
           Option.getOrUndefined(
             Option.flatMap(role("navigation")(html), (nav) =>
-              Option.some(attributeOf(nav as VNodeLike, "aria-label") ?? ""),
+              Option.some(attributeOf(nav, "aria-label") ?? ""),
             ),
           ),
         ).not.toBe("");
@@ -1424,7 +1419,7 @@ describe("サイドバーの nav", () => {
       givenScene(ready(path)),
       tap(({ html }) => {
         for (const link of SIDEBAR_LINKS) {
-          const vnode = Option.getOrThrow(role("link", { name: link.name })(html)) as VNodeLike;
+          const vnode = Option.getOrThrow(role("link", { name: link.name })(html));
           expect(appliedClasses(vnode)).toEqual(
             [...(link.name === name ? CURRENT_LINK_CLASSES : BASE_LINK_CLASSES)].sort(),
           );

@@ -304,14 +304,14 @@ const initScreen = (
 const enterScreen = (model: Model, ready: Ready, route: AccountRoute): UpdateReturn => {
   const leaving = ready.screen;
   const visit = model.pageVisit + 1;
-  const entered = initScreen(route, visit, ready.currentCompany);
+  const { screen, ...start } = initScreen(route, visit, ready.currentCompany);
   const swapScreen: Step = (stepModel) => ({
-    model: modifyFields(withScreen(stepModel, entered.screen), { pageVisit: () => visit }),
+    model: modifyFields(withScreen(stepModel, screen), { pageVisit: () => visit }),
     commands: Command.mapMessages(releaseDialogsIn(leaving), (message) =>
       Message.GotLeftPageDialogMessage({ message }),
     ),
   });
-  const startScreen: Step = (stepModel) => ({ model: stepModel, commands: entered.commands });
+  const startScreen: Step = (stepModel) => ({ ...start, model: stepModel });
   return hasHeldReportIn(leaving)
     ? Update.combine(model, [swapScreen, refreshCompanyState(AFTER_LEAVING_PAGE), startScreen])
     : Update.combine(model, [swapScreen, startScreen]);
@@ -336,13 +336,13 @@ const becomeReady = (model: Model, state: CurrentCompany.CompanyMemberships): Up
       Checking: ({ route }) => {
         const visit = model.pageVisit + 1;
         const currentCompany = CurrentCompany.init(state);
-        const entered = initScreen(route, visit, currentCompany);
+        const { screen, ...start } = initScreen(route, visit, currentCompany);
         return {
+          ...start,
           model: modifyFields(model, {
             pageVisit: () => visit,
-            entry: (): Entry => Entry.Ready({ currentCompany, screen: entered.screen }),
+            entry: (): Entry => Entry.Ready({ currentCompany, screen }),
           }),
-          commands: entered.commands,
         };
       },
     },

@@ -366,7 +366,7 @@ const registerButtonView = (model: Model, limitReached: boolean, h: HtmlBuilder<
       look: "outlineSmall",
       submission: submissionWhile(isRegistering(model)),
       isBlocked: confirmationFolds.isSubmitting(model) || limitReached,
-      describedBy: limitReached ? LIMIT_NOTICE_ID : undefined,
+      ...(limitReached ? { describedBy: LIMIT_NOTICE_ID } : {}),
       onClick: Message.ClickedRegister(),
     },
     h,

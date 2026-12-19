@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
 import {
-  buildTestApp,
+  buildAppAs,
   requestApp,
   responseJson,
   TEST_PREFIX,
@@ -413,7 +413,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
         );
@@ -437,7 +437,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const before = captured.length;
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: () => tryAuthApi(() => Promise.reject(cause)) }),
+          buildAppAs(owner, { signInMagicLink: () => tryAuthApi(() => Promise.reject(cause)) }),
           co,
           email,
         );
@@ -469,7 +469,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
         );
@@ -488,7 +488,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
           { redirect_target: REDIRECT_TARGET },
@@ -510,7 +510,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
           { redirect_target: { ...REDIRECT_TARGET, invitation_token: "forged", extra: "x" } },
@@ -531,7 +531,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
         );
@@ -552,7 +552,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
           { redirect_target: { ...REDIRECT_TARGET, redirect_url: "https://evil.example.com/" } },
@@ -571,7 +571,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
           { redirect_target: { service_name: "taimei" } },
@@ -596,7 +596,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
         const magicLinks = recordMagicLinks();
 
         const res = yield* postInvitation(
-          buildTestApp(owner, { signInMagicLink: magicLinks.signInMagicLink }),
+          buildAppAs(owner, { signInMagicLink: magicLinks.signInMagicLink }),
           co,
           email,
           { redirect_target: REDIRECT_TARGET },

@@ -226,6 +226,13 @@ describe("パスキーのログイン", () => {
     expect(ttlValuesHolding(TRUSTED_REDIRECT)).toBe(heldBefore + 1);
   });
 
+  test("ログインの options は credential の一覧を持たず、browser に保存したどのパスキーでも選ばせる", async () => {
+    const outcome = await requestSignInOptions(liveApp());
+
+    expect(outcome.status).toBe(200);
+    expect(outcome.body).not.toHaveProperty("allowCredentials");
+  });
+
   test("遷移先を付けずに options を取ると、TTL store に空文字が 1 つ預けられる", async () => {
     const heldBefore = ttlValuesHolding("");
 

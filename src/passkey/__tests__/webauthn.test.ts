@@ -532,14 +532,13 @@ describe("パスキーの認証の応答の検証", () => {
 });
 
 describe("パスキーの認証の options", () => {
-  test("生体か PIN の確認を必須にし、credential を 1 つも指定せず、RP ID は auth ホストの host である", async () => {
+  test("生体か PIN の確認を必須にし、RP ID は auth ホストの host である", async () => {
     const options = await Effect.runPromise(
       authenticationOptions({ redirectUrl: undefined }).pipe(
         Effect.provide(ttlStoreLayer(memoryBackend(new MemoryKvStore()))),
       ),
     );
     expect(options.userVerification).toBe("required");
-    expect(options.allowCredentials ?? []).toEqual([]);
     expect(options.rpId).toBe(authHost().hostname);
   });
 });

@@ -10,7 +10,7 @@ import type { AppServices } from "../../runtime";
 import { JSON_HEADERS } from "../client-facing-error";
 import { runtimeServices } from "../request-http-api";
 import { mountSpaApi } from "../spa-http-api";
-import { buildAppWith, buildTestApp, SESSION_COOKIE_HEADER } from "./helpers";
+import { buildAppWith, buildAppAs, SESSION_COOKIE_HEADER } from "./helpers";
 
 const { exceptions: captured, failNextCapture } = recordSentry();
 const boom = new Error("boom");
@@ -32,7 +32,7 @@ const signedPost = (body: unknown): RequestInit => ({
 const INVALID_INVITATION = signedPost({ email: "not-an-email", role: "MEMBER" });
 
 const authApiFailingApp = () =>
-  buildTestApp(null, { getSession: () => Effect.fail(new AuthApiError({ cause: authCause })) });
+  buildAppAs(null, { getSession: () => Effect.fail(new AuthApiError({ cause: authCause })) });
 
 beforeEach(() => {
   captured.length = 0;
@@ -40,7 +40,7 @@ beforeEach(() => {
 
 describe("Hono に載せた SPA の HttpApi", () => {
   test("順序: cookie 無しで不正な body の role 変更は 400 より先に 401", async () => {
-    const res = await buildTestApp(null).request("/api/account/companies/co_1/members/u_1/role", {
+    const res = await buildAppAs(null).request("/api/account/companies/co_1/members/u_1/role", {
       method: "POST",
       headers: JSON_HEADERS,
       body: JSON.stringify({ role: "BOSS" }),
@@ -49,7 +49,7 @@ describe("Hono に載せた SPA の HttpApi", () => {
   });
 
   test("defect は 500 で、Sentry に原 Error が error level で届く", async () => {
-    const app = buildTestApp(null, { getSession: () => Effect.die(boom) });
+    const app = buildAppAs(null, { getSession: () => Effect.die(boom) });
     const res = await app.request("/api/account/companies/co_1/members", {
       headers: SESSION_COOKIE_HEADER,
     });
@@ -162,7 +162,7 @@ describe("Hono に載せた SPA の HttpApi", () => {
   });
 
   test("cookie の無い request の 401 は Sentry に送らない", async () => {
-    const res = await buildTestApp(null).request("/api/account/companies/co_1/members");
+    const res = await buildAppAs(null).request("/api/account/companies/co_1/members");
     expect([res.status, captured.length]).toEqual([401, 0]);
   });
 

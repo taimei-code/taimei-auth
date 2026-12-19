@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import type { Hono } from "hono";
 import { dbTest } from "../../__tests__/live-runner";
 import { TestDb } from "../../__tests__/test-db";
-import { buildTestApp, requestApp, responseJson } from "./helpers";
+import { buildAppAs, requestApp, responseJson } from "./helpers";
 
 const CompanyCreated = Schema.Struct({ membership: Schema.Struct({ role: Schema.String }) });
 
@@ -26,7 +26,7 @@ describe("削除済み user の session actor (session は退会の commit 後�
     run(
       Effect.gen(function* () {
         const ghost = { id: `${P}u-ghost`, email: `${P}ghost@example.com` };
-        const res = yield* postCompany(buildTestApp(ghost));
+        const res = yield* postCompany(buildAppAs(ghost));
 
         expect(res.status).toBe(401);
         expect(yield* responseJson(res, UnknownRecord)).toEqual({ _tag: "Unauthorized" });
@@ -39,7 +39,7 @@ describe("削除済み user の session actor (session は退会の commit 後�
         const db = yield* TestDb;
         const actor = yield* db.seedUser("alive");
 
-        const res = yield* postCompany(buildTestApp(actor));
+        const res = yield* postCompany(buildAppAs(actor));
 
         expect(res.status).toBe(200);
         const body = yield* responseJson(res, CompanyCreated);
