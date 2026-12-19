@@ -795,6 +795,49 @@ const reportCompanyJoinWithoutActiveCompany = (report: Report): Visitors => ({
 
 const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
+const APPLICATION_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/non-production/main.ts"];
+
+const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
+  "effect/http",
+  "effect/crypto",
+  "effect/persistence",
+  "effect/ui",
+  "effect/ui/html",
+  "effect/ui/kit",
+] as const;
+
+const WEB_EFFECT_SUBPATHS_FOR_TESTS = ["effect/ui/testing", "effect/ui/html/testing"] as const;
+
+const WEB_EFFECT_SUBPATHS: readonly string[] = [
+  ...WEB_EFFECT_SUBPATHS_FOR_SCREENS,
+  ...WEB_EFFECT_SUBPATHS_FOR_TESTS,
+];
+
+const effectSubpathImport = (reports: (source: string) => boolean): Matcher => ({
+  kind: "custom",
+  visitors: (report) =>
+    importVisitors((source) => (reports(source) ? source : undefined), "valueAndType", report),
+});
+
+const effectSubpathOutside = (allowed: readonly string[]) =>
+  effectSubpathImport((source) => source.startsWith("effect/") && !allowed.includes(source));
+
+const effectSubpathIn = (listed: readonly string[]) =>
+  effectSubpathImport((source) => listed.includes(source));
+
+const namedImportOnly = (module: string, names: readonly string[]) =>
+  `${module} を namespace (import * as) や export * で読むと ${names.join("・")} も入るので、ほかの file は named import で書く`;
+
+const ROUTE_NAMES = ["Route"];
+
+const BROWSER_MOUNT_NAMES = ["BrowserHost", "BrowserRouter", "HtmlHydrate"];
+
+const QUERY_OR_ATOM_NAMES = ["Query", "QueryPersistence", "UiAtom", "UiHttpApi", "UiRpc"];
+
+const FOLDKIT_DIALOG_NAMES = ["Dialog"];
+
+const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
+
 const ROWS: readonly Row[] = [
   {
     name: "no-effect-run-in-web",
@@ -817,7 +860,7 @@ const ROWS: readonly Row[] = [
   {
     name: "no-browser-global-outside-command",
     within: SCREEN_PATHS,
-    allowedIn: ["web/src/app/*/entry.ts", "web/non-production/main.ts"],
+    allowedIn: APPLICATION_ENTRY_PATHS,
     matchers: [
       inFoldkitFiles((context, report) => ({
         Identifier: (node) => {
@@ -3214,26 +3257,53 @@ const ROWS: readonly Row[] = [
       "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
       "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
     },
-    matchers: [importOrTypeImport(/^effect\/(?!(http|crypto|persistence)$)/)],
-    message:
-      "web で使える effect の subpath は effect/http・effect/crypto・effect/persistence だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts) の effect/testing だけ",
+    matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
     allowedIn: ["web/src/app/*/route.ts"],
     includesTestFiles: true,
-    matchers: [packageImport(["foldkit/route"]), namedImport("foldkit", ["Route"])],
-    message: "route は app/*/route.ts だけが定義する (docs/adr/0023-web-foldkit.md)",
+    matchers: [
+      packageImport(["foldkit/route"]),
+      namedImport("foldkit", ROUTE_NAMES),
+      namedImport("effect/ui", ROUTE_NAMES),
+    ],
+    message: `route は app/*/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "browser-mount-only-in-entries",
+    within: ["web/**"],
+    allowedIn: APPLICATION_ENTRY_PATHS,
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui/html", BROWSER_MOUNT_NAMES)],
+    message: `${BROWSER_MOUNT_NAMES.join("・")} は application の起動 (web/src/app/*/entry.ts と web/non-production/main.ts) だけが import する。${namedImportOnly("effect/ui/html", BROWSER_MOUNT_NAMES)}。試験は TestHost を使う`,
+  },
+  {
+    name: "no-query-or-atom-in-web",
+    within: ["web/**"],
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui", QUERY_OR_ATOM_NAMES)],
+    message: `web は effect/ui の ${QUERY_OR_ATOM_NAMES.join("・")} を import しない。UiAtom は effect/reactivity と同じ Atom の仕組みなので、UiHttpApi・UiRpc は Query と Command 以外の通信を作るので止める。状態は Model、通信は Command に置く。${namedImportOnly("effect/ui", QUERY_OR_ATOM_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "effect-ui-testing-only-in-web-tests",
+    within: ["web/**"],
+    matchers: [effectSubpathIn(WEB_EFFECT_SUBPATHS_FOR_TESTS)],
+    message: `${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} を import するのは web の試験 (__tests__ の下) だけ。本番の file は import しない`,
   },
   {
     name: "foldkit-dialog-only-in-dialog-view",
     within: ["web/**"],
     allowedIn: ["web/src/shared/ui/dialog-view.ts"],
     includesTestFiles: true,
-    matchers: [packageImport(["@foldkit/ui/dialog"]), namedImport("@foldkit/ui", ["Dialog"])],
-    message:
-      "dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog。docs/adr/0023-web-foldkit.md)",
+    matchers: [
+      packageImport(["@foldkit/ui/dialog"]),
+      namedImport("@foldkit/ui", FOLDKIT_DIALOG_NAMES),
+      namedImport("effect/ui/kit", KIT_DIALOG_NAMES),
+    ],
+    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} と、effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
 ];
 

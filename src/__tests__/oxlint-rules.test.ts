@@ -64,6 +64,10 @@ const MODULE_LEVEL_MUTABLE_STATE = "foldkit(no-module-level-mutable-state)";
 const BRACES_REQUIRED = "eslint(curly)";
 const TYPE_ASSERTION = "typescript(consistent-type-assertions)";
 const FOLDKIT_IMPURE_CALL = "foldkit(no-impure-call-at-decision-time)";
+const BROWSER_MOUNT_OUTSIDE_ENTRY = "taimei(browser-mount-only-in-entries)";
+const QUERY_OR_ATOM_IN_WEB = "taimei(no-query-or-atom-in-web)";
+const EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS = "taimei(effect-ui-testing-only-in-web-tests)";
+const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 
 const RAW_BUTTON_SOURCE =
   "type Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h.button([]);";
@@ -1000,6 +1004,43 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/PlainClockUse.ts",
     source: "export const all = () => [Date.now(), Math.random()];",
     expectedRules: [FOLDKIT_IMPURE_CALL],
+  },
+  {
+    name: "web/src の file は、effect/ui/html の export * で BrowserHost・BrowserRouter・HtmlHydrate を読み込めない",
+    path: "web/src/mfa/EffectUiExportAllTimer.ts",
+    source:
+      'export * from "effect/ui/html";\nexport const later = () => setTimeout(() => undefined, 1);',
+    expectedRules: [BROWSER_MOUNT_OUTSIDE_ENTRY],
+  },
+  {
+    name: "web の本番の file が effect/ui/testing/extra を import すると、止めるのは listed 以外の subpath の rule だけで、effect/ui/testing の rule は止めない",
+    path: "web/src/mfa/EffectUiTestingExtra.ts",
+    source: 'import { Story } from "effect/ui/testing/extra";\nexport { Story };',
+    expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
+  },
+  {
+    name: "web の試験の file が effect/ui/testing/extra を import しても、止めるのは listed 以外の subpath の rule だけ",
+    path: "web/src/mfa/__tests__/EffectUiTestingExtra.test.ts",
+    source: 'import { Story } from "effect/ui/testing/extra";\nexport { Story };',
+    expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
+  },
+  {
+    name: "web の本番の file が x/effect/ui/testing のような前に path が付いた import を書いても、effect/ui/testing の rule は止めない",
+    path: "web/src/mfa/EffectUiTestingPrefixed.ts",
+    source: 'import { Story } from "x/effect/ui/testing";\nexport { Story };',
+    expectedRules: [],
+  },
+  {
+    name: "web は effect/ui の Query を import できない",
+    path: "web/src/mfa/EffectUiQueryProbe.ts",
+    source: 'import { Query } from "effect/ui";\nexport { Query };',
+    expectedRules: [QUERY_OR_ATOM_IN_WEB],
+  },
+  {
+    name: "web の本番の file は effect/ui/testing を import できない",
+    path: "web/src/mfa/EffectUiTestingProbe.ts",
+    source: 'import { Story } from "effect/ui/testing";\nexport { Story };',
+    expectedRules: [EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS],
   },
   {
     name: "shared/ui の下の深い階層の部品も h.button を書ける",
@@ -4800,11 +4841,13 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
   });
 });
 
+type NamedImport = readonly [string, string];
+
 type ImportBanZone = {
   readonly name: string;
   readonly paths: readonly string[];
   readonly everyForm: readonly string[];
-  readonly named: readonly (readonly [string, string])[];
+  readonly named: readonly NamedImport[];
 };
 
 const SERVER_EFFECT_SUBPATHS = [
@@ -4812,16 +4855,25 @@ const SERVER_EFFECT_SUBPATHS = [
   "effect/http",
   "effect/http/HttpClient",
   "effect/persistence",
+  "effect/reactivity",
   "effect/sql",
   "effect/testing",
+  "effect/ui",
+  "effect/ui/html",
+  "effect/ui/html/MarkdownContent",
+  "effect/ui/html/testing",
+  "effect/ui/kit",
+  "effect/ui/testing",
   "effect/unstable/http",
 ];
 
 const WEB_EFFECT_SUBPATHS = [
   "effect/http-api",
   "effect/http/HttpClient",
+  "effect/reactivity",
   "effect/sql",
   "effect/testing",
+  "effect/ui/html/MarkdownContent",
   "effect/unstable/http",
 ];
 
@@ -4874,6 +4926,53 @@ const BANNED_ACROSS_WEB = [...WEB_EFFECT_SUBPATHS, ...WEB_FORBIDDEN_SPECIFIERS];
 
 const BANNED_OUTSIDE_DIALOG_VIEW = [...BANNED_ACROSS_WEB, "@foldkit/ui/dialog"];
 
+const EFFECT_UI_TESTING_SPECIFIERS = ["effect/ui/testing", "effect/ui/html/testing"];
+
+const QUERY_AND_ATOM_NAMES: readonly NamedImport[] = [
+  ["effect/ui", "Query"],
+  ["effect/ui", "QueryPersistence"],
+  ["effect/ui", "UiAtom"],
+  ["effect/ui", "UiHttpApi"],
+  ["effect/ui", "UiRpc"],
+];
+
+const DIALOG_NAMES: readonly NamedImport[] = [
+  ["@foldkit/ui", "Dialog"],
+  ["effect/ui/kit", "Dialog"],
+  ["effect/ui/kit", "AlertDialog"],
+];
+
+const ROUTE_NAMES: readonly NamedImport[] = [
+  ["foldkit", "Route"],
+  ["effect/ui", "Route"],
+];
+
+const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
+  ["effect/ui/html", "BrowserHost"],
+  ["effect/ui/html", "BrowserRouter"],
+  ["effect/ui/html", "HtmlHydrate"],
+];
+
+const WEB_STOPPED_NAMES: readonly NamedImport[] = [
+  ...DIALOG_NAMES,
+  ...ROUTE_NAMES,
+  ...BROWSER_MOUNT_NAMES,
+  ...QUERY_AND_ATOM_NAMES,
+];
+
+const WEB_STOPPED_SPECIFIERS = [
+  ...BANNED_OUTSIDE_DIALOG_VIEW,
+  ...withSubpaths(["foldkit/route", "zod"]),
+  ...EFFECT_UI_TESTING_SPECIFIERS,
+];
+
+const keyOf = (item: string | NamedImport): string => JSON.stringify(item);
+
+const without = <Item extends string | NamedImport>(
+  items: readonly Item[],
+  allowed: readonly Item[],
+): Item[] => items.filter((item) => !allowed.some((entry) => keyOf(entry) === keyOf(item)));
+
 const IMPORT_BAN_ZONES: ImportBanZone[] = [
   {
     name: "server の実装 (src と testing の test 以外)",
@@ -4918,32 +5017,40 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: [],
   },
   {
-    name: "web の画面と shared",
+    name: "web の画面と shared (試験の file 以外)",
     paths: [
       "web/src/company/probe.ts",
-      "web/src/company/__tests__/probe.test.ts",
       "web/src/app/account/main.ts",
       "web/src/shared/ui/toast-view.ts",
       "web/non-production/probe.ts",
       "web/vite.config.ts",
     ],
-    everyForm: [...BANNED_OUTSIDE_DIALOG_VIEW, ...withSubpaths(["foldkit/route", "zod"])],
-    named: [
-      ["@foldkit/ui", "Dialog"],
-      ["foldkit", "Route"],
-    ],
+    everyForm: WEB_STOPPED_SPECIFIERS,
+    named: WEB_STOPPED_NAMES,
+  },
+  {
+    name: "web の試験 (__tests__ の下。effect/ui/testing と effect/ui/html/testing を import できる)",
+    paths: ["web/src/company/__tests__/probe.test.ts", "web/src/app/account/__tests__/probe.ts"],
+    everyForm: without(WEB_STOPPED_SPECIFIERS, EFFECT_UI_TESTING_SPECIFIERS),
+    named: WEB_STOPPED_NAMES,
   },
   {
     name: "web の route (web/src/app/*/route.ts)",
     paths: ["web/src/app/account/route.ts"],
-    everyForm: [...BANNED_OUTSIDE_DIALOG_VIEW, ...withSubpaths(["zod"])],
-    named: [["@foldkit/ui", "Dialog"]],
+    everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
+    named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
-    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts)",
+    name: "web の application の entry (web/src/app/*/entry.ts と web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
+    paths: ["web/src/app/auth/entry.ts", "web/non-production/main.ts"],
+    everyForm: WEB_STOPPED_SPECIFIERS,
+    named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
+  },
+  {
+    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog を import できる)",
     paths: ["web/src/shared/ui/dialog-view.ts"],
-    everyForm: [...BANNED_ACROSS_WEB, ...withSubpaths(["foldkit/route", "zod"])],
-    named: [["foldkit", "Route"]],
+    everyForm: without(WEB_STOPPED_SPECIFIERS, ["@foldkit/ui/dialog"]),
+    named: without(WEB_STOPPED_NAMES, DIALOG_NAMES),
   },
   {
     name: "e2e/fixtures.ts (effect は使えるが、zod は使えない)",
@@ -4988,17 +5095,24 @@ const PROBED_SPECIFIERS = [
   ]),
 ];
 
-const PROBED_NAMES: readonly (readonly [string, string])[] = [
-  ["better-auth/cookies", "getSessionCookie"],
+const CONTROL_NAMES: readonly NamedImport[] = [
   ["better-auth/cookies", "parseCookies"],
-  ["effect/http-api", "HttpApiBuilder"],
-  ["effect/http-api", "HttpApiTest"],
   ["effect/http-api", "HttpApiEndpoint"],
-  ["foldkit", "Route"],
   ["foldkit", "Command"],
-  ["@foldkit/ui", "Dialog"],
   ["@foldkit/ui", "Button"],
   ["@foldkit/ui/dialog", "Dialog"],
+  ["effect/ui", "Router"],
+  ["effect/ui", "Command"],
+  ["effect/ui/html", "Html"],
+  ["effect/ui/kit", "Button"],
+];
+
+const PROBED_NAMES: readonly NamedImport[] = [
+  ...new Map(
+    [...IMPORT_BAN_ZONES.flatMap((zone) => zone.named), ...CONTROL_NAMES].map(
+      (name): [string, NamedImport] => [keyOf(name), name],
+    ),
+  ).values(),
 ];
 
 const IMPORT_CELLS: readonly ImportCell[] = (() => {
