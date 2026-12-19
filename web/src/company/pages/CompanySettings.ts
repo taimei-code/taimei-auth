@@ -16,9 +16,9 @@ import {
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
-import { countSubmitting, Submission } from "../../shared/submission";
-import { buttonView } from "../../shared/ui/button-view";
-import { inputView } from "../../shared/ui/input-view";
+import { countSubmitting, Submission } from "../../shared/foldkit/submission";
+import { buttonView } from "../../shared/foldkit/ui/button-view";
+import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
 import { focusField, isBlank, maybeFieldError } from "../../shared/required-field";
 import { radioFieldsetView } from "../../shared/ui/radio-fieldset-view";

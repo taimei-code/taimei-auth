@@ -17,11 +17,11 @@ import {
 } from "../../passkey/passkey-sign-in";
 import { isPasskeySupported } from "../../passkey/webauthn";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import { Submission, submissionWhile } from "../../shared/submission";
-import { buttonView } from "../../shared/ui/button-view";
-import { maybeAlertTextView } from "../../shared/ui/alert-text-view";
+import { Submission, submissionWhile } from "../../shared/foldkit/submission";
+import { buttonView } from "../../shared/foldkit/ui/button-view";
+import { maybeAlertTextView } from "../../shared/foldkit/ui/alert-text-view";
 import { textLinkClassName } from "../../shared/ui/class-names";
-import { inputView } from "../../shared/ui/input-view";
+import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
 import {
   focusField,

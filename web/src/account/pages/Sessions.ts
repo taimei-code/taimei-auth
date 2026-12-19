@@ -5,8 +5,8 @@ import { defineMessageUnion } from "foldkit/message";
 import { defineTaggedUnion } from "foldkit/schema";
 import { Monitor } from "lucide";
 
-import { alertTextView } from "../../shared/ui/alert-text-view";
-import { iconView, listLoadingStatusView } from "../../shared/ui/icon-view";
+import { alertTextView } from "../../shared/foldkit/ui/alert-text-view";
+import { iconView, listLoadingStatusView } from "../../shared/foldkit/ui/icon-view";
 import {
   accountPageHeaderView,
   listEmptyView,

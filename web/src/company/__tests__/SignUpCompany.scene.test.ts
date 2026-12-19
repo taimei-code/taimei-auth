@@ -14,7 +14,7 @@ import {
   type,
 } from "foldkit/scene";
 
-import { Submission } from "../../shared/submission";
+import { Submission } from "../../shared/foldkit/submission";
 import {
   CreateCompany,
   init,

@@ -11,7 +11,7 @@ import { ACCOUNT_HOME_PATH } from "../../shared/landing-paths";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { cardClassNames, textLinkClassName } from "../../shared/ui/class-names";
-import { fullScreenStatusView } from "../../shared/ui/icon-view";
+import { fullScreenStatusView } from "../../shared/foldkit/ui/icon-view";
 
 const AcceptFailure = contractFailure([
   "EmailMismatch",

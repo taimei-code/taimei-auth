@@ -17,10 +17,10 @@ import {
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import { alertTextView } from "../../shared/ui/alert-text-view";
+import { alertTextView } from "../../shared/foldkit/ui/alert-text-view";
 import { settingRowView } from "../../shared/ui/setting-row-view";
 import { badgeVariants } from "../../shared/ui/class-names";
-import { listLoadingStatusView } from "../../shared/ui/icon-view";
+import { listLoadingStatusView } from "../../shared/foldkit/ui/icon-view";
 import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
 import { accountPageHeaderView } from "../account-page-header-view";
 

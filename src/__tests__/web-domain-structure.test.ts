@@ -154,8 +154,8 @@ describe("Foldkit の page", () => {
     expect(names.some((name) => name.includes("古い"))).toBe(true);
   });
 
-  test("shared/ui の部品は、@foldkit/ui を import して button・input・label の要素を描く", () => {
-    const drawn = repoFiles(":(glob)web/src/shared/ui/*.ts")
+  test("shared/foldkit/ui の部品は、@foldkit/ui を import して button・input・label の要素を描く", () => {
+    const drawn = repoFiles(":(glob)web/src/shared/foldkit/ui/*.ts")
       .map(read)
       .filter((source) => /from\s+["']@foldkit\/ui["']/.test(source))
       .join("\n");

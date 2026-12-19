@@ -15,9 +15,9 @@ import * as OwnershipTransfer from "../../membership/ownership-transfer";
 import { transportOutcomeTexts } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import { countSubmitting, Submission, submissionWhile } from "../../shared/submission";
-import { buttonView } from "../../shared/ui/button-view";
-import { iconView } from "../../shared/ui/icon-view";
+import { countSubmitting, Submission, submissionWhile } from "../../shared/foldkit/submission";
+import { buttonView } from "../../shared/foldkit/ui/button-view";
+import { iconView } from "../../shared/foldkit/ui/icon-view";
 import { NoticeTone } from "../../shared/ui/toast-view";
 import * as AddCompany from "../add-company";
 

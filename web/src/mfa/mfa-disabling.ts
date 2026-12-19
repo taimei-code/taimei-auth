@@ -13,8 +13,8 @@ import {
 } from "../shared/page-request";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { Submission, submissionOf } from "../shared/submission";
-import { buttonView } from "../shared/ui/button-view";
+import { Submission, submissionOf } from "../shared/foldkit/submission";
+import { buttonView } from "../shared/foldkit/ui/button-view";
 import {
   ConfirmationDialog,
   confirmationFoldsOf,
@@ -25,7 +25,7 @@ import {
 } from "../shared/ui/confirmation-dialog";
 import { moveFocusTo, returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
-import { inputView } from "../shared/ui/input-view";
+import { inputView } from "../shared/foldkit/ui/input-view";
 import { formView } from "../shared/ui/form-view";
 import { focusField, requiredErrorText } from "../shared/required-field";
 import {

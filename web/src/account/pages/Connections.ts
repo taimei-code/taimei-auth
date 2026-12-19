@@ -6,8 +6,8 @@ import { defineTaggedUnion } from "foldkit/schema";
 import { Github } from "lucide";
 
 import { providerLabel } from "../../auth/provider-label";
-import { alertTextView } from "../../shared/ui/alert-text-view";
-import { iconView, listLoadingStatusView } from "../../shared/ui/icon-view";
+import { alertTextView } from "../../shared/foldkit/ui/alert-text-view";
+import { iconView, listLoadingStatusView } from "../../shared/foldkit/ui/icon-view";
 import {
   accountPageHeaderView,
   listEmptyView,

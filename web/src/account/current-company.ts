@@ -20,7 +20,7 @@ import {
 } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { listEmptyView } from "./account-page-header-view";
-import { iconView, spinnerView } from "../shared/ui/icon-view";
+import { iconView, spinnerView } from "../shared/foldkit/ui/icon-view";
 import { compactSelectView, type SelectOption } from "../shared/ui/select-view";
 import { NoticeTone } from "../shared/ui/toast-view";
 

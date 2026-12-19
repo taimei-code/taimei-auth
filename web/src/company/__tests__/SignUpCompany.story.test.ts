@@ -10,7 +10,7 @@ import {
 } from "foldkit/story";
 
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
-import { Submission } from "../../shared/submission";
+import { Submission } from "../../shared/foldkit/submission";
 import {
   FocusSignUpCompanyName,
   CheckSession,

@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import type { Html, HtmlBuilder } from "foldkit/html";
 
-import { hiddenInputView } from "../shared/ui/input-view";
+import { hiddenInputView } from "../shared/foldkit/ui/input-view";
 
 const configuredTokenId: string | undefined = import.meta.env.VITE_CANARY_TOKEN_ID;
 

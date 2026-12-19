@@ -10,7 +10,7 @@ import {
   focusingAfterCommandNamed,
   returnFocusToOpener,
 } from "./focus-after-close";
-import { iconView } from "./icon-view";
+import { iconView } from "../foldkit/ui/icon-view";
 
 type DialogInitConfig = Omit<FoldkitDialog.InitConfig, "isAnimated">;
 

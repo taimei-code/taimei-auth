@@ -13,11 +13,15 @@ import {
   messageOnFailure,
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
-import { maybeRejectedMessage, Submission, withoutRejection } from "../../shared/submission";
-import { buttonLinkView, buttonView } from "../../shared/ui/button-view";
+import {
+  maybeRejectedMessage,
+  Submission,
+  withoutRejection,
+} from "../../shared/foldkit/submission";
+import { buttonLinkView, buttonView } from "../../shared/foldkit/ui/button-view";
 import { textLinkClassName } from "../../shared/ui/class-names";
-import { loadingStatusView } from "../../shared/ui/icon-view";
-import { inputView } from "../../shared/ui/input-view";
+import { loadingStatusView } from "../../shared/foldkit/ui/icon-view";
+import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
 import { focusField, requiredErrorText } from "../../shared/required-field";
 import {

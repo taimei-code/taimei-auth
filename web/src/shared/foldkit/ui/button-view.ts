@@ -3,8 +3,12 @@ import type { Html, HtmlBuilder } from "foldkit/html";
 import type { IconNode } from "lucide";
 
 import { Submission } from "../submission";
-import { cn } from "../utils";
-import { buttonVariants, smallLinkButtonClassName, subtleLinkButtonClassName } from "./class-names";
+import { cn } from "../../utils";
+import {
+  buttonVariants,
+  smallLinkButtonClassName,
+  subtleLinkButtonClassName,
+} from "../../ui/class-names";
 import { iconView, spinnerView } from "./icon-view";
 
 type ButtonLook =

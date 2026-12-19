@@ -4,11 +4,11 @@ import type { Document, Html, HtmlBuilder } from "foldkit/html";
 import { defineMessageUnion } from "foldkit/message";
 
 import { ACCOUNT_HOME_PATH } from "../src/shared/landing-paths";
-import { Submission } from "../src/shared/submission";
-import { alertTextView } from "../src/shared/ui/alert-text-view";
-import { buttonLinkView, buttonView } from "../src/shared/ui/button-view";
+import { Submission } from "../src/shared/foldkit/submission";
+import { alertTextView } from "../src/shared/foldkit/ui/alert-text-view";
+import { buttonLinkView, buttonView } from "../src/shared/foldkit/ui/button-view";
 import { alertVariants, badgeVariants, cardClassNames } from "../src/shared/ui/class-names";
-import { searchInputView } from "../src/shared/ui/input-view";
+import { searchInputView } from "../src/shared/foldkit/ui/input-view";
 import { cn } from "../src/shared/utils";
 import { nonProductionBannerView } from "./non-production-banner-view";
 import {

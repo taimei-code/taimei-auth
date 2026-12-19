@@ -22,9 +22,9 @@ import {
   UndistinguishedFailure,
 } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
-import { Submission, submissionWhile } from "../shared/submission";
-import { alertTextView } from "../shared/ui/alert-text-view";
-import { buttonView } from "../shared/ui/button-view";
+import { Submission, submissionWhile } from "../shared/foldkit/submission";
+import { alertTextView } from "../shared/foldkit/ui/alert-text-view";
+import { buttonView } from "../shared/foldkit/ui/button-view";
 import {
   ConfirmationDialog,
   confirmationFoldsOf,

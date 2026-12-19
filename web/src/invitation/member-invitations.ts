@@ -22,11 +22,11 @@ import {
   UndistinguishedFailure,
 } from "../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
-import { countSubmitting, Submission } from "../shared/submission";
-import { alertTextView } from "../shared/ui/alert-text-view";
-import { buttonView } from "../shared/ui/button-view";
-import { spinnerView } from "../shared/ui/icon-view";
-import { inputView } from "../shared/ui/input-view";
+import { countSubmitting, Submission } from "../shared/foldkit/submission";
+import { alertTextView } from "../shared/foldkit/ui/alert-text-view";
+import { buttonView } from "../shared/foldkit/ui/button-view";
+import { spinnerView } from "../shared/foldkit/ui/icon-view";
+import { inputView } from "../shared/foldkit/ui/input-view";
 import { formView } from "../shared/ui/form-view";
 import { focusField, maybeFieldError, maybeFirstInvalidField } from "../shared/required-field";
 import { fieldSelectView } from "../shared/ui/select-view";

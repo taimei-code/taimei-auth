@@ -3,7 +3,7 @@ import { Duration, Schema } from "effect";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { X } from "lucide";
 
-import { iconView } from "./icon-view";
+import { iconView } from "../foldkit/ui/icon-view";
 
 const Notice = Schema.Struct({ text: Schema.String });
 

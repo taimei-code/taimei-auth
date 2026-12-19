@@ -4,8 +4,8 @@ import { defineMessageUnion } from "foldkit/message";
 import { defineTaggedUnion } from "foldkit/schema";
 import { Check, Copy } from "lucide";
 
-import { Submission } from "../shared/submission";
-import { buttonView } from "../shared/ui/button-view";
+import { Submission } from "../shared/foldkit/submission";
+import { buttonView } from "../shared/foldkit/ui/button-view";
 
 const EpochMillis = Schema.Int;
 

@@ -8,8 +8,8 @@ import { signOut } from "../auth/sign-out";
 import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
-import { Submission, submissionWhile } from "../shared/submission";
-import { buttonView } from "../shared/ui/button-view";
+import { Submission, submissionWhile } from "../shared/foldkit/submission";
+import { buttonView } from "../shared/foldkit/ui/button-view";
 import {
   ConfirmationDialog,
   confirmationFoldsOf,
