@@ -976,6 +976,8 @@ const WEB_EFFECT_SUBPATHS: readonly string[] = [
   ...WEB_EFFECT_SUBPATHS_FOR_TESTS,
 ];
 
+const EFFECT_UI_TEST_RUNNERS = "web/src/shared/__tests__/effect-ui-runners.ts";
+
 const effectSubpathImport = (reports: (source: string) => boolean): Matcher => ({
   kind: "custom",
   visitors: (report) =>
@@ -3416,9 +3418,11 @@ const ROWS: readonly Row[] = [
       "web/src/account/__tests__/Security.scene.test.ts": ["effect/testing"],
       "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
       "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
+      [EFFECT_UI_TEST_RUNNERS]: ["effect/testing"],
+      "web/src/shared/__tests__/effect-ui-runners.test.ts": ["effect/testing"],
     },
     matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
-    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts) の effect/testing だけ`,
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡す effect-ui-runners.ts とその試験) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",

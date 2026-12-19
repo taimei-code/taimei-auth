@@ -1849,6 +1849,23 @@ const CASES: readonly Case[] = [
     expectedRules: [EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS],
   },
   {
+    name: "effect-ui-runners の試験は、TestClock.adjust のために effect/testing を import できる",
+    path: "web/src/shared/__tests__/effect-ui-runners.test.ts",
+    source: 'import { TestClock } from "effect/testing";\nexport { TestClock };',
+    expectedRules: [],
+  },
+  {
+    name: "effect-ui-runners.ts は effect/ui/testing と effect/testing を import して Effect.runPromise を書ける",
+    path: "web/src/shared/__tests__/effect-ui-runners.ts",
+    source: [
+      'import { Effect } from "effect";',
+      'import { TestClock } from "effect/testing";',
+      'import { TestHost } from "effect/ui/testing";',
+      "export const run = () => [Effect.runPromise(Effect.void), TestHost, TestClock];",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
     name: "shared/ui の下の深い階層の部品も h.button を書ける",
     path: "web/src/shared/ui/inner/deep/DeepRawButton.ts",
     source: RAW_BUTTON_SOURCE,
