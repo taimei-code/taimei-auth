@@ -3087,6 +3087,19 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(local-hostname-check-only-in-local-database)"],
   },
   {
+    name: "DATABASE_URL を satisfies で包んで URL として読んでも、db に書くと lint が止める",
+    path: "db/ProbeSatisfiedDatabaseUrl.ts",
+    source:
+      "export const host = new URL(process.env.DATABASE_URL satisfies string | undefined).hostname;",
+    expectedRules: ["taimei(local-hostname-check-only-in-local-database)"],
+  },
+  {
+    name: "DATABASE_URL を <string> で包んで URL として読んでも、db に書くと lint が止める",
+    path: "db/ProbeAngleAssertedDatabaseUrl.ts",
+    source: "export const port = new URL(<string>process.env.DATABASE_URL).port;",
+    expectedRules: ["taimei(local-hostname-check-only-in-local-database)"],
+  },
+  {
     name: "AuthApi.createUser を呼ぶのは試験の利用者を作る use-case だけ: src/membership に書くと lint が止める",
     path: "src/membership/Probe111.ts",
     source: "export const r = (api: { createUser(): void }) => api.createUser();",

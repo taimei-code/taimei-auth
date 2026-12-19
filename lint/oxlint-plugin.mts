@@ -163,10 +163,15 @@ const PATH_OF: Readonly<Record<string, (node: AstNode) => string>> = {
 const memberPathOf = (node: AstNode | undefined): string =>
   node === undefined ? UNKNOWN_OBJECT : (PATH_OF[node.type]?.(node) ?? UNKNOWN_OBJECT);
 
+const ASSERTION_NODES = new Set([
+  "TSNonNullExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSTypeAssertion",
+]);
+
 const withoutAssertion = (node: AstNode | undefined): AstNode | undefined =>
-  node?.type === "TSNonNullExpression" || node?.type === "TSAsExpression"
-    ? withoutAssertion(node.expression)
-    : node;
+  node !== undefined && ASSERTION_NODES.has(node.type) ? withoutAssertion(node.expression) : node;
 
 const endsWithPath = (fullPath: string, path: string) =>
   path.startsWith(".")
