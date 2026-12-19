@@ -2,7 +2,7 @@ import { describe, test } from "bun:test";
 import { Option } from "effect";
 import { expect, given, label, role, scene, text, withViewInputs } from "foldkit/scene";
 
-import { Submission } from "../../shared/submission";
+import { Submission } from "../../shared/foldkit/submission";
 import * as CurrentCompany from "../current-company";
 import { init, type Model, update, view } from "../pages/Profile";
 import { currentOf, NO_COMPANY } from "./company-memberships";

@@ -13,11 +13,15 @@ import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
 import { transportOutcomeTexts } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import { maybeRejectedMessage, Submission, withoutRejection } from "../../shared/submission";
-import { maybeAlertTextView } from "../../shared/ui/alert-text-view";
-import { buttonView } from "../../shared/ui/button-view";
-import { fullScreenStatusView } from "../../shared/ui/icon-view";
-import { inputView } from "../../shared/ui/input-view";
+import {
+  maybeRejectedMessage,
+  Submission,
+  withoutRejection,
+} from "../../shared/foldkit/submission";
+import { maybeAlertTextView } from "../../shared/foldkit/ui/alert-text-view";
+import { buttonView } from "../../shared/foldkit/ui/button-view";
+import { fullScreenStatusView } from "../../shared/foldkit/ui/icon-view";
+import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
 import { focusField, isBlank, maybeFieldError } from "../../shared/required-field";
 import { radioFieldsetView } from "../../shared/ui/radio-fieldset-view";

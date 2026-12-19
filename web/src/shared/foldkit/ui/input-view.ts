@@ -3,7 +3,7 @@ import { Option } from "effect";
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html";
 
 import { Submission } from "../submission";
-import { inputClassName, labelClassName } from "./class-names";
+import { inputClassName, labelClassName } from "../../ui/class-names";
 
 export type InputViewConfig<Message> = Readonly<{
   id: string;

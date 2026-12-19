@@ -29,10 +29,10 @@ import {
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
-import { countSubmitting, Submission, submissionWhile } from "../../shared/submission";
-import { alertTextView } from "../../shared/ui/alert-text-view";
+import { countSubmitting, Submission, submissionWhile } from "../../shared/foldkit/submission";
+import { alertTextView } from "../../shared/foldkit/ui/alert-text-view";
 import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
-import { buttonView } from "../../shared/ui/button-view";
+import { buttonView } from "../../shared/foldkit/ui/button-view";
 import {
   ConfirmationDialog,
   confirmationFoldsOf,
@@ -42,7 +42,7 @@ import {
 } from "../../shared/ui/confirmation-dialog";
 import { moveFocusTo, returnFocusToOpener } from "../../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../../shared/ui/dialog-view";
-import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
+import { listLoadingStatusView, spinnerView } from "../../shared/foldkit/ui/icon-view";
 import { fieldSelectView } from "../../shared/ui/select-view";
 import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
 import { memberLabel } from "../member-label";

@@ -3,7 +3,7 @@ import type { Html, HtmlBuilder } from "foldkit/html";
 import { CircleAlert } from "lucide";
 
 import { alertClassNames, alertVariants } from "../../shared/ui/class-names";
-import { iconView } from "../../shared/ui/icon-view";
+import { iconView } from "../../shared/foldkit/ui/icon-view";
 import { errorPageMessage, type ErrorPageReason } from "../auth-error-reason";
 
 export const view = <Message>(

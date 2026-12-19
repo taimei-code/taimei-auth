@@ -1114,7 +1114,7 @@ const ROWS: readonly Row[] = [
   {
     name: "no-raw-form-element",
     within: SCREEN_PATHS,
-    allowedIn: ["web/src/shared/ui/**"],
+    allowedIn: ["web/src/shared/ui/**", "web/src/shared/foldkit/ui/**"],
     matchers: [
       {
         kind: "custom",
@@ -1132,7 +1132,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "h.button・h.input・h.textarea・h.select は shared/ui/ の部品だけが書く。画面は shared/ui/ の部品を使う",
+      "h.button・h.input・h.textarea・h.select は shared/ui/ と shared/foldkit/ui/ の部品だけが書く。画面はその部品を使う",
   },
   {
     name: "no-direct-application-start",

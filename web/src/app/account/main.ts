@@ -38,12 +38,12 @@ import { leaveSpaToCompanySignup } from "../../shared/leave-spa";
 import * as ReleasedFeatures from "../../shared/released-features";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import { Submission } from "../../shared/submission";
+import { Submission } from "../../shared/foldkit/submission";
 import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
-import { buttonView } from "../../shared/ui/button-view";
+import { buttonView } from "../../shared/foldkit/ui/button-view";
 import { focusTarget } from "../../shared/ui/focus-target";
 import { Dialog, hasHeldReportIn, releaseDialogsIn } from "../../shared/ui/dialog-view";
-import { fullScreenStatusView, iconView } from "../../shared/ui/icon-view";
+import { fullScreenStatusView, iconView } from "../../shared/foldkit/ui/icon-view";
 import {
   NoticeToast,
   type NoticeTone,

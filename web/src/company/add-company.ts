@@ -19,9 +19,9 @@ import { focusField, isBlank, maybeFieldError } from "../shared/required-field";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { formView } from "../shared/ui/form-view";
-import { Submission, submissionOf } from "../shared/submission";
-import { maybeAlertTextView } from "../shared/ui/alert-text-view";
-import { buttonView } from "../shared/ui/button-view";
+import { Submission, submissionOf } from "../shared/foldkit/submission";
+import { maybeAlertTextView } from "../shared/foldkit/ui/alert-text-view";
+import { buttonView } from "../shared/foldkit/ui/button-view";
 import {
   ConfirmationDialog,
   confirmationFoldsOf,
@@ -32,7 +32,7 @@ import {
 } from "../shared/ui/confirmation-dialog";
 import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
-import { inputView } from "../shared/ui/input-view";
+import { inputView } from "../shared/foldkit/ui/input-view";
 import { radioFieldsetView } from "../shared/ui/radio-fieldset-view";
 import { orgCodeOptionsIn } from "./org-code-options";
 

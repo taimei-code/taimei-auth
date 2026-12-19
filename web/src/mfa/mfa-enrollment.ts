@@ -15,9 +15,9 @@ import {
 } from "../shared/page-request";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { maybeRejectedMessage, Submission, withoutRejection } from "../shared/submission";
-import { alertTextView } from "../shared/ui/alert-text-view";
-import { buttonView } from "../shared/ui/button-view";
+import { maybeRejectedMessage, Submission, withoutRejection } from "../shared/foldkit/submission";
+import { alertTextView } from "../shared/foldkit/ui/alert-text-view";
+import { buttonView } from "../shared/foldkit/ui/button-view";
 import {
   Dialog,
   type DialogMessage,
@@ -27,8 +27,8 @@ import {
   dialogView,
 } from "../shared/ui/dialog-view";
 import { moveFocusTo } from "../shared/ui/focus-after-close";
-import { dialogLoadingStatusView, spinnerView } from "../shared/ui/icon-view";
-import { inputView } from "../shared/ui/input-view";
+import { dialogLoadingStatusView, spinnerView } from "../shared/foldkit/ui/icon-view";
+import { inputView } from "../shared/foldkit/ui/input-view";
 import { formView } from "../shared/ui/form-view";
 import { focusField, requiredErrorText } from "../shared/required-field";
 import * as CopyResult from "./copy-result";

@@ -18,14 +18,14 @@ import {
   UndistinguishedFailure,
 } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
-import { submissionWhile } from "../shared/submission";
+import { submissionWhile } from "../shared/foldkit/submission";
 import { ACCOUNT_PAGE_TITLE_ID } from "../shared/ui/account-page-title-id";
-import { alertTextView } from "../shared/ui/alert-text-view";
-import { buttonView } from "../shared/ui/button-view";
+import { alertTextView } from "../shared/foldkit/ui/alert-text-view";
+import { buttonView } from "../shared/foldkit/ui/button-view";
 import { ConfirmationDialog, confirmationFoldsOf, submit } from "../shared/ui/confirmation-dialog";
 import { moveFocusTo } from "../shared/ui/focus-after-close";
 import { Dialog } from "../shared/ui/dialog-view";
-import { loadingStatusView } from "../shared/ui/icon-view";
+import { loadingStatusView } from "../shared/foldkit/ui/icon-view";
 import { memberLabel } from "./member-label";
 
 const Candidate = Schema.Struct({ userId: Schema.String, label: Schema.String });

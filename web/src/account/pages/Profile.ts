@@ -11,12 +11,12 @@ import { roleLabelJa } from "@core/membership/role-label";
 
 import { readSession, signInClient } from "../../auth/sign-in-client";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
-import { maybeRejectedMessage, Submission } from "../../shared/submission";
+import { maybeRejectedMessage, Submission } from "../../shared/foldkit/submission";
 import { avatarClassNames } from "../../shared/ui/class-names";
-import { maybeAlertTextView } from "../../shared/ui/alert-text-view";
-import { buttonView } from "../../shared/ui/button-view";
+import { maybeAlertTextView } from "../../shared/foldkit/ui/alert-text-view";
+import { buttonView } from "../../shared/foldkit/ui/button-view";
 import { fileInputView } from "../../shared/ui/file-input-view";
-import { inputView } from "../../shared/ui/input-view";
+import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
 import { focusField, isBlank, maybeFieldError } from "../../shared/required-field";
 import { NoticeTone } from "../../shared/ui/toast-view";

@@ -895,7 +895,7 @@ const CASES: readonly Case[] = [
     expectedRules: [EFFECT_RUN_IN_WEB],
   },
   {
-    name: "画面は shared/ui の部品を使い、h.button を直に書けない",
+    name: "画面は shared/ui か shared/foldkit/ui の部品を使い、h.button を直に書けない",
     path: "web/src/mfa/raw-button.ts",
     source:
       "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown }; export const view = (h: Builder) => h.button([], []);",
@@ -974,6 +974,11 @@ const CASES: readonly Case[] = [
     {
       exemption: "shared/ui の部品は h.button を書けるが",
       path: "web/src/shared/ui/EveryScreenForm.ts",
+      allowed: RAW_FORM_ELEMENT,
+    },
+    {
+      exemption: "shared/foldkit/ui の部品は h.button を書けるが",
+      path: "web/src/shared/foldkit/ui/EveryScreenForm.ts",
       allowed: RAW_FORM_ELEMENT,
     },
     {
@@ -4188,7 +4193,7 @@ const CASES: readonly Case[] = [
     expectedRules: ["foldkit(no-module-level-mutable-state)"],
   },
   {
-    name: "本番以外の shell は shared/ui の部品を使い、h.button を直に書けない",
+    name: "本番以外の shell は shared/ui か shared/foldkit/ui の部品を使い、h.button を直に書けない",
     path: "web/non-production/RawButtonProbe.ts",
     source:
       "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown };\nexport const view = (h: Builder) => h.button([], []);",

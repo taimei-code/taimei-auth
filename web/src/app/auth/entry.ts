@@ -1,4 +1,4 @@
-import { crashView } from "../../shared/crash-view";
+import { crashView } from "../../shared/foldkit/crash-view";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { startApplication } from "../start-application";
 import { init, Message, Model, update, view } from "./main";
