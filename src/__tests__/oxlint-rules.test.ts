@@ -82,6 +82,10 @@ const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 const REL_OUTSIDE_EXTERNAL_LINK_VIEW = "taimei(rel-only-in-external-link-view)";
 const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
 const PAGE_CHILD_NOT_KEYED_BY_PROPS = "taimei(page-child-keyed-by-props)";
+const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
+const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
+const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
+const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
 const LEAVE_SPA_OUTSIDE_LEAVE_SPA = "taimei(leave-spa-only-in-leave-spa)";
 const BROWSER_ROUTER_ANNOUNCING = "taimei(browser-router-without-announcement)";
 const RELEASED_FEATURES_LOADED_OUTSIDE_ROOT = "taimei(load-released-features-only-in-app-root)";
@@ -168,6 +172,50 @@ const effectUiRowCases = ({
 ];
 
 const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
+  {
+    row: HARDCODED_ROUTE_IN_NAVIGATE,
+    subject: "Router の navigate に path の文字列を + でつないで渡す",
+    file: "NavigateConcatenated",
+    violating: [
+      "declare const router: { readonly navigate: (href: string) => unknown };",
+      "declare const id: string;",
+      'export const go = () => router.navigate("/auth/" + id);',
+    ].join("\n"),
+    passing: [
+      "declare const router: { readonly navigate: (href: string) => unknown };",
+      "declare const href: string;",
+      "export const go = () => router.navigate(href);",
+    ].join("\n"),
+  },
+  {
+    row: TARGET_BLANK_WITHOUT_REL,
+    subject: 'target="_BLANK" (大文字) の anchor に rel の noopener を付けない',
+    file: "TargetBlankUpper",
+    passingPath: "web/src/shared/ui/external-link-view.ts",
+    violating: ["declare const h: any;", 'export const link = h.a.attr("target", "_BLANK");'].join(
+      "\n",
+    ),
+    passing: [
+      "declare const h: any;",
+      'export const link = h.a.attrs({ rel: "noopener noreferrer", target: "_BLANK" });',
+    ].join("\n"),
+  },
+  {
+    row: EAGER_ACQUIRE_RELEASE,
+    subject:
+      "Effect.acquireRelease の acquire を block の本体で作り済みの handle を返す thunk にする",
+    file: "EagerAcquireBlock",
+    violating: [
+      'import { Effect } from "effect";',
+      "declare const handle: { readonly close: () => void };",
+      "export const held = Effect.acquireRelease(Effect.sync(() => { return handle; }), (opened) => Effect.sync(() => opened.close()));",
+    ].join("\n"),
+    passing: [
+      'import { Effect } from "effect";',
+      "declare class Handle { close(): void }",
+      "export const held = Effect.acquireRelease(Effect.sync(() => { return new Handle(); }), (opened) => Effect.sync(() => opened.close()));",
+    ].join("\n"),
+  },
   {
     row: EFFECT_UI_MAPPED_ROW_KEYED,
     subject: "map で作る row に key を付けない",
@@ -548,6 +596,90 @@ const CASES: readonly Case[] = [
     expectedRules: [ACCEPT_INVITATION_URL],
   },
   {
+    name: "application の root は route を routeHref に渡せる",
+    path: "web/src/app/auth/main.ts",
+    source:
+      'import { routeHref } from "../../shared/route-href";\nimport { AuthRoute } from "./route";\nexport const href = routeHref(AuthRoute.SignIn);',
+    expectedRules: [],
+  },
+  {
+    name: "page は HtmlCommand.Focus を Command の body で走らせて focus できない",
+    path: "web/src/company/pages/FocusProbe.ts",
+    source:
+      'import { HtmlCommand } from "effect/ui/html";\nexport const focus = (ref: never) => HtmlCommand.Focus.make({ ref }).effect;',
+    expectedRules: [FOCUS_OUTSIDE_FOCUS_FIELD],
+  },
+  {
+    name: "page は HtmlCommand.focus を直に呼んで focus できない",
+    path: "web/src/mfa/pages/FocusProbe.ts",
+    source:
+      'import { HtmlCommand } from "effect/ui/html";\nexport const focus = (ref: never, done: never) => HtmlCommand.focus(ref, done);',
+    expectedRules: [FOCUS_OUTSIDE_FOCUS_FIELD],
+  },
+  {
+    name: "page は shared/focus-field.ts の focusField で focus できる",
+    path: "web/src/mfa/pages/FocusFieldProbe.ts",
+    source:
+      'import { focusField } from "../../shared/focus-field";\nexport const focus = focusField("code");',
+    expectedRules: [],
+  },
+  {
+    name: "page は routeHref を import できない",
+    path: "web/src/mfa/pages/RouteHrefProbe.ts",
+    source:
+      'import { routeHref } from "../../shared/route-href";\nexport const href = routeHref("/auth");',
+    expectedRules: [ROUTE_HREF_OUTSIDE_APP_MAIN],
+  },
+  {
+    name: "page は RouteHref の型の props を routeLinkView に渡せる",
+    path: "web/src/mfa/pages/RouteLinkProbe.ts",
+    source:
+      'import type { RouteHref } from "../../shared/route-href";\nimport { routeLinkView } from "../../shared/ui/route-link-view";\nexport const view = (h: never, href: RouteHref) => routeLinkView(h, { label: "l", href, look: "text" });',
+    expectedRules: [],
+  },
+  {
+    name: "web の file は Schema.decodeUnknownSync(RouteHref) で文字列に印を付けられない",
+    path: "web/src/mfa/pages/RouteHrefDecodeProbe.ts",
+    source:
+      'import { Schema } from "effect";\nimport { RouteHref } from "../../shared/route-href";\nexport const href = Schema.decodeUnknownSync(RouteHref)("/auth");',
+    expectedRules: [ROUTE_HREF_BRAND],
+  },
+  {
+    name: "web の file は RouteHref.makeUnsafe で文字列に印を付けられない",
+    path: "web/src/mfa/pages/RouteHrefUnsafeProbe.ts",
+    source:
+      'import { RouteHref } from "../../shared/route-href";\nexport const href = RouteHref.makeUnsafe("/auth");',
+    expectedRules: [ROUTE_HREF_BRAND],
+  },
+  {
+    name: "web の file は RouteHref の分割代入で make を取り出せない",
+    path: "web/src/mfa/pages/RouteHrefDestructureProbe.ts",
+    source:
+      'import { RouteHref } from "../../shared/route-href";\nconst { make } = RouteHref;\nexport const href = make("/auth");',
+    expectedRules: [ROUTE_HREF_BRAND],
+  },
+  {
+    name: "page は RouteHref を props の Schema の field に書ける",
+    path: "web/src/mfa/pages/RouteHrefPropsProbe.ts",
+    source:
+      'import { Schema } from "effect";\nimport { RouteHref } from "../../shared/route-href";\nexport const Props = Schema.Struct({ signInHref: RouteHref });',
+    expectedRules: [],
+  },
+  {
+    name: "page は hiddenTrapLinkView を import できない",
+    path: "web/src/mfa/pages/TrapLinkProbe.ts",
+    source:
+      'import { hiddenTrapLinkView } from "../../shared/ui/hidden-trap-link-view";\nexport { hiddenTrapLinkView };',
+    expectedRules: [HIDDEN_TRAP_LINK_OUTSIDE_CANARY],
+  },
+  {
+    name: "web の file は RouteHref.make で文字列に印を付けられない",
+    path: "web/src/app/auth/main.ts",
+    source:
+      'import { RouteHref } from "../../shared/route-href";\nexport const href = RouteHref.make("/auth");',
+    expectedRules: [ROUTE_HREF_BRAND],
+  },
+  {
     name: "application は page の子に keyedByProps の spread と onEmit の object を渡せる",
     path: "web/src/app/auth/PageChildProbe.ts",
     source:
@@ -812,6 +944,30 @@ const CASES: readonly Case[] = [
     path: "web/src/invitation/pages/FoldkitProbe.ts",
     source: 'import type { Html } from "foldkit/html"; export type H = Html;',
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "mfa の page の直下の file は Foldkit を import できない",
+    path: "web/src/mfa/pages/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "事業所の登録の page は foldkit/ の dir を import できない",
+    path: "web/src/company/pages/SignUpCompany.ts",
+    source: 'import { focusField } from "../../shared/foldkit/focus-field"; export { focusField };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "パスキーのログインの module は Foldkit を import できない",
+    path: "web/src/passkey/passkey-sign-in.ts",
+    source: 'import { defineTaggedUnion } from "foldkit/schema"; export { defineTaggedUnion };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "company の page のうち事業所の登録の外の file は、/account の旧い形と同じくまだ Foldkit を import できる",
+    path: "web/src/company/pages/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [],
   },
   {
     name: "invitation の page の直下の file は @foldkit の package を import できない",
@@ -3160,6 +3316,13 @@ const CASES: readonly Case[] = [
   {
     name: "パスキーのログインの API は passkey-sign-in.ts だけ: web/src/passkey/foldkit/passkey-sign-in.ts では lint が止めない",
     path: "web/src/passkey/foldkit/passkey-sign-in.ts",
+    source:
+      "export const f = (client: { passkeySignIn: { verify(): void } }) => client.passkeySignIn.verify();",
+    expectedRules: [],
+  },
+  {
+    name: "パスキーのログインの API は passkey-sign-in.ts だけ: effect/ui の形の web/src/passkey/passkey-sign-in.ts では lint が止めない",
+    path: "web/src/passkey/passkey-sign-in.ts",
     source:
       "export const f = (client: { passkeySignIn: { verify(): void } }) => client.passkeySignIn.verify();",
     expectedRules: [],

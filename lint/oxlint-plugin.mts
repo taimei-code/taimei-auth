@@ -548,6 +548,11 @@ const childNodesOf = (node: AstNode): AstNode[] =>
     .flatMap(([, value]: [string, unknown]): unknown[] => (Array.isArray(value) ? value : [value]))
     .filter(isAstNode);
 
+const nodesWithin = (node: AstNode, isMatch: (node: AstNode) => boolean): AstNode[] => [
+  ...(isMatch(node) ? [node] : []),
+  ...childNodesOf(node).flatMap((child) => nodesWithin(child, isMatch)),
+];
+
 const lastNameOf = (node: AstNode | undefined): string | undefined =>
   node?.type === "TSQualifiedName" ? lastNameOf(node.right) : node?.name;
 
@@ -894,17 +899,20 @@ const commandServiceOptionsOf = (call: AstNode): AstNode | undefined => {
     : undefined;
 };
 
-const reportedOnCall = (find: (call: AstNode) => readonly (AstNode | undefined)[]): Matcher => ({
-  kind: "custom",
-  visitors: (report) => ({
-    CallExpression: (node) => {
+const reportingOnCall =
+  (find: (call: AstNode) => readonly (AstNode | undefined)[]) => (report: Report) => ({
+    CallExpression: (node: AstNode) => {
       for (const found of find(node)) {
         if (found !== undefined) {
           report(found);
         }
       }
     },
-  }),
+  });
+
+const reportedOnCall = (find: (call: AstNode) => readonly (AstNode | undefined)[]): Matcher => ({
+  kind: "custom",
+  visitors: reportingOnCall(find),
 });
 
 const effectUiUpdateIsHandlerRecord = reportedOnCall((call) => {
@@ -1232,6 +1240,34 @@ const pageChildNotKeyedByProps: Matcher = {
   },
 };
 
+const ROUTE_HREF_MODULE = "web/src/shared/route-href";
+
+const isRouteHrefSchema = (node: AstNode | undefined) =>
+  node?.type === "Identifier" && node.name === "RouteHref";
+
+const routeHrefMintedOutsideRouteHref: Matcher = {
+  kind: "custom",
+  visitors: (report) => ({
+    MemberExpression: (node) => {
+      if (isRouteHrefSchema(nodeOrUndefined(node.object))) {
+        report(node);
+      }
+    },
+    CallExpression: (node) => {
+      if ((node.arguments ?? []).some(isRouteHrefSchema)) {
+        report(node);
+      }
+    },
+    VariableDeclarator: (node) => {
+      if (isRouteHrefSchema(nodeOrUndefined(node.init))) {
+        report(node);
+      }
+    },
+  }),
+};
+
+const HIDDEN_TRAP_LINK_VIEW_MODULE = "web/src/shared/ui/hidden-trap-link-view";
+
 const EFFECT_UI_SOURCE = /^effect\/ui(\/|$)/;
 
 const isEffectUiSource = (source: string) => EFFECT_UI_SOURCE.test(source);
@@ -1242,16 +1278,7 @@ const inEffectUiFiles = (
 
 const inEffectUiFilesOnCall = (
   find: (call: AstNode) => readonly (AstNode | undefined)[],
-): Matcher =>
-  inEffectUiFiles((_context, report) => ({
-    CallExpression: (node) => {
-      for (const found of find(node)) {
-        if (found !== undefined) {
-          report(found);
-        }
-      }
-    },
-  }));
+): Matcher => inEffectUiFiles((_context, report) => reportingOnCall(find)(report));
 
 const SINGLE_VALUE_MAP_NAMESPACES = new Set([
   "Command",
@@ -1274,12 +1301,15 @@ const mapCallbackOf = (call: AstNode): AstNode | undefined =>
     : undefined;
 
 const readsIdOf = (node: AstNode, parameter: string): boolean =>
-  (node.type === "MemberExpression" &&
-    node.computed !== true &&
-    node.object?.type === "Identifier" &&
-    node.object.name === parameter &&
-    node.property?.name === "id") ||
-  childNodesOf(node).some((child) => readsIdOf(child, parameter));
+  nodesWithin(
+    node,
+    (candidate) =>
+      candidate.type === "MemberExpression" &&
+      candidate.computed !== true &&
+      candidate.object?.type === "Identifier" &&
+      candidate.object.name === parameter &&
+      candidate.property?.name === "id",
+  ).length > 0;
 
 const isIdentityBearingCallback = (callback: AstNode) => {
   const [first] = callback.params ?? [];
@@ -1321,16 +1351,18 @@ const unkeyedMappedRowsOf = (call: AstNode): readonly AstNode[] => {
     : [];
 };
 
-const keyArgumentsIn = (node: AstNode): readonly AstNode[] => [
-  ...(node.type === "CallExpression" && isMethodCall(node, "key")
-    ? (node.arguments ?? []).slice(0, 1)
-    : []),
-  ...childNodesOf(node).flatMap(keyArgumentsIn),
-];
+const keyArgumentsIn = (node: AstNode): readonly AstNode[] =>
+  nodesWithin(
+    node,
+    (candidate) => candidate.type === "CallExpression" && isMethodCall(candidate, "key"),
+  ).flatMap((call) => (call.arguments ?? []).slice(0, 1));
 
 const mentionsIdentifier = (node: AstNode, name: string): boolean =>
-  (node.type === "Identifier" && node.name === name && !isPropertyName(node)) ||
-  childNodesOf(node).some((child) => mentionsIdentifier(child, name));
+  nodesWithin(
+    node,
+    (candidate) =>
+      candidate.type === "Identifier" && candidate.name === name && !isPropertyName(candidate),
+  ).length > 0;
 
 const indexKeysOf = (call: AstNode): readonly AstNode[] => {
   const callback = mapCallbackOf(call);
@@ -1378,19 +1410,24 @@ const cookedHeadOf = (node: AstNode | undefined): string | undefined => {
     : undefined;
 };
 
+const leftmostOperandOf = (node: AstNode | undefined): AstNode | undefined =>
+  node?.type === "BinaryExpression" && node.operator === "+"
+    ? leftmostOperandOf(nodeOrUndefined(node.left))
+    : node;
+
 const navigationsToWrittenRoute = (call: AstNode): readonly AstNode[] =>
   isMethodCall(call, "navigate") &&
-  ROUTE_LITERAL_START.test(cookedHeadOf(call.arguments?.[0]) ?? "")
+  ROUTE_LITERAL_START.test(cookedHeadOf(leftmostOperandOf(call.arguments?.[0])) ?? "")
     ? [call]
     : [];
 
-const withConstructorDefaultCallsIn = (node: AstNode): readonly AstNode[] => [
-  ...(node.type === "CallExpression" &&
-  endsWithPath(memberPathOf(node.callee), "Schema.withConstructorDefault")
-    ? [node]
-    : []),
-  ...childNodesOf(node).flatMap(withConstructorDefaultCallsIn),
-];
+const withConstructorDefaultCallsIn = (node: AstNode): readonly AstNode[] =>
+  nodesWithin(
+    node,
+    (candidate) =>
+      candidate.type === "CallExpression" &&
+      endsWithPath(memberPathOf(candidate.callee), "Schema.withConstructorDefault"),
+  );
 
 const constructorDefaultsInRouteSearch = (call: AstNode): readonly AstNode[] => {
   const options = withoutAssertion(call.arguments?.[1]);
@@ -1425,7 +1462,7 @@ const attributesInChainFrom = (node: AstNode | undefined): readonly WrittenAttri
     : [];
 
 const isTargetBlank = (attribute: WrittenAttribute) =>
-  attribute.name === "target" && stringOf(attribute.value) === "_blank";
+  attribute.name === "target" && stringOf(attribute.value)?.toLowerCase() === "_blank";
 
 const isProtectiveRel = (attribute: WrittenAttribute) => {
   const rel = stringOf(attribute.value);
@@ -1446,33 +1483,45 @@ const rawEventAttributesWrittenBy = (call: AstNode): readonly AstNode[] =>
     .filter(({ name }) => RAW_EVENT_ATTRIBUTE.test(name))
     .map((attribute) => attribute.node);
 
-const STREAM_OPERATORS = [
-  "filter",
-  "filterEffect",
-  "filterMap",
-  "filterMapEffect",
-  "map",
-  "mapEffect",
-  "tap",
-];
+const STREAM_OPERATOR_PATHS = new Set([
+  "Stream.filter",
+  "Stream.filterEffect",
+  "Stream.filterMap",
+  "Stream.filterMapEffect",
+  "Stream.map",
+  "Stream.mapEffect",
+  "Stream.tap",
+]);
 
-const preventDefaultCallsIn = (node: AstNode): readonly AstNode[] => [
-  ...(node.type === "CallExpression" && isMethodCall(node, "preventDefault") ? [node] : []),
-  ...childNodesOf(node).flatMap(preventDefaultCallsIn),
-];
+const preventDefaultCallsIn = (node: AstNode): readonly AstNode[] =>
+  nodesWithin(
+    node,
+    (candidate) => candidate.type === "CallExpression" && isMethodCall(candidate, "preventDefault"),
+  );
 
 const preventDefaultInStreamOperator = (call: AstNode): readonly AstNode[] =>
-  STREAM_OPERATORS.some((operator) => memberPathOf(call.callee) === `Stream.${operator}`)
+  STREAM_OPERATOR_PATHS.has(memberPathOf(call.callee))
     ? (call.arguments ?? []).filter(isFunctionNode).flatMap(preventDefaultCallsIn)
     : [];
 
 const isEffectCall = (call: AstNode, name: string) =>
   call.type === "CallExpression" && endsWithPath(memberPathOf(call.callee), `Effect.${name}`);
 
+const returnedOnlyOf = (body: AstNode | undefined): AstNode | undefined => {
+  if (body?.type !== "BlockStatement") {
+    return body;
+  }
+  const [only, ...rest] = body.body ?? [];
+  return rest.length === 0 && only?.type === "ReturnStatement"
+    ? nodeOrUndefined(only.argument)
+    : undefined;
+};
+
 const isThunkOfIdentifier = (call: AstNode) => {
   const thunk = call.arguments?.[0];
   return (
-    thunk?.type === "ArrowFunctionExpression" && nodeOrUndefined(thunk.body)?.type === "Identifier"
+    thunk?.type === "ArrowFunctionExpression" &&
+    returnedOnlyOf(nodeOrUndefined(thunk.body))?.type === "Identifier"
   );
 };
 
@@ -1790,10 +1839,10 @@ const ROWS: readonly Row[] = [
   {
     name: "passkey-sign-in-only-in-passkey-sign-in",
     within: ["web/src/**"],
-    allowedIn: ["web/src/passkey/foldkit/passkey-sign-in.ts"],
+    allowedIn: ["web/src/passkey/passkey-sign-in.ts", "web/src/passkey/foldkit/passkey-sign-in.ts"],
     matchers: [{ kind: "member", paths: [".passkeySignIn"] }],
     message:
-      "パスキーのログインの API を呼び、ログインの結果を決めるのは passkey/foldkit/passkey-sign-in.ts だけ (失敗は理由を区別しない 1 種類にする。画面は返った PasskeySignIn を match する)",
+      "パスキーのログインの API を呼び、ログインの結果を決めるのは passkey/passkey-sign-in.ts (旧い形は passkey/foldkit/passkey-sign-in.ts) だけ (失敗は理由を区別しない 1 種類にする。画面は返った PasskeySignIn を match する)",
   },
   {
     name: "released-features-only-in-shared",
@@ -3939,6 +3988,9 @@ const ROWS: readonly Row[] = [
       "web/src/auth/*.ts",
       "web/src/auth/pages/*.ts",
       "web/src/invitation/pages/*.ts",
+      "web/src/mfa/pages/*.ts",
+      "web/src/company/pages/SignUpCompany.ts",
+      "web/src/passkey/passkey-sign-in.ts",
     ],
     allowedIn: [
       "web/src/shared/foldkit/**",
@@ -3948,7 +4000,7 @@ const ROWS: readonly Row[] = [
     ],
     matchers: [importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//)],
     message:
-      "shared/・app/*/route.ts・app/ と auth/ の直下と auth/pages/ の直下と invitation/pages/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+      "shared/・app/*/route.ts・app/ と auth/ の直下と auth/pages/ の直下と invitation/pages/ と mfa/pages/ の直下、company/pages/SignUpCompany.ts、passkey/passkey-sign-in.ts は Foldkit を import せず、effect/ui で書く。旧い形は foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
   },
   {
     name: "no-root-alias-in-web",
@@ -3966,11 +4018,12 @@ const ROWS: readonly Row[] = [
       "web/src/account/__tests__/Security.scene.test.ts": ["effect/testing"],
       "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
       "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
+      "web/src/app/__tests__/foldkit/spa-command-failures.test.ts": ["effect/testing"],
       [EFFECT_UI_TEST_RUNNERS]: ["effect/testing"],
       "web/src/shared/__tests__/effect-ui-runners.test.ts": ["effect/testing"],
     },
     matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
-    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡す effect-ui-runners.ts とその試験) の effect/testing だけ`,
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts (旧い形を試す foldkit/ の同じ名前の file も)、Play に TestClock を渡す effect-ui-runners.ts とその試験) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
@@ -4121,6 +4174,38 @@ const ROWS: readonly Row[] = [
       "application が page の component (<名前>Page) を子に置く時は、app/keyed-by-props の keyedByProps(props) の spread 1 つと onEmit だけを渡し、onEmit に event の tag ごとの handler の object を書く。page の module を namespace で import しない。key を props の全体から作るので、URL の値が変わると page は init から作り直され、前の URL の遅い応答が届かない。onEmit を object で書くと、handler を 1 つ欠いた時に型エラーになる",
   },
   {
+    name: "focus-only-through-focus-field",
+    within: ["web/src/**", "web/non-production/**"],
+    allowedIn: ["web/src/shared/focus-field.ts"],
+    matchers: [{ kind: "member", paths: ["HtmlCommand.Focus", "HtmlCommand.focus"] }],
+    message:
+      "入力欄へ focus を移すのは shared/focus-field.ts の focusField(id) だけ。update が $.run(focusField(id)) で走らせる。HtmlCommand.Focus を Command.Service の body で走らせると、描画が終わる前に focus するので、送信中に disabled だった欄に focus が入らない",
+  },
+  {
+    name: "route-href-brand-only-in-route-href",
+    within: ["web/**"],
+    allowedIn: ["web/src/shared/route-href.ts"],
+    matchers: [routeHrefMintedOutsideRouteHref],
+    message:
+      "RouteHref の値を作るのは shared/route-href.ts の routeHref だけ。RouteHref は props の Schema の field に書くだけにし、RouteHref.make・Schema.decodeUnknownSync(RouteHref) などの呼び出しの引数・別名の変数で任意の文字列に印を付けない (印は route の href(...) で作った同じ application の path にだけ付く)",
+  },
+  {
+    name: "hidden-trap-link-only-in-canary-tokens",
+    within: ["web/**"],
+    allowedIn: ["web/src/auth/canary-tokens.ts"],
+    matchers: [namedImport(HIDDEN_TRAP_LINK_VIEW_MODULE, ["hiddenTrapLinkView"])],
+    message:
+      "shared/ui/hidden-trap-link-view.ts の hiddenTrapLinkView は任意の href を route を通さずに描くので、canary token の罠を描く auth/canary-tokens.ts だけが import する (ADR-0005)。page の link は routeLinkView か externalLinkView で書く",
+  },
+  {
+    name: "route-href-only-in-app-main",
+    within: ["web/**"],
+    allowedIn: ["web/src/app/*/main.ts"],
+    matchers: [namedImport(ROUTE_HREF_MODULE, ["routeHref"])],
+    message:
+      "routeHref を呼べるのは application の root (app/*/main.ts) だけ。page は app/*/route.ts を import できないので、自分の application の route への link の href は root が routeHref(AuthRoute.X, 引数) で作って props で渡し、page は shared/ui/route-link-view.ts の routeLinkView で描く",
+  },
+  {
     name: "href-only-from-route",
     within: ["web/src/**"],
     allowedIn: ["web/src/shared/ui/**"],
@@ -4129,7 +4214,7 @@ const ROWS: readonly Row[] = [
       namedImport(SHARED_BUTTON_VIEW_MODULE, ["buttonLinkView"]),
     ],
     message:
-      "page が要素の href に渡せるのは route の href(...) の呼び出し (AuthRoute.SignIn.href(...) など) だけ。route で作れない href (もう一方の application・redirect_url・外の site) は shared/ui/external-link-view.ts の externalLinkView で書く。任意の href を受ける buttonLinkView も shared/ui/ の外から import しない",
+      "page が要素の href に渡せるのは route の href(...) の呼び出し (AuthRoute.SignIn.href(...) など) だけ。root が作って props で渡す自分の application の link は shared/ui/route-link-view.ts の routeLinkView に RouteHref で渡す。route で作れない href (もう一方の application・redirect_url・外の site) は shared/ui/external-link-view.ts の externalLinkView で書く。任意の href を受ける buttonLinkView も shared/ui/ の外から import しない",
   },
   {
     name: "effect-ui-mapped-row-keyed",
