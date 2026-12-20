@@ -1031,6 +1031,45 @@ const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
 const KIT_FORM_PART_NAMES = ["Button", "Input"];
 
+export const SHARED_PARTS_ONLY_ACCOUNT_USES = [
+  "web/src/shared/ui/confirmation-dialog.ts",
+  "web/src/shared/ui/dialog-view.ts",
+  "web/src/shared/ui/file-input-view.ts",
+  "web/src/shared/ui/focus-after-close.ts",
+  "web/src/shared/ui/focus-target.ts",
+  "web/src/shared/ui/select-view.ts",
+  "web/src/shared/ui/setting-row-view.ts",
+  "web/src/shared/ui/toast-view.ts",
+];
+
+const SUBMISSION_MODULE = "web/src/shared/submission";
+
+const SUBMISSION_PREDICATE_PATHS = ["Submission.is", "Submission.guards"];
+
+const submissionPredicateOutsideSubmission: Matcher = {
+  kind: "custom",
+  visitors: (report, _path, context) => {
+    let importsSubmission = false;
+    return {
+      Program: (node) => {
+        importsSubmission = importsFrom(
+          node,
+          (source) => importTargetOf(context.filename, source) === SUBMISSION_MODULE,
+        );
+      },
+      MemberExpression: (node) => {
+        const path = memberPathOf(node);
+        if (
+          importsSubmission &&
+          SUBMISSION_PREDICATE_PATHS.some((each) => endsWithPath(path, each))
+        ) {
+          report(node);
+        }
+      },
+    };
+  },
+};
+
 const ROWS: readonly Row[] = [
   {
     name: "no-effect-run-in-web",
@@ -3131,10 +3170,10 @@ const ROWS: readonly Row[] = [
   {
     name: "form-only-in-form-view",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/form-view.ts"],
-    matchers: [{ kind: "member", paths: ["h.form"], callOnly: true }],
+    allowedIn: ["web/src/shared/foldkit/ui/form-view.ts", "web/src/shared/ui/form-view.ts"],
+    matchers: [{ kind: "member", paths: ["h.form"] }],
     message:
-      "form は shared/foldkit/ui/form-view.ts の formView で書く。novalidate で browser の検証を止め、送信の処理が誤りを示して最初の誤りの欄へ focus を移し、必須の印の説明を form の先頭に出す",
+      "form は shared/ui/form-view.ts (Foldkit の画面は shared/foldkit/ui/form-view.ts) の formView で書く。novalidate で browser の検証を止め、送信の処理が誤りを示して最初の誤りの欄へ focus を移し、必須の印の説明を form の先頭に出す。effect/ui の h.form.on(...) も呼び出しと同じく止める",
   },
   {
     name: "refresh-pending-count-only-in-current-company",
@@ -3454,11 +3493,16 @@ const ROWS: readonly Row[] = [
     message: "web は React を使わない。画面は Foldkit で書く (docs/adr/0023-web-foldkit.md)",
   },
   {
-    name: "no-foldkit-in-files-both-apps-share",
-    within: ["web/src/shared/spa-http-client.ts", "web/src/shared/required-field.ts"],
+    name: "no-foldkit-outside-foldkit-dirs",
+    within: ["web/src/shared/**", "web/src/app/*/route.ts"],
+    allowedIn: [
+      "web/src/shared/foldkit/**",
+      ...SHARED_PARTS_ONLY_ACCOUNT_USES,
+      "web/src/app/account/route.ts",
+    ],
     matchers: [importOrTypeImport(/^(foldkit(\/|$)|@foldkit\/)/)],
     message:
-      "/auth と /account の両方が使う shared/spa-http-client.ts と shared/required-field.ts は Foldkit を import しない。Foldkit に依る部分は shared/foldkit/ に置く (focusField は shared/foldkit/focus-field.ts)",
+      "shared/ と app/*/route.ts は Foldkit を import せず、effect/ui で書く。旧い形は shared/foldkit/ に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts で、書き直したら許す所から外す",
   },
   {
     name: "no-root-alias-in-web",
@@ -3574,6 +3618,26 @@ const ROWS: readonly Row[] = [
       namedImport("effect/ui/kit", KIT_DIALOG_NAMES),
     ],
     message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} と、effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "submission-predicates-only-in-submission",
+    within: ["web/**"],
+    allowedIn: ["web/src/shared/submission.ts"],
+    matchers: [submissionPredicateOutsideSubmission],
+    message:
+      "effect/ui の Submission で送信の状態を調べるのは web/src/shared/submission.ts の isSubmitting・withoutRejection・maybeRejectedMessage だけ。Submission.is・Submission.guards を直に呼ぶと、同じ判定が部品ごとに分かれる",
+  },
+  {
+    name: "accept-invitation-url-only-in-accept-path",
+    within: ["web/**"],
+    matchers: [
+      {
+        kind: "member",
+        paths: [".AcceptInvitation.href", ".AcceptInvitation.push", ".AcceptInvitation.replace"],
+      },
+    ],
+    message:
+      "招待の受諾の URL は src/invitation/accept-path.ts の acceptInvitationPath だけが作る。route (AuthRoute.AcceptInvitation) の href・push・replace で組み立てない (戻り先の組の許可を検査する入口を 1 つにする)",
   },
 ];
 
