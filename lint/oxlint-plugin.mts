@@ -293,10 +293,12 @@ const importedNameOf = (specifier: AstNode): string | undefined => {
 
 const namedImport = (source: string, names: readonly string[]): Matcher => ({
   kind: "custom",
-  visitors: (report) => {
+  visitors: (report, _path, context) => {
     const check = (node: AstNode) => {
+      const written = stringOf(node.source);
       if (
-        stringOf(node.source) === source &&
+        written !== undefined &&
+        importTargetOf(context.filename, written) === source &&
         (node.type === "ExportAllDeclaration" ||
           (node.specifiers ?? []).some(
             (specifier) =>
@@ -599,13 +601,13 @@ const ownRouteNamesOf = (program: AstNode): ReadonlySet<string> =>
 const nodeOrUndefined = (value: unknown): AstNode | undefined =>
   isAstNode(value) ? value : undefined;
 
+const propertyKeyNameOf = (property: AstNode): string | undefined =>
+  property.type === "Property" && property.computed !== true
+    ? (property.key?.name ?? stringOf(property.key))
+    : undefined;
+
 const propertyNamed = (object: AstNode, name: string): AstNode | undefined =>
-  (object.properties ?? []).find(
-    (property) =>
-      property.type === "Property" &&
-      property.computed !== true &&
-      (property.key?.name === name || stringOf(property.key) === name),
-  );
+  (object.properties ?? []).find((property) => propertyKeyNameOf(property) === name);
 
 const hrefOf = (call: AstNode): AstNode | undefined => {
   const [first] = call.arguments ?? [];
@@ -974,11 +976,13 @@ const reportCompanyJoinWithoutActiveCompany = (report: Report): Visitors => ({
 
 const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
-const EFFECT_UI_ENTRY_PATHS = ["web/non-production/main.ts"];
+const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
+
+const EFFECT_UI_ENTRY_PATHS = [NON_PRODUCTION_ENTRY_PATH, "web/src/app/auth/entry.ts"];
 
 const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/src/app/*/foldkit/entry.ts"];
 
-export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, ...EFFECT_UI_ENTRY_PATHS];
+export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
 
 const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
   "effect/http",
@@ -1069,6 +1073,59 @@ const submissionPredicateOutsideSubmission: Matcher = {
     };
   },
 };
+
+type WrittenAttribute = {
+  readonly name: string;
+  readonly value: AstNode | undefined;
+  readonly node: AstNode;
+};
+
+const isMethodCall = (call: AstNode, method: string) =>
+  call.callee?.type === "MemberExpression" &&
+  call.callee.computed !== true &&
+  call.callee.property?.name === method;
+
+const attributesWrittenBy = (call: AstNode): readonly WrittenAttribute[] => {
+  if (isMethodCall(call, "attr")) {
+    const [first, second] = call.arguments ?? [];
+    const name = stringOf(first)?.toLowerCase();
+    return name === undefined ? [] : [{ name, value: second, node: call }];
+  }
+  const [first] = call.arguments ?? [];
+  if (isMethodCall(call, "attrs") && first?.type === "ObjectExpression") {
+    return (first.properties ?? []).flatMap((property) => {
+      const name = propertyKeyNameOf(property)?.toLowerCase();
+      return name === undefined
+        ? []
+        : [{ name, value: nodeOrUndefined(property.value), node: property }];
+    });
+  }
+  return [];
+};
+
+const attributeWritten = (reports: (attribute: WrittenAttribute) => boolean): Matcher =>
+  reportedOnCall((call) =>
+    attributesWrittenBy(call)
+      .filter(reports)
+      .map((attribute) => attribute.node),
+  );
+
+const isRouteHrefCall = (node: AstNode | undefined) =>
+  node?.type === "CallExpression" && isMethodCall(node, "href");
+
+const announcesNavigation = (call: AstNode) => {
+  const [options] = call.arguments ?? [];
+  const announce =
+    options?.type === "ObjectExpression" ? propertyNamed(options, "announce") : undefined;
+  const value = nodeOrUndefined(announce?.value);
+  return !(value?.type === "Literal" && value.value === false);
+};
+
+const browserRouterThatAnnounces = reportedOnCall((call) =>
+  memberPathOf(call.callee) === "BrowserRouter.layer" && announcesNavigation(call) ? [call] : [],
+);
+
+export const SHARED_BUTTON_VIEW_MODULE = "web/src/shared/ui/button-view";
 
 const ROWS: readonly Row[] = [
   {
@@ -1234,11 +1291,7 @@ const ROWS: readonly Row[] = [
           > = {
             catchTags: (table) =>
               table?.type === "ObjectExpression"
-                ? (table.properties ?? []).map((property) =>
-                    property.type === "Property" && property.computed !== true
-                      ? (property.key?.name ?? stringOf(property.key))
-                      : undefined,
-                  )
+                ? (table.properties ?? []).map(propertyKeyNameOf)
                 : [undefined],
             catchTag: (tags) =>
               (tags?.type === "ArrayExpression" ? (tags.elements ?? []) : [tags]).map(stringOf),
@@ -1367,17 +1420,23 @@ const ROWS: readonly Row[] = [
   {
     name: "released-features-only-in-shared",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/released-features.ts"],
+    allowedIn: [
+      "web/src/shared/foldkit/released-features.ts",
+      "web/src/shared/released-features.ts",
+    ],
     matchers: [{ kind: "member", paths: [".releasedFeatures.get"] }],
     message:
-      "公開中の機能の API を呼ぶのは shared/foldkit/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
+      "公開中の機能の API を呼ぶのは shared/foldkit/released-features.ts と shared/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs (Foldkit) か props (effect/ui) で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
   },
   {
     name: "leave-spa-only-in-leave-spa",
     within: ["web/src/**"],
     allowedIn: ["web/src/shared/leave-spa.ts"],
     matchers: [
-      { kind: "member", paths: ["location.replace", "location.assign", "Navigation.load"] },
+      {
+        kind: "member",
+        paths: ["location.replace", "location.assign", "Navigation.load", "Router.Load"],
+      },
       {
         kind: "custom",
         visitors: (report) => ({
@@ -1395,7 +1454,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "SPA を離れる遷移 (window.location・foldkit の load) は shared/leave-spa.ts だけが書く",
+      "SPA を離れる遷移 (window.location・foldkit の load・effect/ui の Router.Load) は shared/leave-spa.ts だけが書く",
   },
   {
     name: "no-ignored-cause-in-web",
@@ -3494,15 +3553,23 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-foldkit-outside-foldkit-dirs",
-    within: ["web/src/shared/**", "web/src/app/*/route.ts"],
+    within: [
+      "web/src/shared/**",
+      "web/src/app/*/route.ts",
+      "web/src/app/*.ts",
+      "web/src/app/auth/*.ts",
+      "web/src/auth/*.ts",
+      "web/src/auth/pages/*.ts",
+    ],
     allowedIn: [
       "web/src/shared/foldkit/**",
       ...SHARED_PARTS_ONLY_ACCOUNT_USES,
       "web/src/app/account/route.ts",
+      "web/src/app/start-application.ts",
     ],
     matchers: [importOrTypeImport(/^(foldkit(\/|$)|@foldkit\/)/)],
     message:
-      "shared/ と app/*/route.ts は Foldkit を import せず、effect/ui で書く。旧い形は shared/foldkit/ に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts で、書き直したら許す所から外す",
+      "shared/・app/*/route.ts・app/ と auth/ の直下と auth/pages/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
   },
   {
     name: "no-root-alias-in-web",
@@ -3638,6 +3705,45 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "招待の受諾の URL は src/invitation/accept-path.ts の acceptInvitationPath だけが作る。route (AuthRoute.AcceptInvitation) の href・push・replace で組み立てない (戻り先の組の許可を検査する入口を 1 つにする)",
+  },
+  {
+    name: "browser-router-without-announcement",
+    within: ["web/src/**"],
+    matchers: [browserRouterThatAnnounces],
+    message:
+      "BrowserRouter.layer には announce: false を渡す。既定の読み上げは live region に inline の style 属性を書き、CSP の style-src-attr に違反する (#775)",
+  },
+  {
+    name: "load-released-features-only-in-app-root",
+    within: ["web/src/**"],
+    allowedIn: [
+      "web/src/app/*/main.ts",
+      "web/src/app/*/foldkit/main.ts",
+      "web/src/shared/released-features.ts",
+      "web/src/shared/foldkit/released-features.ts",
+    ],
+    matchers: [{ kind: "identifier", names: ["LoadReleasedFeatures"] }],
+    message:
+      "公開中の機能を読む Command (LoadReleasedFeatures) を出すのは application の root (app/*/main.ts) だけ。root が起動の時に 1 回読み、使う page には viewInputs (Foldkit) か props (effect/ui) で渡す",
+  },
+  {
+    name: "rel-only-in-external-link-view",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/external-link-view.ts"],
+    matchers: [attributeWritten(({ name }) => name === "rel")],
+    message:
+      'もう一方の application への anchor (rel="external") を作るのは shared/ui/external-link-view.ts の externalLinkView だけ。page は rel を書かず、externalLinkView を呼ぶ (BrowserRouter は rel に external を含まない同じ origin の anchor の click を横取りして、document を読み直さずに NotFound を描くため)',
+  },
+  {
+    name: "href-only-from-route",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/**"],
+    matchers: [
+      attributeWritten(({ name, value }) => name === "href" && !isRouteHrefCall(value)),
+      namedImport(SHARED_BUTTON_VIEW_MODULE, ["buttonLinkView"]),
+    ],
+    message:
+      "page が要素の href に渡せるのは route の href(...) の呼び出し (AuthRoute.SignIn.href(...) など) だけ。route で作れない href (もう一方の application・redirect_url・外の site) は shared/ui/external-link-view.ts の externalLinkView で書く。任意の href を受ける buttonLinkView も shared/ui/ の外から import しない",
   },
 ];
 
