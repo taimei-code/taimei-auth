@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 import {
   authEntryUrl,
   BASE_URL,
+  expectDocumentRequestedFor,
   reseedFixture,
   sendMagicLinkFromForm,
   sentLinkAfter,
   signInWithMagicLink,
+  watchMainFrameDocumentRequests,
 } from "./helpers";
 
 test.beforeEach(() => reseedFixture("invitation"));
@@ -28,12 +30,14 @@ test("共通ログイン画面からの magic link でも招待を受諾でき /
   await expect(page.getByRole("button", { name: "GitHub でログイン" })).toHaveCount(0);
 
   const link = await sendMagicLinkFromForm(page, INVITEE_EMAIL);
+  const documents = watchMainFrameDocumentRequests(page);
 
   await page.goto(link);
 
   await expect(page).toHaveURL(/\/account/);
   await expect(page.getByRole("heading", { name: "プロフィール" })).toBeVisible();
   expect(acceptPosts).toBe(1);
+  await expectDocumentRequestedFor(documents, "/account");
 
   await page.goto("/account/members");
   const list = page.getByRole("region", { name: "メンバー一覧" });
