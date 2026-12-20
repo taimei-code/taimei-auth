@@ -88,6 +88,7 @@ const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
 const LEAVE_SPA_OUTSIDE_LEAVE_SPA = "taimei(leave-spa-only-in-leave-spa)";
 const BROWSER_ROUTER_ANNOUNCING = "taimei(browser-router-without-announcement)";
+const ROUTER_OWN_ROUTES = "taimei(router-routes-only-from-auth-router)";
 const RELEASED_FEATURES_LOADED_OUTSIDE_ROOT = "taimei(load-released-features-only-in-app-root)";
 
 const RAW_BUTTON_SOURCE =
@@ -858,14 +859,56 @@ const CASES: readonly Case[] = [
     name: "application の entry は、読み上げを切らない BrowserRouter.layer を渡せない",
     path: "web/src/app/auth/entry.ts",
     source:
-      "declare const BrowserRouter: { layer: (options: object) => unknown };\nexport const router = BrowserRouter.layer({ routes: {} });",
+      "declare const BrowserRouter: { layer: (options: object) => unknown };\ndeclare const AUTH_ROUTER: object;\nexport const router = BrowserRouter.layer({ ...AUTH_ROUTER });",
     expectedRules: [BROWSER_ROUTER_ANNOUNCING],
   },
   {
     name: "application の entry は、announce: false の BrowserRouter.layer を渡せる",
     path: "web/src/app/auth/entry.ts",
     source:
-      "declare const BrowserRouter: { layer: (options: object) => unknown };\nexport const router = BrowserRouter.layer({ routes: {}, announce: false });",
+      "declare const BrowserRouter: { layer: (options: object) => unknown };\ndeclare const AUTH_ROUTER: object;\nexport const router = BrowserRouter.layer({ ...AUTH_ROUTER, announce: false });",
+    expectedRules: [],
+  },
+  {
+    name: "application の entry は、BrowserRouter.layer に routes を直に書けない",
+    path: "web/src/app/auth/entry.ts",
+    source:
+      "declare const BrowserRouter: { layer: (options: object) => unknown };\ndeclare const AuthRoute: object;\nexport const router = BrowserRouter.layer({ routes: AuthRoute, announce: false });",
+    expectedRules: [ROUTER_OWN_ROUTES],
+  },
+  {
+    name: "application の entry は、BrowserRouter.layerHash に routes を直に書けない",
+    path: "web/src/app/auth/entry.ts",
+    source:
+      "declare const BrowserRouter: { layerHash: (options: object) => unknown };\ndeclare const AuthRoute: object;\nexport const router = BrowserRouter.layerHash({ routes: AuthRoute, announce: false });",
+    expectedRules: [ROUTER_OWN_ROUTES],
+  },
+  {
+    name: "application の file は、Router.make に routes を直に書けない",
+    path: "web/src/app/auth/RouterMakeProbe.ts",
+    source:
+      "declare const Router: { make: (options: object) => unknown };\ndeclare const AuthRoute: object;\ndeclare const history: object;\nexport const router = Router.make({ routes: AuthRoute, history });",
+    expectedRules: [ROUTER_OWN_ROUTES],
+  },
+  {
+    name: "application の試験は、Router.memory に routes を直に書けない",
+    path: "web/src/app/__tests__/RouterMemoryProbe.ts",
+    source:
+      "declare const Router: { memory: (options: object) => unknown };\ndeclare const AuthRoute: object;\nexport const router = Router.memory({ routes: AuthRoute });",
+    expectedRules: [ROUTER_OWN_ROUTES],
+  },
+  {
+    name: "application の entry は、AUTH_ROUTER を spread した BrowserRouter.layer を渡せる",
+    path: "web/src/app/auth/entry.ts",
+    source:
+      "declare const BrowserRouter: { layer: (options: object) => unknown };\ndeclare const AUTH_ROUTER: object;\nexport const router = BrowserRouter.layer({ ...AUTH_ROUTER, announce: false });",
+    expectedRules: [],
+  },
+  {
+    name: "web/non-production は、BrowserRouter.layer に routes を直に書ける",
+    path: "web/non-production/main.ts",
+    source:
+      "declare const BrowserRouter: { layer: (options: object) => unknown };\ndeclare const routes: object;\nexport const router = BrowserRouter.layer({ routes, announce: false });",
     expectedRules: [],
   },
   {
