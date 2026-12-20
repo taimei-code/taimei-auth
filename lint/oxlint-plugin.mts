@@ -976,7 +976,9 @@ const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
 const EFFECT_UI_ENTRY_PATHS = ["web/non-production/main.ts"];
 
-const APPLICATION_ENTRY_PATHS = ["web/src/app/*/entry.ts", ...EFFECT_UI_ENTRY_PATHS];
+const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/src/app/*/foldkit/entry.ts"];
+
+export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, ...EFFECT_UI_ENTRY_PATHS];
 
 const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
   "effect/http",
@@ -1228,7 +1230,7 @@ const ROWS: readonly Row[] = [
   {
     name: "spa-http-client-only-in-foldkit-files",
     within: ["web/src/**"],
-    allowedIn: ["web/src/app/*/entry.ts"],
+    allowedIn: WEB_SRC_ENTRY_PATHS,
     matchers: [
       {
         kind: "custom",
@@ -1243,7 +1245,7 @@ const ROWS: readonly Row[] = [
         }),
       },
     ],
-    message: `SpaHttpClient を使うのは ${SCREEN_FRAMEWORK_FILE} (Command の中) と application の起動 (app/*/entry.ts) だけ`,
+    message: `SpaHttpClient を使うのは ${SCREEN_FRAMEWORK_FILE} (Command の中) と application の起動 (${WEB_SRC_ENTRY_PATHS.join("・")}) だけ`,
   },
   {
     name: "no-effect-http-value-import-in-web",
@@ -1318,18 +1320,18 @@ const ROWS: readonly Row[] = [
   {
     name: "passkey-sign-in-only-in-passkey-sign-in",
     within: ["web/src/**"],
-    allowedIn: ["web/src/passkey/passkey-sign-in.ts"],
+    allowedIn: ["web/src/passkey/foldkit/passkey-sign-in.ts"],
     matchers: [{ kind: "member", paths: [".passkeySignIn"] }],
     message:
-      "パスキーのログインの API を呼び、ログインの結果を決めるのは passkey/passkey-sign-in.ts だけ (失敗は理由を区別しない 1 種類にする。画面は返った PasskeySignIn を match する)",
+      "パスキーのログインの API を呼び、ログインの結果を決めるのは passkey/foldkit/passkey-sign-in.ts だけ (失敗は理由を区別しない 1 種類にする。画面は返った PasskeySignIn を match する)",
   },
   {
     name: "released-features-only-in-shared",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/released-features.ts"],
+    allowedIn: ["web/src/shared/foldkit/released-features.ts"],
     matchers: [{ kind: "member", paths: [".releasedFeatures.get"] }],
     message:
-      "公開中の機能の API を呼ぶのは shared/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
+      "公開中の機能の API を呼ぶのは shared/foldkit/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
   },
   {
     name: "leave-spa-only-in-leave-spa",
@@ -1440,7 +1442,7 @@ const ROWS: readonly Row[] = [
   {
     name: "client-navigation-uses-own-routes",
     within: ["web/src/**"],
-    allowedIn: ["web/src/app/document-navigation.ts"],
+    allowedIn: ["web/src/app/foldkit/document-navigation.ts"],
     matchers: [
       {
         kind: "custom",
@@ -3129,10 +3131,10 @@ const ROWS: readonly Row[] = [
   {
     name: "form-only-in-form-view",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/ui/form-view.ts"],
+    allowedIn: ["web/src/shared/foldkit/ui/form-view.ts"],
     matchers: [{ kind: "member", paths: ["h.form"], callOnly: true }],
     message:
-      "form は shared/ui/form-view.ts の formView で書く。novalidate で browser の検証を止め、送信の処理が誤りを示して最初の誤りの欄へ focus を移し、必須の印の説明を form の先頭に出す",
+      "form は shared/foldkit/ui/form-view.ts の formView で書く。novalidate で browser の検証を止め、送信の処理が誤りを示して最初の誤りの欄へ focus を移し、必須の印の説明を form の先頭に出す",
   },
   {
     name: "refresh-pending-count-only-in-current-company",
@@ -3483,14 +3485,14 @@ const ROWS: readonly Row[] = [
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
-    allowedIn: ["web/src/app/*/route.ts"],
+    allowedIn: ["web/src/app/*/route.ts", "web/src/app/*/foldkit/route.ts"],
     includesTestFiles: true,
     matchers: [
       packageImport(["foldkit/route"]),
       namedImport("foldkit", ROUTE_NAMES),
       namedImport("effect/ui", ROUTE_NAMES),
     ],
-    message: `route は app/*/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `route は app/*/route.ts と app/*/foldkit/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
   {
     name: "browser-mount-only-in-entries",
@@ -3498,7 +3500,7 @@ const ROWS: readonly Row[] = [
     allowedIn: APPLICATION_ENTRY_PATHS,
     includesTestFiles: true,
     matchers: [namedImport("effect/ui/html", BROWSER_MOUNT_NAMES)],
-    message: `${BROWSER_MOUNT_NAMES.join("・")} は application の起動 (web/src/app/*/entry.ts と web/non-production/main.ts) だけが import する。${namedImportOnly("effect/ui/html", BROWSER_MOUNT_NAMES)}。試験は TestHost を使う`,
+    message: `${BROWSER_MOUNT_NAMES.join("・")} は application の起動 (${APPLICATION_ENTRY_PATHS.join("・")}) だけが import する。${namedImportOnly("effect/ui/html", BROWSER_MOUNT_NAMES)}。試験は TestHost を使う`,
   },
   {
     name: "no-query-or-atom-in-web",
@@ -3590,6 +3592,17 @@ export const allowedGlobsMatchingNoFile = (files: readonly string[]) =>
     [...(row.allowedIn ?? []), ...Object.keys(row.allowedMatches ?? {})]
       .filter((glob) => !files.some((file) => globPattern(glob).test(file)))
       .map((glob) => `${row.name}: ${glob}`),
+  );
+
+const REPO_FILE_PATH_IN_TEXT =
+  /(?<![\w./*@-])(?:[\w.*-]+\/)+[\w.*-]+\.(?:ts|mts|tsx|json|md)(?![\w/])/g;
+
+export const messagePathsMatchingNoFile = (files: readonly string[]) =>
+  ROWS.flatMap((row) =>
+    [...row.message.matchAll(REPO_FILE_PATH_IN_TEXT)]
+      .map(([path]) => path)
+      .filter((path) => !files.some((file) => globPattern(`**/${path}`).test(file)))
+      .map((path) => `${row.name}: ${path}`),
   );
 
 export const RETIRING_ROWS = ROWS.flatMap((row) =>

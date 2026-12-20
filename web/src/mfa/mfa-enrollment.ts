@@ -29,7 +29,7 @@ import {
 import { moveFocusTo } from "../shared/ui/focus-after-close";
 import { dialogLoadingStatusView, spinnerView } from "../shared/foldkit/ui/icon-view";
 import { inputView } from "../shared/foldkit/ui/input-view";
-import { formView } from "../shared/ui/form-view";
+import { formView } from "../shared/foldkit/ui/form-view";
 import { focusField } from "../shared/foldkit/focus-field";
 import { requiredErrorText } from "../shared/required-field";
 import * as CopyResult from "./copy-result";

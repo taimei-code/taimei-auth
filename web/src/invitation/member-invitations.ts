@@ -27,7 +27,7 @@ import { alertTextView } from "../shared/foldkit/ui/alert-text-view";
 import { buttonView } from "../shared/foldkit/ui/button-view";
 import { spinnerView } from "../shared/foldkit/ui/icon-view";
 import { inputView } from "../shared/foldkit/ui/input-view";
-import { formView } from "../shared/ui/form-view";
+import { formView } from "../shared/foldkit/ui/form-view";
 import { focusField } from "../shared/foldkit/focus-field";
 import { maybeFieldError, maybeFirstInvalidField } from "../shared/required-field";
 import { fieldSelectView } from "../shared/ui/select-view";

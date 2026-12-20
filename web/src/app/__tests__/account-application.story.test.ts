@@ -28,7 +28,7 @@ import { NOTHING_RELEASED } from "@core/feature-flag-contract";
 import {
   LoadReleasedFeatures,
   Message as ReleasedFeaturesMessage,
-} from "../../shared/released-features";
+} from "../../shared/foldkit/released-features";
 import { maybePageOf } from "./account-page";
 import * as AccountDeletion from "../../account/account-deletion";
 import { currentOf, NO_COMPANY } from "../../account/__tests__/company-memberships";
@@ -58,7 +58,7 @@ import {
   Message as DocumentNavigationMessage,
   PushUrl,
   ReplaceDocument,
-} from "../document-navigation";
+} from "../foldkit/document-navigation";
 
 const ORIGIN = "https://auth.taimei-code.com";
 

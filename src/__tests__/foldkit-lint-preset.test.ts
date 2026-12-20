@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Schema } from "effect";
+import { APPLICATION_ENTRY_PATHS } from "../../lint/oxlint-plugin.mjs";
 import { UnknownRecord } from "./config-invariant-helpers";
 import { REPO_ROOT } from "./source-scan";
 
@@ -46,9 +47,7 @@ test("web/src と web/non-production の Foldkit の lint は、入れた版の 
 });
 
 test("application の entry では、recommended が entry に許す rule を同じく緩める", () => {
-  expect(repoOverrideRules(["web/src/app/*/entry.ts", "web/non-production/main.ts"])).toEqual(
-    recommendedEntryRules(),
-  );
+  expect(repoOverrideRules(APPLICATION_ENTRY_PATHS)).toEqual(recommendedEntryRules());
 });
 
 test("test の file では、recommended が test に許す rule を同じ files で同じく緩める", () => {

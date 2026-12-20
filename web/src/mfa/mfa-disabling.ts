@@ -26,7 +26,7 @@ import {
 import { moveFocusTo, returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
 import { inputView } from "../shared/foldkit/ui/input-view";
-import { formView } from "../shared/ui/form-view";
+import { formView } from "../shared/foldkit/ui/form-view";
 import { focusField } from "../shared/foldkit/focus-field";
 import { requiredErrorText } from "../shared/required-field";
 import {
