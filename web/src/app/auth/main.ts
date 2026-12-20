@@ -1,11 +1,15 @@
 import { NOTHING_RELEASED, ReleasedFeatures } from "@core/feature-flag-contract";
-import { Option, Schema } from "effect";
+import { Layer, Option, Schema } from "effect";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { authErrorView } from "../../auth/pages/AuthError";
+import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";
+import { redirectUrlAfterAccept } from "../../invitation/redirect-target";
 import { LoadReleasedFeatures } from "../../shared/released-features";
+import { DocumentNavigation, LeaveToSignIn, ReplaceDocument } from "../document-navigation";
 import { documentTitleOf, ERROR_PAGE_NAME } from "../document-title";
+import { keyedByProps } from "../keyed-by-props";
 import { AuthRoute } from "./route";
 
 const AuthNavigation = Router.navigable(AuthRoute);
@@ -13,6 +17,8 @@ const AuthNavigation = Router.navigable(AuthRoute);
 const AuthMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AuthRoute },
   LoadedReleasedFeatures: { releasedFeatures: ReleasedFeatures },
+  AcceptedInvitationAcceptInvitationPage: { redirectUrl: Schema.String },
+  RequiredSignInAcceptInvitationPage: {},
 });
 
 const loadReleasedFeatures = LoadReleasedFeatures.make().pipe(
@@ -54,6 +60,9 @@ export const AuthAppNoDeps = Html.component({
   update: {
     ChangedRoute: ($, { route }) => $.evolve({ route }).run(...commandsOnEntering(route)),
     LoadedReleasedFeatures: ($, { releasedFeatures }) => $.evolve({ releasedFeatures }),
+    AcceptedInvitationAcceptInvitationPage: ($, { redirectUrl }) =>
+      $.run(ReplaceDocument.make({ href: redirectUrl })),
+    RequiredSignInAcceptInvitationPage: ($) => $.run(LeaveToSignIn.make()),
   },
   subscriptions: ({ model }) => [
     Router.subscription(AuthRoute, model.route, (route) => AuthMessage.ChangedRoute({ route })),
@@ -65,7 +74,18 @@ export const AuthAppNoDeps = Html.component({
       SignUp: () => pageNotYetMigratedView(h),
       Reauthenticate: () => pageNotYetMigratedView(h),
       SignUpCompany: () => pageNotYetMigratedView(h),
-      AcceptInvitation: () => pageNotYetMigratedView(h),
+      AcceptInvitation: (route) =>
+        AcceptInvitationPage(h, {
+          ...keyedByProps({
+            invitationToken: route.search.invitation_token,
+            redirectUrl: redirectUrlAfterAccept(route.search),
+          }),
+          onEmit: {
+            AcceptedInvitation: ({ redirectUrl }) =>
+              AuthMessage.AcceptedInvitationAcceptInvitationPage({ redirectUrl }),
+            RequiredSignIn: () => AuthMessage.RequiredSignInAcceptInvitationPage(),
+          },
+        }),
       MfaChallenge: () => pageNotYetMigratedView(h),
       RejectedSignInParams: () => h.div(),
       Error: (route) => authErrorView(h, route.search.reason),
@@ -73,4 +93,6 @@ export const AuthAppNoDeps = Html.component({
     }),
 });
 
-export const AuthApp = AuthAppNoDeps.pipe(Component.provide(LoadReleasedFeatures.layer));
+export const AuthApp = AuthAppNoDeps.pipe(
+  Component.provide(Layer.mergeAll(LoadReleasedFeatures.layer, DocumentNavigation)),
+);
