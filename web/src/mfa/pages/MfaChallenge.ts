@@ -23,7 +23,8 @@ import { textLinkClassName } from "../../shared/ui/class-names";
 import { loadingStatusView } from "../../shared/foldkit/ui/icon-view";
 import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
-import { focusField, requiredErrorText } from "../../shared/required-field";
+import { focusField } from "../../shared/foldkit/focus-field";
+import { requiredErrorText } from "../../shared/required-field";
 import {
   MFA_CODE_PASTE_TOLERANT_MAX_LENGTH,
   MFA_CODE_TEXTS,

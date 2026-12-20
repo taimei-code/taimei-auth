@@ -12,9 +12,11 @@ const layerOver = (fetch: typeof globalThis.fetch) =>
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   );
 
-export const answeringSpaHttpClient = (answer: (url: URL) => Response) =>
+export const answeringSpaHttpClient = (answer: (url: URL, headers: Headers) => Response) =>
   layerOver(
-    fetchStub(async (input) => answer(new URL(input instanceof Request ? input.url : input))),
+    fetchStub(async (input, init) =>
+      answer(new URL(input instanceof Request ? input.url : input), new Headers(init?.headers)),
+    ),
   );
 
 export const replyingSpaHttpClient = () => {

@@ -1,8 +1,7 @@
 import { SpaApi } from "@core/spa-contract";
 import { Context, Duration, type Effect, flow, Layer, type Schema } from "effect";
-import { HttpClient, type HttpClientError } from "effect/http";
+import { FetchHttpClient, HttpClient, type HttpClientError } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
-import { Http } from "foldkit";
 
 type SpaClient = HttpApiClient.ForApi<typeof SpaApi>;
 
@@ -13,12 +12,17 @@ const readBodyWithinLimit = flow(
   HttpClient.timeout(SPA_RESPONSE_LIMIT),
 );
 
+const fetchWithoutTraceHeaders = Layer.provide(
+  FetchHttpClient.layer,
+  Layer.succeed(HttpClient.TracerPropagationEnabled, false),
+);
+
 export class SpaHttpClient extends Context.Service<SpaHttpClient, SpaClient>()("SpaHttpClient") {
   static readonly layer = (baseUrl: string) =>
     Layer.effect(
       SpaHttpClient,
       HttpApiClient.make(SpaApi, { baseUrl, transformClient: readBodyWithinLimit }),
-    ).pipe(Layer.provide(Http.layer));
+    ).pipe(Layer.provide(fetchWithoutTraceHeaders));
 }
 
 export type TransportFailure = HttpClientError.HttpClientError | Schema.SchemaError;
