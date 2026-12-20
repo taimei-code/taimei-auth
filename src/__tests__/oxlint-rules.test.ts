@@ -1100,7 +1100,7 @@ const CASES: readonly Case[] = [
     },
     {
       exemption: "application の entry は Foldkit の view で window を読めるが",
-      path: "web/src/app/auth/entry.ts",
+      path: "web/src/app/account/entry.ts",
       allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
     },
     {

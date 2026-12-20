@@ -974,11 +974,13 @@ const reportCompanyJoinWithoutActiveCompany = (report: Report): Visitors => ({
 
 const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
-const EFFECT_UI_ENTRY_PATHS = ["web/non-production/main.ts"];
+const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
+
+const EFFECT_UI_ENTRY_PATHS = [NON_PRODUCTION_ENTRY_PATH, "web/src/app/auth/entry.ts"];
 
 const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/src/app/*/foldkit/entry.ts"];
 
-export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, ...EFFECT_UI_ENTRY_PATHS];
+export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
 
 const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
   "effect/http",
@@ -1367,10 +1369,13 @@ const ROWS: readonly Row[] = [
   {
     name: "released-features-only-in-shared",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/released-features.ts"],
+    allowedIn: [
+      "web/src/shared/foldkit/released-features.ts",
+      "web/src/shared/released-features.ts",
+    ],
     matchers: [{ kind: "member", paths: [".releasedFeatures.get"] }],
     message:
-      "公開中の機能の API を呼ぶのは shared/foldkit/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
+      "公開中の機能の API を呼ぶのは shared/foldkit/released-features.ts と shared/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs (Foldkit) か props (effect/ui) で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
   },
   {
     name: "leave-spa-only-in-leave-spa",
