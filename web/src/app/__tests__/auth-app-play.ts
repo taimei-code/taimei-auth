@@ -4,15 +4,19 @@ import { Component, Router } from "effect/ui";
 import { HtmlPlay } from "effect/ui/html/testing";
 import type { TestHost } from "effect/ui/testing";
 
-import { fetchStub, replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
+import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/released-features";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
 import { AuthAppNoDeps } from "../auth/main";
-import { AuthRoute } from "../auth/route";
-import { LeaveToSignIn, ReplaceDocument } from "../document-navigation";
+import { AUTH_ROUTER, AuthRoute } from "../auth/route";
+import { LeaveToSignIn, LoadDocument, ReplaceDocument } from "../document-navigation";
+import { answeringFetchWith } from "./sign-in-fakes";
+
+export const AUTH_APP_ORIGIN = "http://localhost";
 
 type DocumentLeft =
   | Readonly<{ _tag: "ReplaceDocument"; href: string }>
+  | Readonly<{ _tag: "LoadDocument"; href: string }>
   | Readonly<{ _tag: "LeaveToSignIn" }>;
 
 type AuthAppOpened = Readonly<{
@@ -32,6 +36,11 @@ const authAppLeaving = (documentLeft: Array<DocumentLeft>) =>
             documentLeft.push({ _tag: "ReplaceDocument", href });
           }),
         ),
+        LoadDocument.toLayer(({ href }) =>
+          Effect.sync(() => {
+            documentLeft.push({ _tag: "LoadDocument", href });
+          }),
+        ),
         LeaveToSignIn.toLayer(() =>
           Effect.sync(() => {
             documentLeft.push({ _tag: "LeaveToSignIn" });
@@ -41,28 +50,25 @@ const authAppLeaving = (documentLeft: Array<DocumentLeft>) =>
     ),
   );
 
-const mountAuthApp = (documentLeft: Array<DocumentLeft>) =>
-  HtmlPlay.make(authAppLeaving(documentLeft), Router.props(AuthRoute));
+export const authAppPropsAt = (route: AuthRoute, canaryTokenId?: string) => ({
+  route,
+  origin: AUTH_APP_ORIGIN,
+  canaryTokenId,
+});
+
+const mountAuthApp = (documentLeft: Array<DocumentLeft>, canaryTokenId: string | undefined) =>
+  HtmlPlay.make(
+    authAppLeaving(documentLeft),
+    Effect.map(Router.props(AuthRoute), ({ route }) => authAppPropsAt(route, canaryTokenId)),
+  );
 
 type AuthAppPlay = Effect.Success<ReturnType<typeof mountAuthApp>>;
 
 type AuthAppFakes = Readonly<{
   spaHttpClient?: Layer.Layer<SpaHttpClient> | undefined;
   session?: unknown;
+  canaryTokenId?: string | undefined;
 }>;
-
-const answeringSessionWith = (session: unknown) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const original = globalThis.fetch;
-      globalThis.fetch = fetchStub(async () => Response.json(session));
-      return original;
-    }),
-    (original) =>
-      Effect.sync(() => {
-        globalThis.fetch = original;
-      }),
-  );
 
 export const authRouteAt = (pathAndSearch: string) =>
   Option.getOrThrowWith(
@@ -79,14 +85,14 @@ export const playAuthAppAt = <A, E>(
     const history = Router.memoryHistory(url);
     const documentLeft: Array<DocumentLeft> = [];
     return Effect.gen(function* () {
-      yield* answeringSessionWith(fakes.session ?? null);
+      yield* answeringFetchWith(async () => Response.json(fakes.session ?? null));
       const router = yield* Router.Router;
-      const play = yield* mountAuthApp(documentLeft);
+      const play = yield* mountAuthApp(documentLeft, fakes.canaryTokenId);
       return yield* body({ play, history, router, documentLeft });
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Router.memory({ routes: AuthRoute, history }),
+          Router.memory({ ...AUTH_ROUTER, history }),
           fakes.spaHttpClient ?? replyingSpaHttpClient().layer,
         ),
       ),

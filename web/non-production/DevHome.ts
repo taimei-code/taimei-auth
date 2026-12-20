@@ -10,13 +10,7 @@ import { alertVariants, badgeVariants, cardClassNames } from "../src/shared/ui/c
 import { searchInputView } from "../src/shared/ui/input-view";
 import { cn } from "../src/shared/utils";
 import { nonProductionBannerView } from "./non-production-banner-view";
-import {
-  type Destination,
-  DevHomeProps,
-  PAGE_TITLES,
-  type PageAccount,
-  type Viewer,
-} from "./page-props";
+import { Destination, DevHomeProps, PAGE_TITLES, type PageAccount, Viewer } from "./page-props";
 
 export const DevHomeMessage = UiSchema.TaggedEnum({
   UpdatedQuery: { query: Schema.String },
@@ -37,7 +31,7 @@ const ACCOUNTS_FORM_ID = "accounts";
 const BROWSER_ACCOUNT_GROUP_LABEL = "この browser でログインした利用者";
 
 const noticeTextOf = (viewer: Viewer): Option.Option<string> => {
-  if (viewer._tag === "SignedIn") {
+  if (Viewer.guards.SignedIn(viewer)) {
     return viewer.notice === "JustSignedIn"
       ? Option.some(`${viewer.account.name} でログインしました`)
       : Option.none();
@@ -47,7 +41,7 @@ const noticeTextOf = (viewer: Viewer): Option.Option<string> => {
 };
 
 const signedInIdOf = (viewer: Viewer): Option.Option<string> =>
-  viewer._tag === "SignedIn" ? Option.some(viewer.account.id) : Option.none();
+  Viewer.guards.SignedIn(viewer) ? Option.some(viewer.account.id) : Option.none();
 
 type H = Html.H<DevHomeMessage>;
 
@@ -107,7 +101,7 @@ const signedInView = (
   ]);
 
 const destinationView = (h: H, destination: Destination): View.Element<DevHomeMessage> =>
-  destination._tag === "Application"
+  Destination.guards.Application(destination)
     ? View.build(h.div.class("space-y-3"), [
         h.dl
           .class("text-sm")
@@ -260,7 +254,7 @@ const devHomeCardView = (h: H, props: DevHomeProps, query: string): View.Element
               .id("signed-in")
               .class("text-sm font-medium text-muted-foreground")
               .children("ログイン中の利用者"),
-            props.viewer._tag === "SignedIn"
+            Viewer.guards.SignedIn(props.viewer)
               ? signedInView(h, props.viewer.account, props.signOutAction)
               : signedOutView(h),
           ),

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import type { MfaCodeKind } from "@core/mfa/mfa-contract";
 
-export const MfaCodeKindSchema: Schema.Schema<MfaCodeKind> = Schema.Literals([
+export const MfaCodeKindSchema: Schema.Codec<MfaCodeKind> = Schema.Literals([
   "totp",
   "recovery_code",
 ]);

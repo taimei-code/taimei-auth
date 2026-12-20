@@ -50,7 +50,7 @@ export const SignInPurpose = Schema.Union([
 
 export type SignInPurpose = typeof SignInPurpose.Type;
 
-const purposeOf = (params: typeof SignInParams.Type): SignInPurpose => {
+export const purposeOf = (params: typeof SignInParams.Type): SignInPurpose => {
   const target = { service_name: params.service_name, redirect_url: params.redirect_url };
   const signUp = params.sign_up_url === undefined ? {} : { sign_up_url: params.sign_up_url };
   return params.invitation_token === undefined
@@ -75,6 +75,11 @@ export const SignInSearch = SignInParams.pipe(
 );
 
 export const REAUTHENTICATION_SERVICE = "accounts" satisfies ServiceName;
+
+export const reauthenticationPurposeOf = (redirectUrl: string): SignInPurpose => ({
+  type: "Ordinary",
+  target: { service_name: REAUTHENTICATION_SERVICE, redirect_url: redirectUrl },
+});
 
 export const ReauthenticationSearch = Schema.Struct({ redirect_url: BoundedUrl }).check(
   Schema.makeFilter(

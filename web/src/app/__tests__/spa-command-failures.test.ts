@@ -12,7 +12,7 @@ import { AddCompany } from "../../company/add-company";
 import { DeleteCompany } from "../../company/company-deletion";
 import { UpdateCompany } from "../../company/pages/CompanySettings";
 import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/Companies";
-import { CreateCompany, LoadMemberships } from "../../company/pages/foldkit/SignUpCompany";
+import { CreateCompany, LoadMemberships } from "../../company/pages/SignUpCompany";
 import { DisableMfa } from "../../mfa/mfa-disabling";
 import { ActivateMfa, EnrollMfa } from "../../mfa/mfa-enrollment";
 import {
@@ -34,16 +34,16 @@ import {
 } from "../../membership/pages/Members";
 import {
   LoadChallengeState,
-  Message as MfaChallengeMessage,
+  MfaChallengePageMessage,
   VerifyCode,
-} from "../../mfa/pages/foldkit/MfaChallenge";
+} from "../../mfa/pages/MfaChallenge";
 import {
   DeletePasskey,
   loadPasskeyList,
   RegisterPasskey,
   Message as PasskeySettingsMessage,
 } from "../../passkey/passkey-settings";
-import { signInWithPasskey } from "../../passkey/foldkit/passkey-sign-in";
+import { signInWithPasskey } from "../../passkey/passkey-sign-in";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/foldkit/released-features";
 import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../../shared/spa-http-client";
@@ -103,7 +103,14 @@ const transferOwnership = () =>
   });
 const leaveCompany = () =>
   LeaveCompany({ visit: VISIT, membership: MEMBERSHIP, selfUserId: SELF_USER_ID });
-const loadChallengeState = () => LoadChallengeState({ visit: VISIT });
+const loadChallengeState = () => ({
+  effect: LoadChallengeState.make().effect.pipe(Effect.provide(LoadChallengeState.layer)),
+});
+const verifyCode = () => ({
+  effect: VerifyCode.make({ code: "123456", kind: "totp" }).effect.pipe(
+    Effect.provide(VerifyCode.layer),
+  ),
+});
 const deletePasskey = () =>
   DeletePasskey({ visit: VISIT, requestNumber: REQUEST_NUMBER, passkeyId: "passkey-1" });
 
@@ -117,9 +124,14 @@ const deleteAccount = () => DeleteAccount({ visit: VISIT });
 const deleteCompany = () =>
   DeleteCompany({ visit: VISIT, companyId: COMPANY_ID, companyName: "テスト株式会社" });
 const addCompany = () => AddCompany({ ...REQUEST, name: "テスト株式会社", orgCode: "CORPORATE" });
-const createCompany = () =>
-  CreateCompany({ visit: VISIT, name: "テスト株式会社", orgCode: "CORPORATE" });
-const loadMemberships = () => LoadMemberships({ visit: VISIT });
+const createCompany = (): RunnableCommand => ({
+  effect: CreateCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }).effect.pipe(
+    Effect.provide(CreateCompany.layer),
+  ),
+});
+const loadMemberships = (): RunnableCommand => ({
+  effect: LoadMemberships.make().effect.pipe(Effect.provide(LoadMemberships.layer)),
+});
 const switchCompany = () => SwitchCompany({ companyId: COMPANY_ID });
 
 const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
@@ -315,7 +327,7 @@ describe("画面を持つ Command は、契約が宣言した失敗を、画面�
 
   test("MFA の状態の取得は、回数の上限の失敗を受けても、失敗を区別せず 1 つの失敗になる", async () => {
     expect(await runWith(loadChallengeState()).declaredFailure("RateLimited")).toEqual(
-      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT, failure: "Unexpected" }),
+      MfaChallengePageMessage.FailedLoadChallengeState({ failure: "Unexpected" }),
     );
   });
 });
@@ -422,14 +434,14 @@ describe("画面を持つ Command は、通信の失敗と応答の形の違反�
   test("MFA の状態の取得で通信が失敗すると、失敗を区別せず 1 つの失敗になる", async () => {
     failToConnect();
     expect(await runWith(loadChallengeState()).overTheWire()).toEqual(
-      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT, failure: "Unexpected" }),
+      MfaChallengePageMessage.FailedLoadChallengeState({ failure: "Unexpected" }),
     );
   });
 
   test("MFA の状態の取得の応答が契約の形でないと、失敗を区別せず 1 つの失敗になる", async () => {
     answerWith(200, { unexpected: true });
     expect(await runWith(loadChallengeState()).overTheWire()).toEqual(
-      MfaChallengeMessage.FailedLoadChallengeState({ visit: VISIT, failure: "Unexpected" }),
+      MfaChallengePageMessage.FailedLoadChallengeState({ failure: "Unexpected" }),
     );
   });
 });
@@ -467,10 +479,7 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ["オーナーの委譲", transferOwnership],
   ["事業所からの退会", leaveCompany],
   ["MFA チャレンジの状態の取得", loadChallengeState],
-  [
-    "MFA チャレンジのコードの確認",
-    () => VerifyCode({ visit: VISIT, code: "123456", kind: "totp" }),
-  ],
+  ["MFA チャレンジのコードの確認", verifyCode],
   ["パスキーの削除", deletePasskey],
   ["パスキーの登録の options の取得", () => RegisterPasskey(REQUEST)],
   ["MFA の登録", enrollMfa],
