@@ -2123,6 +2123,30 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(effect-subpath-in-web-only-listed)"],
   },
   {
+    name: "両方の application が使う通信の client は、Foldkit を import できない",
+    path: "web/src/shared/spa-http-client.ts",
+    source: 'import { Http } from "foldkit"; export { Http };',
+    expectedRules: ["taimei(no-foldkit-in-files-both-apps-share)"],
+  },
+  {
+    name: "両方の application が使う必須の欄の検査は、Foldkit の subpath を型だけでも import できない",
+    path: "web/src/shared/required-field.ts",
+    source: 'import type { Dom } from "foldkit/dom"; export type D = Dom;',
+    expectedRules: ["taimei(no-foldkit-in-files-both-apps-share)"],
+  },
+  {
+    name: "両方の application が使う必須の欄の検査は、@foldkit の package を import できない",
+    path: "web/src/shared/required-field.ts",
+    source: 'import { Button } from "@foldkit/ui"; export { Button };',
+    expectedRules: ["taimei(no-foldkit-in-files-both-apps-share)"],
+  },
+  {
+    name: "shared/foldkit の focusField は、Foldkit を import できる",
+    path: "web/src/shared/foldkit/focus-field.ts",
+    source: 'import { Dom } from "foldkit"; export { Dom };',
+    expectedRules: [],
+  },
+  {
     name: "両方の application が使う通信の client も、web の import の禁止を失わない",
     path: "web/src/shared/spa-http-client.ts",
     source: 'import { useState } from "react"; export { useState };',

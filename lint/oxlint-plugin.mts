@@ -3452,6 +3452,13 @@ const ROWS: readonly Row[] = [
     message: "web は React を使わない。画面は Foldkit で書く (docs/adr/0023-web-foldkit.md)",
   },
   {
+    name: "no-foldkit-in-files-both-apps-share",
+    within: ["web/src/shared/spa-http-client.ts", "web/src/shared/required-field.ts"],
+    matchers: [importOrTypeImport(/^(foldkit(\/|$)|@foldkit\/)/)],
+    message:
+      "/auth と /account の両方が使う shared/spa-http-client.ts と shared/required-field.ts は Foldkit を import しない。Foldkit に依る部分は shared/foldkit/ に置く (focusField は shared/foldkit/focus-field.ts)",
+  },
+  {
     name: "no-root-alias-in-web",
     within: ["web/**"],
     includesTestFiles: true,
