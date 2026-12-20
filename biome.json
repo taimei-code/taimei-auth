@@ -17,7 +17,8 @@
       "!packages/*/api",
       "!bun.lock",
       "!web/src/index.css",
-      "!repos"
+      "!repos",
+      "!.claude/worktrees"
     ]
   },
   "formatter": {
