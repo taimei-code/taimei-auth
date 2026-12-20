@@ -12,7 +12,7 @@ import { AddCompany } from "../../company/add-company";
 import { DeleteCompany } from "../../company/company-deletion";
 import { UpdateCompany } from "../../company/pages/CompanySettings";
 import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/Companies";
-import { CreateCompany, LoadMemberships } from "../../company/pages/SignUpCompany";
+import { CreateCompany, LoadMemberships } from "../../company/pages/foldkit/SignUpCompany";
 import { DisableMfa } from "../../mfa/mfa-disabling";
 import { ActivateMfa, EnrollMfa } from "../../mfa/mfa-enrollment";
 import {
@@ -36,16 +36,16 @@ import {
   LoadChallengeState,
   Message as MfaChallengeMessage,
   VerifyCode,
-} from "../../mfa/pages/MfaChallenge";
+} from "../../mfa/pages/foldkit/MfaChallenge";
 import {
   DeletePasskey,
   loadPasskeyList,
   RegisterPasskey,
   Message as PasskeySettingsMessage,
 } from "../../passkey/passkey-settings";
-import { signInWithPasskey } from "../../passkey/passkey-sign-in";
+import { signInWithPasskey } from "../../passkey/foldkit/passkey-sign-in";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
-import { LoadReleasedFeatures } from "../../shared/released-features";
+import { LoadReleasedFeatures } from "../../shared/foldkit/released-features";
 import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../../shared/spa-http-client";
 
 const wire = replyingSpaHttpClient();

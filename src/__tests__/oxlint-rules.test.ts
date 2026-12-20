@@ -159,11 +159,18 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "画面は公開中の機能の API を shared/released-features.ts の外から呼べない",
+    name: "画面は公開中の機能の API を shared/foldkit/released-features.ts の外から呼べない",
     path: "web/src/account/pages/ReleasedFeaturesProbe.ts",
     source:
       "export const load = (client: { releasedFeatures: { get: () => unknown } }) => client.releasedFeatures.get();",
     expectedRules: ["taimei(released-features-only-in-shared)"],
+  },
+  {
+    name: "shared/foldkit/released-features.ts は公開中の機能の API を呼べる",
+    path: "web/src/shared/foldkit/released-features.ts",
+    source:
+      "export const load = (client: { releasedFeatures: { get: () => unknown } }) => client.releasedFeatures.get();",
+    expectedRules: [],
   },
   {
     name: "e2e の spec はフィーチャーフラグの試験 API を直接呼べない",
@@ -236,7 +243,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "form の部品の file は h.form を書ける",
-    path: "web/src/shared/ui/form-view.ts",
+    path: "web/src/shared/foldkit/ui/form-view.ts",
     source:
       'import type { HtmlBuilder } from "foldkit/html";\nexport const view = <M>(h: HtmlBuilder<M>) => h.form([], ["x"]);',
     expectedRules: [],
@@ -995,6 +1002,11 @@ const CASES: readonly Case[] = [
     {
       exemption: "application の entry は Foldkit の view で window を読めるが",
       path: "web/src/app/auth/entry.ts",
+      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+    },
+    {
+      exemption: "foldkit/ に移した application の entry は Foldkit の view で window を読めるが",
+      path: "web/src/app/auth/foldkit/entry.ts",
       allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
     },
     {
@@ -2092,6 +2104,13 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "app/*/foldkit/route.ts は route を import できる",
+    path: "web/src/app/auth/foldkit/route.ts",
+    source:
+      'import { Route } from "foldkit"; import { literal } from "foldkit/route"; export { literal, Route };',
+    expectedRules: [],
+  },
+  {
     name: "app/*/route.ts も web の import の禁止を失わない",
     path: "web/src/app/account/route.ts",
     source: 'import { useState } from "react"; export { useState };',
@@ -2437,6 +2456,13 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/app/probe/foldkit/entry.ts では lint が止めない",
+    path: "web/src/app/probe/foldkit/entry.ts",
+    source:
+      'import { SpaHttpClient } from "../../../shared/spa-http-client"; export const c = SpaHttpClient;',
+    expectedRules: [],
+  },
+  {
     name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/company では lint が止めない",
     path: "web/src/company/Probe004.ts",
     source:
@@ -2477,8 +2503,8 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(passkey-sign-in-only-in-passkey-sign-in)"],
   },
   {
-    name: "パスキーのログインの API は passkey-sign-in.ts だけ: web/src/passkey/passkey-sign-in.ts では lint が止めない",
-    path: "web/src/passkey/passkey-sign-in.ts",
+    name: "パスキーのログインの API は passkey-sign-in.ts だけ: web/src/passkey/foldkit/passkey-sign-in.ts では lint が止めない",
+    path: "web/src/passkey/foldkit/passkey-sign-in.ts",
     source:
       "export const f = (client: { passkeySignIn: { verify(): void } }) => client.passkeySignIn.verify();",
     expectedRules: [],
@@ -4196,6 +4222,13 @@ const CASES: readonly Case[] = [
     path: "web/src/app/account/ProbeQuotedOwnHref.ts",
     source:
       'import * as DocumentNavigation from "../document-navigation";\nimport { companiesRouter } from "./route";\nexport const go = () => DocumentNavigation.PushUrl({ "href": companiesRouter() });',
+    expectedRules: [],
+  },
+  {
+    name: "foldkit の pushUrl に任意の path を渡す: web/src/app/foldkit/document-navigation.ts では lint が止めない",
+    path: "web/src/app/foldkit/document-navigation.ts",
+    source:
+      'import { pushUrl } from "foldkit/navigation";\nexport const go = (href: string) => pushUrl(href);',
     expectedRules: [],
   },
   {
@@ -6062,14 +6095,18 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の route (web/src/app/*/route.ts)",
-    paths: ["web/src/app/account/route.ts"],
+    name: "web の route (web/src/app/*/route.ts と web/src/app/*/foldkit/route.ts)",
+    paths: ["web/src/app/account/route.ts", "web/src/app/auth/foldkit/route.ts"],
     everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
     named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
-    name: "web の application の entry (web/src/app/*/entry.ts と web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
-    paths: ["web/src/app/auth/entry.ts", "web/non-production/main.ts"],
+    name: "web の application の entry (web/src/app/*/entry.ts・web/src/app/*/foldkit/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
+    paths: [
+      "web/src/app/auth/entry.ts",
+      "web/src/app/auth/foldkit/entry.ts",
+      "web/non-production/main.ts",
+    ],
     everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
   },

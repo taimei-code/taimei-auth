@@ -19,10 +19,10 @@ import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-clien
 import { countSubmitting, Submission } from "../../shared/foldkit/submission";
 import { buttonView } from "../../shared/foldkit/ui/button-view";
 import { inputView } from "../../shared/foldkit/ui/input-view";
-import { formView } from "../../shared/ui/form-view";
+import { formView } from "../../shared/foldkit/ui/form-view";
 import { focusField } from "../../shared/foldkit/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
-import { radioFieldsetView } from "../../shared/ui/radio-fieldset-view";
+import { radioFieldsetView } from "../../shared/foldkit/ui/radio-fieldset-view";
 import { orgCodeOptionsIn } from "../org-code-options";
 import { NoticeTone } from "../../shared/ui/toast-view";
 import * as CompanyDeletion from "../company-deletion";

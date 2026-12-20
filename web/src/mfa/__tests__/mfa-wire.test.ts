@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import * as MfaDisabling from "../mfa-disabling";
 import * as MfaEnrollment from "../mfa-enrollment";
-import { Message, VerifyCode } from "../pages/MfaChallenge";
+import { Message, VerifyCode } from "../pages/foldkit/MfaChallenge";
 
 const wire = replyingSpaHttpClient();
 const { answerWith } = wire;

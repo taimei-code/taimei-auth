@@ -29,13 +29,13 @@ import * as Connections from "../../account/pages/Connections";
 import * as Profile from "../../account/pages/Profile";
 import * as Security from "../../account/pages/Security";
 import * as Sessions from "../../account/pages/Sessions";
-import * as AuthError from "../../auth/pages/AuthError";
+import * as AuthError from "../../auth/pages/foldkit/AuthError";
 import * as Companies from "../../company/pages/Companies";
 import * as CompanySettings from "../../company/pages/CompanySettings";
 import * as Members from "../../membership/pages/Members";
 import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
 import { leaveSpaToCompanySignup } from "../../shared/leave-spa";
-import * as ReleasedFeatures from "../../shared/released-features";
+import * as ReleasedFeatures from "../../shared/foldkit/released-features";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission } from "../../shared/foldkit/submission";
@@ -50,7 +50,7 @@ import {
   noticeOf,
   noticeToastView,
 } from "../../shared/ui/toast-view";
-import * as DocumentNavigation from "../document-navigation";
+import * as DocumentNavigation from "../foldkit/document-navigation";
 import { documentTitleOf, ERROR_PAGE_NAME } from "../document-title";
 import { screenFoldOf } from "../screen-fold";
 import {

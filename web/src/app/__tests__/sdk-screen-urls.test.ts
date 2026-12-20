@@ -13,7 +13,7 @@ import { fromString } from "foldkit/url";
 import { RedirectTargetSearch } from "@core/invitation/accept-path";
 
 import { AccountRoute, urlToAccountRoute } from "../account/route";
-import { AuthRoute, urlToAuthRoute } from "../auth/route";
+import { AuthRoute, urlToAuthRoute } from "../auth/foldkit/route";
 import { runtimeForPath } from "../runtime-for-path";
 
 const authBaseUrl = "https://auth.taimei-code.com";
