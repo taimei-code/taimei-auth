@@ -9,6 +9,7 @@ import taimeiPlugin, {
   packagesBannedOnEvery,
   isUnsafeRule,
   parseDisableNextLine,
+  SHARED_BUTTON_VIEW_MODULE,
   SHARED_PARTS_ONLY_ACCOUNT_USES,
   UNSAFE_TYPE_EXCEPTIONS,
 } from "../../lint/oxlint-plugin.mjs";
@@ -78,6 +79,11 @@ const EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS = "taimei(effect-ui-testing-only-in-we
 const EFFECT_UI_TEST_BYPASSES_RUNNERS = "taimei(effect-ui-test-runs-through-runners)";
 const SCREEN_FRAMEWORK_DYNAMIC_IMPORT = "taimei(screen-framework-static-import-only)";
 const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
+const REL_OUTSIDE_EXTERNAL_LINK_VIEW = "taimei(rel-only-in-external-link-view)";
+const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
+const LEAVE_SPA_OUTSIDE_LEAVE_SPA = "taimei(leave-spa-only-in-leave-spa)";
+const BROWSER_ROUTER_ANNOUNCING = "taimei(browser-router-without-announcement)";
+const RELEASED_FEATURES_LOADED_OUTSIDE_ROOT = "taimei(load-released-features-only-in-app-root)";
 
 const RAW_BUTTON_SOURCE =
   "type Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h.button([]);";
@@ -308,6 +314,181 @@ const CASES: readonly Case[] = [
     source:
       'import { AuthRoute } from "./route";\nexport const href = AuthRoute.AcceptInvitation.replace();',
     expectedRules: [ACCEPT_INVITATION_URL],
+  },
+  {
+    name: "page は anchor に rel を .attr で書けない",
+    path: "web/src/auth/pages/RelAttrProbe.ts",
+    source:
+      'export const link = (h: { a: { attr: (name: string, value: string) => unknown } }) => h.a.attr("rel", "external");',
+    expectedRules: [REL_OUTSIDE_EXTERNAL_LINK_VIEW],
+  },
+  {
+    name: "page は anchor に rel を .attrs の object で書けない",
+    path: "web/src/auth/pages/RelAttrsProbe.ts",
+    source:
+      'export const link = (h: { a: { attrs: (attributes: object) => unknown } }) => h.a.attrs({ rel: "external" });',
+    expectedRules: [REL_OUTSIDE_EXTERNAL_LINK_VIEW],
+  },
+  {
+    name: "page は anchor に rel を .attrs の省略形の property でも書けない",
+    path: "web/src/auth/pages/RelShorthandProbe.ts",
+    source:
+      "export const link = (h: { a: { attrs: (attributes: object) => unknown } }, rel: string) => h.a.attrs({ rel });",
+    expectedRules: [REL_OUTSIDE_EXTERNAL_LINK_VIEW],
+  },
+  {
+    name: "page は class など rel 以外の attribute は書ける",
+    path: "web/src/auth/pages/ClassAttrProbe.ts",
+    source:
+      'export const link = (h: { a: { attr: (name: string, value: string) => unknown } }) => h.a.attr("class", "link");',
+    expectedRules: [],
+  },
+  {
+    name: "externalLinkView は rel と、route の href でない href を書ける",
+    path: "web/src/shared/ui/external-link-view.ts",
+    source:
+      'export const link = (h: { a: { attrs: (attributes: object) => unknown } }, href: string) => h.a.attrs({ href, rel: "external" });',
+    expectedRules: [],
+  },
+  {
+    name: "page は anchor の href に文字列を .attr で渡せない",
+    path: "web/src/auth/pages/HrefLiteralProbe.ts",
+    source:
+      'export const link = (h: { a: { attr: (name: string, value: string) => unknown } }) => h.a.attr("href", "/account");',
+    expectedRules: [HREF_NOT_FROM_ROUTE],
+  },
+  {
+    name: "page は anchor の href に変数を .attrs の object で渡せない",
+    path: "web/src/auth/pages/HrefVariableProbe.ts",
+    source:
+      "export const link = (h: { a: { attrs: (attributes: object) => unknown } }, redirectUrl: string) => h.a.attrs({ href: redirectUrl });",
+    expectedRules: [HREF_NOT_FROM_ROUTE],
+  },
+  {
+    name: "page は大文字の属性名でも、route で作らない href と rel を書けない",
+    path: "web/src/auth/pages/UpperCaseAttributeProbe.ts",
+    source:
+      'export const link = (h: { a: { attr: (name: string, value: string) => { attr: (name: string, value: string) => unknown } } }) => h.a.attr("HREF", "/account").attr("Rel", "external");',
+    expectedRules: [HREF_NOT_FROM_ROUTE, REL_OUTSIDE_EXTERNAL_LINK_VIEW],
+  },
+  {
+    name: "page は anchor の href に route の href(...) の呼び出しを渡せる",
+    path: "web/src/auth/pages/HrefFromRouteProbe.ts",
+    source:
+      'declare const AuthRoute: { readonly SignIn: { readonly href: (arguments_: object) => string } };\nexport const link = (h: { a: { attr: (name: string, value: string) => unknown } }) => h.a.attr("href", AuthRoute.SignIn.href({}));',
+    expectedRules: [],
+  },
+  {
+    name: "application の entry は、読み上げを切らない BrowserRouter.layer を渡せない",
+    path: "web/src/app/auth/entry.ts",
+    source:
+      "declare const BrowserRouter: { layer: (options: object) => unknown };\nexport const router = BrowserRouter.layer({ routes: {} });",
+    expectedRules: [BROWSER_ROUTER_ANNOUNCING],
+  },
+  {
+    name: "application の entry は、announce: false の BrowserRouter.layer を渡せる",
+    path: "web/src/app/auth/entry.ts",
+    source:
+      "declare const BrowserRouter: { layer: (options: object) => unknown };\nexport const router = BrowserRouter.layer({ routes: {}, announce: false });",
+    expectedRules: [],
+  },
+  {
+    name: "page は公開中の機能を読む Command を出せない",
+    path: "web/src/auth/pages/ReleasedFeaturesProbe.ts",
+    source:
+      'import { LoadReleasedFeatures } from "../../shared/released-features";\nexport const load = () => LoadReleasedFeatures.make();',
+    expectedRules: [RELEASED_FEATURES_LOADED_OUTSIDE_ROOT],
+  },
+  {
+    name: "application の root は公開中の機能を読む Command を出せる",
+    path: "web/src/app/auth/main.ts",
+    source:
+      'import { LoadReleasedFeatures } from "../../shared/released-features";\nexport const load = () => LoadReleasedFeatures.make();',
+    expectedRules: [],
+  },
+  {
+    name: "page は shared/ui の buttonLinkView を import できない",
+    path: "web/src/auth/pages/ButtonLinkProbe.ts",
+    source:
+      'import { buttonLinkView } from "../../shared/ui/button-view";\nexport const link = buttonLinkView;',
+    expectedRules: [HREF_NOT_FROM_ROUTE],
+  },
+  {
+    name: "page は shared/ui の button-view から buttonView は import できる",
+    path: "web/src/auth/pages/ButtonProbe.ts",
+    source:
+      'import { buttonView } from "../../shared/ui/button-view";\nexport const button = buttonView;',
+    expectedRules: [],
+  },
+  {
+    name: "shared/ui の部品は buttonLinkView を import できる",
+    path: "web/src/shared/ui/ButtonLinkUserProbe.ts",
+    source: 'import { buttonLinkView } from "./button-view";\nexport const link = buttonLinkView;',
+    expectedRules: [],
+  },
+  {
+    name: "本番以外の shell は buttonLinkView を import できる",
+    path: "web/non-production/ButtonLinkProbe.ts",
+    source:
+      'import { buttonLinkView } from "../src/shared/ui/button-view";\nexport const link = buttonLinkView;',
+    expectedRules: [],
+  },
+  {
+    name: "effect/ui の Router.Load で document を離れる遷移は、leave-spa.ts の外に書けない",
+    path: "web/src/app/auth/RouterLoadProbe.ts",
+    source: 'import { Router } from "effect/ui";\nexport const leave = Router.Load;',
+    expectedRules: [LEAVE_SPA_OUTSIDE_LEAVE_SPA],
+  },
+  {
+    name: "/auth の application の直下の file は Foldkit を import できない",
+    path: "web/src/app/auth/FoldkitProbe.ts",
+    source: 'import { Command } from "foldkit"; export { Command };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "app の直下の file は Foldkit を import できない",
+    path: "web/src/app/FoldkitProbe.ts",
+    source: 'import { Command } from "foldkit"; export { Command };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "auth の直下の file は Foldkit を import できない",
+    path: "web/src/auth/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "auth の page の直下の file は Foldkit を import できない",
+    path: "web/src/auth/pages/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "auth の foldkit/ の下の file は Foldkit を import できる",
+    path: "web/src/auth/foldkit/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [],
+  },
+  {
+    name: "/auth の application の entry は Effect.runFork で Layer を launch できる",
+    path: "web/src/app/auth/entry.ts",
+    source:
+      'import { Effect, Layer } from "effect"; Layer.launch(Layer.empty).pipe(Effect.runFork);',
+    expectedRules: [],
+  },
+  {
+    name: "/auth の application の entry の外では Effect.runFork を書けない",
+    path: "web/src/app/auth/EffectRunProbe.ts",
+    source:
+      'import { Effect, Layer } from "effect"; Layer.launch(Layer.empty).pipe(Effect.runFork);',
+    expectedRules: [EFFECT_RUN_IN_WEB],
+  },
+  {
+    name: "shared/released-features.ts は公開中の機能の API を呼べる",
+    path: "web/src/shared/released-features.ts",
+    source:
+      "export const load = (client: { releasedFeatures: { get: () => unknown } }) => client.releasedFeatures.get();",
+    expectedRules: [],
   },
   {
     name: "shared の新しい部品は Foldkit を import できない",
@@ -1021,7 +1202,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "application は起動の関数の外で起動できない",
-    path: "web/src/app/auth/entry.ts",
+    path: "web/src/app/auth/foldkit/entry.ts",
     source:
       'import { Runtime } from "foldkit"; export const start = (program: Parameters<typeof Runtime.run>[0]) => Runtime.run(program);',
     expectedRules: [DIRECT_APPLICATION_START],
@@ -2139,7 +2320,7 @@ const CASES: readonly Case[] = [
     name: "app 直下の entry.ts は Foldkit の view で window を読めない",
     path: "web/src/app/entry.ts",
     source: WINDOW_IN_VIEW_SOURCE,
-    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
   {
     name: "app の 2 階層下の entry.ts は Foldkit の view で window を読めない",
@@ -2151,7 +2332,7 @@ const CASES: readonly Case[] = [
     name: "application の entry の dir にある entry.ts 以外の file は Foldkit の view で window を読めない",
     path: "web/src/app/auth/other.ts",
     source: WINDOW_IN_VIEW_SOURCE,
-    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
   {
     name: "本番以外の shell の別の dir の main.ts は Foldkit の view で window を読めない",
@@ -2167,7 +2348,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "application の entry の Date.now を止めるのは taimei の rule だけで、Foldkit の rule は止めない",
-    path: "web/src/app/auth/entry.ts",
+    path: "web/src/app/account/entry.ts",
     source: DATE_NOW_SOURCE,
     expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
@@ -5949,6 +6130,10 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
     expect(stillFoldkit).toEqual(SHARED_PARTS_ONLY_ACCOUNT_USES);
   });
 
+  test("buttonLinkView の import を止める行が名指す button-view の module は、repo にある (file を移すと止める行が黙って外れる)", () => {
+    expect(existsSync(join(REPO_ROOT, `${SHARED_BUTTON_VIEW_MODULE}.ts`))).toBe(true);
+  });
+
   test("lint の行の message が名指す file の path は、どれも repo にある file に当たる (file を移した変更は、message の path も替える)", () => {
     const files = repoFiles().filter((file) => existsSync(join(REPO_ROOT, file)));
     expect(files.length).toBeGreaterThan(0);
@@ -6219,7 +6404,7 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
   {
     name: "web の application の entry (web/src/app/*/entry.ts・web/src/app/*/foldkit/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
     paths: [
-      "web/src/app/auth/entry.ts",
+      "web/src/app/account/entry.ts",
       "web/src/app/auth/foldkit/entry.ts",
       "web/non-production/main.ts",
     ],
