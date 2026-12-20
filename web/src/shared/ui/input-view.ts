@@ -3,7 +3,8 @@ import { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Input } from "effect/ui/kit";
 
-import { Submission } from "../submission";
+import { fieldRef } from "../focus-field";
+import { isSubmitting, type Submission } from "../submission";
 import { inputClassName, labelClassName } from "./class-names";
 
 export type InputViewConfig<M> = Readonly<{
@@ -23,8 +24,6 @@ export type InputViewConfig<M> = Readonly<{
   hint?: string;
   isDisabled?: boolean;
 }>;
-
-const isSubmitting = Submission.is("Submitting");
 
 const inputHintId = (id: string): string => `${id}-hint`;
 
@@ -67,6 +66,7 @@ export const inputView = <M>(h: Html.H<M>, config: InputViewConfig<M>): View.Ele
       onUpdate: onUpdateOf(config.onInput),
     })
       .id(config.id)
+      .ref(fieldRef(config.id))
       .class(inputClassName)
       .attrs({
         type: config.type,
@@ -90,6 +90,17 @@ export const inputView = <M>(h: Html.H<M>, config: InputViewConfig<M>): View.Ele
     }),
   ]);
 };
+
+export const hiddenInputView = <M>(
+  h: Html.H<M>,
+  config: Readonly<{ name: string; value: string; id?: string }>,
+): View.Element<M> =>
+  View.build(
+    Input(h, { props: { value: config.value } })
+      .id(config.id ?? config.name)
+      .attrs({ type: "hidden", name: config.name, "aria-hidden": "true" }),
+    [],
+  );
 
 export const searchInputView = <M>(
   h: Html.H<M>,

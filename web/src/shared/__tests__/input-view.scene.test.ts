@@ -6,7 +6,12 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { Submission } from "../submission";
-import { type InputViewConfig, inputView, searchInputView } from "../ui/input-view";
+import {
+  hiddenInputView,
+  type InputViewConfig,
+  inputView,
+  searchInputView,
+} from "../ui/input-view";
 import { runScoped } from "./effect-ui-runners";
 
 const ProbeMessage = UiSchema.TaggedEnum({ Typed: { value: Schema.String } });
@@ -204,6 +209,39 @@ describe("searchInputView", () => {
           .type(search, "サンプル")
           .expect(search)
           .toHaveValue("サンプル");
+      }),
+    );
+  });
+});
+
+const HiddenProbe = Html.component({
+  name: "HiddenProbe",
+  model: Schema.Null,
+  message: ProbeMessage,
+}).make({
+  init: () => null,
+  update: { Typed: ($) => $.model },
+  view: (h) =>
+    h.form.children(
+      hiddenInputView(h, { name: "intent", value: "remove" }),
+      hiddenInputView(h, { name: "intent", value: "keep", id: "intent-keep" }),
+    ),
+});
+
+describe("hiddenInputView", () => {
+  test("旧い形と同じく、name を既定の id にし、読み上げから隠した hidden の input を描く", async () => {
+    const hidden = Locator.tag("input");
+    await runScoped(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(HiddenProbe, {});
+        s.expect(hidden)
+          .toHaveCount(2)
+          .expect(Locator.attr("id", "intent"))
+          .toHaveAttributes({ type: "hidden", name: "intent", "aria-hidden": "true" })
+          .expect(Locator.attr("id", "intent"))
+          .toHaveValue("remove")
+          .expect(Locator.attr("id", "intent-keep"))
+          .toHaveValue("keep");
       }),
     );
   });

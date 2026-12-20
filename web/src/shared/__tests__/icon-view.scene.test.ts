@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Banknote, CirclePlay, Database, icons, LoaderCircle, Upload } from "lucide";
 
-import { iconView, spinnerView } from "../ui/icon-view";
+import { fullScreenStatusView, iconView, loadingStatusView, spinnerView } from "../ui/icon-view";
 import { runScoped } from "./effect-ui-runners";
 
 const IconProbe = Html.component({
@@ -110,5 +110,58 @@ describe("lucide の icon", () => {
       icon.flatMap(([tag]) => (drawnTags.has(tag) ? [] : [`${name}: ${tag}`])),
     );
     expect(undrawn).toEqual([]);
+  });
+});
+
+const StatusProbe = Html.component({
+  name: "StatusProbe",
+  model: Schema.Null,
+  message: UiSchema.TaggedEnum({}),
+}).make({
+  init: () => null,
+  update: {},
+  view: (h) =>
+    h.div.children(
+      h.section.children(loadingStatusView(h, "読み込み中")),
+      h.main.children(fullScreenStatusView(h, "確認中")),
+    ),
+});
+
+const statusIn = (tag: string) => Locator.inside(Locator.tag(tag), HtmlLocator.role("status"));
+
+describe("loadingStatusView と fullScreenStatusView", () => {
+  test.each([
+    {
+      tag: "section",
+      label: "読み込み中",
+      wrapper: "flex justify-center py-6",
+      icon: "size-5",
+    },
+    {
+      tag: "main",
+      label: "確認中",
+      wrapper: "flex min-h-svh items-center justify-center",
+      icon: "size-6",
+    },
+  ])("$tag: 旧い形と同じ属性と class で、回る icon と読み上げの文言を出す", async ({
+    tag,
+    label,
+    wrapper,
+    icon,
+  }) => {
+    await runScoped(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(StatusProbe, {});
+        s.expect(statusIn(tag))
+          .toHaveAttributes({ class: wrapper, "aria-live": "polite" })
+          .expect(Locator.inside(statusIn(tag), Locator.tag("svg")))
+          .toHaveAttributes({
+            ...LUCIDE_SVG,
+            class: `${icon} animate-spin motion-reduce:[animation-duration:6s] text-muted-foreground`,
+          })
+          .expect(Locator.inside(statusIn(tag), Locator.className("sr-only")))
+          .toHaveText(label);
+      }),
+    );
   });
 });
