@@ -88,7 +88,7 @@ const isFoldkitPage = (source: string) =>
 const isEffectUiPage = (source: string) => /\bHtml\.component\(/.test(source);
 
 const pageCandidates = () =>
-  repoFiles(":(glob)web/src/*/pages/*.ts", ":(glob)web/non-production/*.ts");
+  repoFiles(":(glob)web/src/*/pages/**/*.ts", ":(glob)web/non-production/*.ts");
 
 const foldkitPages = () => pageCandidates().filter((path) => isFoldkitPage(read(path)));
 
@@ -100,10 +100,9 @@ const pages = () =>
 
 const testsOf = (page: string) => {
   const name = basename(page, ".ts");
-  const pageDirectory = dirname(page);
-  const testsDirectory = pageDirectory.endsWith("/pages")
-    ? join(dirname(pageDirectory), "__tests__")
-    : join(pageDirectory, "__tests__");
+  const testsDirectory = page.includes("/pages/")
+    ? dirname(page.replace("/pages/", "/__tests__/"))
+    : join(dirname(page), "__tests__");
   return {
     story: join(testsDirectory, `${name}.story.test.ts`),
     scene: join(testsDirectory, `${name}.scene.test.ts`),
