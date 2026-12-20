@@ -14,8 +14,25 @@ export const loadDocument = (href: string) => window.location.assign(href);
 
 type AccountsServicePath = "/auth/" | "/auth" | "/auth/signup/company" | "/auth/reauthenticate";
 
-const accountsServiceUrlFrom = (origin: string, path: AccountsServicePath, returnToHref: string) =>
-  `${path}?service_name=accounts&redirect_url=${encodeURIComponent(`${origin}${returnToHref}`)}`;
+const accountsSearchFrom = (
+  origin: string,
+  returnToHref: string,
+): Readonly<{ service_name: "accounts"; redirect_url: string }> => ({
+  service_name: "accounts",
+  redirect_url: `${origin}${returnToHref}`,
+});
+
+export const accountSignInSearchFrom = (origin: string) =>
+  accountsSearchFrom(origin, ACCOUNT_HOME_PATH);
+
+const accountsServiceUrlFrom = (
+  origin: string,
+  path: AccountsServicePath,
+  returnToHref: string,
+) => {
+  const { service_name, redirect_url } = accountsSearchFrom(origin, returnToHref);
+  return `${path}?service_name=${service_name}&redirect_url=${encodeURIComponent(redirect_url)}`;
+};
 
 const accountsServiceUrl = (path: AccountsServicePath, returnToHref: string) =>
   accountsServiceUrlFrom(window.location.origin, path, returnToHref);

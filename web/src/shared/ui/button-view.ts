@@ -29,6 +29,8 @@ const CLASS_BY_LOOK = {
 
 type ButtonLook = keyof typeof CLASS_BY_LOOK;
 
+export const buttonLinkClassName = CLASS_BY_LOOK.primary;
+
 type SubmitValue = Readonly<{ name: string; value: string }>;
 
 export type ButtonViewConfig<M> = Readonly<{
@@ -89,4 +91,4 @@ export const buttonLinkView = <M>(
   h: Html.H<M>,
   config: Readonly<{ label: string; href: string }>,
 ): View.Element<M> =>
-  View.build(h.a.attr("href", config.href).class(CLASS_BY_LOOK.primary), [config.label]);
+  View.build(h.a.attr("href", config.href).class(buttonLinkClassName), [config.label]);
