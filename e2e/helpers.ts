@@ -140,6 +140,23 @@ export const watchMainFrameNavigations = (page: Page): { count: () => number } =
   return { count: () => count };
 };
 
+export type MainFrameDocumentRequests = { urls: () => URL[]; paths: () => string[] };
+
+export const watchMainFrameDocumentRequests = (page: Page): MainFrameDocumentRequests => {
+  const urls: URL[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      urls.push(new URL(request.url()));
+    }
+  });
+  return { urls: () => [...urls], paths: () => urls.map((url) => url.pathname) };
+};
+
+export const expectDocumentRequestedFor = (
+  documents: MainFrameDocumentRequests,
+  pathname: string,
+) => expect.poll(() => documents.paths()).toContain(pathname);
+
 export const authEntryUrl = (opts: { invitationToken?: string } = {}): string => {
   const url = new URL("/auth/", BASE_URL);
   url.searchParams.set("service_name", "accounts");

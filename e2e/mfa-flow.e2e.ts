@@ -4,6 +4,7 @@ import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
   decodeTotpSecret,
   enableMfaViaApi,
+  expectDocumentRequestedFor,
   MFA_EMAIL,
   mfaRow,
   reseedFixture,
@@ -11,6 +12,7 @@ import {
   signInAgainReturningToSecurity,
   signInWithMagicLink,
   totpCode,
+  watchMainFrameDocumentRequests,
   watchMainFrameNavigations,
   wrongTotpCode,
 } from "./helpers";
@@ -381,9 +383,11 @@ test("MFA 有効化後のログインはチャレンジ画面を挟み、通過�
   const historyLengthOnChallenge = await page.evaluate(() => history.length);
 
   await challengeCodeInput(page).fill(await totpCode(secret));
+  const documents = watchMainFrameDocumentRequests(page);
   await page.getByRole("button", { name: "ログインを続ける" }).click();
 
   await expect(page).toHaveURL(/\/account$/);
+  await expectDocumentRequestedFor(documents, "/account");
   await expect(page.getByRole("heading", { name: "プロフィール" })).toBeVisible();
   expect(await page.evaluate(() => history.length)).toBe(historyLengthOnChallenge);
 });

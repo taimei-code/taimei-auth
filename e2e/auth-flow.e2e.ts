@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { buildCompanySignupUrl } from "@taimei-code/auth-client";
-import { BASE_URL, signInThroughMagicLinkForm, signInWithMagicLink } from "./helpers";
+import {
+  BASE_URL,
+  expectDocumentRequestedFor,
+  signInThroughMagicLinkForm,
+  signInWithMagicLink,
+  watchMainFrameDocumentRequests,
+} from "./helpers";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 
 const signUpUntilCompanyForm = async (page: Page): Promise<void> => {
@@ -26,20 +32,24 @@ test("既存 user の magic link sign-in は /account に到達し、ログア�
   await expect(page).toHaveURL(/\/account/);
   await expect(page.getByRole("heading", { name: "プロフィール" })).toBeVisible();
 
+  const documents = watchMainFrameDocumentRequests(page);
   await page.getByRole("button", { name: "ログアウト" }).click();
 
   await expect(page).toHaveURL(/\/auth\//);
   await expect(page.getByRole("button", { name: "Magic Link を送信" })).toBeVisible();
+  await expectDocumentRequestedFor(documents, "/auth/");
 });
 
 test("新規 user の sign-up は事業所登録に誘導され、作成後に /account へ到達する", async ({
   page,
 }) => {
   await signUpUntilCompanyForm(page);
+  const documents = watchMainFrameDocumentRequests(page);
 
   await submitCompanyForm(page);
 
   await expectAccountReached(page);
+  await expectDocumentRequestedFor(documents, "/account");
 });
 
 test("新規 user が許可された redirect_url 付きの事業所登録で事業所を作ると、redirect_url へ移る", async ({

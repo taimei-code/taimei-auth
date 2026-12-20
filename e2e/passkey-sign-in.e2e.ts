@@ -6,6 +6,7 @@ import {
   addVirtualAuthenticator,
   confirmDeletionOf,
   enableMfaViaApi,
+  expectDocumentRequestedFor,
   PASSKEY_EMAIL,
   passkeyItems,
   passkeySignInButton,
@@ -13,6 +14,7 @@ import {
   reseedFixture,
   sentLinkAfter,
   signInWithMagicLink,
+  watchMainFrameDocumentRequests,
 } from "./helpers";
 
 const countSettledGets = () => {
@@ -69,10 +71,12 @@ test("パスキーを登録した user は、共通ログイン画面でメー�
   await addVirtualAuthenticator(page);
   await registerPasskeyAndSignOut(page);
   await page.goto(accountsSignInUrl());
+  const documents = watchMainFrameDocumentRequests(page);
 
   await passkeySignInButton(page).click();
 
   await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
+  await expectDocumentRequestedFor(documents, new URL(ACCOUNT_SESSIONS_URL).pathname);
 });
 
 test("MFA を有効にした user は、パスキーでログインすると MFA チャレンジの画面を開かずに redirect_url へ移る", async ({

@@ -1,10 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   BASE_URL,
+  expectDocumentRequestedFor,
   expectSignInLanding,
   LONG_ENOUGH_FOR_ANY_LIMIT,
   signInWithMagicLink,
   TIMED_OUT,
+  watchMainFrameDocumentRequests,
 } from "./helpers";
 import { endpointPattern, routeEndpoint, routeOutsideContract } from "./contract-mock";
 
@@ -258,9 +260,11 @@ test("事業所登録の「別のアカウントでログインする」は、�
   await signInWithMagicLink(page, `e2e-newbie-${Date.now()}@example.com`);
   await expect(page.getByText("事業所を登録してください")).toBeVisible();
 
+  const documents = watchMainFrameDocumentRequests(page);
   await page.getByRole("button", { name: "別のアカウントでログインする" }).click();
 
   await expectSignInLanding(page);
+  await expectDocumentRequestedFor(documents, "/auth");
 });
 
 test("事業所登録の「別のアカウントでログインする」は、ログアウトに失敗すると失敗の文言を出して事業所登録に留まる", async ({
