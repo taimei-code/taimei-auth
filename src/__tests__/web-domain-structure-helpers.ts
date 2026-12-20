@@ -76,7 +76,7 @@ const collectSpecifiers = (sourceFile: SourceFile): string[] => {
   return specifiers;
 };
 
-const withFixtureProject = async <T>(
+export const withFixtureProject = async <T>(
   sources: ReadonlyMap<string, string>,
   run: (getSourceFile: (path: string) => Promise<SourceFile>) => Promise<T>,
 ): Promise<T> => {
