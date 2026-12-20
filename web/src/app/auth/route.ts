@@ -97,3 +97,5 @@ export const AuthRoute: Route.Union<typeof authRoutes> = Route.union(
   }),
 );
 export type AuthRoute = typeof AuthRoute.Type;
+
+export const AUTH_ROUTER = { routes: AuthRoute, restore: false } as const;

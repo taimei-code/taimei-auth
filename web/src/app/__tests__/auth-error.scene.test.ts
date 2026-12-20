@@ -10,14 +10,14 @@ import { Locator } from "effect/ui/testing";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { LoadReleasedFeatures } from "../../shared/released-features";
 import { AuthAppNoDeps } from "../auth/main";
-import { authRouteAt, playAuthAppAt } from "./auth-app-play";
+import { authAppPropsAt, authRouteAt, playAuthAppAt } from "./auth-app-play";
 
 const alert = HtmlLocator.role("alert");
 const textInAlert = (text: string) => Locator.inside(alert, Locator.text(text));
 
 const sceneAt = (pathAndSearch: string) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(AuthAppNoDeps, { route: authRouteAt(pathAndSearch) });
+    const s = yield* HtmlScene.make(AuthAppNoDeps, authAppPropsAt(authRouteAt(pathAndSearch)));
     return s.resolve(LoadReleasedFeatures, NOTHING_RELEASED);
   });
 

@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Locator } from "effect/ui/testing";
 
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
 import { fetchStub, spaHttpClientOver } from "../../shared/__tests__/replying-spa-http-client";
 import { playAuthAppAt } from "./auth-app-play";
+import {
+  answeringFetchWith,
+  arrivedWithin,
+  decodeMagicLinkRequest,
+  MAGIC_LINK_SENT,
+} from "./sign-in-fakes";
 
 const SESSION = { session: { id: "session-1" }, user: { id: "user-1" } };
 
@@ -59,19 +65,6 @@ const gatedAcceptances = () => {
   };
 };
 
-const ARRIVAL_POLLS = 500;
-
-const arrived = (condition: () => boolean) =>
-  Effect.gen(function* () {
-    for (let poll = 0; poll < ARRIVAL_POLLS && !condition(); poll += 1) {
-      yield* TestHost.settle;
-      yield* Effect.promise(() => Bun.sleep(2));
-    }
-    if (!condition()) {
-      return yield* Effect.die(new Error("待っていた応答が届かなかった"));
-    }
-  });
-
 const acceptUrl = (invitationToken: string, redirectUrl: string) =>
   `/auth/signup/accept-invitation?${new URLSearchParams({
     invitation_token: invitationToken,
@@ -92,7 +85,7 @@ describe("招待の受諾の画面", () => {
           Effect.gen(function* () {
             yield* play.expect(HtmlLocator.role("status")).toExist();
             yield* router.navigate(SECOND);
-            yield* arrived(() => acceptances.received.length === 2);
+            yield* arrivedWithin(() => acceptances.received.length === 2);
             yield* play.expect(HtmlLocator.role("status")).toExist();
             return [...acceptances.received];
           }),
@@ -112,7 +105,7 @@ describe("招待の受諾の画面", () => {
             yield* router.navigate(SECOND);
             yield* play.expect(HtmlLocator.role("status")).toExist();
             acceptances.release("token-2");
-            yield* arrived(() => documentLeft.length > 0);
+            yield* arrivedWithin(() => documentLeft.length > 0);
             yield* play.expect(HtmlLocator.role("status")).toExist();
             return [...documentLeft];
           }),
@@ -133,12 +126,12 @@ describe("招待の受諾の画面", () => {
           Effect.gen(function* () {
             yield* play.expect(HtmlLocator.role("status")).toExist();
             yield* router.navigate(SECOND);
-            yield* arrived(() => acceptances.received.length === 2);
+            yield* arrivedWithin(() => acceptances.received.length === 2);
             yield* play.expect(HtmlLocator.role("status")).toExist();
             const received = [...acceptances.received];
             acceptances.release("token-1");
             acceptances.release("token-2");
-            yield* arrived(() => documentLeft.length > 0);
+            yield* arrivedWithin(() => documentLeft.length > 0);
             yield* play.expect(HtmlLocator.role("status")).toExist();
             return { received, documentLeft: [...documentLeft] };
           }),
@@ -159,7 +152,7 @@ describe("招待の受諾の画面", () => {
         ({ play, router }) =>
           Effect.gen(function* () {
             yield* router.navigate(acceptUrl("token-1", "https://app.taimei-code.com/b"));
-            yield* arrived(() => acceptances.received.length === 2);
+            yield* arrivedWithin(() => acceptances.received.length === 2);
             yield* play.expect(HtmlLocator.role("status")).toExist();
             return [...acceptances.received];
           }),
@@ -178,7 +171,7 @@ describe("招待の受諾の画面", () => {
           Effect.gen(function* () {
             yield* play.expect(HtmlLocator.role("status")).toExist();
             acceptances.release("token-1");
-            yield* arrived(() => documentLeft.length > 0);
+            yield* arrivedWithin(() => documentLeft.length > 0);
             return [...documentLeft];
           }),
         { spaHttpClient: acceptances.layer, session: SESSION },
@@ -194,7 +187,7 @@ describe("招待の受諾の画面", () => {
         FIRST,
         ({ play, documentLeft }) =>
           Effect.gen(function* () {
-            yield* arrived(() => documentLeft.length > 0);
+            yield* arrivedWithin(() => documentLeft.length > 0);
             yield* play.expect(HtmlLocator.role("status")).toExist();
             return { documentLeft: [...documentLeft], received: [...acceptances.received] };
           }),
@@ -203,4 +196,90 @@ describe("招待の受諾の画面", () => {
     );
     expect(left).toEqual({ documentLeft: [{ _tag: "LeaveToSignIn" }], received: [] });
   });
+});
+
+const AUTH_ORIGIN = "https://auth.taimei-code.com";
+const SIGN_IN_SEARCH = new URLSearchParams({
+  service_name: "taimei",
+  redirect_url: "https://app.taimei-code.com/",
+}).toString();
+
+const sendingMagicLinkTo = (bodies: Array<string>) =>
+  answeringFetchWith(async ({ body }) => {
+    bodies.push(body);
+    return Response.json(MAGIC_LINK_SENT);
+  });
+
+describe("同じ種類の画面へ、query だけが違う URL で移る", () => {
+  const OTHER_SEARCH = new URLSearchParams({
+    service_name: "accounts",
+    redirect_url: `${AUTH_ORIGIN}/account`,
+  }).toString();
+
+  const email = HtmlLocator.label("メールアドレス");
+
+  test("ログイン画面は、service_name と redirect_url が違う URL へ移ると、入力中のメールアドレスを空に戻して作り直し、新規登録への link も新しい query にする", async () => {
+    await runOnTestHost(
+      playAuthAppAt(`/auth?${SIGN_IN_SEARCH}`, ({ play, router }) =>
+        Effect.gen(function* () {
+          yield* play.type(email, "user@example.com");
+          yield* router.navigate(`/auth?${OTHER_SEARCH}`);
+          yield* play.expect(Locator.text("taimei-auth にログイン")).toExist();
+          yield* play.expect(email).toHaveValue("");
+          yield* play
+            .expect(HtmlLocator.role("link", { name: "新規登録" }))
+            .toHaveAttribute("href", `/auth/signup?${OTHER_SEARCH}`);
+        }),
+      ),
+    );
+  });
+
+  test("ログイン画面は、redirect_url だけが違う URL へ移った後に Magic Link を送ると、新しい redirect_url を callback にする", async () => {
+    const searchOf = (redirectUrl: string) =>
+      new URLSearchParams({ service_name: "taimei", redirect_url: redirectUrl }).toString();
+    const bodies: Array<string> = [];
+    const callbackUrl = await runOnTestHost(
+      playAuthAppAt(`/auth?${searchOf("https://app.taimei-code.com/a")}`, ({ play, router }) =>
+        Effect.gen(function* () {
+          yield* sendingMagicLinkTo(bodies);
+          yield* play.type(email, "user@example.com");
+          yield* router.navigate(`/auth?${searchOf("https://app.taimei-code.com/b")}`);
+          yield* play.expect(email).toHaveValue("");
+          yield* play.type(email, "user@example.com");
+          yield* play.submit(HtmlLocator.role("form"));
+          yield* arrivedWithin(() => bodies.length === 1);
+          yield* play.expect(Locator.text("Magic Link を送信しました")).toExist();
+          return decodeMagicLinkRequest(bodies[0]).callbackURL;
+        }),
+      ),
+    );
+    expect(callbackUrl).toBe("https://app.taimei-code.com/b");
+  });
+
+  test("ログイン画面は、宣言していない query だけが違う URL へ移っても、画面を入れ直さず入力中のメールアドレスを保つ", async () => {
+    await runOnTestHost(
+      playAuthAppAt(`/auth?${SIGN_IN_SEARCH}`, ({ play, router }) =>
+        Effect.gen(function* () {
+          yield* play.type(email, "user@example.com");
+          yield* router.navigate(`/auth?${SIGN_IN_SEARCH}&error=signin_failed`);
+          yield* play.expect(Locator.text("taimei にログイン")).toExist();
+          yield* play.expect(email).toHaveValue("user@example.com");
+        }),
+      ),
+    );
+  });
+});
+
+test("ログイン画面から新規登録画面へ移ると、入力を引き継がずに作り直し、新規登録の見出しを出す", async () => {
+  const email = HtmlLocator.label("メールアドレス");
+  await runOnTestHost(
+    playAuthAppAt(`/auth?${SIGN_IN_SEARCH}`, ({ play, router }) =>
+      Effect.gen(function* () {
+        yield* play.type(email, "user@example.com");
+        yield* router.navigate(`/auth/signup?${SIGN_IN_SEARCH}`);
+        yield* play.expect(Locator.text("taimei に登録")).toExist();
+        yield* play.expect(email).toHaveValue("");
+      }),
+    ),
+  );
 });
