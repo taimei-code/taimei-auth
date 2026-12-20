@@ -14,6 +14,7 @@ import { RedirectTargetSearch } from "@core/invitation/accept-path";
 
 import { AccountRoute, urlToAccountRoute } from "../account/route";
 import { AuthRoute, urlToAuthRoute } from "../auth/foldkit/route";
+import { AuthRoute as EffectUiAuthRoute } from "../auth/route";
 import { runtimeForPath } from "../runtime-for-path";
 
 const authBaseUrl = "https://auth.taimei-code.com";
@@ -113,5 +114,49 @@ describe("auth-client が組む画面の URL の query は、その画面の sea
       service_name: "taimei",
       redirect_url: fromTaimei.returnTo,
     });
+  });
+});
+
+const effectUiAuthRouteOf = (url: string) => {
+  const { pathname, search } = new URL(url);
+  return Option.getOrThrowWith(
+    EffectUiAuthRoute.parse(`${pathname}${search}`),
+    () => new Error("route に当たらない"),
+  );
+};
+
+describe("auth-client が組む画面の URL の query は、effect/ui の route の search の schema でも読める", () => {
+  test.each([...AUTH_ERROR_REASONS])("エラー画面は理由 %s をそのまま読む", (reason) => {
+    expect(effectUiAuthRouteOf(buildAuthErrorUrl({ authBaseUrl, reason }))).toEqual(
+      EffectUiAuthRoute.Error({ search: { reason: Option.some(reason) } }),
+    );
+  });
+
+  test("エラー画面は共通画面 SPA の内部の理由も読む", () => {
+    expect(effectUiAuthRouteOf(`${authBaseUrl}/auth/error?reason=invalid_redirect_url`)).toEqual(
+      EffectUiAuthRoute.Error({ search: { reason: Option.some("invalid_redirect_url") } }),
+    );
+  });
+
+  test("エラー画面は定義外の理由を、理由なしとして読む", () => {
+    expect(effectUiAuthRouteOf(`${authBaseUrl}/auth/error?reason=bogus`)).toEqual(
+      EffectUiAuthRoute.Error({ search: { reason: Option.none() } }),
+    );
+  });
+
+  test("共通ログイン画面は service_name と redirect_url を effect/ui の route に読む", () => {
+    expect(effectUiAuthRouteOf(buildAuthLoginUrl(fromTaimei))).toEqual(
+      EffectUiAuthRoute.SignIn({
+        search: { service_name: "taimei", redirect_url: fromTaimei.returnTo },
+      }),
+    );
+  });
+
+  test("事業所作成画面は service_name と redirect_url を effect/ui の route に読む", () => {
+    expect(effectUiAuthRouteOf(buildCompanySignupUrl(fromTaimei))).toEqual(
+      EffectUiAuthRoute.SignUpCompany({
+        search: { service_name: "taimei", redirect_url: fromTaimei.returnTo },
+      }),
+    );
   });
 });

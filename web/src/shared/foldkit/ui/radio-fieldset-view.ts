@@ -1,7 +1,7 @@
 import { Fieldset, Input } from "@foldkit/ui";
 import type { Html, HtmlBuilder } from "foldkit/html";
 
-export type RadioOption<Value extends string> = Readonly<{ value: Value; label: string }>;
+import type { RadioOption } from "../../ui/radio-fieldset-view";
 
 export type RadioFieldsetViewConfig<Value extends string, Message> = Readonly<{
   id: string;

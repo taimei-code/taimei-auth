@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
 export const Submission = UiSchema.TaggedEnum({
@@ -7,3 +7,16 @@ export const Submission = UiSchema.TaggedEnum({
   Rejected: { message: Schema.String },
 });
 export type Submission = typeof Submission.Type;
+
+export const isSubmitting = Submission.is("Submitting");
+
+const isRejected = Submission.is("Rejected");
+
+export const submissionWhile = (submitting: boolean): Submission =>
+  submitting ? Submission.Submitting() : Submission.Idle();
+
+export const withoutRejection = (submission: Submission): Submission =>
+  isRejected(submission) ? Submission.Idle() : submission;
+
+export const maybeRejectedMessage = (submission: Submission): Option.Option<string> =>
+  isRejected(submission) ? Option.some(submission.message) : Option.none();

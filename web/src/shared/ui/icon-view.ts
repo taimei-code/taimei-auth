@@ -48,3 +48,19 @@ export const iconView = <M>(h: Html.H<M>, icon: IconNode): View.Element<M> => sv
 
 export const spinnerView = <M>(h: Html.H<M>): View.Element<M> =>
   svgView(h, LoaderCircle, SPIN_CLASS);
+
+const statusView = <M>(
+  h: Html.H<M>,
+  label: string,
+  classNames: Readonly<{ wrapper: string; icon: string }>,
+): View.Element<M> =>
+  View.build(h.div.class(classNames.wrapper).attrs({ role: "status", "aria-live": "polite" }), [
+    svgView(h, LoaderCircle, `${classNames.icon} ${SPIN_CLASS} text-muted-foreground`),
+    h.span.class("sr-only").children(label),
+  ]);
+
+export const loadingStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
+  statusView(h, label, { wrapper: "flex justify-center py-6", icon: "size-5" });
+
+export const fullScreenStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
+  statusView(h, label, { wrapper: "flex min-h-svh items-center justify-center", icon: "size-6" });

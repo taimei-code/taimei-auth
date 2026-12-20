@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { IconNode } from "lucide";
 
-import { Submission } from "../submission";
+import { isSubmitting, type Submission } from "../submission";
 import { cn } from "../utils";
 import { buttonVariants, smallLinkButtonClassName, subtleLinkButtonClassName } from "./class-names";
 import { iconView, spinnerView } from "./icon-view";
@@ -45,8 +45,6 @@ export type ButtonViewConfig<M> = Readonly<{
   note?: string;
   submittingLabel?: string;
 }>;
-
-const isSubmitting = Submission.is("Submitting");
 
 const labelContentOf = <M>(h: Html.H<M>, config: ButtonViewConfig<M>): View.Children<M, never> =>
   config.look === "listRow"
