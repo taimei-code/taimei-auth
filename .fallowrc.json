@@ -48,6 +48,10 @@
       "exports": ["radioFieldsetView"]
     },
     {
+      "file": "web/src/app/auth/foldkit/route.ts",
+      "exports": ["AuthRoute"]
+    },
+    {
       "file": "src/company/org-code.ts",
       "exports": ["OrgCode"]
     },
