@@ -7,13 +7,13 @@ export const fetchStub = (
   impl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
 ): typeof fetch => Object.assign(impl, { preconnect: globalThis.fetch.preconnect });
 
-const layerOver = (fetch: typeof globalThis.fetch) =>
+export const spaHttpClientOver = (fetch: typeof globalThis.fetch) =>
   SpaHttpClient.layer("http://localhost").pipe(
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   );
 
 export const answeringSpaHttpClient = (answer: (url: URL, headers: Headers) => Response) =>
-  layerOver(
+  spaHttpClientOver(
     fetchStub(async (input, init) =>
       answer(new URL(input instanceof Request ? input.url : input), new Headers(init?.headers)),
     ),
@@ -22,7 +22,7 @@ export const answeringSpaHttpClient = (answer: (url: URL, headers: Headers) => R
 export const replyingSpaHttpClient = () => {
   let reply: () => Promise<Response> = () => Promise.resolve(new Response(null, { status: 500 }));
   return {
-    layer: layerOver(fetchStub(() => reply())),
+    layer: spaHttpClientOver(fetchStub(() => reply())),
     answerWith: (status: number, body?: unknown) => {
       reply = () =>
         Promise.resolve(

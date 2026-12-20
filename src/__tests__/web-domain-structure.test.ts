@@ -92,6 +92,9 @@ const pageCandidates = () =>
 
 const foldkitPages = () => pageCandidates().filter((path) => isFoldkitPage(read(path)));
 
+const effectUiPagesOfDomains = () =>
+  pageCandidates().filter((path) => path.startsWith("web/src/") && isEffectUiPage(read(path)));
+
 const pages = () =>
   pageCandidates().filter((path) => {
     const source = read(path);
@@ -132,6 +135,20 @@ describe("Foldkit と effect/ui の page", () => {
     expect(found.length).toBeGreaterThanOrEqual(12);
     const tests = found.flatMap((page) => Object.values(testsOf(page)));
     expect(repoFiles(...tests).sort()).toEqual([...tests].sort());
+  });
+});
+
+describe("effect/ui の page", () => {
+  test("domain の effect/ui の page が 1 つ以上ある", () => {
+    expect(effectUiPagesOfDomains().length).toBeGreaterThan(0);
+  });
+
+  test.each(
+    effectUiPagesOfDomains(),
+  )("%s の Story テストは、二重の操作と古い応答の test を持つ", (page) => {
+    const names = namesOfStoryTests([page]);
+    expect(names.some((name) => name.includes("二重"))).toBe(true);
+    expect(names.some((name) => name.includes("古い"))).toBe(true);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Node } from "typescript/unstable/ast";
+import type { CallExpression, Node } from "typescript/unstable/ast";
 import {
   isCallExpression,
   isIdentifier,
@@ -24,6 +24,10 @@ const PAIRS_BEING_FILLED_BY_PAGE_TASKS = [
   "auth-screen.types.test.ts",
 ];
 
+const DESCRIBES_CARRIED_BY_PAGE_TASKS = [
+  { file: "auth-screen.story.test.ts", describeTitle: "招待の受諾の画面" },
+];
+
 const TEST_FUNCTIONS = new Set(["test", "it"]);
 
 const rootIdentifierOf = (expression: Node): string | undefined => {
@@ -36,26 +40,41 @@ const rootIdentifierOf = (expression: Node): string | undefined => {
   return undefined;
 };
 
-const testNamesIn = (root: Node): string[] => {
+const titleOf = (call: CallExpression): string | undefined => {
+  const [name] = call.arguments;
+  return name !== undefined && (isStringLiteral(name) || isNoSubstitutionTemplateLiteral(name))
+    ? name.text
+    : undefined;
+};
+
+const testNamesIn = (root: Node, withinDescribe?: string): string[] => {
   const names: string[] = [];
-  const visit = (node: Node): void => {
-    if (isCallExpression(node) && TEST_FUNCTIONS.has(rootIdentifierOf(node.expression) ?? "")) {
-      const [name] = node.arguments;
-      if (name !== undefined && (isStringLiteral(name) || isNoSubstitutionTemplateLiteral(name))) {
-        names.push(name.text);
+  const visit = (node: Node, inside: boolean): void => {
+    if (isCallExpression(node)) {
+      const caller = rootIdentifierOf(node.expression) ?? "";
+      const title = titleOf(node);
+      if (inside && TEST_FUNCTIONS.has(caller) && title !== undefined) {
+        names.push(title);
+      }
+      if (caller === "describe" && title !== undefined && title === withinDescribe) {
+        node.forEachChild((child) => visit(child, true));
+        return;
       }
     }
-    node.forEachChild(visit);
+    node.forEachChild((child) => visit(child, inside));
   };
-  visit(root);
+  visit(root, withinDescribe === undefined);
   return names;
 };
 
-const testNamesOfEach = (sources: ReadonlyMap<string, string>) =>
+const testNamesOfEach = (
+  sources: ReadonlyMap<string, string>,
+  describeIn: (path: string) => string | undefined = () => undefined,
+) =>
   withFixtureProject(sources, async (getSourceFile) => {
     const names = new Map<string, string[]>();
     for (const path of sources.keys()) {
-      names.set(path, testNamesIn(await getSourceFile(path)));
+      names.set(path, testNamesIn(await getSourceFile(path), describeIn(path)));
     }
     return names;
   });
@@ -73,12 +92,17 @@ const missingNames = (oldNames: readonly string[], newNames: readonly string[]) 
   );
 };
 
-const testNamesMissingFrom = async (oldSource: string, newSource: string) => {
+const testNamesMissingFrom = async (
+  oldSource: string,
+  newSource: string,
+  describeTitle?: string,
+) => {
   const names = await testNamesOfEach(
     new Map([
       ["old.test.ts", oldSource],
       ["new.test.ts", newSource],
     ]),
+    (path) => (path === "old.test.ts" ? describeTitle : undefined),
   );
   return missingNames(names.get("old.test.ts") ?? [], names.get("new.test.ts") ?? []);
 };
@@ -130,6 +154,16 @@ describe("旧い試験の名前の比べ方", () => {
     expect(await testNamesMissingFrom(twice, 'test("同名", () => {});')).toEqual(["同名"]);
   });
 
+  test("describe を指すと、その describe の中の名前だけを比べる", async () => {
+    const nested = `
+      describe("外", () => {
+        test("外の名前", () => {});
+        describe("内", () => { test("内の名前", () => {}); });
+      });
+    `;
+    expect(await testNamesMissingFrom(nested, "", "内")).toEqual(["内の名前"]);
+  });
+
   test("名前がすべて残っていれば、何も返さない", async () => {
     expect(
       await testNamesMissingFrom(OLD_SOURCE, `${OLD_SOURCE}\ntest("足した", () => {});`),
@@ -164,6 +198,45 @@ describe("Foldkit の試験から effect/ui の試験への引き継ぎ", () => 
           (name) => `${newFile} に無い: ${name}`,
         ),
       ),
+    ).toEqual([]);
+  });
+
+  test("途中の組から引き継いだ describe の表は、途中の組の行だけを持つ", () => {
+    expect(
+      DESCRIBES_CARRIED_BY_PAGE_TASKS.filter(
+        ({ file }) => !PAIRS_BEING_FILLED_BY_PAGE_TASKS.includes(file),
+      ),
+    ).toEqual([]);
+  });
+
+  test("途中の組から引き継いだ describe の test の名前は、どれも対の新しい file に在る", async () => {
+    const pairs = DESCRIBES_CARRIED_BY_PAGE_TASKS.flatMap(({ file, describeTitle }) =>
+      oldTestFiles
+        .filter((oldFile) => oldFile.endsWith(`/${file}`))
+        .map((oldFile) => ({ oldFile, newFile: newFileOf(oldFile), describeTitle })),
+    );
+    const titleByOldFile = new Map(
+      pairs.map(({ oldFile, describeTitle }) => [oldFile, describeTitle]),
+    );
+    const names = await testNamesOfEach(
+      new Map(
+        pairs.flatMap(({ oldFile, newFile }) => [
+          [oldFile, readRepoFile(oldFile)] as const,
+          [newFile, readRepoFile(newFile)] as const,
+        ]),
+      ),
+      (path) => titleByOldFile.get(path),
+    );
+    expect(
+      pairs.flatMap(({ oldFile, newFile, describeTitle }) => {
+        const carried = names.get(oldFile) ?? [];
+        return [
+          ...(carried.length === 0 ? [`${oldFile} に describe が無い: ${describeTitle}`] : []),
+          ...missingNames(carried, names.get(newFile) ?? []).map(
+            (name) => `${newFile} に無い: ${name}`,
+          ),
+        ];
+      }),
     ).toEqual([]);
   });
 });
