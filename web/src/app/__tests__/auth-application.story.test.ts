@@ -1,4 +1,4 @@
-import { buildCompanySignupUrl } from "@taimei-code/auth-client";
+import { buildAuthLoginUrl, buildCompanySignupUrl } from "@taimei-code/auth-client";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
@@ -651,6 +651,62 @@ describe("共通ログイン画面と共通サインアップ画面への入り�
         }),
       ),
     );
+  });
+});
+
+describe("打たれた URL の保ち方", () => {
+  const pathAndSearchOf = (url: string) => {
+    const { pathname, search } = new URL(url);
+    return `${pathname}${search}`;
+  };
+
+  const unknownKeySearch = `${SEARCH}&utm_source=newsletter`;
+
+  test.each([
+    [
+      "auth-client が組む共通ログイン画面の URL",
+      pathAndSearchOf(
+        buildAuthLoginUrl({
+          authBaseUrl: AUTH_APP_ORIGIN,
+          service: "taimei",
+          returnTo: "https://app.taimei-code.com/",
+        }),
+      ),
+    ],
+    ["末尾の / の無い共通ログイン画面の URL", `/auth?${SEARCH}`],
+    ["未知の search の key を持つ共通ログイン画面の URL", `/auth/?${unknownKeySearch}`],
+    ["未知の search の key を持つ共通サインアップ画面の URL", `/auth/signup?${unknownKeySearch}`],
+  ])("%s を開いても、URL を書き換えない", async (_name, url) => {
+    const entries = await runOnTestHost(
+      playAuthAppAt(url, ({ play, history }) =>
+        Effect.gen(function* () {
+          yield* play.expect(form).toExist();
+          return history.entries();
+        }),
+      ),
+    );
+    expect(entries).toEqual([url]);
+  });
+});
+
+describe("redirect で読む route の URL の保ち方", () => {
+  test.each([
+    ["戻り先の無い事業所の登録の URL", "/auth/signup/company?utm_source=newsletter"],
+    [
+      "未知の search の key を持つ再認証の URL",
+      `/auth/reauthenticate?redirect_url=${REAUTHENTICATION_RETURN}&utm_source=newsletter`,
+    ],
+    ["定義外の理由を持つエラー画面の URL", "/auth/error?reason=bogus"],
+    [
+      "未知の search の key を持つ招待の受諾の URL",
+      "/auth/signup/accept-invitation?invitation_token=e2e-invitation-token&utm_source=newsletter",
+    ],
+    ["末尾の / を持つ新規登録の URL", `/auth/signup/?${SEARCH}`],
+  ])("%s を開いても、URL を書き換えない", async (_name, url) => {
+    const entries = await runOnTestHost(
+      playAuthAppAt(url, ({ history }) => Effect.sync(() => history.entries())),
+    );
+    expect(entries).toEqual([url]);
   });
 });
 
