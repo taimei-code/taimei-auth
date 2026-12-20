@@ -9,7 +9,9 @@ import { decodeJson, effectTsgo, TYPECHECK_TIMEOUT_MS } from "./config-invariant
 import { REPO_ROOT, repoFiles } from "./source-scan";
 import {
   analyzeWebStructure,
+  dynamicImportTargetsUnderKey,
   extractModuleSpecifiers,
+  foldkitImportsReachableFrom,
   readActualWebSources,
 } from "./web-domain-structure-helpers";
 
@@ -77,6 +79,101 @@ describe("actual web/src structure", () => {
       "shared",
     ]);
     expect(result.violations).toEqual([]);
+  });
+});
+
+describe("/auth の application の起動から届く file", () => {
+  const MAIN = "web/src/main.ts";
+  const AUTH_ENTRY = "web/src/app/auth/entry.ts";
+
+  test("main.ts の Auth の key は、effect/ui の entry だけを import する", async () => {
+    expect(await dynamicImportTargetsUnderKey(readActualWebSources(), MAIN, "Auth")).toEqual([
+      AUTH_ENTRY,
+    ]);
+  });
+
+  test("main.ts の Auth の key から届く file は、Foldkit を import しない", async () => {
+    const sources = readActualWebSources();
+    const entries = await dynamicImportTargetsUnderKey(sources, MAIN, "Auth");
+
+    expect(entries.length).toBeGreaterThan(0);
+    expect(
+      (
+        await Promise.all(entries.map((entry) => foldkitImportsReachableFrom(sources, entry)))
+      ).flat(),
+    ).toEqual([]);
+  });
+
+  test("同じ key の下の import は、すべて返す", async () => {
+    expect(
+      await dynamicImportTargetsUnderKey(
+        {
+          "web/src/main.ts":
+            'const start = { Auth: () => Promise.all([import("./app/auth/entry"), import("./app/account/entry")]) };',
+          "web/src/app/auth/entry.ts": "export {};",
+          "web/src/app/account/entry.ts": "export {};",
+        },
+        "web/src/main.ts",
+        "Auth",
+      ),
+    ).toEqual(["web/src/app/auth/entry.ts", "web/src/app/account/entry.ts"]);
+  });
+
+  test("file に解けない相対の import は、辿れないので違反として返す", async () => {
+    expect(
+      await foldkitImportsReachableFrom(
+        { "web/src/app/auth/entry.ts": 'import "./adapter.js";' },
+        "web/src/app/auth/entry.ts",
+      ),
+    ).toEqual(["app/auth/entry.ts -> ./adapter.js (unresolved)"]);
+  });
+
+  test("2 段先の file が foldkit を import していても、import の連なりを添えて返す", async () => {
+    expect(
+      await foldkitImportsReachableFrom(
+        {
+          "web/src/app/auth/entry.ts": 'import "../../shared/a";',
+          "web/src/shared/a.ts": 'import "./b";',
+          "web/src/shared/b.ts": 'import { Runtime } from "foldkit";',
+        },
+        "web/src/app/auth/entry.ts",
+      ),
+    ).toEqual(["app/auth/entry.ts -> shared/a.ts -> shared/b.ts -> foldkit"]);
+  });
+
+  test.each(["foldkit/html", "@foldkit/ui"])("%s の import も違反として返す", async (specifier) => {
+    expect(
+      await foldkitImportsReachableFrom(
+        {
+          "web/src/app/auth/entry.ts": `import "${specifier}";`,
+        },
+        "web/src/app/auth/entry.ts",
+      ),
+    ).toEqual([`app/auth/entry.ts -> ${specifier}`]);
+  });
+
+  test("foldkit の directory の file へ届く import は、違反として返す", async () => {
+    expect(
+      await foldkitImportsReachableFrom(
+        {
+          "web/src/app/auth/entry.ts": 'import "./foldkit/entry";',
+          "web/src/app/auth/foldkit/entry.ts": "export {};",
+        },
+        "web/src/app/auth/entry.ts",
+      ),
+    ).toEqual(["app/auth/entry.ts -> app/auth/foldkit/entry.ts (foldkit directory)"]);
+  });
+
+  test("@core の import と foldkit を含まない file の連なりは、違反にしない", async () => {
+    expect(
+      await foldkitImportsReachableFrom(
+        {
+          "web/src/app/auth/entry.ts": 'import "@core/foldkit-free"; import "../../shared/a";',
+          "web/src/shared/a.ts": 'import { Effect } from "effect";',
+        },
+        "web/src/app/auth/entry.ts",
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -14,7 +14,7 @@
     "testing/smoke/*.ts",
     "web/index.html",
     "web/non-production/main.ts",
-    "web/src/app/auth/entry.ts",
+    "web/src/app/auth/foldkit/entry.ts",
     "db/migrate.ts",
     "db/migrate-manual.ts",
     "management/*.ts",

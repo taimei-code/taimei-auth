@@ -14,7 +14,9 @@ import { SyntaxKind, type Node, type SourceFile } from "typescript/unstable/ast"
 import {
   isCallExpression,
   isExportDeclaration,
+  isIdentifier,
   isImportDeclaration,
+  isPropertyAssignment,
   isStringLiteral,
 } from "typescript/unstable/ast/is";
 
@@ -65,14 +67,14 @@ const moduleSpecifierOf = (node: Node) => {
   return null;
 };
 
-const collectSpecifiers = (sourceFile: SourceFile): string[] => {
+const collectSpecifiers = (root: Node): string[] => {
   const specifiers: string[] = [];
   const visit = (node: Node): void => {
     const specifier = moduleSpecifierOf(node);
     if (specifier) specifiers.push(specifier.text);
     node.forEachChild(visit);
   };
-  visit(sourceFile);
+  visit(root);
   return specifiers;
 };
 
@@ -114,6 +116,9 @@ export const withFixtureProject = async <T>(
     rmSync(fixtureRoot, { recursive: true, force: true });
   }
 };
+
+const sourcesByPosixPath = (input: Record<string, string>): Map<string, string> =>
+  new Map(Object.entries(input).map(([path, source]) => [path.replaceAll("\\", "/"), source]));
 
 const parseSources = (input: ReadonlyMap<string, string>): Promise<Map<string, string[]>> =>
   withFixtureProject(input, async (getSourceFile) => {
@@ -255,9 +260,7 @@ export async function analyzeWebStructure(
   input: Record<string, string>,
   options: AnalyzeOptions = {},
 ): Promise<StructureResult> {
-  const sources = new Map(
-    Object.entries(input).map(([path, source]) => [path.replaceAll("\\", "/"), source]),
-  );
+  const sources = sourcesByPosixPath(input);
   const parsed = await parseSources(sources);
   const scan: Scan = {
     sources,
@@ -290,6 +293,96 @@ export async function analyzeWebStructure(
     roots: [...scan.roots].sort(),
     fileCount: sources.size,
   };
+}
+
+const FOLDKIT_PACKAGE_SPECIFIER = /^(foldkit(\/|$)|@foldkit\/)/;
+
+const FOLDKIT_DIRECTORY_SEGMENT = "foldkit";
+
+const isInFoldkitDirectory = (path: string): boolean =>
+  posix.dirname(path).split("/").includes(FOLDKIT_DIRECTORY_SEGMENT);
+
+const chainTo = (path: string, parents: ReadonlyMap<string, string>): string[] => {
+  const parent = parents.get(path);
+  return parent === undefined
+    ? [webRelative(path)]
+    : [...chainTo(parent, parents), webRelative(path)];
+};
+
+type ReachStep = { readonly violation?: string; readonly next?: string };
+
+const reachStep = (
+  path: string,
+  specifier: string,
+  sources: ReadonlyMap<string, string>,
+  parents: ReadonlyMap<string, string>,
+  reached: ReadonlySet<string>,
+): ReachStep => {
+  if (FOLDKIT_PACKAGE_SPECIFIER.test(specifier)) {
+    return { violation: `${chainTo(path, parents).join(" -> ")} -> ${specifier}` };
+  }
+  const target = resolveWebSpecifier(path, specifier, sources);
+  if (target === undefined) {
+    return { violation: `${chainTo(path, parents).join(" -> ")} -> ${specifier} (unresolved)` };
+  }
+  if (target === null || reached.has(target)) return {};
+  if (isInFoldkitDirectory(target)) {
+    return {
+      next: target,
+      violation: `${[...chainTo(path, parents), webRelative(target)].join(" -> ")} (foldkit directory)`,
+    };
+  }
+  return { next: target };
+};
+
+export async function foldkitImportsReachableFrom(
+  input: Record<string, string>,
+  entry: string,
+): Promise<string[]> {
+  const sources = sourcesByPosixPath(input);
+  const parsed = await parseSources(sources);
+  const parents = new Map<string, string>();
+  const reached = new Set([entry]);
+  const violations: string[] = [];
+  const queue = [entry];
+  for (const path of queue) {
+    for (const specifier of parsed.get(path) ?? []) {
+      const { violation, next } = reachStep(path, specifier, sources, parents, reached);
+      if (violation !== undefined) violations.push(violation);
+      if (next === undefined) continue;
+      reached.add(next);
+      parents.set(next, path);
+      queue.push(next);
+    }
+  }
+  return violations.sort();
+}
+
+export async function dynamicImportTargetsUnderKey(
+  input: Record<string, string>,
+  importer: string,
+  key: string,
+): Promise<string[]> {
+  const sources = sourcesByPosixPath(input);
+  const source = sources.get(importer);
+  if (source === undefined) return [];
+  const specifiers = await withFixtureProject(
+    new Map([[importer, source]]),
+    async (getSourceFile) => {
+      const found: string[] = [];
+      const visit = (node: Node): void => {
+        if (isPropertyAssignment(node) && isIdentifier(node.name) && node.name.text === key) {
+          found.push(...collectSpecifiers(node.initializer));
+        }
+        node.forEachChild(visit);
+      };
+      visit(await getSourceFile(importer));
+      return found;
+    },
+  );
+  return specifiers.map(
+    (specifier) => resolveWebSpecifier(importer, specifier, sources) ?? specifier,
+  );
 }
 
 export function readActualWebSources(): Record<string, string> {

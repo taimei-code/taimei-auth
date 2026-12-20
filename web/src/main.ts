@@ -7,7 +7,7 @@ if (!document.getElementById("root")) {
 }
 
 const startRuntime: Record<RuntimeForPath, () => Promise<unknown>> = {
-  FoldkitAuth: () => import("./app/auth/foldkit/entry"),
+  Auth: () => import("./app/auth/entry"),
   FoldkitAccount: () => import("./app/account/entry"),
 };
 
