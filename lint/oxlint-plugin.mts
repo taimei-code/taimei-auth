@@ -38,6 +38,8 @@ type AstNode = {
   readonly id?: AstNode;
   readonly init?: AstNode | null;
   readonly body?: readonly AstNode[];
+  readonly kind?: string;
+  readonly declare?: boolean;
   readonly parent?: AstNode;
 };
 
@@ -1230,6 +1232,277 @@ const pageChildNotKeyedByProps: Matcher = {
   },
 };
 
+const EFFECT_UI_SOURCE = /^effect\/ui(\/|$)/;
+
+const isEffectUiSource = (source: string) => EFFECT_UI_SOURCE.test(source);
+
+const inEffectUiFiles = (
+  create: (context: RuleContext, report: Report) => VisitorsAfterProgram,
+): Matcher => inFilesImporting(isEffectUiSource, create);
+
+const inEffectUiFilesOnCall = (
+  find: (call: AstNode) => readonly (AstNode | undefined)[],
+): Matcher =>
+  inEffectUiFiles((_context, report) => ({
+    CallExpression: (node) => {
+      for (const found of find(node)) {
+        if (found !== undefined) {
+          report(found);
+        }
+      }
+    },
+  }));
+
+const SINGLE_VALUE_MAP_NAMESPACES = new Set([
+  "Command",
+  "Effect",
+  "Exit",
+  "Fiber",
+  "Layer",
+  "Match",
+  "Option",
+  "Record",
+  "Result",
+  "Schema",
+  "Stream",
+]);
+
+const mapCallbackOf = (call: AstNode): AstNode | undefined =>
+  isMethodCall(call, "map") &&
+  !SINGLE_VALUE_MAP_NAMESPACES.has(lastNameOf(call.callee?.object) ?? "")
+    ? (call.arguments ?? []).find(isFunctionNode)
+    : undefined;
+
+const readsIdOf = (node: AstNode, parameter: string): boolean =>
+  (node.type === "MemberExpression" &&
+    node.computed !== true &&
+    node.object?.type === "Identifier" &&
+    node.object.name === parameter &&
+    node.property?.name === "id") ||
+  childNodesOf(node).some((child) => readsIdOf(child, parameter));
+
+const isIdentityBearingCallback = (callback: AstNode) => {
+  const [first] = callback.params ?? [];
+  if (first?.type === "Identifier") {
+    return readsIdOf(callback, first.name ?? "");
+  }
+  return (
+    first?.type === "ObjectPattern" &&
+    (first.properties ?? []).some((property) => propertyKeyNameOf(property) === "id")
+  );
+};
+
+const CHAIN_SEGMENTS: Readonly<Record<string, (node: AstNode) => readonly string[]>> = {
+  CallExpression: (node) => chainSegmentsOf(node.callee),
+  MemberExpression: (node) =>
+    node.computed === true ? [] : [...chainSegmentsOf(node.object), node.property?.name ?? ""],
+  Identifier: (node) => [node.name ?? ""],
+};
+
+const chainSegmentsOf = (node: AstNode | undefined): readonly string[] =>
+  node === undefined ? [] : (CHAIN_SEGMENTS[node.type]?.(node) ?? []);
+
+const ROW_ELEMENT_TAGS = new Set(["article", "div", "li", "section", "tr"]);
+
+const elementBuiltBy = (expression: AstNode): AstNode =>
+  expression.type === "CallExpression" && memberPathOf(expression.callee) === "View.build"
+    ? (expression.arguments?.[0] ?? expression)
+    : expression;
+
+const isUnkeyedRowElement = (expression: AstNode) => {
+  const [root, tag, ...rest] = chainSegmentsOf(elementBuiltBy(expression));
+  return root === "h" && ROW_ELEMENT_TAGS.has(tag ?? "") && !rest.includes("key");
+};
+
+const unkeyedMappedRowsOf = (call: AstNode): readonly AstNode[] => {
+  const callback = mapCallbackOf(call);
+  return callback !== undefined && isIdentityBearingCallback(callback)
+    ? returnedExpressionsOf(callback).filter(isUnkeyedRowElement)
+    : [];
+};
+
+const keyArgumentsIn = (node: AstNode): readonly AstNode[] => [
+  ...(node.type === "CallExpression" && isMethodCall(node, "key")
+    ? (node.arguments ?? []).slice(0, 1)
+    : []),
+  ...childNodesOf(node).flatMap(keyArgumentsIn),
+];
+
+const mentionsIdentifier = (node: AstNode, name: string): boolean =>
+  (node.type === "Identifier" && node.name === name && !isPropertyName(node)) ||
+  childNodesOf(node).some((child) => mentionsIdentifier(child, name));
+
+const indexKeysOf = (call: AstNode): readonly AstNode[] => {
+  const callback = mapCallbackOf(call);
+  const index = callback?.params?.[1];
+  return callback === undefined || index?.type !== "Identifier"
+    ? []
+    : keyArgumentsIn(callback).filter((key) => mentionsIdentifier(key, index.name ?? ""));
+};
+
+const isModuleLevelMutableDeclaration = (node: AstNode) =>
+  (node.kind === "let" || node.kind === "var") &&
+  node.declare !== true &&
+  (node.parent?.type === "Program" ||
+    (node.parent?.type === "ExportNamedDeclaration" && node.parent.parent?.type === "Program"));
+
+const NOOP_MESSAGE_NAMES = new Set(["NoOp", "Noop", "NoOperation"]);
+
+const noopMessagesDeclaredBy = (call: AstNode): readonly AstNode[] =>
+  endsWithPath(memberPathOf(call.callee), "UiSchema.TaggedEnum")
+    ? objectPropertiesOf(withoutAssertion(call.arguments?.[0])).filter((property) =>
+        NOOP_MESSAGE_NAMES.has(propertyKeyNameOf(property) ?? ""),
+      )
+    : [];
+
+const isObjectWithLiteralTag = (node: AstNode) => {
+  const tag = propertyNamed(node, "_tag");
+  return (
+    nodeOrUndefined(tag?.value)?.type === "Literal" &&
+    stringOf(nodeOrUndefined(tag?.value)) !== undefined
+  );
+};
+
+const ROUTE_LITERAL_START = /^(\/|https?:\/\/)/;
+
+const cookedHeadOf = (node: AstNode | undefined): string | undefined => {
+  if (node?.type !== "TemplateLiteral") {
+    return stringOf(node);
+  }
+  const value = node.quasis?.[0]?.value;
+  return typeof value === "object" &&
+    value !== null &&
+    "cooked" in value &&
+    typeof value.cooked === "string"
+    ? value.cooked
+    : undefined;
+};
+
+const navigationsToWrittenRoute = (call: AstNode): readonly AstNode[] =>
+  isMethodCall(call, "navigate") &&
+  ROUTE_LITERAL_START.test(cookedHeadOf(call.arguments?.[0]) ?? "")
+    ? [call]
+    : [];
+
+const withConstructorDefaultCallsIn = (node: AstNode): readonly AstNode[] => [
+  ...(node.type === "CallExpression" &&
+  endsWithPath(memberPathOf(node.callee), "Schema.withConstructorDefault")
+    ? [node]
+    : []),
+  ...childNodesOf(node).flatMap(withConstructorDefaultCallsIn),
+];
+
+const constructorDefaultsInRouteSearch = (call: AstNode): readonly AstNode[] => {
+  const options = withoutAssertion(call.arguments?.[1]);
+  const search =
+    endsWithPath(memberPathOf(call.callee), "Route.make") && options?.type === "ObjectExpression"
+      ? nodeOrUndefined(propertyNamed(options, "search")?.value)
+      : undefined;
+  return search === undefined ? [] : withConstructorDefaultCallsIn(search);
+};
+
+const PROTECTIVE_REL = /noopener|noreferrer/;
+
+const outermostChainCall = (call: AstNode): AstNode => {
+  const member = call.parent;
+  const outer = member?.parent;
+  return member?.type === "MemberExpression" &&
+    member.object === call &&
+    outer?.type === "CallExpression" &&
+    outer.callee === member
+    ? outermostChainCall(outer)
+    : call;
+};
+
+const attributesInChainFrom = (node: AstNode | undefined): readonly WrittenAttribute[] =>
+  node?.type === "CallExpression"
+    ? [
+        ...attributesWrittenBy(node),
+        ...attributesInChainFrom(
+          node.callee?.type === "MemberExpression" ? node.callee.object : undefined,
+        ),
+      ]
+    : [];
+
+const isTargetBlank = (attribute: WrittenAttribute) =>
+  attribute.name === "target" && stringOf(attribute.value) === "_blank";
+
+const isProtectiveRel = (attribute: WrittenAttribute) => {
+  const rel = stringOf(attribute.value);
+  return attribute.name === "rel" && (rel === undefined || PROTECTIVE_REL.test(rel));
+};
+
+const targetBlankWithoutProtectiveRel = (call: AstNode): readonly AstNode[] => {
+  const blanks = attributesWrittenBy(call).filter(isTargetBlank);
+  return blanks.length > 0 && !attributesInChainFrom(outermostChainCall(call)).some(isProtectiveRel)
+    ? blanks.map((attribute) => attribute.node)
+    : [];
+};
+
+const RAW_EVENT_ATTRIBUTE = /^on[a-z]+$/;
+
+const rawEventAttributesWrittenBy = (call: AstNode): readonly AstNode[] =>
+  attributesWrittenBy(call)
+    .filter(({ name }) => RAW_EVENT_ATTRIBUTE.test(name))
+    .map((attribute) => attribute.node);
+
+const STREAM_OPERATORS = [
+  "filter",
+  "filterEffect",
+  "filterMap",
+  "filterMapEffect",
+  "map",
+  "mapEffect",
+  "tap",
+];
+
+const preventDefaultCallsIn = (node: AstNode): readonly AstNode[] => [
+  ...(node.type === "CallExpression" && isMethodCall(node, "preventDefault") ? [node] : []),
+  ...childNodesOf(node).flatMap(preventDefaultCallsIn),
+];
+
+const preventDefaultInStreamOperator = (call: AstNode): readonly AstNode[] =>
+  STREAM_OPERATORS.some((operator) => memberPathOf(call.callee) === `Stream.${operator}`)
+    ? (call.arguments ?? []).filter(isFunctionNode).flatMap(preventDefaultCallsIn)
+    : [];
+
+const isEffectCall = (call: AstNode, name: string) =>
+  call.type === "CallExpression" && endsWithPath(memberPathOf(call.callee), `Effect.${name}`);
+
+const isThunkOfIdentifier = (call: AstNode) => {
+  const thunk = call.arguments?.[0];
+  return (
+    thunk?.type === "ArrowFunctionExpression" && nodeOrUndefined(thunk.body)?.type === "Identifier"
+  );
+};
+
+const isEagerAcquire = (acquire: AstNode | undefined) =>
+  acquire !== undefined &&
+  (isEffectCall(acquire, "succeed") ||
+    (isEffectCall(acquire, "sync") && isThunkOfIdentifier(acquire)));
+
+const eagerAcquireReleases = (call: AstNode): readonly AstNode[] =>
+  isEffectCall(call, "acquireRelease") && isEagerAcquire(withoutAssertion(call.arguments?.[0]))
+    ? [call]
+    : [];
+
+const isAliasedEffectModule = (specifier: AstNode) => {
+  const imported = importedNameOf(specifier) ?? "";
+  const local = specifier.local?.name ?? "";
+  return (
+    specifier.type === "ImportSpecifier" &&
+    specifier.importKind !== "type" &&
+    /^[A-Z]/.test(imported) &&
+    local !== imported &&
+    local !== `Effect${imported}`
+  );
+};
+
+const aliasedEffectModulesOf = (declaration: AstNode): readonly AstNode[] =>
+  stringOf(declaration.source) === "effect" && declaration.importKind !== "type"
+    ? (declaration.specifiers ?? []).filter(isAliasedEffectModule)
+    : [];
+
 export const SHARED_BUTTON_VIEW_MODULE = "web/src/shared/ui/button-view";
 
 const ROWS: readonly Row[] = [
@@ -1613,7 +1886,7 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-tag-comparison-in-web",
-    within: ["web/src/**"],
+    within: SCREEN_PATHS,
     matchers: [
       {
         kind: "custom",
@@ -3857,6 +4130,114 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "page が要素の href に渡せるのは route の href(...) の呼び出し (AuthRoute.SignIn.href(...) など) だけ。route で作れない href (もう一方の application・redirect_url・外の site) は shared/ui/external-link-view.ts の externalLinkView で書く。任意の href を受ける buttonLinkView も shared/ui/ の外から import しない",
+  },
+  {
+    name: "effect-ui-mapped-row-keyed",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(unkeyedMappedRowsOf)],
+    message:
+      "effect/ui の view で、並べる row (li・div・tr・article・section) を map で作り、item の id を読む時は、row に h.li.key(item.id) のように key を付ける。key が無いと、並びが変わった時や row が減った時に、残る row を同じ位置で更新して、event の handler が別の row に付く",
+  },
+  {
+    name: "no-array-index-key-in-effect-ui",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(indexKeysOf)],
+    message:
+      "effect/ui の view の key (.key(...)) に、map の callback の index を使わない (String(index)・テンプレート文字列でも同じ)。並びが変わると index が指す row が変わり、状態と event の handler が別の row に付く。Model の安定した id を使う",
+  },
+  {
+    name: "no-module-level-mutable-state-in-effect-ui",
+    within: SCREEN_PATHS,
+    matchers: [
+      inEffectUiFiles((_context, report) => ({
+        VariableDeclaration: (node) => {
+          if (isModuleLevelMutableDeclaration(node)) {
+            report(node);
+          }
+        },
+      })),
+    ],
+    message:
+      "effect/ui を import する file の最上位に let・var を置かない。変わる値は component の Model に置く。runtime が持つ handle は Mount・Subscription・Command の中で作って閉じる",
+  },
+  {
+    name: "no-noop-message-in-effect-ui",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(noopMessagesDeclaredBy)],
+    message:
+      "UiSchema.TaggedEnum に NoOp・Noop・NoOperation の message を宣言しない。message は起きた事実を過去形で書く (UpdatedQuery・SubmittedForm など)。何もしない結果は Command.asNoop か、結果を返さない Command で表す",
+  },
+  {
+    name: "effect-ui-message-built-by-constructor",
+    within: SCREEN_PATHS,
+    matchers: [
+      inEffectUiFiles((_context, report) => ({
+        ObjectExpression: (node) => {
+          if (isObjectWithLiteralTag(node)) {
+            report(node);
+          }
+        },
+      })),
+    ],
+    message:
+      "effect/ui を import する file で、_tag を文字列で書いた object literal を作らない。message・event・Phase は UiSchema.TaggedEnum が返す constructor で作る (Message.Foo({ ... }))。object literal は constructor の検査を通らず、型を付けても cast しても tag の綴りを写すことになる",
+  },
+  {
+    name: "no-hardcoded-route-in-router-navigate",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(navigationsToWrittenRoute)],
+    message:
+      "Router の navigate に、/ や http(s):// で始まる文字列を直に渡さない。application の route を作る時は route の値を push・replace に渡し (AuthNavigation.Error.push())、document を読み直す時は shared の LoadDocument か ReplaceDocument を使う",
+  },
+  {
+    name: "no-constructor-default-in-route-search",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(constructorDefaultsInRouteSearch)],
+    message:
+      "Route.make の search に Schema.withConstructorDefault を書かない。constructor の既定値は Schema を組み立てる時にだけ働き、search を decode する時は働かないので、URL に無い値の既定にならない。URL の既定は Schema.withDecodingDefaultKey か Schema.OptionFromOptional で書く",
+  },
+  {
+    name: "effect-ui-target-blank-with-protective-rel",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(targetBlankWithoutProtectiveRel)],
+    message:
+      'target="_blank" の anchor は、同じ chain の rel に noopener か noreferrer を持つ。持たないと、開いた先が window.opener で元の window に届き、referrer も渡る。rel は shared/ui/external-link-view.ts の externalLinkView だけが書けるので、新しい target 付きの anchor は、その view に足す',
+  },
+  {
+    name: "no-raw-dom-event-attribute-in-effect-ui",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(rawEventAttributesWrittenBy)],
+    message:
+      'effect/ui の view で、onclick・oninput などの DOM の event の属性を .attr・.attrs で書かない。event は h.button.on("click", message) のように .on で message に変える。属性の文字列は update を通らず、型の検査も受けない',
+  },
+  {
+    name: "no-prevent-default-in-stream-operator-in-effect-ui",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(preventDefaultInStreamOperator)],
+    message:
+      "Stream.map・mapEffect・filter・filterMap・tap などの callback の中で preventDefault() を呼ばない。callback はブラウザの event の dispatch の中では走らないので、既定の動作が先に起きていることがある。要素の event は .on(..., { preventDefault: true })、document と window の event は HtmlSubscription の onDocument・onWindow の preventDefault の option で止める",
+  },
+  {
+    name: "acquire-release-constructs-in-acquire-body-in-effect-ui",
+    within: SCREEN_PATHS,
+    matchers: [inEffectUiFilesOnCall(eagerAcquireReleases)],
+    message:
+      "Effect.acquireRelease の acquire に、先に作った handle を返す Effect (Effect.succeed(handle)・Effect.sync(() => handle)) を渡さない。作ってから acquire するまでの間に interrupt されると handle が漏れる。Effect.sync(() => new Handle()) のように、acquire の中で作る",
+  },
+  {
+    name: "effect-module-names-without-alias-in-effect-ui",
+    within: SCREEN_PATHS,
+    matchers: [
+      inEffectUiFiles((_context, report) => ({
+        ImportDeclaration: (node) => {
+          for (const specifier of aliasedEffectModulesOf(node)) {
+            report(specifier);
+          }
+        },
+      })),
+    ],
+    message:
+      "effect の module (Array・Option・Schema など) は、別名を付けずに import する (import { Array as Arr } としない)。別名は file ごとに綴りが変わり、読む人と agent が同じ module を別物と見る。同じ名前の global と重なる時は globalThis.Array のように global の方を書く",
   },
 ];
 

@@ -19,20 +19,20 @@ const Account = Schema.Struct({
 
 export type PageAccount = typeof Account.Type;
 
-const Viewer = Schema.Union([
+export const Viewer = Schema.Union([
   Schema.TaggedStruct("SignedOut", { notice: Schema.Literals(["JustSignedOut", "None"]) }),
   Schema.TaggedStruct("SignedIn", {
     account: Account,
     notice: Schema.Literals(["JustSignedIn", "None"]),
   }),
-]);
+]).pipe(Schema.toTaggedUnion("_tag"));
 
 export type Viewer = typeof Viewer.Type;
 
-const Destination = Schema.Union([
+export const Destination = Schema.Union([
   Schema.TaggedStruct("AccountPage", {}),
   Schema.TaggedStruct("Application", { redirectUrl: Schema.String }),
-]);
+]).pipe(Schema.toTaggedUnion("_tag"));
 
 export type Destination = typeof Destination.Type;
 
