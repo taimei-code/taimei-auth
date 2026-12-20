@@ -81,6 +81,7 @@ const SCREEN_FRAMEWORK_DYNAMIC_IMPORT = "taimei(screen-framework-static-import-o
 const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 const REL_OUTSIDE_EXTERNAL_LINK_VIEW = "taimei(rel-only-in-external-link-view)";
 const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
+const PAGE_CHILD_NOT_KEYED_BY_PROPS = "taimei(page-child-keyed-by-props)";
 const LEAVE_SPA_OUTSIDE_LEAVE_SPA = "taimei(leave-spa-only-in-leave-spa)";
 const BROWSER_ROUTER_ANNOUNCING = "taimei(browser-router-without-announcement)";
 const RELEASED_FEATURES_LOADED_OUTSIDE_ROOT = "taimei(load-released-features-only-in-app-root)";
@@ -316,6 +317,118 @@ const CASES: readonly Case[] = [
     expectedRules: [ACCEPT_INVITATION_URL],
   },
   {
+    name: "application は page の子に keyedByProps の spread と onEmit の object を渡せる",
+    path: "web/src/app/auth/PageChildProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [],
+  },
+  {
+    name: "application は page の子の key を keyedByProps の外で書けない",
+    path: "web/src/app/auth/PageChildKeyProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { key: "k", props, onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は keyedByProps に重ねて page の子の props を書けない",
+    path: "web/src/app/auth/PageChildPropsProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), props, onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は page の子の onEmit を省けない",
+    path: "web/src/app/auth/PageChildNoEmitProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props) });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は page の子の onEmit を object の外の値で渡せない",
+    path: "web/src/app/auth/PageChildEmitFunctionProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), onEmit: () => undefined });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は keyedByProps の spread に重ねて page の子の key を書けない",
+    path: "web/src/app/auth/PageChildSpreadKeyProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), key: "k", onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は keyedByProps の spread を欠いた page の子を置けない",
+    path: "web/src/app/auth/PageChildNoSpreadProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は keyedByProps 以外の関数の spread で page の子の key と props を渡せない",
+    path: "web/src/app/auth/PageChildOtherSpreadProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nconst keyedByToken = (value: typeof props) => ({ key: String(value.invitationToken), props: value });\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByToken(props), onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は keyedByProps の後に 2 つ目の spread で page の子の key を上書きできない",
+    path: "web/src/app/auth/PageChildSecondSpreadProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), ...{ key: "k" }, onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は page の子の key を computed の key で書けない",
+    path: "web/src/app/auth/PageChildComputedKeyProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), ["key"]: "k", onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は自分で定義した keyedByProps で page の子の key を作れない",
+    path: "web/src/app/auth/PageChildLocalHelperProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nconst keyedByProps = (value: typeof props) => ({ key: "k", props: value });\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は別名で import した page の子も keyedByProps で置く",
+    path: "web/src/app/auth/PageChildAliasProbe.ts",
+    source:
+      'import { AcceptInvitationPage as Accept } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nexport { keyedByProps };\nexport const view = (h: unknown) => Accept(h, { key: "k", onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は page の module を namespace で import できない",
+    path: "web/src/app/auth/PageNamespaceProbe.ts",
+    source:
+      'import * as Accept from "../../invitation/pages/AcceptInvitation";\nexport const page = Accept;',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は keyedByProps と onEmit のほかに page の子へ property を足せない",
+    path: "web/src/app/auth/PageChildExtraPropertyProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined }, extra: true });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は app/keyed-by-props 以外の module の keyedByProps で page の子の key を作れない",
+    path: "web/src/app/auth/PageChildOtherModuleProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "./keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props), onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "pages の module の Page で終わらない関数 (view 関数) の呼び出しは対象にしない",
+    path: "web/src/app/auth/PageViewFunctionProbe.ts",
+    source:
+      'import { authErrorView } from "../../auth/pages/AuthError";\nexport const view = (h: unknown) => authErrorView(h, undefined);',
+    expectedRules: [],
+  },
+  {
     name: "page は anchor に rel を .attr で書けない",
     path: "web/src/auth/pages/RelAttrProbe.ts",
     source:
@@ -462,6 +575,37 @@ const CASES: readonly Case[] = [
     path: "web/src/auth/pages/FoldkitProbe.ts",
     source: 'import type { Html } from "foldkit/html"; export type H = Html;',
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "invitation の page の直下の file は Foldkit を import できない",
+    path: "web/src/invitation/pages/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "invitation の page の直下の file は @foldkit の package を import できない",
+    path: "web/src/invitation/pages/FoldkitProbe.ts",
+    source: 'import { Button } from "@foldkit/ui"; export { Button };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "invitation の page の直下の file は foldkit/ の dir の旧い page を import できない",
+    path: "web/src/invitation/pages/FoldkitProbe.ts",
+    source: 'import { init } from "./foldkit/AcceptInvitation"; export { init };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "invitation の page の直下の file は、別の domain の foldkit/ の dir の file も import できない",
+    path: "web/src/invitation/pages/FoldkitProbe.ts",
+    source:
+      'import { fullScreenStatusView } from "../../shared/foldkit/ui/icon-view"; export { fullScreenStatusView };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "invitation の foldkit/ の下の file は Foldkit を import できる",
+    path: "web/src/invitation/pages/foldkit/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [],
   },
   {
     name: "auth の foldkit/ の下の file は Foldkit を import できる",

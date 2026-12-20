@@ -1125,6 +1125,111 @@ const browserRouterThatAnnounces = reportedOnCall((call) =>
   memberPathOf(call.callee) === "BrowserRouter.layer" && announcesNavigation(call) ? [call] : [],
 );
 
+const PAGE_MODULE = /^web\/src\/[^/]+\/pages\/[^/]+$/;
+
+const PAGE_COMPONENT_NAME = /Page$/;
+
+const KEYED_BY_PROPS_MODULE = "web/src/app/keyed-by-props";
+
+const isCallOf = (node: AstNode | undefined, names: ReadonlySet<string>) =>
+  node?.type === "CallExpression" &&
+  node.callee?.type === "Identifier" &&
+  names.has(node.callee.name ?? "");
+
+const isOnEmitObject = (property: AstNode | undefined) =>
+  property !== undefined &&
+  propertyKeyNameOf(property) === "onEmit" &&
+  nodeOrUndefined(property.value)?.type === "ObjectExpression";
+
+const objectPropertiesOf = (node: AstNode | undefined): readonly AstNode[] =>
+  node?.type === "ObjectExpression" ? (node.properties ?? []) : [];
+
+const spreadFirst = ([first, second]: readonly AstNode[]) =>
+  first?.type === "SpreadElement" ? [first, second] : [second, first];
+
+const isKeyedByPropsSpread = (node: AstNode | undefined, keyedByPropsNames: ReadonlySet<string>) =>
+  node?.type === "SpreadElement" && isCallOf(nodeOrUndefined(node.argument), keyedByPropsNames);
+
+const isKeyedPageChildOptions = (
+  options: AstNode | undefined,
+  keyedByPropsNames: ReadonlySet<string>,
+) => {
+  const properties = objectPropertiesOf(options);
+  const [spread, onEmit] = spreadFirst(properties);
+  return (
+    properties.length === 2 &&
+    isKeyedByPropsSpread(spread, keyedByPropsNames) &&
+    isOnEmitObject(onEmit)
+  );
+};
+
+type PageChildImports = Readonly<{
+  pageComponents: Set<string>;
+  keyedByPropsNames: Set<string>;
+}>;
+
+type PageChildImportKind = "keyedByProps" | "pageNamespace" | "pageComponent" | "other";
+
+const pageModuleImportKind = (specifier: AstNode, imported: string): PageChildImportKind => {
+  if (specifier.type === "ImportNamespaceSpecifier") {
+    return "pageNamespace";
+  }
+  return PAGE_COMPONENT_NAME.test(imported) ? "pageComponent" : "other";
+};
+
+const pageChildImportKind = (
+  target: string,
+  specifier: AstNode,
+  imported: string,
+): PageChildImportKind => {
+  if (target === KEYED_BY_PROPS_MODULE && imported === "keyedByProps") {
+    return "keyedByProps";
+  }
+  return PAGE_MODULE.test(target) ? pageModuleImportKind(specifier, imported) : "other";
+};
+
+const recordPageChildImport = (
+  target: string,
+  specifier: AstNode,
+  imports: PageChildImports,
+  report: Report,
+) => {
+  const local = specifier.local?.name ?? "";
+  const kind = pageChildImportKind(target, specifier, importedNameOf(specifier) ?? "");
+  const record: Record<PageChildImportKind, () => void> = {
+    keyedByProps: () => imports.keyedByPropsNames.add(local),
+    pageNamespace: () => report(specifier),
+    pageComponent: () => imports.pageComponents.add(local),
+    other: () => undefined,
+  };
+  record[kind]();
+};
+
+const pageChildNotKeyedByProps: Matcher = {
+  kind: "custom",
+  visitors: (report, _path, context) => {
+    const imports: PageChildImports = { pageComponents: new Set(), keyedByPropsNames: new Set() };
+    return {
+      ImportDeclaration: (node) => {
+        const written = stringOf(node.source);
+        const target = written === undefined ? "" : importTargetOf(context.filename, written);
+        for (const specifier of node.specifiers ?? []) {
+          recordPageChildImport(target, specifier, imports, report);
+        }
+      },
+      CallExpression: (node) => {
+        const [, options] = node.arguments ?? [];
+        if (
+          isCallOf(node, imports.pageComponents) &&
+          !isKeyedPageChildOptions(options, imports.keyedByPropsNames)
+        ) {
+          report(node);
+        }
+      },
+    };
+  },
+};
+
 export const SHARED_BUTTON_VIEW_MODULE = "web/src/shared/ui/button-view";
 
 const ROWS: readonly Row[] = [
@@ -3560,6 +3665,7 @@ const ROWS: readonly Row[] = [
       "web/src/app/auth/*.ts",
       "web/src/auth/*.ts",
       "web/src/auth/pages/*.ts",
+      "web/src/invitation/pages/*.ts",
     ],
     allowedIn: [
       "web/src/shared/foldkit/**",
@@ -3567,9 +3673,9 @@ const ROWS: readonly Row[] = [
       "web/src/app/account/route.ts",
       "web/src/app/start-application.ts",
     ],
-    matchers: [importOrTypeImport(/^(foldkit(\/|$)|@foldkit\/)/)],
+    matchers: [importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//)],
     message:
-      "shared/・app/*/route.ts・app/ と auth/ の直下と auth/pages/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+      "shared/・app/*/route.ts・app/ と auth/ の直下と auth/pages/ の直下と invitation/pages/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
   },
   {
     name: "no-root-alias-in-web",
@@ -3733,6 +3839,13 @@ const ROWS: readonly Row[] = [
     matchers: [attributeWritten(({ name }) => name === "rel")],
     message:
       'もう一方の application への anchor (rel="external") を作るのは shared/ui/external-link-view.ts の externalLinkView だけ。page は rel を書かず、externalLinkView を呼ぶ (BrowserRouter は rel に external を含まない同じ origin の anchor の click を横取りして、document を読み直さずに NotFound を描くため)',
+  },
+  {
+    name: "page-child-keyed-by-props",
+    within: ["web/src/app/auth/*.ts"],
+    matchers: [pageChildNotKeyedByProps],
+    message:
+      "application が page の component (<名前>Page) を子に置く時は、app/keyed-by-props の keyedByProps(props) の spread 1 つと onEmit だけを渡し、onEmit に event の tag ごとの handler の object を書く。page の module を namespace で import しない。key を props の全体から作るので、URL の値が変わると page は init から作り直され、前の URL の遅い応答が届かない。onEmit を object で書くと、handler を 1 つ欠いた時に型エラーになる",
   },
   {
     name: "href-only-from-route",
