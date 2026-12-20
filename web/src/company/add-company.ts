@@ -15,7 +15,8 @@ import {
   withNextPageRequest,
 } from "../shared/page-request";
 import { transportOutcomeTexts } from "../shared/failure-message";
-import { focusField, isBlank, maybeFieldError } from "../shared/required-field";
+import { focusField } from "../shared/foldkit/focus-field";
+import { isBlank, maybeFieldError } from "../shared/required-field";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { formView } from "../shared/ui/form-view";

@@ -23,7 +23,8 @@ import { buttonView } from "../../shared/foldkit/ui/button-view";
 import { fullScreenStatusView } from "../../shared/foldkit/ui/icon-view";
 import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
-import { focusField, isBlank, maybeFieldError } from "../../shared/required-field";
+import { focusField } from "../../shared/foldkit/focus-field";
+import { isBlank, maybeFieldError } from "../../shared/required-field";
 import { radioFieldsetView } from "../../shared/ui/radio-fieldset-view";
 import { orgCodeOptionsIn } from "../org-code-options";
 

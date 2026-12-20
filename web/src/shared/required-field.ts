@@ -1,5 +1,4 @@
-import { Array, Effect, Option, String } from "effect";
-import { Dom } from "foldkit";
+import { Array, Option, String } from "effect";
 
 export type RequiredField = Readonly<{
   id: string;
@@ -32,6 +31,3 @@ export const maybeFirstInvalidField = (
   fields: ReadonlyArray<RequiredField>,
 ): Option.Option<RequiredField> =>
   Array.findFirst(fields, (field) => Option.isSome(fieldErrorOf(field)));
-
-export const focusField = (id: string): Effect.Effect<void> =>
-  Dom.focus(`#${id}`).pipe(Effect.ignore);

@@ -24,11 +24,11 @@ import { textLinkClassName } from "../../shared/ui/class-names";
 import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/ui/form-view";
 import {
-  focusField,
   maybeFirstInvalidField,
   maybeFieldError,
   type RequiredField,
 } from "../../shared/required-field";
+import { focusField } from "../../shared/foldkit/focus-field";
 import { authPageCardView } from "../auth-page-card-view";
 import {
   canaryIconHref,
