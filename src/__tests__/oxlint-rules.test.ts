@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import taimeiPlugin, {
   allowedGlobsMatchingNoFile,
+  messagePathsMatchingNoFile,
   packagesBannedOnEvery,
   isUnsafeRule,
   parseDisableNextLine,
@@ -5837,6 +5838,12 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
     const files = repoFiles().filter((file) => existsSync(join(REPO_ROOT, file)));
     expect(files.length).toBeGreaterThan(0);
     expect(allowedGlobsMatchingNoFile(files)).toEqual([]);
+  });
+
+  test("lint の行の message が名指す file の path は、どれも repo にある file に当たる (file を移した変更は、message の path も替える)", () => {
+    const files = repoFiles().filter((file) => existsSync(join(REPO_ROOT, file)));
+    expect(files.length).toBeGreaterThan(0);
+    expect(messagePathsMatchingNoFile(files)).toEqual([]);
   });
 
   test("型検査を外す例外は、表に並べた path と理由の組ごとに、その file にちょうど 1 つある (写した directive と、directive の無い表の行を残さない)", () => {

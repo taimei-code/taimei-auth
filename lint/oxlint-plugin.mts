@@ -3594,6 +3594,17 @@ export const allowedGlobsMatchingNoFile = (files: readonly string[]) =>
       .map((glob) => `${row.name}: ${glob}`),
   );
 
+const REPO_FILE_PATH_IN_TEXT =
+  /(?<![\w./*@-])(?:[\w.*-]+\/)+[\w.*-]+\.(?:ts|mts|tsx|json|md)(?![\w/])/g;
+
+export const messagePathsMatchingNoFile = (files: readonly string[]) =>
+  ROWS.flatMap((row) =>
+    [...row.message.matchAll(REPO_FILE_PATH_IN_TEXT)]
+      .map(([path]) => path)
+      .filter((path) => !files.some((file) => globPattern(`**/${path}`).test(file)))
+      .map((path) => `${row.name}: ${path}`),
+  );
+
 export const RETIRING_ROWS = ROWS.flatMap((row) =>
   row.retireWhen === undefined ? [] : [{ name: row.name, retireWhen: row.retireWhen }],
 );
