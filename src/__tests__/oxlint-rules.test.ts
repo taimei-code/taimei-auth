@@ -2105,7 +2105,7 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-react-in-web)"],
   },
   {
-    name: "Foldkit の画面の通信の client は、directive 無しで effect/http-api を import できる (例外は表の行が持つ)",
+    name: "両方の application が使う通信の client は、directive 無しで effect/http-api を import できる (例外は表の行が持つ)",
     path: "web/src/shared/spa-http-client.ts",
     source: 'import { HttpApiClient } from "effect/http-api"; export { HttpApiClient };',
     expectedRules: [],
@@ -2123,7 +2123,7 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(effect-subpath-in-web-only-listed)"],
   },
   {
-    name: "Foldkit の画面の通信の client も、web の import の禁止を失わない",
+    name: "両方の application が使う通信の client も、web の import の禁止を失わない",
     path: "web/src/shared/spa-http-client.ts",
     source: 'import { useState } from "react"; export { useState };',
     expectedRules: ["taimei(no-react-in-web)"],
