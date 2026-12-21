@@ -1045,7 +1045,39 @@ const FOLDKIT_DIALOG_NAMES = ["Dialog"];
 
 const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
-const KIT_FORM_PART_NAMES = ["Button", "Input"];
+const CONFIRMATION_TRANSITION_PATHS = new Set(
+  [
+    "open",
+    "cancel",
+    "confirm",
+    "reviseDraft",
+    "closeThen",
+    "closeQuietly",
+    "returnToConfirming",
+    "settle",
+  ].map((name) => `ConfirmationDialog.${name}`),
+);
+
+const isSteppedTransition = (call: AstNode) =>
+  call.parent?.type === "CallExpression" &&
+  call.parent.arguments?.[0] === call &&
+  memberPathOf(call.parent.callee) === "ConfirmationDialog.stepped";
+
+const confirmationTransitionOutsideStepped: Matcher = {
+  kind: "custom",
+  visitors: (report) => ({
+    CallExpression: (node) => {
+      if (
+        CONFIRMATION_TRANSITION_PATHS.has(memberPathOf(node.callee)) &&
+        !isSteppedTransition(node)
+      ) {
+        report(node);
+      }
+    },
+  }),
+};
+
+const KIT_FORM_PART_NAMES = ["Button", "Input", "Select", "Checkbox", "Switch"];
 
 const SUBMISSION_MODULE = "web/src/shared/submission";
 
@@ -3588,10 +3620,21 @@ const ROWS: readonly Row[] = [
   {
     name: "confirmation-phase-only-in-confirmation-dialog",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/confirmation-dialog.ts"],
-    matchers: [{ kind: "member", paths: [".confirmation.phase"] }],
+    allowedIn: [
+      "web/src/shared/foldkit/ui/confirmation-dialog.ts",
+      "web/src/shared/ui/confirmation-dialog.ts",
+    ],
+    matchers: [{ kind: "member", paths: [".confirmation.phase", ".confirmation._tag"] }],
     message:
-      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/foldkit/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/foldkit/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting か、shared/ui/confirmation-dialog.ts の関数で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+  },
+  {
+    name: "confirmation-transition-only-through-stepped",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/confirmation-dialog.ts"],
+    matchers: [confirmationTransitionOutsideStepped],
+    message:
+      "shared/ui/confirmation-dialog.ts の ConfirmationDialog の遷移 (open・cancel・confirm・reviseDraft・closeThen・closeQuietly・returnToConfirming・settle) は、ConfirmationDialog.stepped の第 1 引数に直に渡す。結果の confirmation だけを読むと、閉じ始めに出す報告と閉じ終わりの focus の Command が落ちる",
   },
   {
     name: "low-level-dialog-folds-only-in-enrollment",
@@ -4048,7 +4091,7 @@ const ROWS: readonly Row[] = [
       "web/src/shared/__tests__/effect-ui-runners.test.ts": ["effect/testing"],
     },
     matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
-    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡す effect-ui-runners.ts とその試験) の effect/testing だけ`,
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡し、時計を進める advanceClock を持つ effect-ui-runners.ts とその試験) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
@@ -4129,7 +4172,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["web/src/shared/ui/**"],
     includesTestFiles: true,
     matchers: [namedImport("effect/ui/kit", KIT_FORM_PART_NAMES)],
-    message: `effect/ui/kit の ${KIT_FORM_PART_NAMES.join("・")} は button と input の要素を描くので、h.button・h.input と同じく shared/ui/ の部品だけが import する。画面はその部品を使う。${namedImportOnly("effect/ui/kit", KIT_FORM_PART_NAMES)}`,
+    message: `effect/ui/kit の ${KIT_FORM_PART_NAMES.join("・")} は button・input・select・checkbox・switch の操作部品を描くので、h.button・h.input・h.select と同じく shared/ui/ の部品だけが import する。画面はその部品を使う。${namedImportOnly("effect/ui/kit", KIT_FORM_PART_NAMES)}`,
   },
   {
     name: "foldkit-dialog-only-in-dialog-view",
@@ -4139,9 +4182,16 @@ const ROWS: readonly Row[] = [
     matchers: [
       packageImport(["@foldkit/ui/dialog"]),
       namedImport("@foldkit/ui", FOLDKIT_DIALOG_NAMES),
-      namedImport("effect/ui/kit", KIT_DIALOG_NAMES),
     ],
-    message: `dialog は web/src/shared/foldkit/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} と、effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `Foldkit の dialog は web/src/shared/foldkit/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} を import するのもここだけ (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "kit-dialog-only-in-dialog-view",
+    within: ["web/**"],
+    allowedIn: ["web/src/shared/ui/dialog-view.ts"],
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui/kit", KIT_DIALOG_NAMES)],
+    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView で書く (閉じる途中の表示と送信中の扱いを 1 か所に置く house の dialog)。effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)}`,
   },
   {
     name: "submission-predicates-only-in-submission",
@@ -4209,10 +4259,10 @@ const ROWS: readonly Row[] = [
   {
     name: "focus-only-through-focus-field",
     within: ["web/src/**", "web/non-production/**"],
-    allowedIn: ["web/src/shared/focus-field.ts"],
+    allowedIn: ["web/src/shared/focus-field.ts", "web/src/shared/ui/focus-target.ts"],
     matchers: [{ kind: "member", paths: ["HtmlCommand.Focus", "HtmlCommand.focus"] }],
     message:
-      "入力欄へ focus を移すのは shared/focus-field.ts の focusField(id) だけ。update が $.run(focusField(id)) で走らせる。HtmlCommand.Focus を Command.Service の body で走らせると、描画が終わる前に focus するので、送信中に disabled だった欄に focus が入らない",
+      "入力欄へ focus を移すのは shared/focus-field.ts の focusField(id) だけ、dialog が閉じた後に見出しへ focus を移すのは shared/ui/focus-target.ts の focusTarget(id) だけ。update が $.run(...) で走らせる。HtmlCommand.Focus を Command.Service の body で走らせると、描画が終わる前に focus するので、送信中に disabled だった欄に focus が入らない",
   },
   {
     name: "route-href-brand-only-in-route-href",

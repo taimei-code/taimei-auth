@@ -1,6 +1,6 @@
 import { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { LoaderCircle, type IconNode } from "lucide";
+import { LoaderCircle, X, type IconNode } from "lucide";
 
 const SVG_CHILD_TAGS = [
   "path",
@@ -49,6 +49,11 @@ export const iconView = <M>(h: Html.H<M>, icon: IconNode): View.Element<M> => sv
 export const spinnerView = <M>(h: Html.H<M>): View.Element<M> =>
   svgView(h, LoaderCircle, SPIN_CLASS);
 
+export const closeIconView = <M>(h: Html.H<M>): View.Children<M, never> => [
+  iconView(h, X),
+  h.span.class("sr-only").children("閉じる"),
+];
+
 const statusView = <M>(
   h: Html.H<M>,
   label: string,
@@ -64,3 +69,9 @@ export const loadingStatusView = <M>(h: Html.H<M>, label: string): View.Element<
 
 export const fullScreenStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
   statusView(h, label, { wrapper: "flex min-h-svh items-center justify-center", icon: "size-6" });
+
+export const listLoadingStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
+  statusView(h, label, { wrapper: "flex justify-center py-12", icon: "size-6" });
+
+export const dialogLoadingStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
+  statusView(h, label, { wrapper: "flex justify-center py-8", icon: "size-5" });

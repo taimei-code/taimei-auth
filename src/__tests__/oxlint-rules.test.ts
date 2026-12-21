@@ -53,6 +53,10 @@ const DIALOG_VISIBLE = "taimei(dialog-visible-only-by-is-dialog-visible)";
 const DIALOG_TRANSITION_STATE = "taimei(dialog-transition-state-only-in-dialog-view)";
 const DIALOG_HELD_REPORT = "taimei(dialog-held-report-only-in-dialog-view)";
 const CONFIRMATION_PHASE = "taimei(confirmation-phase-only-in-confirmation-dialog)";
+const FOLDKIT_DIALOG = "taimei(foldkit-dialog-only-in-dialog-view)";
+const KIT_DIALOG = "taimei(kit-dialog-only-in-dialog-view)";
+const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-stepped)";
+const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
@@ -527,6 +531,27 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "確認の dialog の外は、effect/ui の確認の dialog の段階 (_tag) を直接読めない",
+    path: "web/src/company/pages/ConfirmationTagProbe.ts",
+    source:
+      "export const tag = (model: { confirmation: { _tag: string } }) => model.confirmation._tag;",
+    expectedRules: [CONFIRMATION_PHASE],
+  },
+  {
+    name: "effect/ui の確認の dialog の file は、確認の dialog の段階 (_tag) を読める",
+    path: "web/src/shared/ui/confirmation-dialog.ts",
+    source:
+      "export const tag = (model: { confirmation: { _tag: string } }) => model.confirmation._tag;",
+    expectedRules: [],
+  },
+  {
+    name: "shared/ui の確認の dialog の file も、旧い形の段階 (phase) を読める",
+    path: "web/src/shared/ui/confirmation-dialog.ts",
+    source:
+      "export const target = (model: { confirmation: { phase: unknown } }) => model.confirmation.phase;",
+    expectedRules: [],
+  },
+  {
     name: "確認の dialog は、報告を開いたまま置く低水準の fold を使えない",
     path: "web/src/company/foldkit/low-level-dialog-folds-probe.ts",
     source:
@@ -643,6 +668,41 @@ const CASES: readonly Case[] = [
     source:
       'import { focusField } from "../../shared/focus-field";\nexport const focus = focusField("code");',
     expectedRules: [],
+  },
+  {
+    name: "page は確認の dialog の遷移の結果から confirmation だけを読めない (報告が落ちる)",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, focus: never) => ConfirmationDialog.closeThen(c, "報告", focus).confirmation;',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は確認の dialog の遷移を変数に置いてから stepped に渡せない",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, set: never) => { const t = ConfirmationDialog.cancel(c); return ConfirmationDialog.stepped(t, set); };',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は確認の dialog の遷移を ConfirmationDialog.stepped の第 1 引数に直に渡せる",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, focus: never, set: never, toEvent: never) => ConfirmationDialog.stepped(ConfirmationDialog.closeThen(c, "報告", focus), set, toEvent);',
+    expectedRules: [],
+  },
+  {
+    name: "dialog が閉じた後の見出しへの focus は shared/ui/focus-target.ts の HtmlCommand.focus が移せる",
+    path: "web/src/shared/ui/focus-target.ts",
+    source:
+      'import { HtmlCommand } from "effect/ui/html";\nexport const focus = (ref: never, done: never) => HtmlCommand.focus(ref, done);',
+    expectedRules: [],
+  },
+  {
+    name: "shared/ui の focus-target.ts の隣の file は HtmlCommand.focus を直に呼べない",
+    path: "web/src/shared/ui/dialog-view.ts",
+    source:
+      'import { HtmlCommand } from "effect/ui/html";\nexport const focus = (ref: never, done: never) => HtmlCommand.focus(ref, done);',
+    expectedRules: [FOCUS_OUTSIDE_FOCUS_FIELD],
   },
   {
     name: "page は routeHref を import できない",
@@ -1188,6 +1248,45 @@ const CASES: readonly Case[] = [
     source: 'import type { Html } from "foldkit/html"; export type H = Html;',
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
+  ...[
+    "toast-view",
+    "select-view",
+    "file-input-view",
+    "setting-row-view",
+    "icon-view",
+    "button-view",
+  ].flatMap((file): Case[] => [
+    {
+      name: `shared/ui/${file}.ts は Foldkit を import できない`,
+      path: `web/src/shared/ui/${file}.ts`,
+      source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+    {
+      name: `shared/ui/${file}.ts は @foldkit/ui を import できない`,
+      path: `web/src/shared/ui/${file}.ts`,
+      source: 'import { Toast } from "@foldkit/ui"; export { Toast };',
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+    {
+      name: `shared/ui/${file}.ts は ../foldkit/ui/ の旧い形を import できない`,
+      path: `web/src/shared/ui/${file}.ts`,
+      source: `import { x } from "../foldkit/ui/${file}"; export { x };`,
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+  ]),
+  {
+    name: "shared/submission.ts は ./foldkit/submission の旧い形を import できない",
+    path: "web/src/shared/submission.ts",
+    source: 'import { Submission } from "./foldkit/submission"; export { Submission };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "shared の試験は、旧い形と比べるために ../foldkit/ の旧い形を import できる",
+    path: "web/src/shared/__tests__/toast-view.scene.test.ts",
+    source: 'import { x } from "../foldkit/ui/toast-view"; export { x };',
+    expectedRules: [],
+  },
   {
     name: "shared の直下の新しい file も Foldkit を import できない",
     path: "web/src/shared/focus-field.ts",
@@ -1337,13 +1436,49 @@ const CASES: readonly Case[] = [
     name: "web の画面は @foldkit/ui の Dialog を直接 import できない",
     path: "web/src/account/pages/foldkit/DialogProbe.ts",
     source: 'import { Dialog } from "@foldkit/ui";\nexport { Dialog };',
-    expectedRules: ["taimei(foldkit-dialog-only-in-dialog-view)"],
+    expectedRules: [FOLDKIT_DIALOG],
   },
   {
     name: "house の dialog の file は @foldkit/ui の Dialog を import できる",
     path: "web/src/shared/foldkit/ui/dialog-view.ts",
     source: 'import { Dialog } from "@foldkit/ui";\nexport { Dialog };',
     expectedRules: [],
+  },
+  {
+    name: "web の画面は effect/ui/kit の Dialog を直接 import できない",
+    path: "web/src/account/pages/KitDialogProbe.ts",
+    source: 'import { Dialog } from "effect/ui/kit";\nexport { Dialog };',
+    expectedRules: [KIT_DIALOG],
+  },
+  {
+    name: "web の画面は effect/ui/kit の AlertDialog を直接 import できない",
+    path: "web/src/account/pages/KitAlertDialogProbe.ts",
+    source: 'import { AlertDialog } from "effect/ui/kit";\nexport { AlertDialog };',
+    expectedRules: [KIT_DIALOG],
+  },
+  {
+    name: "shared/ui の dialog の file は effect/ui/kit の Dialog と AlertDialog を import できる",
+    path: "web/src/shared/ui/dialog-view.ts",
+    source: 'import { AlertDialog, Dialog } from "effect/ui/kit";\nexport { AlertDialog, Dialog };',
+    expectedRules: [],
+  },
+  {
+    name: "shared/ui の dialog の file の隣の部品は effect/ui/kit の Dialog を import できない",
+    path: "web/src/shared/ui/confirmation-dialog.ts",
+    source: 'import { Dialog } from "effect/ui/kit";\nexport { Dialog };',
+    expectedRules: [KIT_DIALOG],
+  },
+  {
+    name: "旧い形の dialog の file は effect/ui/kit の Dialog を import できない",
+    path: "web/src/shared/foldkit/ui/dialog-view.ts",
+    source: 'import { Dialog } from "effect/ui/kit";\nexport { Dialog };',
+    expectedRules: [KIT_DIALOG],
+  },
+  {
+    name: "shared/ui の dialog の file は @foldkit/ui の Dialog を import できない",
+    path: "web/src/shared/ui/dialog-view.ts",
+    source: 'import { Dialog } from "@foldkit/ui";\nexport { Dialog };',
+    expectedRules: [FOLDKIT_DIALOG, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
   {
     name: "house の dialog の file も react は import できない",
@@ -1891,8 +2026,22 @@ const CASES: readonly Case[] = [
     name: "画面は shared/ui の部品を使い、effect/ui/kit の Button を直に import して h.button の禁止を迂回できない",
     path: "web/non-production/KitButton.ts",
     source: 'import { Button } from "effect/ui/kit"; export const button = Button;',
-    expectedRules: ["taimei(kit-form-parts-only-in-shared-ui)"],
+    expectedRules: [KIT_FORM_PARTS],
   },
+  ...["Select", "Checkbox", "Switch"].flatMap((name): Case[] => [
+    {
+      name: `画面は shared/ui の部品を使い、effect/ui/kit の ${name} を直に import できない`,
+      path: `web/src/account/pages/Kit${name}Probe.ts`,
+      source: `import { ${name} } from "effect/ui/kit"; export const part = ${name};`,
+      expectedRules: [KIT_FORM_PARTS],
+    },
+    {
+      name: `shared/ui の部品は effect/ui/kit の ${name} を import できる`,
+      path: `web/src/shared/ui/kit-${name.toLowerCase()}-probe.ts`,
+      source: `import { ${name} } from "effect/ui/kit"; export const part = ${name};`,
+      expectedRules: [],
+    },
+  ]),
   {
     name: "shared/ui の部品は h.button を書ける",
     path: "web/src/shared/ui/form-button.ts",
@@ -6980,8 +7129,9 @@ const QUERY_AND_ATOM_NAMES: readonly NamedImport[] = [
   ["effect/ui", "UiRpc"],
 ];
 
-const DIALOG_NAMES: readonly NamedImport[] = [
-  ["@foldkit/ui", "Dialog"],
+const FOLDKIT_DIALOG_NAMES: readonly NamedImport[] = [["@foldkit/ui", "Dialog"]];
+
+const KIT_DIALOG_NAMES: readonly NamedImport[] = [
   ["effect/ui/kit", "Dialog"],
   ["effect/ui/kit", "AlertDialog"],
 ];
@@ -6994,6 +7144,9 @@ const ROUTE_NAMES: readonly NamedImport[] = [
 const KIT_FORM_PART_NAMES: readonly NamedImport[] = [
   ["effect/ui/kit", "Button"],
   ["effect/ui/kit", "Input"],
+  ["effect/ui/kit", "Select"],
+  ["effect/ui/kit", "Checkbox"],
+  ["effect/ui/kit", "Switch"],
 ];
 
 const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
@@ -7003,7 +7156,8 @@ const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
 ];
 
 const WEB_STOPPED_NAMES: readonly NamedImport[] = [
-  ...DIALOG_NAMES,
+  ...FOLDKIT_DIALOG_NAMES,
+  ...KIT_DIALOG_NAMES,
   ...ROUTE_NAMES,
   ...BROWSER_MOUNT_NAMES,
   ...QUERY_AND_ATOM_NAMES,
@@ -7090,10 +7244,16 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input を import でき、Foldkit を import できない)",
+    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input・Select・Checkbox・Switch を import でき、Foldkit を import できない)",
     paths: ["web/src/shared/ui/button-view.ts"],
     everyForm: WEB_STOPPED_SPECIFIERS_WITH_FOLDKIT,
     named: without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES),
+  },
+  {
+    name: "web の effect/ui の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog と form の部品を import でき、Foldkit を import できない)",
+    paths: ["web/src/shared/ui/dialog-view.ts"],
+    everyForm: WEB_STOPPED_SPECIFIERS_WITH_FOLDKIT,
+    named: without(without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES), KIT_DIALOG_NAMES),
   },
   {
     name: "web の試験 (__tests__ の下。effect/ui/testing と effect/ui/html/testing を import できる)",
@@ -7114,10 +7274,10 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
   },
   {
-    name: "web の dialog の部品 (web/src/shared/foldkit/ui/dialog-view.ts。@foldkit/ui と effect/ui/kit の Dialog・AlertDialog を import できる)",
+    name: "web の旧い形の dialog の部品 (web/src/shared/foldkit/ui/dialog-view.ts。@foldkit/ui の Dialog を import できる)",
     paths: ["web/src/shared/foldkit/ui/dialog-view.ts"],
     everyForm: without(WEB_STOPPED_SPECIFIERS, ["@foldkit/ui/dialog"]),
-    named: without(WEB_STOPPED_NAMES, DIALOG_NAMES),
+    named: without(WEB_STOPPED_NAMES, FOLDKIT_DIALOG_NAMES),
   },
   {
     name: "e2e/fixtures.ts (effect は使えるが、zod は使えない)",
@@ -7171,7 +7331,7 @@ const CONTROL_NAMES: readonly NamedImport[] = [
   ["effect/ui", "Router"],
   ["effect/ui", "Command"],
   ["effect/ui/html", "Html"],
-  ["effect/ui/kit", "Select"],
+  ["effect/ui/kit", "Field"],
 ];
 
 const PROBED_NAMES: readonly NamedImport[] = [

@@ -6,7 +6,14 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { Banknote, CirclePlay, Database, icons, LoaderCircle, Upload } from "lucide";
 
-import { fullScreenStatusView, iconView, loadingStatusView, spinnerView } from "../ui/icon-view";
+import {
+  dialogLoadingStatusView,
+  fullScreenStatusView,
+  iconView,
+  listLoadingStatusView,
+  loadingStatusView,
+  spinnerView,
+} from "../ui/icon-view";
 import { runScoped } from "./effect-ui-runners";
 
 const IconProbe = Html.component({
@@ -124,12 +131,14 @@ const StatusProbe = Html.component({
     h.div.children(
       h.section.children(loadingStatusView(h, "読み込み中")),
       h.main.children(fullScreenStatusView(h, "確認中")),
+      h.article.children(listLoadingStatusView(h, "一覧を読み込み中")),
+      h.aside.children(dialogLoadingStatusView(h, "dialog を読み込み中")),
     ),
 });
 
 const statusIn = (tag: string) => Locator.inside(Locator.tag(tag), HtmlLocator.role("status"));
 
-describe("loadingStatusView と fullScreenStatusView", () => {
+describe("loadingStatusView・fullScreenStatusView・listLoadingStatusView・dialogLoadingStatusView", () => {
   test.each([
     {
       tag: "section",
@@ -142,6 +151,18 @@ describe("loadingStatusView と fullScreenStatusView", () => {
       label: "確認中",
       wrapper: "flex min-h-svh items-center justify-center",
       icon: "size-6",
+    },
+    {
+      tag: "article",
+      label: "一覧を読み込み中",
+      wrapper: "flex justify-center py-12",
+      icon: "size-6",
+    },
+    {
+      tag: "aside",
+      label: "dialog を読み込み中",
+      wrapper: "flex justify-center py-8",
+      icon: "size-5",
     },
   ])("$tag: 旧い形と同じ属性と class で、回る icon と読み上げの文言を出す", async ({
     tag,
