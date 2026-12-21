@@ -296,7 +296,7 @@
           "error",
           {
             "name": "URLSearchParams",
-            "message": "search は app/*/route.ts の route の parser で読む (docs/adr/0023-web-foldkit.md)"
+            "message": "search は app/*/route.ts か app/*/foldkit/route.ts の route の parser で読む (docs/adr/0023-web-foldkit.md)"
           }
         ]
       }
@@ -401,7 +401,11 @@
       }
     },
     {
-      "files": ["web/src/app/*/entry.ts", "web/non-production/main.ts"],
+      "files": [
+        "web/src/app/*/entry.ts",
+        "web/src/app/*/foldkit/entry.ts",
+        "web/non-production/main.ts"
+      ],
       "rules": {
         "foldkit/no-impure-call-at-decision-time": "off"
       }

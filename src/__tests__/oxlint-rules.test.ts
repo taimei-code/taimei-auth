@@ -535,9 +535,9 @@ const CASES: readonly Case[] = [
   },
   {
     name: "MFA の有効化は、報告を開いたまま置く低水準の fold を使える",
-    path: "web/src/mfa/mfa-enrollment.ts",
+    path: "web/src/mfa/foldkit/mfa-enrollment.ts",
     source:
-      'import { reportingDialogFoldsOf } from "../shared/foldkit/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
+      'import { reportingDialogFoldsOf } from "../../shared/foldkit/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
     expectedRules: [],
   },
   {
@@ -946,6 +946,13 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "foldkit/ に移した application の root も公開中の機能を読む Command を出せる",
+    path: "web/src/app/account/foldkit/main.ts",
+    source:
+      'import { LoadReleasedFeatures } from "../../../shared/foldkit/released-features";\nexport const load = () => LoadReleasedFeatures();',
+    expectedRules: [],
+  },
+  {
     name: "page は shared/ui の buttonLinkView を import できない",
     path: "web/src/auth/pages/ButtonLinkProbe.ts",
     source:
@@ -1029,6 +1036,12 @@ const CASES: readonly Case[] = [
   {
     name: "company の page のうち事業所の登録の外の file は、/account の旧い形と同じくまだ Foldkit を import できる",
     path: "web/src/company/pages/FoldkitProbe.ts",
+    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+    expectedRules: [],
+  },
+  {
+    name: "passkey の foldkit/ の下のうち、パスキーのログインの外の file は、/account の旧い形として Foldkit を import できる",
+    path: "web/src/passkey/foldkit/passkey-settings.ts",
     source: 'import type { Html } from "foldkit/html"; export type H = Html;',
     expectedRules: [],
   },
@@ -1140,7 +1153,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "まだ書き直していない /account の route は Foldkit を import できる",
-    path: "web/src/app/account/route.ts",
+    path: "web/src/app/account/foldkit/route.ts",
     source: 'import { literal } from "foldkit/route"; export { literal };',
     expectedRules: [],
   },
@@ -1231,8 +1244,8 @@ const CASES: readonly Case[] = [
     expectedRules: [REFRESH_PENDING_COUNT],
   },
   {
-    name: "読み直し中の件数は account/current-company.ts で読める",
-    path: "web/src/account/current-company.ts",
+    name: "読み直し中の件数は account/foldkit/current-company.ts で読める",
+    path: "web/src/account/foldkit/current-company.ts",
     source:
       "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
     expectedRules: [],
@@ -1637,15 +1650,29 @@ const CASES: readonly Case[] = [
     name: "退会の成功の message を、持ち主の page の外で直接比べられない",
     path: "web/src/app/account/zz-deleted.ts",
     source:
-      'import * as Companies from "../../company/pages/Companies";\nexport const deleted = Companies.Message.SucceededLeaveLastCompany;',
+      'import * as Companies from "../../company/pages/foldkit/Companies";\nexport const deleted = Companies.Message.SucceededLeaveLastCompany;',
     expectedRules: ["taimei(account-deleted-message-only-in-owning-page)"],
   },
   {
     name: "事業所を変えた成功の message を、持ち主の module の外で直接比べられない",
     path: "web/src/app/account/zz-company-change.ts",
     source:
-      'import * as AddCompany from "../../company/add-company";\nexport const added = AddCompany.Message.SucceededAddCompany;',
+      'import * as AddCompany from "../../company/foldkit/add-company";\nexport const added = AddCompany.Message.SucceededAddCompany;',
     expectedRules: ["taimei(company-change-message-only-in-owning-module)"],
+  },
+  {
+    name: "退会の成功の message は、持ち主の page の file では直接比べられる: web/src/account/pages/foldkit/Profile.ts では lint が止めない",
+    path: "web/src/account/pages/foldkit/Profile.ts",
+    source:
+      "declare const message: { _tag: string };\ndeclare const Message: { SucceededDeleteAccount: unknown };\nexport const deleted = message === Message.SucceededDeleteAccount;",
+    expectedRules: [],
+  },
+  {
+    name: "事業所を変えた成功の message は、持ち主の module の file では直接比べられる: web/src/membership/foldkit/ownership-transfer.ts では lint が止めない",
+    path: "web/src/membership/foldkit/ownership-transfer.ts",
+    source:
+      "declare const message: { _tag: string };\ndeclare const Message: { SucceededTransferOwnership: unknown };\nexport const transferred = message === Message.SucceededTransferOwnership;",
+    expectedRules: [],
   },
   {
     name: "失敗の class を作る failure() と同じ名前の method (Exit.failure など) は呼べる",
@@ -1826,7 +1853,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "application は起動の関数の外で起動できない",
-    path: "web/src/app/account/entry.ts",
+    path: "web/src/app/account/foldkit/entry.ts",
     source:
       'import { Runtime } from "foldkit"; export const start = (program: Parameters<typeof Runtime.run>[0]) => Runtime.run(program);',
     expectedRules: [DIRECT_APPLICATION_START],
@@ -1898,8 +1925,8 @@ const CASES: readonly Case[] = [
       allowed: [DIRECT_APPLICATION_START],
     },
     {
-      exemption: "application の entry は Foldkit の view で window を読めるが",
-      path: "web/src/app/account/entry.ts",
+      exemption: "foldkit/ に移した application の entry は Foldkit の view で window を読めるが",
+      path: "web/src/app/account/foldkit/entry.ts",
       allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
     },
     {
@@ -2961,7 +2988,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "application の entry の Date.now を止めるのは taimei の rule だけで、Foldkit の rule は止めない",
-    path: "web/src/app/account/entry.ts",
+    path: "web/src/app/account/foldkit/entry.ts",
     source: DATE_NOW_SOURCE,
     expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
@@ -2990,15 +3017,15 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(route-only-in-route-files)"],
   },
   {
-    name: "app/*/route.ts は route を import できる",
-    path: "web/src/app/account/route.ts",
+    name: "app/*/foldkit/route.ts は route を import できる",
+    path: "web/src/app/account/foldkit/route.ts",
     source:
       'import { Route } from "foldkit"; import { literal } from "foldkit/route"; export { literal, Route };',
     expectedRules: [],
   },
   {
-    name: "app/*/route.ts も web の import の禁止を失わない",
-    path: "web/src/app/account/route.ts",
+    name: "app/*/foldkit/route.ts も web の import の禁止を失わない",
+    path: "web/src/app/account/foldkit/route.ts",
     source: 'import { useState } from "react"; export { useState };',
     expectedRules: ["taimei(no-react-in-web)"],
   },
@@ -3017,7 +3044,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "コピーの結果を隠す待ちを仮想の時計で進める scene test は、directive 無しで effect/testing を import できる (例外は表の行が持つ)",
-    path: "web/src/account/__tests__/Security.scene.test.ts",
+    path: "web/src/account/__tests__/foldkit/Security.scene.test.ts",
     source: 'import { TestClock } from "effect/testing"; export { TestClock };',
     expectedRules: [],
   },
@@ -5238,8 +5265,8 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(route-only-in-route-files)"],
   },
   {
-    name: "app/*/route.ts も sonner は import できない",
-    path: "web/src/app/account/route.ts",
+    name: "app/*/foldkit/route.ts も sonner は import できない",
+    path: "web/src/app/account/foldkit/route.ts",
     source:
       'import { literal } from "foldkit/route";\nimport { toast } from "sonner";\nexport { literal, toast };',
     expectedRules: ["taimei(no-sonner-in-web)"],
@@ -6276,8 +6303,8 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(failure-only-in-failures-and-domain-errors)"],
   },
   {
-    name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: web/src/passkey/passkey-settings.ts では lint が止めない",
-    path: "web/src/passkey/passkey-settings.ts",
+    name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: web/src/passkey/foldkit/passkey-settings.ts では lint が止めない",
+    path: "web/src/passkey/foldkit/passkey-settings.ts",
     source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",
     expectedRules: [],
   },
@@ -6990,7 +7017,7 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     name: "web の画面と shared (試験の file 以外)",
     paths: [
       "web/src/company/probe.ts",
-      "web/src/app/account/main.ts",
+      "web/src/app/account/foldkit/main.ts",
       "web/non-production/probe.ts",
       "web/vite.config.ts",
     ],
@@ -7014,14 +7041,14 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の route (web/src/app/*/route.ts)",
-    paths: ["web/src/app/account/route.ts"],
+    name: "web の route (web/src/app/*/route.ts と web/src/app/*/foldkit/route.ts)",
+    paths: ["web/src/app/account/foldkit/route.ts"],
     everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
     named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
-    name: "web の application の entry (web/src/app/*/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
-    paths: ["web/src/app/account/entry.ts", "web/non-production/main.ts"],
+    name: "web の application の entry (web/src/app/*/entry.ts・web/src/app/*/foldkit/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
+    paths: ["web/src/app/account/foldkit/entry.ts", "web/non-production/main.ts"],
     everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
   },

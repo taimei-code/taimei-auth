@@ -12,7 +12,7 @@ import { fromString } from "foldkit/url";
 
 import { RedirectTargetSearch } from "@core/invitation/accept-path";
 
-import { AccountRoute, urlToAccountRoute } from "../account/route";
+import { AccountRoute, urlToAccountRoute } from "../account/foldkit/route";
 import { AuthRoute } from "../auth/route";
 import { runtimeForPath } from "../runtime-for-path";
 import { authRouteAt } from "./auth-app-play";

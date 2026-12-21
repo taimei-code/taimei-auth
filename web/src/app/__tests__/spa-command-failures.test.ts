@@ -4,34 +4,34 @@ import { TestClock } from "effect/testing";
 
 import { spaEndpointTable } from "@core/spa-contract-table";
 
-import { DeleteAccount } from "../../account/account-deletion";
-import { LoadSecuritySettings } from "../../account/pages/Security";
-import { RefreshCompanyState, SwitchCompany } from "../../account/current-company";
-import { LoadCompanyState } from "../account/main";
-import { AddCompany } from "../../company/add-company";
-import { DeleteCompany } from "../../company/company-deletion";
-import { UpdateCompany } from "../../company/pages/CompanySettings";
-import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/Companies";
+import { DeleteAccount } from "../../account/foldkit/account-deletion";
+import { LoadSecuritySettings } from "../../account/pages/foldkit/Security";
+import { RefreshCompanyState, SwitchCompany } from "../../account/foldkit/current-company";
+import { LoadCompanyState } from "../account/foldkit/main";
+import { AddCompany } from "../../company/foldkit/add-company";
+import { DeleteCompany } from "../../company/foldkit/company-deletion";
+import { UpdateCompany } from "../../company/pages/foldkit/CompanySettings";
+import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/foldkit/Companies";
 import { CreateCompany, LoadMemberships } from "../../company/pages/SignUpCompany";
-import { DisableMfa } from "../../mfa/mfa-disabling";
-import { ActivateMfa, EnrollMfa } from "../../mfa/mfa-enrollment";
+import { DisableMfa } from "../../mfa/foldkit/mfa-disabling";
+import { ActivateMfa, EnrollMfa } from "../../mfa/foldkit/mfa-enrollment";
 import {
   CreateInvitation,
   LoadInvitations,
   Message as InvitationsMessage,
   RevokeInvitation,
-} from "../../invitation/member-invitations";
+} from "../../invitation/foldkit/member-invitations";
 import {
   LoadCandidates,
   Message as OwnershipTransferMessage,
   TransferOwnership,
-} from "../../membership/ownership-transfer";
+} from "../../membership/foldkit/ownership-transfer";
 import {
   ChangeRole,
   LoadMembers,
   Message as MembersMessage,
   RemoveMember,
-} from "../../membership/pages/Members";
+} from "../../membership/pages/foldkit/Members";
 import {
   LoadChallengeState,
   MfaChallengePageMessage,
@@ -42,7 +42,7 @@ import {
   loadPasskeyList,
   RegisterPasskey,
   Message as PasskeySettingsMessage,
-} from "../../passkey/passkey-settings";
+} from "../../passkey/foldkit/passkey-settings";
 import { signInWithPasskey } from "../../passkey/passkey-sign-in";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/foldkit/released-features";

@@ -215,10 +215,10 @@ const testNamesIn = (path: string): string[] =>
   );
 
 const PAGES_WITH_THEIR_OWN_RACE_TESTS = [
-  "web/src/account/pages/Security.ts",
-  "web/src/company/pages/Companies.ts",
-  "web/src/company/pages/CompanySettings.ts",
-  "web/src/membership/pages/Members.ts",
+  "web/src/account/pages/foldkit/Security.ts",
+  "web/src/company/pages/foldkit/Companies.ts",
+  "web/src/company/pages/foldkit/CompanySettings.ts",
+  "web/src/membership/pages/foldkit/Members.ts",
 ];
 
 const DOMAINS_SHARING_RACE_TESTS = [["account"]];
@@ -355,7 +355,7 @@ describe("web の domain の境界は、project references の型で守る (ADR-
     {
       name: "company の直下から account の page を import すると、TS6307 で落ちる",
       project: "company",
-      importedFile: "web/src/account/pages/Profile",
+      importedFile: "web/src/account/pages/foldkit/Profile",
     },
     {
       name: "shared から auth の file を import すると、TS6307 で落ちる",
@@ -365,7 +365,7 @@ describe("web の domain の境界は、project references の型で守る (ADR-
     {
       name: "auth から account の file を import して domain が循環すると、TS6307 で落ちる",
       project: "auth",
-      importedFile: "web/src/account/current-company",
+      importedFile: "web/src/account/foldkit/current-company",
     },
   ])("$name", ({ project, importedFile }) => {
     const result = typecheckInDomainProject(project, importedFile);

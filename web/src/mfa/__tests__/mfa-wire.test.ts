@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
 
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
-import * as MfaDisabling from "../mfa-disabling";
-import * as MfaEnrollment from "../mfa-enrollment";
+import * as MfaDisabling from "../foldkit/mfa-disabling";
+import * as MfaEnrollment from "../foldkit/mfa-enrollment";
 import { MfaChallengePageMessage, VerifyCode } from "../pages/MfaChallenge";
 
 const wire = replyingSpaHttpClient();
