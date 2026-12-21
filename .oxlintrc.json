@@ -241,6 +241,7 @@
     "taimei/no-effect-in-e2e": "error",
     "taimei/no-sonner-in-web": "error",
     "taimei/no-foldkit-outside-foldkit-dirs": "error",
+    "taimei/no-foldkit-in-auth-screens": "error",
     "taimei/no-react-in-web": "error",
     "taimei/no-root-alias-in-web": "error",
     "taimei/effect-subpath-in-web-only-listed": "error",

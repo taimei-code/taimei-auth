@@ -990,6 +990,8 @@ const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
 
 const EFFECT_UI_ENTRY_PATHS = [NON_PRODUCTION_ENTRY_PATH, "web/src/app/auth/entry.ts"];
 
+const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
+
 const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts"];
 
 export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
@@ -3997,27 +3999,33 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-foldkit-outside-foldkit-dirs",
-    within: [
-      "web/src/shared/**",
-      "web/src/app/*/route.ts",
-      "web/src/app/*.ts",
-      "web/src/app/auth/*.ts",
-      "web/src/auth/*.ts",
-      "web/src/auth/pages/*.ts",
-      "web/src/invitation/pages/*.ts",
-      "web/src/mfa/pages/*.ts",
-      "web/src/company/pages/SignUpCompany.ts",
-      "web/src/passkey/passkey-sign-in.ts",
-    ],
+    within: ["web/src/shared/**", "web/src/app/*.ts"],
     allowedIn: [
       "web/src/shared/foldkit/**",
       ...SHARED_PARTS_ONLY_ACCOUNT_USES,
-      "web/src/app/account/route.ts",
       "web/src/app/start-application.ts",
     ],
-    matchers: [importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//)],
+    matchers: [FOLDKIT_IMPORT],
     message:
-      "shared/・app/*/route.ts・app/ と auth/ の直下と auth/pages/ の直下と invitation/pages/ と mfa/pages/ の直下、company/pages/SignUpCompany.ts、passkey/passkey-sign-in.ts は Foldkit を import せず、effect/ui で書く。旧い形は foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+      "shared/・app/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は shared/foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+  },
+  {
+    name: "no-foldkit-in-auth-screens",
+    within: [
+      "web/src/app/auth/**",
+      "web/src/auth/**",
+      "web/src/invitation/pages/**",
+      "web/src/mfa/pages/**",
+      "web/src/company/pages/SignUpCompany.ts",
+      "web/src/company/pages/foldkit/**",
+      "web/src/passkey/passkey-sign-in.ts",
+      "web/src/passkey/foldkit/**",
+    ],
+    includesTestFiles: true,
+    allowedIn: ["web/src/auth/pages/foldkit/AuthError.ts"],
+    matchers: [FOLDKIT_IMPORT],
+    message:
+      "/auth の画面 (app/auth/・auth/・invitation/pages/・mfa/pages/・company/pages/SignUpCompany.ts・passkey/passkey-sign-in.ts。auth/ は試験も) は effect/ui で書き、Foldkit を import しない。foldkit/ の下に旧い形を戻さない。例外は、/account が T-005 まで使う auth/pages/foldkit/AuthError.ts だけ",
   },
   {
     name: "no-root-alias-in-web",
