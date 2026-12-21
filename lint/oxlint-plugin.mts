@@ -3999,6 +3999,7 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**"],
     matchers: [
       { kind: "identifier", names: ["AriaCurrent"], callOnly: true },
+      attributeWritten(({ name }) => name === "aria-current" || name === "data-active"),
       { kind: "literal", pattern: /data-status|status=active/ },
       {
         kind: "custom",
@@ -4015,7 +4016,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "表示中の link の印 (aria-current・data-status) を手で付けない。Foldkit の部品が付ける (ADR-0023)",
+      "表示中の link の印 (aria-current・data-active・data-status) を手で付けない。Foldkit の部品か、effect/ui の kit の NavigationLinks の link が付ける (ADR-0023)",
   },
   {
     name: "mfa-failure-text-only-in-mfa-failure-messages",
