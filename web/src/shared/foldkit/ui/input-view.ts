@@ -109,18 +109,3 @@ export const inputView = <Message>(
     },
     h,
   );
-
-export const hiddenInputView = <Message>(
-  config: Readonly<{ name: string; value: string; id?: string }>,
-  h: HtmlBuilder<Message>,
-): Html =>
-  Input.view(
-    {
-      id: config.id ?? config.name,
-      type: "hidden",
-      name: config.name,
-      value: config.value,
-      toView: (attributes) => h.input([...attributes.input, h.AriaHidden(true)]),
-    },
-    h,
-  );

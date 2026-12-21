@@ -74,7 +74,7 @@ export const SignInSearch = SignInParams.pipe(
   ),
 );
 
-export const REAUTHENTICATION_SERVICE = "accounts" satisfies ServiceName;
+const REAUTHENTICATION_SERVICE = "accounts" satisfies ServiceName;
 
 export const reauthenticationPurposeOf = (redirectUrl: string): SignInPurpose => ({
   type: "Ordinary",

@@ -1776,7 +1776,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "application は起動の関数の外で起動できない",
-    path: "web/src/app/auth/foldkit/entry.ts",
+    path: "web/src/app/account/entry.ts",
     source:
       'import { Runtime } from "foldkit"; export const start = (program: Parameters<typeof Runtime.run>[0]) => Runtime.run(program);',
     expectedRules: [DIRECT_APPLICATION_START],
@@ -1856,11 +1856,6 @@ const CASES: readonly Case[] = [
     {
       exemption: "application の entry は Foldkit の view で window を読めるが",
       path: "web/src/app/account/entry.ts",
-      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
-    },
-    {
-      exemption: "foldkit/ に移した application の entry は Foldkit の view で window を読めるが",
-      path: "web/src/app/auth/foldkit/entry.ts",
       allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
     },
     {
@@ -2898,7 +2893,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "app の 2 階層下の entry.ts は Foldkit の view で window を読めない",
-    path: "web/src/app/auth/deep/entry.ts",
+    path: "web/src/app/account/deep/entry.ts",
     source: WINDOW_IN_VIEW_SOURCE,
     expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
   },
@@ -2953,13 +2948,6 @@ const CASES: readonly Case[] = [
   {
     name: "app/*/route.ts は route を import できる",
     path: "web/src/app/account/route.ts",
-    source:
-      'import { Route } from "foldkit"; import { literal } from "foldkit/route"; export { literal, Route };',
-    expectedRules: [],
-  },
-  {
-    name: "app/*/foldkit/route.ts は route を import できる",
-    path: "web/src/app/auth/foldkit/route.ts",
     source:
       'import { Route } from "foldkit"; import { literal } from "foldkit/route"; export { literal, Route };',
     expectedRules: [],
@@ -3310,13 +3298,6 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/app/probe/foldkit/entry.ts では lint が止めない",
-    path: "web/src/app/probe/foldkit/entry.ts",
-    source:
-      'import { SpaHttpClient } from "../../../shared/spa-http-client"; export const c = SpaHttpClient;',
-    expectedRules: [],
-  },
-  {
     name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/company では lint が止めない",
     path: "web/src/company/Probe004.ts",
     source:
@@ -3355,13 +3336,6 @@ const CASES: readonly Case[] = [
     source:
       "export const f = (client: { passkeySignIn: { options(): void } }) => client.passkeySignIn.options();",
     expectedRules: ["taimei(passkey-sign-in-only-in-passkey-sign-in)"],
-  },
-  {
-    name: "パスキーのログインの API は passkey-sign-in.ts だけ: web/src/passkey/foldkit/passkey-sign-in.ts では lint が止めない",
-    path: "web/src/passkey/foldkit/passkey-sign-in.ts",
-    source:
-      "export const f = (client: { passkeySignIn: { verify(): void } }) => client.passkeySignIn.verify();",
-    expectedRules: [],
   },
   {
     name: "パスキーのログインの API は passkey-sign-in.ts だけ: effect/ui の形の web/src/passkey/passkey-sign-in.ts では lint が止めない",
@@ -6999,18 +6973,14 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の route (web/src/app/*/route.ts と web/src/app/*/foldkit/route.ts)",
-    paths: ["web/src/app/account/route.ts", "web/src/app/auth/foldkit/route.ts"],
+    name: "web の route (web/src/app/*/route.ts)",
+    paths: ["web/src/app/account/route.ts"],
     everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
     named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
-    name: "web の application の entry (web/src/app/*/entry.ts・web/src/app/*/foldkit/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
-    paths: [
-      "web/src/app/account/entry.ts",
-      "web/src/app/auth/foldkit/entry.ts",
-      "web/non-production/main.ts",
-    ],
+    name: "web の application の entry (web/src/app/*/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
+    paths: ["web/src/app/account/entry.ts", "web/non-production/main.ts"],
     everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
   },

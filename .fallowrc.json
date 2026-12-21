@@ -14,7 +14,6 @@
     "testing/smoke/*.ts",
     "web/index.html",
     "web/non-production/main.ts",
-    "web/src/app/auth/foldkit/entry.ts",
     "db/migrate.ts",
     "db/migrate-manual.ts",
     "management/*.ts",
@@ -47,10 +46,6 @@
     {
       "file": "web/src/shared/foldkit/ui/radio-fieldset-view.ts",
       "exports": ["radioFieldsetView"]
-    },
-    {
-      "file": "web/src/app/auth/foldkit/route.ts",
-      "exports": ["AuthRoute"]
     },
     {
       "file": "src/company/org-code.ts",
