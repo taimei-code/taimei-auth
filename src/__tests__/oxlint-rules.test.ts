@@ -500,6 +500,20 @@ const CASES: readonly Case[] = [
     expectedRules: [DIALOG_HELD_REPORT],
   },
   {
+    name: "house の dialog の file は、dialog の animation の状態を比べられる",
+    path: "web/src/shared/ui/dialog-view.ts",
+    source:
+      'export const isLeaving = (model: { dialog: { animation: { transitionState: string } } }) => model.dialog.animation.transitionState === "LeaveStart";',
+    expectedRules: [],
+  },
+  {
+    name: "house の dialog の file は、閉じた後に出す報告を読める",
+    path: "web/src/shared/ui/dialog-view.ts",
+    source:
+      "export const held = (model: { dialog: { maybeOutMessageAfterClose: unknown } }) => model.dialog.maybeOutMessageAfterClose;",
+    expectedRules: [],
+  },
+  {
     name: "確認の dialog の外は、確認の dialog の状態を直接読めない",
     path: "web/src/company/confirmation-phase-probe.ts",
     source:
@@ -525,6 +539,12 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/mfa-enrollment.ts",
     source:
       'import { reportingDialogFoldsOf } from "../shared/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
+    expectedRules: [],
+  },
+  {
+    name: "house の dialog の file は、報告を開いたまま置く低水準の fold を書ける",
+    path: "web/src/shared/ui/dialog-view.ts",
+    source: "export const reportingDialogFoldsOf = () => undefined;",
     expectedRules: [],
   },
   {
