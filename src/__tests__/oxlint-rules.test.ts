@@ -1058,6 +1058,37 @@ const CASES: readonly Case[] = [
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
   {
+    name: "Foldkit の Story を import する試験は、__tests__/foldkit/ の外に置けない",
+    path: "web/src/account/__tests__/Probe.story.test.ts",
+    source: 'import * as Story from "foldkit/story"; export { Story };',
+    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
+  },
+  {
+    name: "Foldkit の Scene を import する試験は、__tests__/foldkit/ の外に置けない",
+    path: "web/src/app/__tests__/Probe.scene.test.ts",
+    source: 'import * as Scene from "foldkit/scene"; export { Scene };',
+    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
+  },
+  {
+    name: "foldkit の Story と Scene を名前で import する試験も、__tests__/foldkit/ の外に置けない",
+    path: "web/src/account/__tests__/Probe.story.test.ts",
+    source: 'import { Scene, Story } from "foldkit"; export { Scene, Story };',
+    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
+  },
+  {
+    name: "foldkit/test を import する試験も、__tests__/foldkit/ の外に置けない",
+    path: "web/src/account/__tests__/Probe.test.ts",
+    source: 'import * as FoldkitTest from "foldkit/test"; export { FoldkitTest };',
+    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
+  },
+  {
+    name: "Foldkit の Story・Scene を import する試験は、__tests__/foldkit/ の下に置ける",
+    path: "web/src/account/__tests__/foldkit/Probe.story.test.ts",
+    source:
+      'import * as Story from "foldkit/story"; import * as Scene from "foldkit/scene"; export { Scene, Story };',
+    expectedRules: [],
+  },
+  {
     name: "main.ts は foldkit/ に移した /account の entry を import() で読める",
     path: "web/src/main.ts",
     source: 'export const start = () => import("./app/account/foldkit/entry");',

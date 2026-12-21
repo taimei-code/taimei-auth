@@ -4017,6 +4017,18 @@ const ROWS: readonly Row[] = [
       "/auth の画面 (app/auth/・auth/・invitation/pages/・mfa/pages/・company/pages/SignUpCompany.ts・passkey/passkey-sign-in.ts。auth/ は試験も) は effect/ui で書き、Foldkit を import しない。foldkit/ の下にも旧い形を戻さない (company/pages/foldkit/ と passkey/foldkit/ には /account の旧い形が在るので、SignUpCompany.ts と passkey-sign-in.ts の名前で止める)。例外は、/account が T-005 まで使う auth/pages/foldkit/AuthError.ts だけ",
   },
   {
+    name: "foldkit-story-scene-tests-in-foldkit-dirs",
+    within: ["web/**/__tests__/**"],
+    includesTestFiles: true,
+    allowedIn: ["web/src/**/__tests__/foldkit/**"],
+    matchers: [
+      packageImport(["foldkit/story", "foldkit/scene", "foldkit/test"]),
+      namedImport("foldkit", ["Story", "Scene"]),
+    ],
+    message:
+      "Foldkit の Story・Scene (foldkit/story・foldkit/scene・foldkit/test・foldkit の Story と Scene) を import する試験は旧い形だけを試すので、元の dir の __tests__/foldkit/ の下に置き、旧い形と一緒に消せるようにする",
+  },
+  {
     name: "no-root-alias-in-web",
     within: ["web/**"],
     includesTestFiles: true,
