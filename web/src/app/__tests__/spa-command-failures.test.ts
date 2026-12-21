@@ -6,6 +6,10 @@ import { spaEndpointTable } from "@core/spa-contract-table";
 
 import { DeleteAccount } from "../../account/foldkit/account-deletion";
 import { LoadSecuritySettings } from "../../account/pages/foldkit/Security";
+import {
+  RefreshCompanyState as EffectUiRefreshCompanyState,
+  SwitchCompany as EffectUiSwitchCompany,
+} from "../../account/current-company";
 import { RefreshCompanyState, SwitchCompany } from "../../account/foldkit/current-company";
 import { LoadCompanyState } from "../account/foldkit/main";
 import { AddCompany } from "../../company/foldkit/add-company";
@@ -133,6 +137,17 @@ const loadMemberships = (): RunnableCommand => ({
   effect: LoadMemberships.make().effect.pipe(Effect.provide(LoadMemberships.layer)),
 });
 const switchCompany = () => SwitchCompany({ companyId: COMPANY_ID });
+const effectUiSwitchCompany = (): RunnableCommand => ({
+  effect: EffectUiSwitchCompany.make({ companyId: COMPANY_ID }).effect.pipe(
+    Effect.provide(EffectUiSwitchCompany.layer),
+  ),
+});
+const effectUiRefreshCompanyState = (): RunnableCommand => ({
+  effect: EffectUiRefreshCompanyState.make({
+    refreshNumber: 1,
+    texts: { maybeDoneText: Option.none(), actionText: "事業所を切り替えました" },
+  }).effect.pipe(Effect.provide(EffectUiRefreshCompanyState.layer)),
+});
 
 const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
   readonly [string, () => RunnableCommand, Readonly<Record<string, string>>]
@@ -192,6 +207,16 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
     "現在の事業所の切り替え",
     switchCompany,
     { Forbidden: "Forbidden", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui の現在の事業所の切り替え",
+    effectUiSwitchCompany,
+    { Forbidden: "Forbidden", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui の事業所の状態の再取得",
+    effectUiRefreshCompanyState,
+    { Unauthorized: "Unauthorized" },
   ],
 ];
 
@@ -514,6 +539,8 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
         texts: { maybeDoneText: Option.none(), actionText: "事業所を切り替えました" },
       }),
   ],
+  ["effect/ui の現在の事業所の切り替え", effectUiSwitchCompany],
+  ["effect/ui の事業所の状態の再取得", effectUiRefreshCompanyState],
   ["公開している機能の取得", () => LoadReleasedFeatures()],
   [
     "パスキーの一覧の取得",
