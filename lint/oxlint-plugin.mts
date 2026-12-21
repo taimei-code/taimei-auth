@@ -1045,36 +1045,101 @@ const FOLDKIT_DIALOG_NAMES = ["Dialog"];
 
 const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
-const CONFIRMATION_TRANSITION_PATHS = new Set(
-  [
-    "open",
-    "cancel",
-    "confirm",
-    "reviseDraft",
-    "closeThen",
-    "closeQuietly",
-    "returnToConfirming",
-    "settle",
-  ].map((name) => `ConfirmationDialog.${name}`),
-);
+const CONFIRMATION_DIALOG_MODULE = "web/src/shared/ui/confirmation-dialog";
 
-const isSteppedTransition = (call: AstNode) =>
+const CONFIRMATION_TRANSITION_NAMES = new Set([
+  "open",
+  "cancel",
+  "confirm",
+  "reviseDraft",
+  "closeThen",
+  "closeQuietly",
+  "returnToConfirming",
+  "settle",
+]);
+
+const isIdentifierIn = (node: AstNode | null | undefined, names: ReadonlySet<string>) =>
+  node?.type === "Identifier" && names.has(node.name ?? "");
+
+const isDialogMember = (node: AstNode | null | undefined, dialogs: ReadonlySet<string>) =>
+  node?.type === "MemberExpression" && isIdentifierIn(node.object, dialogs);
+
+const isDialogMemberNamed = (
+  node: AstNode | null | undefined,
+  dialogs: ReadonlySet<string>,
+  names: ReadonlySet<string>,
+) =>
+  isDialogMember(node, dialogs) && node?.computed !== true && names.has(node?.property?.name ?? "");
+
+const STEPPED_NAMES = new Set(["stepped"]);
+
+const isCalledAsFirstArgumentOfStepped = (call: AstNode, dialogs: ReadonlySet<string>) =>
   call.parent?.type === "CallExpression" &&
   call.parent.arguments?.[0] === call &&
-  memberPathOf(call.parent.callee) === "ConfirmationDialog.stepped";
+  isDialogMemberNamed(call.parent.callee, dialogs, STEPPED_NAMES);
+
+const isSteppedTransitionMember = (member: AstNode, dialogs: ReadonlySet<string>) =>
+  member.parent?.type === "CallExpression" &&
+  member.parent.callee === member &&
+  isCalledAsFirstArgumentOfStepped(member.parent, dialogs);
+
+const recordConfirmationDialogImport = (
+  declaration: AstNode,
+  specifier: AstNode,
+  dialogs: Set<string>,
+  report: Report,
+) => {
+  if (declaration.importKind === "type" || specifier.importKind === "type") {
+    return;
+  }
+  if (specifier.type === "ImportNamespaceSpecifier") {
+    report(specifier);
+  } else if (importedNameOf(specifier) === "ConfirmationDialog") {
+    dialogs.add(specifier.local?.name ?? "");
+  }
+};
 
 const confirmationTransitionOutsideStepped: Matcher = {
   kind: "custom",
-  visitors: (report) => ({
-    CallExpression: (node) => {
-      if (
-        CONFIRMATION_TRANSITION_PATHS.has(memberPathOf(node.callee)) &&
-        !isSteppedTransition(node)
-      ) {
+  visitors: (report, _path, context) => {
+    const dialogs = new Set<string>();
+    const isFromConfirmationDialog = (node: AstNode) => {
+      const written = stringOf(node.source);
+      return (
+        written !== undefined &&
+        importTargetOf(context.filename, written) === CONFIRMATION_DIALOG_MODULE
+      );
+    };
+    const reportReexport = (node: AstNode) => {
+      if (isFromConfirmationDialog(node)) {
         report(node);
       }
-    },
-  }),
+    };
+    return {
+      ImportDeclaration: (node) => {
+        if (isFromConfirmationDialog(node)) {
+          for (const specifier of node.specifiers ?? []) {
+            recordConfirmationDialogImport(node, specifier, dialogs, report);
+          }
+        }
+      },
+      ExportNamedDeclaration: reportReexport,
+      ExportAllDeclaration: reportReexport,
+      MemberExpression: (node) => {
+        const isTransition =
+          (isDialogMember(node, dialogs) && node.computed === true) ||
+          isDialogMemberNamed(node, dialogs, CONFIRMATION_TRANSITION_NAMES);
+        if (isTransition && !isSteppedTransitionMember(node, dialogs)) {
+          report(node);
+        }
+      },
+      VariableDeclarator: (node) => {
+        if (node.id?.type === "ObjectPattern" && isIdentifierIn(node.init, dialogs)) {
+          report(node);
+        }
+      },
+    };
+  },
 };
 
 const KIT_FORM_PART_NAMES = ["Button", "Input", "Select", "Checkbox", "Switch"];

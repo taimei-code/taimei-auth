@@ -684,6 +684,61 @@ const CASES: readonly Case[] = [
     expectedRules: [CONFIRMATION_TRANSITION],
   },
   {
+    name: "page は名前を変えて import した確認の dialog の遷移も、stepped の外で呼べない",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog as Dialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never) => Dialog.cancel(c).confirmation;',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は名前を変えて import した確認の dialog の遷移を、同じ名前の stepped の第 1 引数に直に渡せる",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog as Dialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, set: never) => Dialog.stepped(Dialog.cancel(c), set);',
+    expectedRules: [],
+  },
+  {
+    name: "page は確認の dialog の module を namespace で読めない (遷移の呼び出しを追えない)",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import * as Confirmation from "../../shared/ui/confirmation-dialog";\nexport const dialog = Confirmation;',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は確認の dialog を re-export して、遷移を stepped の外へ渡せない",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source: 'export { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は確認の dialog の遷移を分割代入で取り出せない",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nconst { cancel } = ConfirmationDialog;\nexport const next = (c: never) => cancel(c).confirmation;',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は確認の dialog の遷移を呼ばずに値として持ち出せない",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const close = ConfirmationDialog.cancel;',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は確認の dialog の遷移を computed な key で読めない",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never) => ConfirmationDialog["cancel"](c).confirmation;',
+    expectedRules: [CONFIRMATION_TRANSITION],
+  },
+  {
+    name: "page は確認の dialog の遷移以外 (isOpen・Model・init) を stepped の外で読める",
+    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    source:
+      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const open = (c: never) => ConfirmationDialog.isOpen(c);\nexport const initial = ConfirmationDialog.init;',
+    expectedRules: [],
+  },
+  {
     name: "page は確認の dialog の遷移を ConfirmationDialog.stepped の第 1 引数に直に渡せる",
     path: "web/src/mfa/pages/ConfirmationProbe.ts",
     source:
