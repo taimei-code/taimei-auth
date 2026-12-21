@@ -56,6 +56,7 @@ const CONFIRMATION_PHASE = "taimei(confirmation-phase-only-in-confirmation-dialo
 const FOLDKIT_DIALOG = "taimei(foldkit-dialog-only-in-dialog-view)";
 const KIT_DIALOG = "taimei(kit-dialog-only-in-dialog-view)";
 const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-stepped)";
+const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
@@ -1459,6 +1460,81 @@ const CASES: readonly Case[] = [
     source:
       "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
     expectedRules: [],
+  },
+  {
+    name: "application は現在の事業所の変換の結果から company だけを読めない (Command と結果が落ちる)",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import { switchTo } from "../../account/current-company";\nexport const next = (c: never) => switchTo(c, "company-a").company;',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "application は現在の事業所の変換を変数に置いてから stepped に渡せない",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import { refresh, stepped } from "../../account/current-company";\nexport const next = (c: never, texts: never, config: never) => { const t = refresh(c, texts); return stepped(t, config); };',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "application は名前を変えて import した現在の事業所の変換も、stepped の外で呼べない",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import { update as updateCompany } from "../../account/current-company";\nexport const next = (c: never, m: never) => updateCompany(c, m).maybeOutcome;',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "application は現在の事業所の module を namespace で読めない (変換の呼び出しを追えない)",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import * as CurrentCompany from "../../account/current-company";\nexport const company = CurrentCompany;',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "application は現在の事業所の変換を stepped の第 1 引数の外に置けない",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import { stepped, switchTo } from "../../account/current-company";\nexport const next = (c: never, t: never) => stepped(t, switchTo(c, "company-a"));',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "現在の事業所の module を re-export して、変換を stepped の外へ渡せない",
+    path: "web/src/app/account/current-company-parts.ts",
+    source: 'export { switchTo, stepped } from "../../account/current-company";',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "現在の事業所の module を export * で渡せない",
+    path: "web/src/app/account/current-company-parts.ts",
+    source: 'export * from "../../account/current-company";',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "現在の事業所の module を型だけの namespace で読める (変換を呼べない)",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import type * as CurrentCompany from "../../account/current-company";\nexport type Company = CurrentCompany.CurrentCompanyModel;',
+    expectedRules: [],
+  },
+  {
+    name: "application は現在の事業所の変換を呼ばずに値として持ち出せない",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import { switchTo } from "../../account/current-company";\nconst move = switchTo;\nexport const next = (c: never) => move(c, "company-a").company;',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "application は現在の事業所の変換を stepped の第 1 引数に直に渡せる",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import { stepped, switchTo } from "../../account/current-company";\nexport const next = (c: never, config: never) => stepped(switchTo(c, "company-a"), config);',
+    expectedRules: [],
+  },
+  {
+    name: "旧い形の switchTo は、現在の事業所の変換の行では止めない (Foldkit の行だけが止める)",
+    path: "web/src/app/account/main.ts",
+    source:
+      'import { switchTo } from "../../account/foldkit/current-company";\nexport const next = (c: never) => switchTo(c, "company-a");',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
   ...["current-company", "account-page-header-view"].flatMap((file): Case[] => [
     {

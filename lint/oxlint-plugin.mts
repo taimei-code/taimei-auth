@@ -1345,6 +1345,75 @@ const pageChildNotKeyedByProps: Matcher = {
   },
 };
 
+const CURRENT_COMPANY_MODULE = "web/src/account/current-company";
+
+const CURRENT_COMPANY_TRANSITION_NAMES = new Set(["switchTo", "refresh", "update"]);
+
+type CurrentCompanyImports = Readonly<{ transitions: Set<string>; stepped: Set<string> }>;
+
+const recordCurrentCompanyImport = (
+  declaration: AstNode,
+  specifier: AstNode,
+  imports: CurrentCompanyImports,
+  report: Report,
+) => {
+  const local = specifier.local?.name ?? "";
+  const imported = importedNameOf(specifier) ?? "";
+  if (specifier.type === "ImportNamespaceSpecifier" && declaration.importKind !== "type") {
+    report(specifier);
+  } else if (CURRENT_COMPANY_TRANSITION_NAMES.has(imported)) {
+    imports.transitions.add(local);
+  } else if (imported === "stepped") {
+    imports.stepped.add(local);
+  }
+};
+
+const isFirstArgumentOfCall = (node: AstNode, names: ReadonlySet<string>) =>
+  isCallOf(node.parent, names) && node.parent?.arguments?.[0] === node;
+
+const isCurrentCompanySource = (filename: string, node: AstNode) => {
+  const written = stringOf(node.source);
+  return written !== undefined && importTargetOf(filename, written) === CURRENT_COMPANY_MODULE;
+};
+
+const currentCompanyTransitionOutsideStepped: Matcher = {
+  kind: "custom",
+  visitors: (report, _path, context) => {
+    const imports: CurrentCompanyImports = { transitions: new Set(), stepped: new Set() };
+    const reportReexport = (node: AstNode) => {
+      if (isCurrentCompanySource(context.filename, node)) {
+        report(node);
+      }
+    };
+    return {
+      ImportDeclaration: (node) => {
+        if (isCurrentCompanySource(context.filename, node)) {
+          for (const specifier of node.specifiers ?? []) {
+            recordCurrentCompanyImport(node, specifier, imports, report);
+          }
+        }
+      },
+      ExportNamedDeclaration: reportReexport,
+      ExportAllDeclaration: reportReexport,
+      CallExpression: (node) => {
+        if (isCallOf(node, imports.transitions) && !isFirstArgumentOfCall(node, imports.stepped)) {
+          report(node);
+        }
+      },
+      Identifier: (node) => {
+        const parent = node.parent;
+        if (
+          isIdentifierIn(node, imports.transitions) &&
+          parent?.type !== "ImportSpecifier" &&
+          !(parent?.type === "CallExpression" && parent.callee === node)
+        ) {
+          report(node);
+        }
+      },
+    };
+  },
+};
+
 const ROUTE_HREF_MODULE = "web/src/shared/route-href";
 
 const isRouteHrefSchema = (node: AstNode | undefined) =>
@@ -3787,6 +3856,14 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "member", paths: [".pendingRefreshCount"] }],
     message:
       "現在の事業所の読み直し中かどうかは account/current-company.ts (旧い形は account/foldkit/current-company.ts) の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
+  },
+  {
+    name: "current-company-transition-only-through-stepped",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/account/current-company.ts"],
+    matchers: [currentCompanyTransitionOutsideStepped],
+    message:
+      "account/current-company.ts の変換 (switchTo・refresh・update) は、named import で読み (namespace と re-export を使わない)、stepped の第 1 引数に直に渡す。結果の company だけを読むと、切り替えと読み直しの Command と、application へ渡す結果 (通知・ログインの要求・読み直し・所属の変化) が落ちる",
   },
   {
     name: "page-request-only-in-page-request",
