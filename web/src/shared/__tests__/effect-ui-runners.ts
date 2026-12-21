@@ -1,4 +1,4 @@
-import { Effect, Layer, type Scope } from "effect";
+import { type Duration, Effect, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { TestHost } from "effect/ui/testing";
 
@@ -13,3 +13,6 @@ export const runOnTestHost = <A, E>(
       Effect.provide(TestHost.layer().pipe(Layer.provideMerge(TestClock.layer()))),
     ),
   );
+
+export const advanceClock = (duration: Duration.Input): Effect.Effect<void> =>
+  TestClock.adjust(duration);

@@ -1248,6 +1248,45 @@ const CASES: readonly Case[] = [
     source: 'import type { Html } from "foldkit/html"; export type H = Html;',
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
+  ...[
+    "toast-view",
+    "select-view",
+    "file-input-view",
+    "setting-row-view",
+    "icon-view",
+    "button-view",
+  ].flatMap((file): Case[] => [
+    {
+      name: `shared/ui/${file}.ts は Foldkit を import できない`,
+      path: `web/src/shared/ui/${file}.ts`,
+      source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+    {
+      name: `shared/ui/${file}.ts は @foldkit/ui を import できない`,
+      path: `web/src/shared/ui/${file}.ts`,
+      source: 'import { Toast } from "@foldkit/ui"; export { Toast };',
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+    {
+      name: `shared/ui/${file}.ts は ../foldkit/ui/ の旧い形を import できない`,
+      path: `web/src/shared/ui/${file}.ts`,
+      source: `import { x } from "../foldkit/ui/${file}"; export { x };`,
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+  ]),
+  {
+    name: "shared/submission.ts は ./foldkit/submission の旧い形を import できない",
+    path: "web/src/shared/submission.ts",
+    source: 'import { Submission } from "./foldkit/submission"; export { Submission };',
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  },
+  {
+    name: "shared の試験は、旧い形と比べるために ../foldkit/ の旧い形を import できる",
+    path: "web/src/shared/__tests__/toast-view.scene.test.ts",
+    source: 'import { x } from "../foldkit/ui/toast-view"; export { x };',
+    expectedRules: [],
+  },
   {
     name: "shared の直下の新しい file も Foldkit を import できない",
     path: "web/src/shared/focus-field.ts",
@@ -1989,6 +2028,20 @@ const CASES: readonly Case[] = [
     source: 'import { Button } from "effect/ui/kit"; export const button = Button;',
     expectedRules: [KIT_FORM_PARTS],
   },
+  ...["Select", "Checkbox", "Switch"].flatMap((name): Case[] => [
+    {
+      name: `画面は shared/ui の部品を使い、effect/ui/kit の ${name} を直に import できない`,
+      path: `web/src/account/pages/Kit${name}Probe.ts`,
+      source: `import { ${name} } from "effect/ui/kit"; export const part = ${name};`,
+      expectedRules: [KIT_FORM_PARTS],
+    },
+    {
+      name: `shared/ui の部品は effect/ui/kit の ${name} を import できる`,
+      path: `web/src/shared/ui/kit-${name.toLowerCase()}-probe.ts`,
+      source: `import { ${name} } from "effect/ui/kit"; export const part = ${name};`,
+      expectedRules: [],
+    },
+  ]),
   {
     name: "shared/ui の部品は h.button を書ける",
     path: "web/src/shared/ui/form-button.ts",
@@ -7091,6 +7144,9 @@ const ROUTE_NAMES: readonly NamedImport[] = [
 const KIT_FORM_PART_NAMES: readonly NamedImport[] = [
   ["effect/ui/kit", "Button"],
   ["effect/ui/kit", "Input"],
+  ["effect/ui/kit", "Select"],
+  ["effect/ui/kit", "Checkbox"],
+  ["effect/ui/kit", "Switch"],
 ];
 
 const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
@@ -7188,7 +7244,7 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input を import でき、Foldkit を import できない)",
+    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input・Select・Checkbox・Switch を import でき、Foldkit を import できない)",
     paths: ["web/src/shared/ui/button-view.ts"],
     everyForm: WEB_STOPPED_SPECIFIERS_WITH_FOLDKIT,
     named: without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES),
@@ -7275,7 +7331,7 @@ const CONTROL_NAMES: readonly NamedImport[] = [
   ["effect/ui", "Router"],
   ["effect/ui", "Command"],
   ["effect/ui/html", "Html"],
-  ["effect/ui/kit", "Select"],
+  ["effect/ui/kit", "Field"],
 ];
 
 const PROBED_NAMES: readonly NamedImport[] = [

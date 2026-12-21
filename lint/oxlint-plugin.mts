@@ -1077,7 +1077,7 @@ const confirmationTransitionOutsideStepped: Matcher = {
   }),
 };
 
-const KIT_FORM_PART_NAMES = ["Button", "Input"];
+const KIT_FORM_PART_NAMES = ["Button", "Input", "Select", "Checkbox", "Switch"];
 
 const SUBMISSION_MODULE = "web/src/shared/submission";
 
@@ -4091,7 +4091,7 @@ const ROWS: readonly Row[] = [
       "web/src/shared/__tests__/effect-ui-runners.test.ts": ["effect/testing"],
     },
     matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
-    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡す effect-ui-runners.ts とその試験) の effect/testing だけ`,
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡し、時計を進める advanceClock を持つ effect-ui-runners.ts とその試験) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
@@ -4172,7 +4172,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["web/src/shared/ui/**"],
     includesTestFiles: true,
     matchers: [namedImport("effect/ui/kit", KIT_FORM_PART_NAMES)],
-    message: `effect/ui/kit の ${KIT_FORM_PART_NAMES.join("・")} は button と input の要素を描くので、h.button・h.input と同じく shared/ui/ の部品だけが import する。画面はその部品を使う。${namedImportOnly("effect/ui/kit", KIT_FORM_PART_NAMES)}`,
+    message: `effect/ui/kit の ${KIT_FORM_PART_NAMES.join("・")} は button・input・select・checkbox・switch の操作部品を描くので、h.button・h.input・h.select と同じく shared/ui/ の部品だけが import する。画面はその部品を使う。${namedImportOnly("effect/ui/kit", KIT_FORM_PART_NAMES)}`,
   },
   {
     name: "foldkit-dialog-only-in-dialog-view",
