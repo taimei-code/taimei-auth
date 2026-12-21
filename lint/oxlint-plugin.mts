@@ -992,7 +992,7 @@ const EFFECT_UI_ENTRY_PATHS = [NON_PRODUCTION_ENTRY_PATH, "web/src/app/auth/entr
 
 const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
 
-const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts"];
+const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/src/app/*/foldkit/entry.ts"];
 
 export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
 
@@ -1839,10 +1839,10 @@ const ROWS: readonly Row[] = [
   {
     name: "passkey-list-only-in-passkey-settings",
     within: ["web/src/**"],
-    allowedIn: ["web/src/passkey/passkey-settings.ts"],
+    allowedIn: ["web/src/passkey/foldkit/passkey-settings.ts"],
     matchers: [{ kind: "member", paths: [".passkeys"] }],
     message:
-      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/passkey-settings.ts の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
+      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/foldkit/passkey-settings.ts の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
   },
   {
     name: "passkey-sign-in-only-in-passkey-sign-in",
@@ -3481,11 +3481,11 @@ const ROWS: readonly Row[] = [
     name: "account-deleted-message-only-in-owning-page",
     within: ["web/src/**"],
     allowedIn: [
-      "web/src/account/account-deletion.ts",
-      "web/src/account/pages/Profile.ts",
-      "web/src/company/company-deletion.ts",
-      "web/src/company/pages/CompanySettings.ts",
-      "web/src/company/pages/Companies.ts",
+      "web/src/account/foldkit/account-deletion.ts",
+      "web/src/account/pages/foldkit/Profile.ts",
+      "web/src/company/foldkit/company-deletion.ts",
+      "web/src/company/pages/foldkit/CompanySettings.ts",
+      "web/src/company/pages/foldkit/Companies.ts",
     ],
     matchers: [
       {
@@ -3504,11 +3504,11 @@ const ROWS: readonly Row[] = [
     name: "company-change-message-only-in-owning-module",
     within: ["web/src/**"],
     allowedIn: [
-      "web/src/company/add-company.ts",
-      "web/src/company/company-deletion.ts",
-      "web/src/company/pages/Companies.ts",
-      "web/src/company/pages/CompanySettings.ts",
-      "web/src/membership/ownership-transfer.ts",
+      "web/src/company/foldkit/add-company.ts",
+      "web/src/company/foldkit/company-deletion.ts",
+      "web/src/company/pages/foldkit/Companies.ts",
+      "web/src/company/pages/foldkit/CompanySettings.ts",
+      "web/src/membership/foldkit/ownership-transfer.ts",
     ],
     matchers: [
       {
@@ -3596,10 +3596,13 @@ const ROWS: readonly Row[] = [
   {
     name: "low-level-dialog-folds-only-in-enrollment",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts", "web/src/mfa/mfa-enrollment.ts"],
+    allowedIn: [
+      "web/src/shared/foldkit/ui/dialog-view.ts",
+      "web/src/mfa/foldkit/mfa-enrollment.ts",
+    ],
     matchers: [{ kind: "identifier", names: ["reportingDialogFoldsOf", "ReportingDialog"] }],
     message:
-      "確認の dialog は shared/foldkit/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/mfa-enrollment.ts) だけが使う",
+      "確認の dialog は shared/foldkit/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/foldkit/mfa-enrollment.ts) だけが使う",
   },
   {
     name: "no-external-font-host",
@@ -3672,10 +3675,10 @@ const ROWS: readonly Row[] = [
   {
     name: "refresh-pending-count-only-in-current-company",
     within: ["web/src/**"],
-    allowedIn: ["web/src/account/current-company.ts"],
+    allowedIn: ["web/src/account/foldkit/current-company.ts"],
     matchers: [{ kind: "member", paths: [".pendingRefreshCount"] }],
     message:
-      "現在の事業所の読み直し中かどうかは account/current-company.ts の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
+      "現在の事業所の読み直し中かどうかは account/foldkit/current-company.ts の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
   },
   {
     name: "page-request-only-in-page-request",
@@ -3988,11 +3991,12 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-foldkit-outside-foldkit-dirs",
-    within: ["web/src/shared/**", "web/src/app/*.ts"],
-    allowedIn: ["web/src/shared/foldkit/**", "web/src/app/start-application.ts"],
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/foldkit/**", "web/src/app/start-application.ts"],
+    allowedMatches: { "web/src/main.ts": ["./app/account/foldkit/entry"] },
     matchers: [FOLDKIT_IMPORT],
     message:
-      "shared/・app/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は shared/foldkit/ の下に置く。例外は、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+      "web/src の file (試験を除く) は Foldkit を import せず、effect/ui で書く。旧い形は元の dir の隣の foldkit/ の下に置き、元の path を effect/ui の形のために空ける。例外は、旧い形の application を起こす app/start-application.ts と、/account の旧い entry (./app/account/foldkit/entry) だけを読む main.ts で、書き直したら許す所から外す",
   },
   {
     name: "no-foldkit-in-auth-screens",
@@ -4002,15 +4006,27 @@ const ROWS: readonly Row[] = [
       "web/src/invitation/pages/**",
       "web/src/mfa/pages/**",
       "web/src/company/pages/SignUpCompany.ts",
-      "web/src/company/pages/foldkit/**",
+      "web/src/company/pages/foldkit/SignUpCompany.ts",
       "web/src/passkey/passkey-sign-in.ts",
-      "web/src/passkey/foldkit/**",
+      "web/src/passkey/foldkit/passkey-sign-in.ts",
     ],
     includesTestFiles: true,
     allowedIn: ["web/src/auth/pages/foldkit/AuthError.ts"],
     matchers: [FOLDKIT_IMPORT],
     message:
-      "/auth の画面 (app/auth/・auth/・invitation/pages/・mfa/pages/・company/pages/SignUpCompany.ts・passkey/passkey-sign-in.ts。auth/ は試験も) は effect/ui で書き、Foldkit を import しない。foldkit/ の下に旧い形を戻さない。例外は、/account が T-005 まで使う auth/pages/foldkit/AuthError.ts だけ",
+      "/auth の画面 (app/auth/・auth/・invitation/pages/・mfa/pages/・company/pages/SignUpCompany.ts・passkey/passkey-sign-in.ts。auth/ は試験も) は effect/ui で書き、Foldkit を import しない。foldkit/ の下にも旧い形を戻さない (company/pages/foldkit/ と passkey/foldkit/ には /account の旧い形が在るので、SignUpCompany.ts と passkey-sign-in.ts の名前で止める)。例外は、/account が T-005 まで使う auth/pages/foldkit/AuthError.ts だけ",
+  },
+  {
+    name: "foldkit-story-scene-tests-in-foldkit-dirs",
+    within: ["web/**/__tests__/**"],
+    includesTestFiles: true,
+    allowedIn: ["web/src/**/__tests__/foldkit/**"],
+    matchers: [
+      packageImport(["foldkit/story", "foldkit/scene", "foldkit/test"]),
+      namedImport("foldkit", ["Story", "Scene"]),
+    ],
+    message:
+      "Foldkit の Story・Scene (foldkit/story・foldkit/scene・foldkit/test・foldkit の Story と Scene) を import する試験は旧い形だけを試すので、元の dir の __tests__/foldkit/ の下に置き、旧い形と一緒に消せるようにする",
   },
   {
     name: "no-root-alias-in-web",
@@ -4025,7 +4041,7 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     allowedMatches: {
       "web/src/shared/spa-http-client.ts": ["effect/http-api"],
-      "web/src/account/__tests__/Security.scene.test.ts": ["effect/testing"],
+      "web/src/account/__tests__/foldkit/Security.scene.test.ts": ["effect/testing"],
       "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
       "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
       [EFFECT_UI_TEST_RUNNERS]: ["effect/testing"],
@@ -4037,14 +4053,14 @@ const ROWS: readonly Row[] = [
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
-    allowedIn: ["web/src/app/*/route.ts"],
+    allowedIn: ["web/src/app/*/route.ts", "web/src/app/*/foldkit/route.ts"],
     includesTestFiles: true,
     matchers: [
       packageImport(["foldkit/route"]),
       namedImport("foldkit", ROUTE_NAMES),
       namedImport("effect/ui", ROUTE_NAMES),
     ],
-    message: `route は app/*/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `route は app/*/route.ts と app/*/foldkit/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
   {
     name: "browser-mount-only-in-entries",
@@ -4167,12 +4183,13 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**"],
     allowedIn: [
       "web/src/app/*/main.ts",
+      "web/src/app/*/foldkit/main.ts",
       "web/src/shared/released-features.ts",
       "web/src/shared/foldkit/released-features.ts",
     ],
     matchers: [{ kind: "identifier", names: ["LoadReleasedFeatures"] }],
     message:
-      "公開中の機能を読む Command (LoadReleasedFeatures) を出すのは application の root (app/*/main.ts) だけ。root が起動の時に 1 回読み、使う page には viewInputs (Foldkit) か props (effect/ui) で渡す",
+      "公開中の機能を読む Command (LoadReleasedFeatures) を出すのは application の root (app/*/main.ts・app/*/foldkit/main.ts) だけ。root が起動の時に 1 回読み、使う page には viewInputs (Foldkit) か props (effect/ui) で渡す",
   },
   {
     name: "rel-only-in-external-link-view",
