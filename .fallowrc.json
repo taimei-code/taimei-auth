@@ -40,19 +40,8 @@
   },
   "ignoreExports": [
     {
-      "file": "web/src/shared/foldkit/submission.ts",
-      "exports": [
-        "Submission",
-        "countSubmitting",
-        "maybeRejectedMessage",
-        "submissionOf",
-        "submissionWhile",
-        "withoutRejection"
-      ]
-    },
-    {
-      "file": "web/src/shared/foldkit/ui/radio-fieldset-view.ts",
-      "exports": ["radioFieldsetView"]
+      "file": "web/src/**/foldkit/**",
+      "exports": ["*"]
     },
     {
       "file": "src/company/org-code.ts",
