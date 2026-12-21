@@ -258,6 +258,7 @@
     "taimei/accept-invitation-url-only-in-accept-path": "error",
     "taimei/load-released-features-only-in-app-root": "error",
     "taimei/browser-router-without-announcement": "error",
+    "taimei/router-routes-only-from-auth-router": "error",
     "taimei/rel-only-in-external-link-view": "error",
     "taimei/href-only-from-route": "error",
     "taimei/focus-only-through-focus-field": "error",

@@ -98,4 +98,13 @@ export const AuthRoute: Route.Union<typeof authRoutes> = Route.union(
 );
 export type AuthRoute = typeof AuthRoute.Type;
 
-export const AUTH_ROUTER = { routes: AuthRoute, restore: false } as const;
+const routesKeepingTypedUrl = (routes: Route.AnyUnion): Route.AnyUnion => ({
+  ...routes,
+  resolve: (url) =>
+    Option.map(routes.resolve(url), (resolved) => ({
+      ...resolved,
+      redirected: false,
+    })),
+});
+
+export const AUTH_ROUTER = { routes: routesKeepingTypedUrl(AuthRoute), restore: false } as const;

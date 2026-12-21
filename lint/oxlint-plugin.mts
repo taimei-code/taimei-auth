@@ -1135,6 +1135,23 @@ const browserRouterThatAnnounces = reportedOnCall((call) =>
   memberPathOf(call.callee) === "BrowserRouter.layer" && announcesNavigation(call) ? [call] : [],
 );
 
+const ROUTER_LAYER_PATHS: ReadonlySet<string> = new Set([
+  "BrowserRouter.layer",
+  "BrowserRouter.layerHash",
+  "Router.make",
+  "Router.memory",
+  "Router.static",
+]);
+
+const routerLayerWithOwnRoutes = reportedOnCall((call) => {
+  const [options] = call.arguments ?? [];
+  const routes =
+    ROUTER_LAYER_PATHS.has(memberPathOf(call.callee)) && options?.type === "ObjectExpression"
+      ? propertyNamed(options, "routes")
+      : undefined;
+  return routes === undefined ? [] : [routes];
+});
+
 const PAGE_MODULE = /^web\/src\/[^/]+\/pages\/[^/]+$/;
 
 const PAGE_COMPONENT_NAME = /Page$/;
@@ -4144,6 +4161,14 @@ const ROWS: readonly Row[] = [
     matchers: [browserRouterThatAnnounces],
     message:
       "BrowserRouter.layer には announce: false を渡す。既定の読み上げは live region に inline の style 属性を書き、CSP の style-src-attr に違反する (#775)",
+  },
+  {
+    name: "router-routes-only-from-auth-router",
+    within: ["web/src/**"],
+    includesTestFiles: true,
+    matchers: [routerLayerWithOwnRoutes],
+    message:
+      "BrowserRouter.layer・layerHash と Router.make・memory・static に routes を直に書かない。...AUTH_ROUTER を spread する (AUTH_ROUTER.routes は、打たれた URL を書き換えない routes。AuthRoute を直に渡すと、/auth/ の末尾のスラッシュと未知の search の key が書き換わり、server の authEntryRedirect が効かなくなる #781)",
   },
   {
     name: "load-released-features-only-in-app-root",

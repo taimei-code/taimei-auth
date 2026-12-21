@@ -55,22 +55,22 @@ describe("auth-client が組むアカウント管理画面の URL は、Foldkit 
 test.each([
   "/auth/error/",
   "/auth/error//",
-])("末尾に / の付いたエラー画面の path %s も、Foldkit の application が描く", (pathname) => {
-  expect(runtimeForPath(pathname)).toBe("FoldkitAuth");
+])("末尾に / の付いたエラー画面の path %s も、/auth の application が描く", (pathname) => {
+  expect(runtimeForPath(pathname)).toBe("Auth");
 });
 
-test("auth-client が組む共通ログイン画面の URL は、Foldkit の application が描く", () => {
-  expect(runtimeForPath(new URL(buildAuthLoginUrl(fromTaimei)).pathname)).toBe("FoldkitAuth");
+test("auth-client が組む共通ログイン画面の URL は、/auth の application が描く", () => {
+  expect(runtimeForPath(new URL(buildAuthLoginUrl(fromTaimei)).pathname)).toBe("Auth");
 });
 
-test("auth-client が組む事業所作成画面の URL は、Foldkit の application が描く", () => {
-  expect(runtimeForPath(new URL(buildCompanySignupUrl(fromTaimei)).pathname)).toBe("FoldkitAuth");
+test("auth-client が組む事業所作成画面の URL は、/auth の application が描く", () => {
+  expect(runtimeForPath(new URL(buildCompanySignupUrl(fromTaimei)).pathname)).toBe("Auth");
 });
 
-test("auth-client が組むエラー画面の URL は、Foldkit の application が描く", () => {
+test("auth-client が組むエラー画面の URL は、/auth の application が描く", () => {
   expect(
     runtimeForPath(new URL(buildAuthErrorUrl({ authBaseUrl, reason: "signin_failed" })).pathname),
-  ).toBe("FoldkitAuth");
+  ).toBe("Auth");
 });
 
 describe("auth-client が組む画面の URL の query は、その画面の search の schema で読める", () => {
