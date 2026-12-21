@@ -24,7 +24,7 @@ import { focusField } from "../../shared/foldkit/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
 import { radioFieldsetView } from "../../shared/foldkit/ui/radio-fieldset-view";
 import { orgCodeOptionsIn } from "../org-code-options";
-import { NoticeTone } from "../../shared/ui/toast-view";
+import { NoticeTone } from "../../shared/foldkit/ui/toast-view";
 import * as CompanyDeletion from "../company-deletion";
 
 const Editing = Schema.Struct({

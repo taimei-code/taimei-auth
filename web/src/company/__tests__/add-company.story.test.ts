@@ -5,8 +5,8 @@ import {
   DIALOG_RESOURCES_RELEASED,
   FIRST_DIALOG_CLOSING,
   FIRST_DIALOG_CLOSING_MESSAGES,
-} from "../../shared/__tests__/dialog-resolvers";
-import { Dialog, isDialogVisible } from "../../shared/ui/dialog-view";
+} from "../../shared/__tests__/foldkit/dialog-resolvers";
+import { Dialog, isDialogVisible } from "../../shared/foldkit/ui/dialog-view";
 import * as AddCompany from "../add-company";
 import { init, Message, type Model, OutMessage, update } from "../add-company";
 

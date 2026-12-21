@@ -11,9 +11,9 @@ import {
   FIRST_DIALOG_CLOSING_RESOLVERS,
   FIRST_DIALOG_OPENING_RESOLVERS,
   pendingDialogTransitionResolvers,
-} from "../../shared/__tests__/dialog-resolvers";
+} from "../../shared/__tests__/foldkit/dialog-resolvers";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
-import { Dialog } from "../../shared/ui/dialog-view";
+import { Dialog } from "../../shared/foldkit/ui/dialog-view";
 import { init, Message, type Model, update, view } from "../pages/Security";
 
 const succeededLoad = (mfa: Model["mfa"], passkeyList: Model["passkeyList"]): Message =>

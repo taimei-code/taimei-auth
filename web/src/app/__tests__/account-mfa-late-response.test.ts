@@ -15,9 +15,9 @@ import * as Security from "../../account/pages/Security";
 import * as MfaDisabling from "../../mfa/mfa-disabling";
 import * as MfaEnrollment from "../../mfa/mfa-enrollment";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import { FIRST_DIALOG_OPENING_RESOLVERS } from "../../shared/__tests__/dialog-resolvers";
+import { FIRST_DIALOG_OPENING_RESOLVERS } from "../../shared/__tests__/foldkit/dialog-resolvers";
 import { answeringSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
-import { Dialog } from "../../shared/ui/dialog-view";
+import { Dialog } from "../../shared/foldkit/ui/dialog-view";
 import { init, Message, type Model, update, view } from "../account/main";
 
 const ORIGIN = "https://auth.taimei-code.com";

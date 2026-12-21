@@ -8,8 +8,8 @@ import * as PasskeySettings from "../../passkey/passkey-settings";
 import {
   FIRST_DIALOG_CLOSING_MESSAGES,
   FIRST_DIALOG_OPENING,
-} from "../../shared/__tests__/dialog-resolvers";
-import { isDialogVisible } from "../../shared/ui/dialog-view";
+} from "../../shared/__tests__/foldkit/dialog-resolvers";
+import { isDialogVisible } from "../../shared/foldkit/ui/dialog-view";
 import {
   init,
   LoadSecuritySettings,

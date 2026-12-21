@@ -4,7 +4,7 @@ import { given, message, model, story } from "foldkit/story";
 
 import * as CopyResult from "../copy-result";
 import { pageRequestOf } from "../../shared/page-request";
-import { Dialog } from "../../shared/ui/dialog-view";
+import { Dialog } from "../../shared/foldkit/ui/dialog-view";
 import { init, Message, type Model, OutMessage, update } from "../mfa-enrollment";
 
 const ENROLLMENT = {

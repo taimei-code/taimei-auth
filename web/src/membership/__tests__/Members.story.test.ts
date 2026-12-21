@@ -11,7 +11,7 @@ import {
 } from "foldkit/story";
 
 import * as MemberInvitations from "../../invitation/member-invitations";
-import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/dialog-resolvers";
+import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/foldkit/dialog-resolvers";
 import {
   ChangeRole,
   init,

@@ -15,12 +15,12 @@ import { maybeRejectedMessage, Submission } from "../../shared/foldkit/submissio
 import { avatarClassNames } from "../../shared/ui/class-names";
 import { maybeAlertTextView } from "../../shared/foldkit/ui/alert-text-view";
 import { buttonView } from "../../shared/foldkit/ui/button-view";
-import { fileInputView } from "../../shared/ui/file-input-view";
+import { fileInputView } from "../../shared/foldkit/ui/file-input-view";
 import { inputView } from "../../shared/foldkit/ui/input-view";
 import { formView } from "../../shared/foldkit/ui/form-view";
 import { focusField } from "../../shared/foldkit/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
-import { NoticeTone } from "../../shared/ui/toast-view";
+import { NoticeTone } from "../../shared/foldkit/ui/toast-view";
 import * as AccountDeletion from "../account-deletion";
 import * as CurrentCompany from "../current-company";
 import { accountPageHeaderView, separatorView } from "../account-page-header-view";

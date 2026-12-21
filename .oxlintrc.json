@@ -407,7 +407,7 @@
       }
     },
     {
-      "files": ["web/src/shared/__tests__/dialog-resolvers.ts"],
+      "files": ["web/src/shared/__tests__/foldkit/dialog-resolvers.ts"],
       "rules": {
         "foldkit/no-child-message-construction-in-root": "off"
       }

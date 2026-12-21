@@ -31,15 +31,15 @@ import {
   Nothing,
   nothing,
   submit,
-} from "../shared/ui/confirmation-dialog";
+} from "../shared/foldkit/ui/confirmation-dialog";
 import {
   type FocusAfterClose,
   moveFocusTo,
   returnFocusToOpener,
-} from "../shared/ui/focus-after-close";
-import { Dialog, type DialogContent, dialogFooterView } from "../shared/ui/dialog-view";
-import { settingRowView } from "../shared/ui/setting-row-view";
-import { NoticeTone } from "../shared/ui/toast-view";
+} from "../shared/foldkit/ui/focus-after-close";
+import { Dialog, type DialogContent, dialogFooterView } from "../shared/foldkit/ui/dialog-view";
+import { settingRowView } from "../shared/foldkit/ui/setting-row-view";
+import { NoticeTone } from "../shared/foldkit/ui/toast-view";
 import { passkeyFailureText } from "./passkey-failure-messages";
 import { PasskeyRegistration, registerPasskey } from "./passkey-registration";
 import { isPasskeySupported } from "./webauthn";

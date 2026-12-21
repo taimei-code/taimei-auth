@@ -5,7 +5,7 @@ import { defineMessageUnion } from "foldkit/message";
 import { defineTaggedUnion } from "foldkit/schema";
 import { modifyFields } from "foldkit/struct";
 
-import { isDialogVisible } from "../../shared/ui/dialog-view";
+import { isDialogVisible } from "../../shared/foldkit/ui/dialog-view";
 import * as MfaDisabling from "../../mfa/mfa-disabling";
 import * as MfaEnrollment from "../../mfa/mfa-enrollment";
 import { MFA_TITLE_ID } from "../../mfa/mfa-title-id";
@@ -18,10 +18,10 @@ import {
 } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { alertTextView } from "../../shared/foldkit/ui/alert-text-view";
-import { settingRowView } from "../../shared/ui/setting-row-view";
+import { settingRowView } from "../../shared/foldkit/ui/setting-row-view";
 import { badgeVariants } from "../../shared/ui/class-names";
 import { listLoadingStatusView } from "../../shared/foldkit/ui/icon-view";
-import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
+import { NoticeTone, ReloadTexts } from "../../shared/foldkit/ui/toast-view";
 import { accountPageHeaderView } from "../account-page-header-view";
 
 const MfaState = defineTaggedUnion({

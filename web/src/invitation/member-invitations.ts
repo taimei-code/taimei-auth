@@ -30,8 +30,8 @@ import { inputView } from "../shared/foldkit/ui/input-view";
 import { formView } from "../shared/foldkit/ui/form-view";
 import { focusField } from "../shared/foldkit/focus-field";
 import { maybeFieldError, maybeFirstInvalidField } from "../shared/required-field";
-import { fieldSelectView } from "../shared/ui/select-view";
-import { NoticeTone, ReloadTexts } from "../shared/ui/toast-view";
+import { fieldSelectView } from "../shared/foldkit/ui/select-view";
+import { NoticeTone, ReloadTexts } from "../shared/foldkit/ui/toast-view";
 import { parseRedirectTarget } from "./redirect-target";
 
 const PendingInvitation = Schema.Struct({

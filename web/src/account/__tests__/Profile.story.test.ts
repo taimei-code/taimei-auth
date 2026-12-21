@@ -14,7 +14,7 @@ import {
   DIALOG_RESOURCES_RELEASED,
   FIRST_DIALOG_CLOSING,
   FIRST_DIALOG_OPENING,
-} from "../../shared/__tests__/dialog-resolvers";
+} from "../../shared/__tests__/foldkit/dialog-resolvers";
 import { DeleteAccount } from "../account-deletion";
 import * as AccountDeletion from "../account-deletion";
 import {

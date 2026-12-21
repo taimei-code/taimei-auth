@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/dialog-resolvers";
-import { Dialog } from "../../shared/ui/dialog-view";
+import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/foldkit/dialog-resolvers";
+import { Dialog } from "../../shared/foldkit/ui/dialog-view";
 import { init, Message, update } from "../account-deletion";
 
 const VISIT = 1;

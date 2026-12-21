@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 
-import { type Confirmation, ConfirmationDialog } from "../ui/confirmation-dialog";
-import { returnFocusToOpener } from "../ui/focus-after-close";
+import { type Confirmation, ConfirmationDialog } from "../../foldkit/ui/confirmation-dialog";
+import { returnFocusToOpener } from "../../foldkit/ui/focus-after-close";
 
 const phaseOf = (phase: Confirmation<string, string, string, string>["phase"]) => phase;
 

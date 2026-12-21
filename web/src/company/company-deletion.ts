@@ -14,10 +14,10 @@ import {
   Nothing,
   nothing,
   submit,
-} from "../shared/ui/confirmation-dialog";
-import { returnFocusToOpener } from "../shared/ui/focus-after-close";
-import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
-import { NoticeTone } from "../shared/ui/toast-view";
+} from "../shared/foldkit/ui/confirmation-dialog";
+import { returnFocusToOpener } from "../shared/foldkit/ui/focus-after-close";
+import { Dialog, dialogFooterView } from "../shared/foldkit/ui/dialog-view";
+import { NoticeTone } from "../shared/foldkit/ui/toast-view";
 
 const DeleteCompanyFailure = contractFailure(["Forbidden", "LastOwner", "Unauthorized"]);
 type DeleteCompanyFailure = typeof DeleteCompanyFailure.Type;

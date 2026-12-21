@@ -48,8 +48,8 @@ import {
   DIALOG_RESOURCES_RELEASED,
   FIRST_DIALOG_CLOSING,
   FIRST_DIALOG_CLOSING_MESSAGES,
-} from "../../shared/__tests__/dialog-resolvers";
-import { Dialog } from "../../shared/ui/dialog-view";
+} from "../../shared/__tests__/foldkit/dialog-resolvers";
+import { Dialog } from "../../shared/foldkit/ui/dialog-view";
 import {
   LeaveAfterAccountDeleted,
   LeaveToReauthentication,

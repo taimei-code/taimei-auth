@@ -5,8 +5,8 @@ import {
   DIALOG_RESOURCES_RELEASED_RESOLVER,
   FIRST_DIALOG_CLOSING_RESOLVERS,
   pendingDialogTransitionResolvers,
-} from "../../shared/__tests__/dialog-resolvers";
-import { Dialog } from "../../shared/ui/dialog-view";
+} from "../../shared/__tests__/foldkit/dialog-resolvers";
+import { Dialog } from "../../shared/foldkit/ui/dialog-view";
 import { DeleteAccount, init, Message, update, view } from "../account-deletion";
 
 const VISIT = 1;

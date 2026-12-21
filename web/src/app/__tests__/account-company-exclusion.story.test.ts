@@ -25,8 +25,8 @@ import * as OwnershipTransfer from "../../membership/ownership-transfer";
 import * as Members from "../../membership/pages/Members";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { pageRequestOf } from "../../shared/page-request";
-import { FIRST_DIALOG_OPENING_RESOLVERS } from "../../shared/__tests__/dialog-resolvers";
-import { Dialog } from "../../shared/ui/dialog-view";
+import { FIRST_DIALOG_OPENING_RESOLVERS } from "../../shared/__tests__/foldkit/dialog-resolvers";
+import { Dialog } from "../../shared/foldkit/ui/dialog-view";
 
 const ORIGIN = "https://auth.taimei-code.com";
 

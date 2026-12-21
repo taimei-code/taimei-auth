@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DateTime, Effect, Option } from "effect";
 
-import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/dialog-resolvers";
+import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../shared/__tests__/foldkit/dialog-resolvers";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import {

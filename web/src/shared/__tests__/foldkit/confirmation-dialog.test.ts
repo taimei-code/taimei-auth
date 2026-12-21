@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Effect, Option, Schema } from "effect";
 
-import { ConfirmationDialog, confirmationFoldsOf, revise, submit } from "../ui/confirmation-dialog";
-import { type FocusAfterClose, moveFocusTo, returnFocusToOpener } from "../ui/focus-after-close";
-import { Dialog, hasHeldReportIn, releaseDialogsIn } from "../ui/dialog-view";
+import {
+  ConfirmationDialog,
+  confirmationFoldsOf,
+  revise,
+  submit,
+} from "../../foldkit/ui/confirmation-dialog";
+import {
+  type FocusAfterClose,
+  moveFocusTo,
+  returnFocusToOpener,
+} from "../../foldkit/ui/focus-after-close";
+import { Dialog, hasHeldReportIn, releaseDialogsIn } from "../../foldkit/ui/dialog-view";
 import { FIRST_DIALOG_CLOSING_MESSAGES } from "./dialog-resolvers";
 
 const Model = Schema.Struct({

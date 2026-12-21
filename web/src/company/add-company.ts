@@ -30,9 +30,9 @@ import {
   nothing,
   revise,
   submit,
-} from "../shared/ui/confirmation-dialog";
-import { returnFocusToOpener } from "../shared/ui/focus-after-close";
-import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
+} from "../shared/foldkit/ui/confirmation-dialog";
+import { returnFocusToOpener } from "../shared/foldkit/ui/focus-after-close";
+import { Dialog, dialogFooterView } from "../shared/foldkit/ui/dialog-view";
 import { inputView } from "../shared/foldkit/ui/input-view";
 import { radioFieldsetView } from "../shared/foldkit/ui/radio-fieldset-view";
 import { orgCodeOptionsIn } from "./org-code-options";

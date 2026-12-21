@@ -10,7 +10,6 @@ import taimeiPlugin, {
   isUnsafeRule,
   parseDisableNextLine,
   SHARED_BUTTON_VIEW_MODULE,
-  SHARED_PARTS_ONLY_ACCOUNT_USES,
   UNSAFE_TYPE_EXCEPTIONS,
 } from "../../lint/oxlint-plugin.mjs";
 import { Schema } from "effect";
@@ -501,14 +500,14 @@ const CASES: readonly Case[] = [
   },
   {
     name: "house の dialog の file は、dialog の animation の状態を比べられる",
-    path: "web/src/shared/ui/dialog-view.ts",
+    path: "web/src/shared/foldkit/ui/dialog-view.ts",
     source:
       'export const isLeaving = (model: { dialog: { animation: { transitionState: string } } }) => model.dialog.animation.transitionState === "LeaveStart";',
     expectedRules: [],
   },
   {
     name: "house の dialog の file は、閉じた後に出す報告を読める",
-    path: "web/src/shared/ui/dialog-view.ts",
+    path: "web/src/shared/foldkit/ui/dialog-view.ts",
     source:
       "export const held = (model: { dialog: { maybeOutMessageAfterClose: unknown } }) => model.dialog.maybeOutMessageAfterClose;",
     expectedRules: [],
@@ -522,7 +521,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "確認の dialog の file は、確認の dialog の状態を読める",
-    path: "web/src/shared/ui/confirmation-dialog.ts",
+    path: "web/src/shared/foldkit/ui/confirmation-dialog.ts",
     source:
       "export const target = (model: { confirmation: { phase: unknown } }) => model.confirmation.phase;",
     expectedRules: [],
@@ -531,19 +530,19 @@ const CASES: readonly Case[] = [
     name: "確認の dialog は、報告を開いたまま置く低水準の fold を使えない",
     path: "web/src/company/low-level-dialog-folds-probe.ts",
     source:
-      'import { reportingDialogFoldsOf } from "../shared/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
+      'import { reportingDialogFoldsOf } from "../shared/foldkit/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
     expectedRules: [LOW_LEVEL_DIALOG_FOLDS],
   },
   {
     name: "MFA の有効化は、報告を開いたまま置く低水準の fold を使える",
     path: "web/src/mfa/mfa-enrollment.ts",
     source:
-      'import { reportingDialogFoldsOf } from "../shared/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
+      'import { reportingDialogFoldsOf } from "../shared/foldkit/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
     expectedRules: [],
   },
   {
     name: "house の dialog の file は、報告を開いたまま置く低水準の fold を書ける",
-    path: "web/src/shared/ui/dialog-view.ts",
+    path: "web/src/shared/foldkit/ui/dialog-view.ts",
     source: "export const reportingDialogFoldsOf = () => undefined;",
     expectedRules: [],
   },
@@ -1140,12 +1139,6 @@ const CASES: readonly Case[] = [
     expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
   },
   {
-    name: "/account だけが使い、まだ書き直していない shared/ui の部品は Foldkit を import できる",
-    path: "web/src/shared/ui/select-view.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [],
-  },
-  {
     name: "まだ書き直していない /account の route は Foldkit を import できる",
     path: "web/src/app/account/route.ts",
     source: 'import { literal } from "foldkit/route"; export { literal };',
@@ -1266,7 +1259,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "dialog の開閉の resolver の file は、試験のために子の Message を組める",
-    path: "web/src/shared/__tests__/dialog-resolvers.ts",
+    path: "web/src/shared/__tests__/foldkit/dialog-resolvers.ts",
     source:
       'import { Animation } from "@foldkit/ui";\nexport const settled = Animation.Message.EndedAnimation({ generation: 1 });',
     expectedRules: [],
@@ -1286,13 +1279,13 @@ const CASES: readonly Case[] = [
   },
   {
     name: "house の dialog の file は @foldkit/ui の Dialog を import できる",
-    path: "web/src/shared/ui/dialog-view.ts",
+    path: "web/src/shared/foldkit/ui/dialog-view.ts",
     source: 'import { Dialog } from "@foldkit/ui";\nexport { Dialog };',
     expectedRules: [],
   },
   {
     name: "house の dialog の file も react は import できない",
-    path: "web/src/shared/ui/dialog-view.ts",
+    path: "web/src/shared/foldkit/ui/dialog-view.ts",
     source: 'import "react";',
     expectedRules: ["taimei(no-react-in-web)"],
   },
@@ -1894,12 +1887,6 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   ...[
-    {
-      exemption:
-        "/account だけが使い、まだ Foldkit で書いている shared/ui の部品は h.button を書けるが",
-      path: "web/src/shared/ui/select-view.ts",
-      allowed: [RAW_FORM_ELEMENT],
-    },
     {
       exemption: "shared/foldkit/ui の部品は h.button を書けるが",
       path: "web/src/shared/foldkit/ui/EveryScreenForm.ts",
@@ -6757,13 +6744,6 @@ describe("型を使う lint は、CI の lint で走り、有効な rule ごと�
     expect(allowedGlobsMatchingNoFile(files)).toEqual([]);
   });
 
-  test("Foldkit の import を許す /account の shared/ui の部品は、どれも今も Foldkit を import している (effect/ui に書き直したら許す所から外す)", () => {
-    const stillFoldkit = SHARED_PARTS_ONLY_ACCOUNT_USES.filter((file) =>
-      /from "(foldkit|@foldkit\/)/.test(readFileSync(join(REPO_ROOT, file), "utf8")),
-    );
-    expect(stillFoldkit).toEqual(SHARED_PARTS_ONLY_ACCOUNT_USES);
-  });
-
   test("buttonLinkView の import を止める行が名指す button-view の module は、repo にある (file を移すと止める行が黙って外れる)", () => {
     expect(existsSync(join(REPO_ROOT, `${SHARED_BUTTON_VIEW_MODULE}.ts`))).toBe(true);
   });
@@ -7018,9 +6998,13 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input を import できる)",
-    paths: ["web/src/shared/ui/toast-view.ts"],
-    everyForm: WEB_STOPPED_SPECIFIERS,
+    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input を import でき、Foldkit を import できない)",
+    paths: ["web/src/shared/ui/button-view.ts"],
+    everyForm: [
+      ...WEB_STOPPED_SPECIFIERS,
+      ...withSubpaths(["foldkit", "@foldkit/ui"]),
+      "foldkit/html",
+    ],
     named: without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES),
   },
   {
@@ -7042,10 +7026,10 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
   },
   {
-    name: "web の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog・Button・Input を import できる)",
-    paths: ["web/src/shared/ui/dialog-view.ts"],
+    name: "web の dialog の部品 (web/src/shared/foldkit/ui/dialog-view.ts。@foldkit/ui と effect/ui/kit の Dialog・AlertDialog を import できる)",
+    paths: ["web/src/shared/foldkit/ui/dialog-view.ts"],
     everyForm: without(WEB_STOPPED_SPECIFIERS, ["@foldkit/ui/dialog"]),
-    named: without(WEB_STOPPED_NAMES, [...DIALOG_NAMES, ...KIT_FORM_PART_NAMES]),
+    named: without(WEB_STOPPED_NAMES, DIALOG_NAMES),
   },
   {
     name: "e2e/fixtures.ts (effect は使えるが、zod は使えない)",

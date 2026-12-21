@@ -16,8 +16,8 @@ import {
   Nothing,
   nothing,
   submit,
-} from "../shared/ui/confirmation-dialog";
-import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
+} from "../shared/foldkit/ui/confirmation-dialog";
+import { Dialog, dialogFooterView } from "../shared/foldkit/ui/dialog-view";
 
 const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound", "Unauthorized"]);
 type DeleteAccountFailure = typeof DeleteAccountFailure.Type;

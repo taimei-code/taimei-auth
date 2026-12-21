@@ -1,8 +1,8 @@
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { Upload } from "lucide";
 
-import { Submission } from "../foldkit/submission";
-import { iconView, spinnerView } from "../foldkit/ui/icon-view";
+import { Submission } from "../submission";
+import { iconView, spinnerView } from "./icon-view";
 
 export type FileInputViewConfig<Message> = Readonly<{
   id: string;
