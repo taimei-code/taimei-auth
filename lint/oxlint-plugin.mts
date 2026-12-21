@@ -3783,10 +3783,10 @@ const ROWS: readonly Row[] = [
   {
     name: "refresh-pending-count-only-in-current-company",
     within: ["web/src/**"],
-    allowedIn: ["web/src/account/foldkit/current-company.ts"],
+    allowedIn: ["web/src/account/current-company.ts", "web/src/account/foldkit/current-company.ts"],
     matchers: [{ kind: "member", paths: [".pendingRefreshCount"] }],
     message:
-      "現在の事業所の読み直し中かどうかは account/foldkit/current-company.ts の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
+      "現在の事業所の読み直し中かどうかは account/current-company.ts (旧い形は account/foldkit/current-company.ts) の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
   },
   {
     name: "page-request-only-in-page-request",

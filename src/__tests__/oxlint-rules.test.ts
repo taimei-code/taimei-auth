@@ -1454,6 +1454,27 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
+    name: "読み直し中の件数は account/current-company.ts で読める",
+    path: "web/src/account/current-company.ts",
+    source:
+      "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
+    expectedRules: [],
+  },
+  ...["current-company", "account-page-header-view"].flatMap((file): Case[] => [
+    {
+      name: `account/${file}.ts は Foldkit を import できない`,
+      path: `web/src/account/${file}.ts`,
+      source: 'import type { Html } from "foldkit/html"; export type H = Html;',
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+    {
+      name: `account/${file}.ts は ./foldkit/${file} の旧い形を import できない`,
+      path: `web/src/account/${file}.ts`,
+      source: `import { x } from "./foldkit/${file}"; export { x };`,
+      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    },
+  ]),
+  {
     name: "要求の番号を文字列の key で読めない",
     path: "web/src/company/request-number-computed-probe.ts",
     source: 'export const read = (model: { requestNumber: number }) => model["requestNumber"];',
