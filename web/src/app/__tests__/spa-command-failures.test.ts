@@ -7,6 +7,7 @@ import { spaEndpointTable } from "@core/spa-contract-table";
 import { DeleteAccount } from "../../account/foldkit/account-deletion";
 import { LoadSecuritySettings } from "../../account/pages/foldkit/Security";
 import {
+  LoadCompanyState as EffectUiLoadCompanyState,
   RefreshCompanyState as EffectUiRefreshCompanyState,
   SwitchCompany as EffectUiSwitchCompany,
 } from "../../account/current-company";
@@ -142,6 +143,11 @@ const effectUiSwitchCompany = (): RunnableCommand => ({
     Effect.provide(EffectUiSwitchCompany.layer),
   ),
 });
+const effectUiLoadCompanyState = (): RunnableCommand => ({
+  effect: EffectUiLoadCompanyState.make().effect.pipe(
+    Effect.provide(EffectUiLoadCompanyState.layer),
+  ),
+});
 const effectUiRefreshCompanyState = (): RunnableCommand => ({
   effect: EffectUiRefreshCompanyState.make({
     refreshNumber: 1,
@@ -218,6 +224,7 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
     effectUiRefreshCompanyState,
     { Unauthorized: "Unauthorized" },
   ],
+  ["effect/ui の事業所の状態の取得", effectUiLoadCompanyState, { Unauthorized: "Unauthorized" }],
 ];
 
 const runWith = <A>(command: { readonly effect: Effect.Effect<A, never, SpaHttpClient> }) => ({
@@ -541,6 +548,7 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ],
   ["effect/ui の現在の事業所の切り替え", effectUiSwitchCompany],
   ["effect/ui の事業所の状態の再取得", effectUiRefreshCompanyState],
+  ["effect/ui の事業所の状態の取得", effectUiLoadCompanyState],
   ["公開している機能の取得", () => LoadReleasedFeatures()],
   [
     "パスキーの一覧の取得",
