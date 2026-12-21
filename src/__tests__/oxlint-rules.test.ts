@@ -686,55 +686,55 @@ const CASES: readonly Case[] = [
   },
   {
     name: "page は名前を変えて import した確認の dialog の遷移も、stepped の外で呼べない",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe1.ts",
     source:
       'import { ConfirmationDialog as Dialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never) => Dialog.cancel(c).confirmation;',
     expectedRules: [CONFIRMATION_TRANSITION],
   },
   {
     name: "page は名前を変えて import した確認の dialog の遷移を、同じ名前の stepped の第 1 引数に直に渡せる",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe2.ts",
     source:
       'import { ConfirmationDialog as Dialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, set: never) => Dialog.stepped(Dialog.cancel(c), set);',
     expectedRules: [],
   },
   {
     name: "page は確認の dialog の module を namespace で読めない (遷移の呼び出しを追えない)",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe3.ts",
     source:
       'import * as Confirmation from "../../shared/ui/confirmation-dialog";\nexport const dialog = Confirmation;',
     expectedRules: [CONFIRMATION_TRANSITION],
   },
   {
     name: "page は確認の dialog を re-export して、遷移を stepped の外へ渡せない",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe4.ts",
     source: 'export { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";',
     expectedRules: [CONFIRMATION_TRANSITION],
   },
   {
     name: "page は確認の dialog の遷移を分割代入で取り出せない",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe5.ts",
     source:
       'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nconst { cancel } = ConfirmationDialog;\nexport const next = (c: never) => cancel(c).confirmation;',
     expectedRules: [CONFIRMATION_TRANSITION],
   },
   {
     name: "page は確認の dialog の遷移を呼ばずに値として持ち出せない",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe6.ts",
     source:
       'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const close = ConfirmationDialog.cancel;',
     expectedRules: [CONFIRMATION_TRANSITION],
   },
   {
     name: "page は確認の dialog の遷移を computed な key で読めない",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe7.ts",
     source:
       'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never) => ConfirmationDialog["cancel"](c).confirmation;',
     expectedRules: [CONFIRMATION_TRANSITION],
   },
   {
     name: "page は確認の dialog の遷移以外 (isOpen・Model・init) を stepped の外で読める",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
+    path: "web/src/mfa/pages/ConfirmationTransitionProbe8.ts",
     source:
       'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const open = (c: never) => ConfirmationDialog.isOpen(c);\nexport const initial = ConfirmationDialog.init;',
     expectedRules: [],
@@ -1463,75 +1463,75 @@ const CASES: readonly Case[] = [
   },
   {
     name: "application は現在の事業所の変換の結果から company だけを読めない (Command と結果が落ちる)",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-1.ts",
     source:
       'import { switchTo } from "../../account/current-company";\nexport const next = (c: never) => switchTo(c, "company-a").company;',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "application は現在の事業所の変換を変数に置いてから stepped に渡せない",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-2.ts",
     source:
       'import { refresh, stepped } from "../../account/current-company";\nexport const next = (c: never, texts: never, config: never) => { const t = refresh(c, texts); return stepped(t, config); };',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "application は名前を変えて import した現在の事業所の変換も、stepped の外で呼べない",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-3.ts",
     source:
       'import { update as updateCompany } from "../../account/current-company";\nexport const next = (c: never, m: never) => updateCompany(c, m).maybeOutcome;',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "application は現在の事業所の module を namespace で読めない (変換の呼び出しを追えない)",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-4.ts",
     source:
       'import * as CurrentCompany from "../../account/current-company";\nexport const company = CurrentCompany;',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "application は現在の事業所の変換を stepped の第 1 引数の外に置けない",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-5.ts",
     source:
       'import { stepped, switchTo } from "../../account/current-company";\nexport const next = (c: never, t: never) => stepped(t, switchTo(c, "company-a"));',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "現在の事業所の module を re-export して、変換を stepped の外へ渡せない",
-    path: "web/src/app/account/current-company-parts.ts",
+    path: "web/src/app/account/current-company-transition-probe-6.ts",
     source: 'export { switchTo, stepped } from "../../account/current-company";',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "現在の事業所の module を export * で渡せない",
-    path: "web/src/app/account/current-company-parts.ts",
+    path: "web/src/app/account/current-company-transition-probe-7.ts",
     source: 'export * from "../../account/current-company";',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "現在の事業所の module を型だけの namespace で読める (変換を呼べない)",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-8.ts",
     source:
       'import type * as CurrentCompany from "../../account/current-company";\nexport type Company = CurrentCompany.CurrentCompanyModel;',
     expectedRules: [],
   },
   {
     name: "application は現在の事業所の変換を呼ばずに値として持ち出せない",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-9.ts",
     source:
       'import { switchTo } from "../../account/current-company";\nconst move = switchTo;\nexport const next = (c: never) => move(c, "company-a").company;',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "application は現在の事業所の変換を stepped の第 1 引数に直に渡せる",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-10.ts",
     source:
       'import { stepped, switchTo } from "../../account/current-company";\nexport const next = (c: never, config: never) => stepped(switchTo(c, "company-a"), config);',
     expectedRules: [],
   },
   {
     name: "旧い形の switchTo は、現在の事業所の変換の行では止めない (Foldkit の行だけが止める)",
-    path: "web/src/app/account/main.ts",
+    path: "web/src/app/account/current-company-transition-probe-11.ts",
     source:
       'import { switchTo } from "../../account/foldkit/current-company";\nexport const next = (c: never) => switchTo(c, "company-a");',
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
