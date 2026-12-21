@@ -13,6 +13,7 @@ import { fromString } from "foldkit/url";
 import { RedirectTargetSearch } from "@core/invitation/accept-path";
 
 import { AccountRoute, urlToAccountRoute } from "../account/foldkit/route";
+import { AccountRoute as EffectUiAccountRoute } from "../account/route";
 import { AuthRoute } from "../auth/route";
 import { runtimeForPath } from "../runtime-for-path";
 import { authRouteAt } from "./auth-app-play";
@@ -43,6 +44,31 @@ describe("auth-client が組むアカウント管理画面の URL は、Foldkit 
   ] as const)("%s", (_, url, routeTag) => {
     expect(runtimeForPath(new URL(url).pathname)).toBe("FoldkitAccount");
     expect(accountRouteTagOf(url)).toBe(routeTag);
+  });
+});
+
+const effectUiAccountRouteOf = (url: string) => {
+  const { pathname, search } = new URL(url);
+  return Option.getOrThrowWith(
+    EffectUiAccountRoute.parse(`${pathname}${search}`),
+    () => new Error(`route に当たらない: ${url}`),
+  );
+};
+
+describe("auth-client が組むアカウント管理画面の URL は、effect/ui の /account の route に当たる", () => {
+  test.each([
+    ["メンバー画面", buildMembersUrl(fromTaimei), "Members"],
+    ["アカウント管理画面 (/account の下の最初の画面)", buildAccountUrl({ authBaseUrl }), "Profile"],
+  ] as const)("%s", (_, url, routeTag) => {
+    expect(effectUiAccountRouteOf(url)._tag).toBe(routeTag);
+  });
+
+  test("メンバー画面は service_name と redirect_url を effect/ui の route に読む", () => {
+    expect(effectUiAccountRouteOf(buildMembersUrl(fromTaimei))).toEqual(
+      EffectUiAccountRoute.Members({
+        search: { service_name: "taimei", redirect_url: fromTaimei.returnTo },
+      }),
+    );
   });
 });
 
