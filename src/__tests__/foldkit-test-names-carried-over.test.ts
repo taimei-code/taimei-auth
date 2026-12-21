@@ -76,21 +76,115 @@ const countsOf = (names: readonly string[]) =>
     new Map<string, number>(),
   );
 
-const missingNames = (oldNames: readonly string[], newNames: readonly string[]) => {
+type Renames = Readonly<Record<string, string>>;
+
+const NO_RENAMES: Renames = {};
+
+const missingNames = (
+  oldNames: readonly string[],
+  newNames: readonly string[],
+  renames: Renames = NO_RENAMES,
+) => {
   const newCounts = countsOf(newNames);
-  return [...countsOf(oldNames)].flatMap(([name, count]) =>
+  return [...countsOf(oldNames.map((name) => renames[name] ?? name))].flatMap(([name, count]) =>
     count > (newCounts.get(name) ?? 0) ? [name] : [],
   );
 };
 
-const testNamesMissingFrom = async (oldSource: string, newSource: string) => {
-  const names = await testNamesOfEach(
+const staleRenames = (
+  oldNames: readonly string[],
+  newNames: readonly string[],
+  renames: Renames,
+) => {
+  const targets = Object.values(renames);
+  return Object.entries(renames).flatMap(([from, to]) => [
+    ...(oldNames.includes(from) ? [] : [`旧い file に無い名前を変えている: ${from}`]),
+    ...(newNames.includes(from) ? [`変えた旧い名前が新しい file に残っている: ${from}`] : []),
+    ...(oldNames.includes(to) ? [`変えた先が旧い file の名前と同じ: ${to}`] : []),
+    ...(targets.filter((target) => target === to).length > 1
+      ? [`2 つ以上の旧い名前を 1 つの名前に変えている: ${to}`]
+      : []),
+  ]);
+};
+
+const namesOfOldAndNew = (oldSource: string, newSource: string) =>
+  testNamesOfEach(
     new Map([
       ["old.test.ts", oldSource],
       ["new.test.ts", newSource],
     ]),
-  );
-  return missingNames(names.get("old.test.ts") ?? [], names.get("new.test.ts") ?? []);
+  ).then((names) => ({
+    oldNames: names.get("old.test.ts") ?? [],
+    newNames: names.get("new.test.ts") ?? [],
+  }));
+
+const testNamesMissingFrom = async (
+  oldSource: string,
+  newSource: string,
+  renames: Renames = NO_RENAMES,
+) => {
+  const { oldNames, newNames } = await namesOfOldAndNew(oldSource, newSource);
+  return missingNames(oldNames, newNames, renames);
+};
+
+const staleRenamesFor = async (oldSource: string, newSource: string, renames: Renames) => {
+  const { oldNames, newNames } = await namesOfOldAndNew(oldSource, newSource);
+  return staleRenames(oldNames, newNames, renames);
+};
+
+const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
+  "web/src/shared/__tests__/dialog-view.test.ts": {
+    "Option と配列と入れ子の Submodel の中にある、開いた dialog を放す":
+      "page の子を外すと、入れ子・配列の行・条件つきで描いた開いた dialog は、portal も背景を押せなくする層も残さない",
+    "閉じる animation の途中の dialog も放す":
+      "閉じた直後に page を離れても、dialog の portal も背景を押せなくする層も残らない",
+    "閉じた後の報告を持つ dialog も放す":
+      "閉じる要求で報告を出した後に page を離れても、報告は親に届いたまま、dialog は何も残さない",
+    "閉じている dialog と、dialog を持たない値には何も出さない":
+      "閉じている dialog は portal を描かず、page を離れても報告を出さない",
+    "閉じる animation の途中で報告を持つ dialog が、Option と配列の中にあれば残っている":
+      "条件つきで描いた dialog と配列の行の dialog の報告は、閉じる要求の時に親へ届き、page を離れた後も親に残る",
+    "開いたまま報告を持つ dialog があれば残っている":
+      "報告は閉じる要求の update で親へ届き、page を離れても増えも減りもしない",
+    "報告を持たない dialog と、dialog を持たない値には残っていない":
+      "報告を出さずに閉じた dialog と、何もしない page は、親へ報告を届けない",
+    "報告を返す batch は、CloseDialog の Command を名前と引数のまま 1 つ出す":
+      "閉じ終わりの Command は、returnFocusToOpener なら無く、moveFocusTo なら focusTarget を 1 つだけ出す",
+    "moveFocusTo で報告を置くと、CloseDialog の Effect が dialog を閉じた後に、行き先の要素へ focus を移す":
+      "moveFocusTo で閉じると、閉じる要求の時には focus を動かさず、閉じ終わりの時に行き先の見出しへ移す",
+    "returnFocusToOpener で報告を置くと、CloseDialog の Effect は dialog を閉じるだけで、行き先を探さない":
+      "returnFocusToOpener で閉じると、閉じ終わりに見出しへ focus を移さない",
+    "報告を置かずに閉じた時は、CloseDialog の Effect を包まず、行き先を探さない":
+      "報告を出さずに閉じた時は、閉じ終わりに見出しへ focus を移さず、報告も出さない",
+  },
+  "web/src/shared/__tests__/confirmation-dialog.test.ts": {
+    "送信の結果で閉じる時は、閉じる animation の間も送信中のまま、閉じ終わりに報告を 1 回だけ返す":
+      "送信の結果で閉じる時は、閉じ始めに報告を 1 回だけ返し、閉じ終わるまで送信中として数える",
+    "閉じる animation の途中に開き直すと、前の報告をその時に 1 回返し、新しい対象で確認中になる":
+      "閉じる途中に開き直しても前の報告をもう一度返さず、新しい対象で確認中になる",
+    "確認中の dialog の表示に失敗すると、閉じた状態へ戻り、下書きは残らない":
+      "閉じる途中に開き直した後に前の閉じ終わりの知らせが届いても、確認中のまま新しい対象と下書きを保つ",
+    "送信中の dialog の表示に失敗しても送信中のまま応答を待ち、応答で閉じた状態へ戻して報告を返す":
+      "送信中に閉じ終わりの知らせが届いても送信中のまま応答を待ち、応答で報告を返して閉じかけへ移り、閉じ終わると閉じた状態へ戻る",
+    "Option と配列の中の model に入れ子になった、開いている dialog と閉じる途中の dialog の資源を放す":
+      "開いている確認の dialog と、結果で閉じた直後の確認の dialog は、page を離れると portal も背景を押せなくする層も残さない",
+    "閉じる途中で報告を持つ確認の dialog があれば、入れ子の中でも残っているとみなす":
+      "結果で閉じた確認の dialog の報告は、閉じ終わる前に page を離れても親に届いている",
+    "報告を持たない確認の dialog と、確認の dialog を持たない値には残っていない":
+      "取消で閉じた確認の dialog、送信中のままの確認の dialog、開かなかった page は、page を離れても親へ報告を届けない",
+    "閉じ終わりに閉じた状態へ移る batch は、CloseDialog の Command を名前と引数のまま 1 つ出す":
+      "閉じ終わりに閉じた状態へ移る時は、moveFocusTo なら focusTarget の Command を 1 つだけ出し、returnFocusToOpener なら出さない",
+    "moveFocusTo で閉じると、CloseDialog の Effect が dialog を閉じた後に、行き先の要素へ focus を移す":
+      "moveFocusTo で閉じると、閉じ終わりの時に行き先の見出しへ focus を移す",
+    "returnFocusToOpener で閉じると、CloseDialog の Effect は dialog を閉じるだけで、行き先を探さない":
+      "returnFocusToOpener で閉じると、閉じ終わりに見出しへ focus を移さない",
+    "行き先の要素が無くても、CloseDialog の Effect は失敗せず、結果の Message を返す":
+      "行き先の見出しが無くても、閉じ終わりの focus の Command は失敗せず、閉じた状態へ移る",
+  },
+  "web/src/shared/__tests__/dialog-view.types.test.ts": {
+    "house の Dialog.init が作る dialog は、開閉の animation を持つ (渡せないことは typecheck で検査する)":
+      "house の dialogView が描く dialog は、開閉の animation の class を持つ (外す option を渡せないことは typecheck で検査する)",
+  },
 };
 
 const oldTestFiles = repoFiles(FOLDKIT_TESTS_GLOB);
@@ -150,6 +244,40 @@ describe("旧い試験の名前の比べ方", () => {
       await testNamesMissingFrom(OLD_SOURCE, `${OLD_SOURCE}\ntest("足した", () => {});`),
     ).toEqual([]);
   });
+
+  test("表で変えた名前は、変えた先の名前が新しい file に在れば、消えたと返さない", async () => {
+    const newSource = OLD_SOURCE.replace('test("1 本目", () => {});', 'test("一本目", () => {});');
+    expect(await testNamesMissingFrom(OLD_SOURCE, newSource, { "1 本目": "一本目" })).toEqual([]);
+  });
+
+  test("表で変えた名前は、変えた先の名前が新しい file に無ければ、変えた先の名前を返す", async () => {
+    const newSource = OLD_SOURCE.replace('test("1 本目", () => {});', "");
+    expect(await testNamesMissingFrom(OLD_SOURCE, newSource, { "1 本目": "一本目" })).toEqual([
+      "一本目",
+    ]);
+  });
+
+  test("表の項目が、旧い file に無い名前、新しい file に残る旧い名前、旧い名前と同じ先、2 つから 1 つへの変更なら、その項目を返す", async () => {
+    const oldSource = 'test("甲", () => {}); test("乙", () => {}); test("丙", () => {});';
+    const newSource = 'test("甲", () => {}); test("丁", () => {});';
+    expect(
+      await staleRenamesFor(oldSource, newSource, { 無い名前: "戊", 甲: "己", 乙: "丁", 丙: "丁" }),
+    ).toEqual([
+      "旧い file に無い名前を変えている: 無い名前",
+      "変えた旧い名前が新しい file に残っている: 甲",
+      "2 つ以上の旧い名前を 1 つの名前に変えている: 丁",
+      "2 つ以上の旧い名前を 1 つの名前に変えている: 丁",
+    ]);
+    expect(await staleRenamesFor(oldSource, newSource, { 乙: "甲" })).toEqual([
+      "変えた先が旧い file の名前と同じ: 甲",
+    ]);
+  });
+
+  test("表の項目がどれも使われていれば、何も返さない", async () => {
+    const oldSource = 'test("甲", () => {}); test("乙", () => {});';
+    const newSource = 'test("甲", () => {}); test("丁", () => {});';
+    expect(await staleRenamesFor(oldSource, newSource, { 乙: "丁" })).toEqual([]);
+  });
 });
 
 describe("Foldkit の試験から effect/ui の試験への引き継ぎ", () => {
@@ -167,9 +295,35 @@ describe("Foldkit の試験から effect/ui の試験への引き継ぎ", () => 
     const names = await testNamesOfEach(sources);
     expect(
       carriedOverPairs.flatMap(({ oldFile, newFile }) =>
-        missingNames(names.get(oldFile) ?? [], names.get(newFile) ?? []).map(
-          (name) => `${newFile} に無い: ${name}`,
-        ),
+        missingNames(
+          names.get(oldFile) ?? [],
+          names.get(newFile) ?? [],
+          RENAMED_IN_EFFECT_UI[newFile],
+        ).map((name) => `${newFile} に無い: ${name}`),
+      ),
+    ).toEqual([]);
+  });
+
+  test("名前を変えた表の項目は、どれも対の file で使われている", async () => {
+    const pairs = carriedOverPairs.filter(({ newFile }) => newFile in RENAMED_IN_EFFECT_UI);
+    expect(pairs.map(({ newFile }) => newFile).toSorted()).toEqual(
+      Object.keys(RENAMED_IN_EFFECT_UI).toSorted(),
+    );
+    const names = await testNamesOfEach(
+      new Map(
+        pairs.flatMap(({ oldFile, newFile }) => [
+          [oldFile, readRepoFile(oldFile)] as const,
+          [newFile, readRepoFile(newFile)] as const,
+        ]),
+      ),
+    );
+    expect(
+      pairs.flatMap(({ oldFile, newFile }) =>
+        staleRenames(
+          names.get(oldFile) ?? [],
+          names.get(newFile) ?? [],
+          RENAMED_IN_EFFECT_UI[newFile] ?? NO_RENAMES,
+        ).map((problem) => `${newFile}: ${problem}`),
       ),
     ).toEqual([]);
   });

@@ -103,6 +103,18 @@ export const dialogClassNames = {
     "absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-50 disabled:pointer-events-none",
 } as const;
 
+export const kitDialogClassNames = {
+  overlay:
+    "fixed inset-0 z-50 bg-black/80 transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-reduce:transition-none",
+  content:
+    "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg transition duration-200 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none sm:rounded-lg",
+  header: dialogClassNames.header,
+  footer: dialogClassNames.footer,
+  title: dialogClassNames.title,
+  description: dialogClassNames.description,
+  close: dialogClassNames.close,
+} as const;
+
 const GUTTER_FOR_FORMS_PLUGIN_CHEVRON = "pr-8";
 const HEIGHT_FITTING_FORMS_PLUGIN_PY_2 = "h-10";
 

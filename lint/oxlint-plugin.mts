@@ -1045,6 +1045,38 @@ const FOLDKIT_DIALOG_NAMES = ["Dialog"];
 
 const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
+const CONFIRMATION_TRANSITION_PATHS = new Set(
+  [
+    "open",
+    "cancel",
+    "confirm",
+    "reviseDraft",
+    "closeThen",
+    "closeQuietly",
+    "returnToConfirming",
+    "settle",
+  ].map((name) => `ConfirmationDialog.${name}`),
+);
+
+const isSteppedTransition = (call: AstNode) =>
+  call.parent?.type === "CallExpression" &&
+  call.parent.arguments?.[0] === call &&
+  memberPathOf(call.parent.callee) === "ConfirmationDialog.stepped";
+
+const confirmationTransitionOutsideStepped: Matcher = {
+  kind: "custom",
+  visitors: (report) => ({
+    CallExpression: (node) => {
+      if (
+        CONFIRMATION_TRANSITION_PATHS.has(memberPathOf(node.callee)) &&
+        !isSteppedTransition(node)
+      ) {
+        report(node);
+      }
+    },
+  }),
+};
+
 const KIT_FORM_PART_NAMES = ["Button", "Input"];
 
 const SUBMISSION_MODULE = "web/src/shared/submission";
@@ -3588,10 +3620,21 @@ const ROWS: readonly Row[] = [
   {
     name: "confirmation-phase-only-in-confirmation-dialog",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/confirmation-dialog.ts"],
-    matchers: [{ kind: "member", paths: [".confirmation.phase"] }],
+    allowedIn: [
+      "web/src/shared/foldkit/ui/confirmation-dialog.ts",
+      "web/src/shared/ui/confirmation-dialog.ts",
+    ],
+    matchers: [{ kind: "member", paths: [".confirmation.phase", ".confirmation._tag"] }],
     message:
-      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/foldkit/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/foldkit/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting か、shared/ui/confirmation-dialog.ts の関数で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+  },
+  {
+    name: "confirmation-transition-only-through-stepped",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/confirmation-dialog.ts"],
+    matchers: [confirmationTransitionOutsideStepped],
+    message:
+      "shared/ui/confirmation-dialog.ts の ConfirmationDialog の遷移 (open・cancel・confirm・reviseDraft・closeThen・closeQuietly・returnToConfirming・settle) は、ConfirmationDialog.stepped の第 1 引数に直に渡す。結果の confirmation だけを読むと、閉じ始めに出す報告と閉じ終わりの focus の Command が落ちる",
   },
   {
     name: "low-level-dialog-folds-only-in-enrollment",
@@ -4139,9 +4182,16 @@ const ROWS: readonly Row[] = [
     matchers: [
       packageImport(["@foldkit/ui/dialog"]),
       namedImport("@foldkit/ui", FOLDKIT_DIALOG_NAMES),
-      namedImport("effect/ui/kit", KIT_DIALOG_NAMES),
     ],
-    message: `dialog は web/src/shared/foldkit/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} と、effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `Foldkit の dialog は web/src/shared/foldkit/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} を import するのもここだけ (docs/adr/0023-web-foldkit.md)`,
+  },
+  {
+    name: "kit-dialog-only-in-dialog-view",
+    within: ["web/**"],
+    allowedIn: ["web/src/shared/ui/dialog-view.ts"],
+    includesTestFiles: true,
+    matchers: [namedImport("effect/ui/kit", KIT_DIALOG_NAMES)],
+    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView で書く (閉じる途中の表示と送信中の扱いを 1 か所に置く house の dialog)。effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)}`,
   },
   {
     name: "submission-predicates-only-in-submission",
@@ -4209,10 +4259,10 @@ const ROWS: readonly Row[] = [
   {
     name: "focus-only-through-focus-field",
     within: ["web/src/**", "web/non-production/**"],
-    allowedIn: ["web/src/shared/focus-field.ts"],
+    allowedIn: ["web/src/shared/focus-field.ts", "web/src/shared/ui/focus-target.ts"],
     matchers: [{ kind: "member", paths: ["HtmlCommand.Focus", "HtmlCommand.focus"] }],
     message:
-      "入力欄へ focus を移すのは shared/focus-field.ts の focusField(id) だけ。update が $.run(focusField(id)) で走らせる。HtmlCommand.Focus を Command.Service の body で走らせると、描画が終わる前に focus するので、送信中に disabled だった欄に focus が入らない",
+      "入力欄へ focus を移すのは shared/focus-field.ts の focusField(id) だけ、dialog が閉じた後に見出しへ focus を移すのは shared/ui/focus-target.ts の focusTarget(id) だけ。update が $.run(...) で走らせる。HtmlCommand.Focus を Command.Service の body で走らせると、描画が終わる前に focus するので、送信中に disabled だった欄に focus が入らない",
   },
   {
     name: "route-href-brand-only-in-route-href",

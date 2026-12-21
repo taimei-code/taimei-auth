@@ -1,6 +1,6 @@
 import { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { LoaderCircle, type IconNode } from "lucide";
+import { LoaderCircle, X, type IconNode } from "lucide";
 
 const SVG_CHILD_TAGS = [
   "path",
@@ -48,6 +48,11 @@ export const iconView = <M>(h: Html.H<M>, icon: IconNode): View.Element<M> => sv
 
 export const spinnerView = <M>(h: Html.H<M>): View.Element<M> =>
   svgView(h, LoaderCircle, SPIN_CLASS);
+
+export const closeIconView = <M>(h: Html.H<M>): View.Children<M, never> => [
+  iconView(h, X),
+  h.span.class("sr-only").children("閉じる"),
+];
 
 const statusView = <M>(
   h: Html.H<M>,
