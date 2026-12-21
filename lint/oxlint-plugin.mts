@@ -988,7 +988,11 @@ const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
 const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
 
-const EFFECT_UI_ENTRY_PATHS = [NON_PRODUCTION_ENTRY_PATH, "web/src/app/auth/entry.ts"];
+const EFFECT_UI_ENTRY_PATHS = [
+  NON_PRODUCTION_ENTRY_PATH,
+  "web/src/app/auth/entry.ts",
+  "web/src/app/account/entry.ts",
+];
 
 const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
 
