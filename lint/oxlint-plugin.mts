@@ -1047,17 +1047,6 @@ const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
 const KIT_FORM_PART_NAMES = ["Button", "Input"];
 
-export const SHARED_PARTS_ONLY_ACCOUNT_USES = [
-  "web/src/shared/ui/confirmation-dialog.ts",
-  "web/src/shared/ui/dialog-view.ts",
-  "web/src/shared/ui/file-input-view.ts",
-  "web/src/shared/ui/focus-after-close.ts",
-  "web/src/shared/ui/focus-target.ts",
-  "web/src/shared/ui/select-view.ts",
-  "web/src/shared/ui/setting-row-view.ts",
-  "web/src/shared/ui/toast-view.ts",
-];
-
 const SUBMISSION_MODULE = "web/src/shared/submission";
 
 const SUBMISSION_PREDICATE_PATHS = ["Submission.is", "Submission.guards"];
@@ -3578,39 +3567,39 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**/pages/**"],
     matchers: [{ kind: "member", paths: [".dialog.isOpen"] }],
     message:
-      "dialog を描くかどうかは shared/ui/dialog-view.ts の isDialogVisible で決める (dialog は isOpen が false になった後も、閉じる animation が終わるまで描く)",
+      "dialog を描くかどうかは shared/foldkit/ui/dialog-view.ts の isDialogVisible で決める (dialog は isOpen が false になった後も、閉じる animation が終わるまで描く)",
   },
   {
     name: "dialog-transition-state-only-in-dialog-view",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/ui/dialog-view.ts"],
+    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts"],
     matchers: [{ kind: "member", paths: [".dialog.animation.transitionState"] }],
     message:
-      "dialog が閉じる途中かどうかは shared/ui/dialog-view.ts の isDialogVisible で読む (Foldkit の Dialog の animation の状態を、ほかの file が直接比べない)",
+      "dialog が閉じる途中かどうかは shared/foldkit/ui/dialog-view.ts の isDialogVisible で読む (Foldkit の Dialog の animation の状態を、ほかの file が直接比べない)",
   },
   {
     name: "dialog-held-report-only-in-dialog-view",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/ui/dialog-view.ts"],
+    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts"],
     matchers: [{ kind: "member", paths: [".maybeOutMessageAfterClose"] }],
     message:
-      "dialog が閉じた後に出す報告は shared/ui/dialog-view.ts の reportingDialogFoldsOf の reportAfterClose で置く (置いた報告を、ほかの file が直接読まない)",
+      "dialog が閉じた後に出す報告は shared/foldkit/ui/dialog-view.ts の reportingDialogFoldsOf の reportAfterClose で置く (置いた報告を、ほかの file が直接読まない)",
   },
   {
     name: "confirmation-phase-only-in-confirmation-dialog",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/ui/confirmation-dialog.ts"],
+    allowedIn: ["web/src/shared/foldkit/ui/confirmation-dialog.ts"],
     matchers: [{ kind: "member", paths: [".confirmation.phase"] }],
     message:
-      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/foldkit/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
   },
   {
     name: "low-level-dialog-folds-only-in-enrollment",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/ui/dialog-view.ts", "web/src/mfa/mfa-enrollment.ts"],
+    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts", "web/src/mfa/mfa-enrollment.ts"],
     matchers: [{ kind: "identifier", names: ["reportingDialogFoldsOf", "ReportingDialog"] }],
     message:
-      "確認の dialog は shared/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/mfa-enrollment.ts) だけが使う",
+      "確認の dialog は shared/foldkit/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/mfa-enrollment.ts) だけが使う",
   },
   {
     name: "no-external-font-host",
@@ -3988,7 +3977,7 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     matchers: [packageImport(["sonner"])],
     message:
-      "通知は web/src/shared/ui/toast-view.ts の Toast で出す。sonner は React の部品なので web では使わない (docs/adr/0023-web-foldkit.md)",
+      "通知は web/src/shared/foldkit/ui/toast-view.ts の Toast で出す。sonner は React の部品なので web では使わない (docs/adr/0023-web-foldkit.md)",
   },
   {
     name: "no-react-in-web",
@@ -4000,14 +3989,10 @@ const ROWS: readonly Row[] = [
   {
     name: "no-foldkit-outside-foldkit-dirs",
     within: ["web/src/shared/**", "web/src/app/*.ts"],
-    allowedIn: [
-      "web/src/shared/foldkit/**",
-      ...SHARED_PARTS_ONLY_ACCOUNT_USES,
-      "web/src/app/start-application.ts",
-    ],
+    allowedIn: ["web/src/shared/foldkit/**", "web/src/app/start-application.ts"],
     matchers: [FOLDKIT_IMPORT],
     message:
-      "shared/・app/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は shared/foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+      "shared/・app/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は shared/foldkit/ の下に置く。例外は、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
   },
   {
     name: "no-foldkit-in-auth-screens",
@@ -4133,14 +4118,14 @@ const ROWS: readonly Row[] = [
   {
     name: "foldkit-dialog-only-in-dialog-view",
     within: ["web/**"],
-    allowedIn: ["web/src/shared/ui/dialog-view.ts"],
+    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts"],
     includesTestFiles: true,
     matchers: [
       packageImport(["@foldkit/ui/dialog"]),
       namedImport("@foldkit/ui", FOLDKIT_DIALOG_NAMES),
       namedImport("effect/ui/kit", KIT_DIALOG_NAMES),
     ],
-    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} と、effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `dialog は web/src/shared/foldkit/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} と、effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
   {
     name: "submission-predicates-only-in-submission",

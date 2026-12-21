@@ -3,8 +3,8 @@ import { Schema } from "effect";
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html";
 import { defineTaggedUnion } from "foldkit/schema";
 
-import { cn } from "../utils";
-import { labelClassName, nativeSelectClassNames } from "./class-names";
+import { cn } from "../../utils";
+import { labelClassName, nativeSelectClassNames } from "../../ui/class-names";
 
 export type SelectOption = Readonly<{ value: string; label: string; isDisabled?: boolean }>;
 

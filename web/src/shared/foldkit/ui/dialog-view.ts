@@ -4,13 +4,13 @@ import { Update } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import { X } from "lucide";
 
-import { dialogClassNames } from "./class-names";
+import { dialogClassNames } from "../../ui/class-names";
 import {
   FocusAfterClose,
   focusingAfterCommandNamed,
   returnFocusToOpener,
 } from "./focus-after-close";
-import { iconView } from "../foldkit/ui/icon-view";
+import { iconView } from "./icon-view";
 
 type DialogInitConfig = Omit<FoldkitDialog.InitConfig, "isAnimated">;
 

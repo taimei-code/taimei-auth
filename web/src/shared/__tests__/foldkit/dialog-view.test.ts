@@ -9,8 +9,12 @@ import {
   ReportingDialog,
   type ReportingDialogModel,
   reportingDialogFoldsOf,
-} from "../ui/dialog-view";
-import { type FocusAfterClose, moveFocusTo, returnFocusToOpener } from "../ui/focus-after-close";
+} from "../../foldkit/ui/dialog-view";
+import {
+  type FocusAfterClose,
+  moveFocusTo,
+  returnFocusToOpener,
+} from "../../foldkit/ui/focus-after-close";
 import { FIRST_DIALOG_CLOSING_MESSAGES } from "./dialog-resolvers";
 
 type Holder = Readonly<{ dialog: ReportingDialogModel<string> }>;

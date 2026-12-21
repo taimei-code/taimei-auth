@@ -22,9 +22,9 @@ import {
   nothing,
   revise,
   submit,
-} from "../shared/ui/confirmation-dialog";
-import { moveFocusTo, returnFocusToOpener } from "../shared/ui/focus-after-close";
-import { Dialog, dialogFooterView } from "../shared/ui/dialog-view";
+} from "../shared/foldkit/ui/confirmation-dialog";
+import { moveFocusTo, returnFocusToOpener } from "../shared/foldkit/ui/focus-after-close";
+import { Dialog, dialogFooterView } from "../shared/foldkit/ui/dialog-view";
 import { inputView } from "../shared/foldkit/ui/input-view";
 import { formView } from "../shared/foldkit/ui/form-view";
 import { focusField } from "../shared/foldkit/focus-field";

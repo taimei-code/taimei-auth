@@ -1,7 +1,7 @@
 import { Animation } from "@foldkit/ui";
 import { Command } from "foldkit/story";
 
-import { Dialog, type DialogModel } from "../ui/dialog-view";
+import { Dialog, type DialogModel } from "../../foldkit/ui/dialog-view";
 
 const FIRST_OPENING_GENERATION = 1;
 const FIRST_CLOSING_GENERATION = 2;

@@ -18,7 +18,7 @@ import { SpaHttpClient } from "../../shared/spa-http-client";
 import { countSubmitting, Submission, submissionWhile } from "../../shared/foldkit/submission";
 import { buttonView } from "../../shared/foldkit/ui/button-view";
 import { iconView } from "../../shared/foldkit/ui/icon-view";
-import { NoticeTone } from "../../shared/ui/toast-view";
+import { NoticeTone } from "../../shared/foldkit/ui/toast-view";
 import * as AddCompany from "../add-company";
 
 export const Model = Schema.Struct({

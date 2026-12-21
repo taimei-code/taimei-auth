@@ -41,15 +41,15 @@ import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission } from "../../shared/foldkit/submission";
 import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
 import { buttonView } from "../../shared/foldkit/ui/button-view";
-import { focusTarget } from "../../shared/ui/focus-target";
-import { Dialog, hasHeldReportIn, releaseDialogsIn } from "../../shared/ui/dialog-view";
+import { focusTarget } from "../../shared/foldkit/ui/focus-target";
+import { Dialog, hasHeldReportIn, releaseDialogsIn } from "../../shared/foldkit/ui/dialog-view";
 import { fullScreenStatusView, iconView } from "../../shared/foldkit/ui/icon-view";
 import {
   NoticeToast,
   type NoticeTone,
   noticeOf,
   noticeToastView,
-} from "../../shared/ui/toast-view";
+} from "../../shared/foldkit/ui/toast-view";
 import * as DocumentNavigation from "../foldkit/document-navigation";
 import { documentTitleOf, ERROR_PAGE_NAME } from "../document-title";
 import { screenFoldOf } from "../screen-fold";

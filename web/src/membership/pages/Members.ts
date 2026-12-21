@@ -39,12 +39,12 @@ import {
   Nothing,
   nothing,
   submit,
-} from "../../shared/ui/confirmation-dialog";
-import { moveFocusTo, returnFocusToOpener } from "../../shared/ui/focus-after-close";
-import { Dialog, dialogFooterView } from "../../shared/ui/dialog-view";
+} from "../../shared/foldkit/ui/confirmation-dialog";
+import { moveFocusTo, returnFocusToOpener } from "../../shared/foldkit/ui/focus-after-close";
+import { Dialog, dialogFooterView } from "../../shared/foldkit/ui/dialog-view";
 import { listLoadingStatusView, spinnerView } from "../../shared/foldkit/ui/icon-view";
-import { fieldSelectView } from "../../shared/ui/select-view";
-import { NoticeTone, ReloadTexts } from "../../shared/ui/toast-view";
+import { fieldSelectView } from "../../shared/foldkit/ui/select-view";
+import { NoticeTone, ReloadTexts } from "../../shared/foldkit/ui/toast-view";
 import { memberLabel } from "../member-label";
 
 const Member = Schema.Struct({

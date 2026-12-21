@@ -14,7 +14,7 @@ import * as OwnershipTransfer from "../../membership/ownership-transfer";
 import {
   FIRST_DIALOG_CLOSING_MESSAGES,
   FIRST_DIALOG_OPENING,
-} from "../../shared/__tests__/dialog-resolvers";
+} from "../../shared/__tests__/foldkit/dialog-resolvers";
 import * as AddCompany from "../add-company";
 import {
   init,

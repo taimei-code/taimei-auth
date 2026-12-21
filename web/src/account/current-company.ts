@@ -21,8 +21,8 @@ import {
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { listEmptyView } from "./account-page-header-view";
 import { iconView, spinnerView } from "../shared/foldkit/ui/icon-view";
-import { compactSelectView, type SelectOption } from "../shared/ui/select-view";
-import { NoticeTone } from "../shared/ui/toast-view";
+import { compactSelectView, type SelectOption } from "../shared/foldkit/ui/select-view";
+import { NoticeTone } from "../shared/foldkit/ui/toast-view";
 
 export const Membership = Schema.Struct({
   companyId: Schema.String,

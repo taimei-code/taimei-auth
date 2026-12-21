@@ -25,8 +25,8 @@ import {
   reportingDialogFoldsOf,
   dialogFooterView,
   dialogView,
-} from "../shared/ui/dialog-view";
-import { moveFocusTo } from "../shared/ui/focus-after-close";
+} from "../shared/foldkit/ui/dialog-view";
+import { moveFocusTo } from "../shared/foldkit/ui/focus-after-close";
 import { dialogLoadingStatusView, spinnerView } from "../shared/foldkit/ui/icon-view";
 import { inputView } from "../shared/foldkit/ui/input-view";
 import { formView } from "../shared/foldkit/ui/form-view";

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { Dialog } from "../ui/dialog-view";
+import { Dialog } from "../../foldkit/ui/dialog-view";
 
 // @ts-expect-error isAnimated は house の Dialog.init が固定し、呼び手は渡せない
 const _unanimated = Dialog.init({ id: "dialog", isAnimated: false });
