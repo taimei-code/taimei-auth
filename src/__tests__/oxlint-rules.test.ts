@@ -5735,6 +5735,27 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-hand-written-current-marker)"],
   },
   {
+    name: "web で表示中の印の aria-current を .attr で手書きできない",
+    path: "web/src/app/account/AriaCurrentAttrProbe.ts",
+    source:
+      'export const link = (h: { a: { attr: (name: string, value: string) => unknown } }) => h.a.attr("aria-current", "page");',
+    expectedRules: ["taimei(no-hand-written-current-marker)"],
+  },
+  {
+    name: "web で表示中の印の aria-current を .attrs の object で手書きできない",
+    path: "web/src/app/account/AriaCurrentAttrsProbe.ts",
+    source:
+      'export const link = (h: { a: { attrs: (attributes: object) => unknown } }) => h.a.attrs({ "aria-current": "page" });',
+    expectedRules: ["taimei(no-hand-written-current-marker)"],
+  },
+  {
+    name: "web で表示中の印の data-active を .attr で手書きできない",
+    path: "web/src/app/account/DataActiveAttrProbe.ts",
+    source:
+      'export const link = (h: { a: { attr: (name: string, value: string) => unknown } }) => h.a.attr("data-active", "");',
+    expectedRules: ["taimei(no-hand-written-current-marker)"],
+  },
+  {
     name: "web で表示中の印の data-status を手書きできない",
     path: "web/src/shared/DataStatusProbe.ts",
     source: 'export const mark = { "data-status": "active" };',

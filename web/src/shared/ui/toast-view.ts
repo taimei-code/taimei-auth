@@ -1,7 +1,7 @@
-import { Duration, Schema } from "effect";
-import { View } from "effect/ui";
+import { Duration, Effect, Schema } from "effect";
+import { Command, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { ToastProvider, type ToastData } from "effect/ui/kit";
+import { Toaster, ToastProvider, type ToastData } from "effect/ui/kit";
 
 import { closeIconView } from "./icon-view";
 
@@ -28,6 +28,17 @@ export const noticeOf = (tone: NoticeTone, text: string): ToastData => ({
   timeout: BEHAVIOR_BY_TONE[tone].timeoutMillis,
   priority: BEHAVIOR_BY_TONE[tone].priority,
 });
+
+export class ShowNotice extends Command.Service<ShowNotice>()("shared/ShowNotice", {
+  args: { tone: NoticeTone, text: Schema.String },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const toaster = yield* Toaster;
+      return ({ tone, text }) => toaster.add(noticeOf(tone, text));
+    }),
+  );
+}
 
 const ENTRY_CLASS =
   "flex w-80 max-w-[calc(100vw-2rem)] items-start gap-3 rounded-md border bg-background p-4 text-sm shadow-lg";

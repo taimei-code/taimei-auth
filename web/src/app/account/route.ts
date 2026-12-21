@@ -1,0 +1,19 @@
+import { Route } from "effect/ui";
+
+import { MembersSearch } from "../../account/page-contracts";
+
+const accountRoutes = {
+  Profile: Route.make("/account"),
+  Security: Route.make("/account/security"),
+  Sessions: Route.make("/account/sessions"),
+  Connections: Route.make("/account/connections"),
+  Companies: Route.make("/account/companies"),
+  Members: Route.make("/account/members", { search: MembersSearch.fields }),
+  CompanySettings: Route.make("/account/company-settings"),
+  NotFound: Route.make("/account/*"),
+};
+
+export const AccountRoute: Route.Union<typeof accountRoutes> = Route.union(accountRoutes);
+export type AccountRoute = typeof AccountRoute.Type;
+
+export const ACCOUNT_ROUTER = { routes: AccountRoute, restore: false } as const;

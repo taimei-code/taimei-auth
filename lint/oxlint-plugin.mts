@@ -988,7 +988,11 @@ const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
 const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
 
-const EFFECT_UI_ENTRY_PATHS = [NON_PRODUCTION_ENTRY_PATH, "web/src/app/auth/entry.ts"];
+const EFFECT_UI_ENTRY_PATHS = [
+  NON_PRODUCTION_ENTRY_PATH,
+  "web/src/app/auth/entry.ts",
+  "web/src/app/account/entry.ts",
+];
 
 const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
 
@@ -3999,6 +4003,7 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**"],
     matchers: [
       { kind: "identifier", names: ["AriaCurrent"], callOnly: true },
+      attributeWritten(({ name }) => name === "aria-current" || name === "data-active"),
       { kind: "literal", pattern: /data-status|status=active/ },
       {
         kind: "custom",
@@ -4015,7 +4020,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "表示中の link の印 (aria-current・data-status) を手で付けない。Foldkit の部品が付ける (ADR-0023)",
+      "表示中の link の印 (aria-current・data-active・data-status) を手で付けない。Foldkit の部品か、effect/ui の kit の NavigationLinks の link が付ける (ADR-0023)",
   },
   {
     name: "mfa-failure-text-only-in-mfa-failure-messages",

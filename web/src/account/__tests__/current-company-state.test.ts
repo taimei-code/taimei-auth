@@ -7,20 +7,17 @@ import {
   isCurrentCompany,
   maybeCurrentMembership,
   membershipsOf,
+  pageMembershipKeyOf,
   readCompanyState,
 } from "../current-company";
-import { COMPANY_A, currentOf, NO_COMPANY, unselectedOf } from "./company-memberships";
-
-const COMPANY_B = { ...COMPANY_A, companyId: "company-b", companyName: "事業所B" } as const;
-
-const wireMembershipOf = (membership: typeof COMPANY_A | typeof COMPANY_B) => ({
-  id: `membership-${membership.companyId}`,
-  company_id: membership.companyId,
-  company_name: membership.companyName,
-  company_org_code: membership.orgCode,
-  role: membership.role,
-  joined_at: "2026-01-01T00:00:00.000Z",
-});
+import {
+  COMPANY_A,
+  COMPANY_B,
+  currentOf,
+  NO_COMPANY,
+  unselectedOf,
+  wireMembershipOf,
+} from "./company-memberships";
 
 const readWith = (body: unknown) =>
   Effect.runPromise(
@@ -93,5 +90,30 @@ describe("所属の状態の読み方", () => {
     expect(membershipsOf(unselectedOf([COMPANY_B]))).toEqual([COMPANY_B]);
     expect(membershipsOf(NO_COMPANY)).toEqual([]);
     expect(membershipsOf(unavailable)).toEqual([]);
+  });
+
+  test("page に関わる membership の key は、現在の事業所の id と役割の組が同じ時だけ等しい", () => {
+    const TRICKY_IDS = ["", "none", "x", "x:OWNER", "a:b"];
+    const ROLES = ["OWNER", "ADMIN", "MEMBER"] as const;
+    const states = [
+      NO_COMPANY,
+      unselectedOf([COMPANY_A]),
+      unavailable,
+      ...TRICKY_IDS.flatMap((companyId) =>
+        ROLES.map((role) => currentOf({ ...COMPANY_A, companyId, role })),
+      ),
+    ];
+    const pairOf = (state: CompanyMemberships) =>
+      Option.match(maybeCurrentMembership(state), {
+        onNone: () => "none",
+        onSome: ({ companyId, role }) => JSON.stringify([companyId, role]),
+      });
+    for (const left of states) {
+      for (const right of states) {
+        expect(pageMembershipKeyOf(left) === pageMembershipKeyOf(right)).toBe(
+          pairOf(left) === pairOf(right),
+        );
+      }
+    }
   });
 });

@@ -7,6 +7,21 @@ export const COMPANY_A = {
   role: "OWNER",
 } as const satisfies Membership;
 
+export const COMPANY_B = {
+  ...COMPANY_A,
+  companyId: "company-b",
+  companyName: "事業所B",
+} as const satisfies Membership;
+
+export const wireMembershipOf = (membership: Membership) => ({
+  id: `membership-${membership.companyId}`,
+  company_id: membership.companyId,
+  company_name: membership.companyName,
+  company_org_code: membership.orgCode,
+  role: membership.role,
+  joined_at: "2026-01-01T00:00:00.000Z",
+});
+
 export const currentOf = (
   current: Membership,
   memberships: ReadonlyArray<Membership> = [current],

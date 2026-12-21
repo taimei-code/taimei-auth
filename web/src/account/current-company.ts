@@ -1,4 +1,4 @@
-import { Array, Effect, Equivalence, Option, Schema, String } from "effect";
+import { Array, Effect, Option, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Building2 } from "lucide";
@@ -129,6 +129,35 @@ export const readCompanyState = Effect.gen(function* () {
   );
 });
 
+const LoadCompanyStateFailure = contractFailure(["Unauthorized"]);
+
+export const LoadCompanyStateOutcome = UiSchema.TaggedEnum({
+  SucceededLoadCompanyState: { state: CompanyMemberships },
+  FailedLoadCompanyState: { failure: LoadCompanyStateFailure },
+});
+export type LoadCompanyStateOutcome = typeof LoadCompanyStateOutcome.Type;
+
+export class LoadCompanyState extends Command.Service<LoadCompanyState>()(
+  "account/LoadCompanyState",
+  { success: LoadCompanyStateOutcome },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* SpaHttpClient;
+      return () =>
+        readCompanyState.pipe(
+          Effect.provideService(SpaHttpClient, client),
+          Effect.map((state) => LoadCompanyStateOutcome.SucceededLoadCompanyState({ state })),
+          messageOnFailure({
+            failure: LoadCompanyStateFailure,
+            asUnexpected: [],
+            toMessage: (failure) => LoadCompanyStateOutcome.FailedLoadCompanyState({ failure }),
+          }),
+        );
+    }),
+  );
+}
+
 export class SwitchCompany extends Command.Service<SwitchCompany>()("account/SwitchCompany", {
   args: { companyId: Schema.String },
   success: CurrentCompanyMessage,
@@ -251,9 +280,11 @@ export const membershipsOf = (state: CompanyMemberships): ReadonlyArray<Membersh
     Unavailable: () => [],
   });
 
-const isSamePageMembership = Option.makeEquivalence(
-  Equivalence.Struct({ companyId: String.Equivalence, role: String.Equivalence }),
-);
+export const pageMembershipKeyOf = (state: CompanyMemberships): string =>
+  Option.match(maybeCurrentMembership(state), {
+    onNone: () => "none",
+    onSome: ({ companyId, role }) => `${companyId}:${role}`,
+  });
 
 export const isSwitching = (company: CurrentCompanyModel): boolean =>
   Switching.guards.Switching(company.switching);
@@ -286,7 +317,7 @@ const replaceState = (
 ): CurrentCompanyTransition =>
   reporting(
     { ...company, state },
-    isSamePageMembership(maybeCurrentMembership(company.state), maybeCurrentMembership(state))
+    pageMembershipKeyOf(company.state) === pageMembershipKeyOf(state)
       ? CurrentCompanyOutcome.RefreshedCompanyState({ maybeDoneText })
       : CurrentCompanyOutcome.ChangedCurrentMembership({ maybeDoneText }),
   );

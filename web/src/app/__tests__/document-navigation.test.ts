@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, type Layer } from "effect";
 
 import {
   DocumentNavigation,
+  LeaveAfterAccountDeleted,
+  LeaveToCompanySignup,
+  LeaveToReauthentication,
   LeaveToSignIn,
   LoadDocument,
   ReplaceDocument,
@@ -35,7 +38,7 @@ const stubWindowAt = (pathname: string) => {
 };
 
 const runIssued = (issued: {
-  readonly effect: Effect.Effect<unknown, never, LoadDocument | ReplaceDocument | LeaveToSignIn>;
+  readonly effect: Effect.Effect<unknown, never, Layer.Success<typeof DocumentNavigation>>;
 }) => Effect.runPromise(issued.effect.pipe(Effect.provide(DocumentNavigation)));
 
 describe("document を離れる Command", () => {
@@ -47,10 +50,16 @@ describe("document を離れる Command", () => {
         ReplaceDocument.make({ href: "/account" }).args,
       ],
       [LeaveToSignIn.make().name, LeaveToSignIn.make().args],
+      [LeaveToReauthentication.make().name, LeaveToReauthentication.make().args],
+      [LeaveAfterAccountDeleted.make().name, LeaveAfterAccountDeleted.make().args],
+      [LeaveToCompanySignup.make().name, LeaveToCompanySignup.make().args],
     ]).toEqual([
       ["app/LoadDocument", { href: "/account" }],
       ["app/ReplaceDocument", { href: "/account" }],
       ["app/LeaveToSignIn", {}],
+      ["app/LeaveToReauthentication", {}],
+      ["app/LeaveAfterAccountDeleted", {}],
+      ["app/LeaveToCompanySignup", {}],
     ]);
   });
 
@@ -73,6 +82,39 @@ describe("document を離れる Command", () => {
       [
         "replace",
         `/auth/?service_name=accounts&redirect_url=${encodeURIComponent(`${ORIGIN}/auth/mfa`)}`,
+      ],
+    ]);
+  });
+
+  test("LeaveToReauthentication は今の画面に戻る再認証の URL へ document を移す", async () => {
+    const leaves = stubWindowAt("/account/security");
+    await runIssued(LeaveToReauthentication.make());
+    expect(leaves).toEqual([
+      [
+        "replace",
+        `/auth/reauthenticate?service_name=accounts&redirect_url=${encodeURIComponent(`${ORIGIN}/account/security`)}`,
+      ],
+    ]);
+  });
+
+  test("LeaveAfterAccountDeleted はアカウント管理画面に戻るログインの URL へ document を移す", async () => {
+    const leaves = stubWindowAt("/account");
+    await runIssued(LeaveAfterAccountDeleted.make());
+    expect(leaves).toEqual([
+      [
+        "replace",
+        `/auth?service_name=accounts&redirect_url=${encodeURIComponent(`${ORIGIN}/account`)}`,
+      ],
+    ]);
+  });
+
+  test("LeaveToCompanySignup は今の画面に戻る事業所の登録の URL へ document を移す", async () => {
+    const leaves = stubWindowAt("/account/members");
+    await runIssued(LeaveToCompanySignup.make());
+    expect(leaves).toEqual([
+      [
+        "replace",
+        `/auth/signup/company?service_name=accounts&redirect_url=${encodeURIComponent(`${ORIGIN}/account/members`)}`,
       ],
     ]);
   });

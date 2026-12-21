@@ -19,6 +19,23 @@ const FOLDKIT_TESTS_GLOB = ":(glob)web/**/__tests__/foldkit/*.test.ts";
 
 const FOLDKIT_TESTS_DIRECTORY = "/__tests__/foldkit/";
 
+const PAIRS_BEING_FILLED_BY_PAGE_TASKS = [
+  "account-application.story.test.ts",
+  "account-company-exclusion.story.test.ts",
+  "account-screen.story.test.ts",
+];
+
+const DESCRIBES_CARRIED_BY_PAGE_TASKS = [
+  { file: "account-application.story.test.ts", describeTitle: "アカウント管理画面の入口の確認" },
+  { file: "account-application.story.test.ts", describeTitle: "枠の遷移とログアウト" },
+  { file: "account-application.story.test.ts", describeTitle: "アカウント管理画面の知らない path" },
+  {
+    file: "account-application.story.test.ts",
+    describeTitle: "現在の事業所の session の切れた操作",
+  },
+  { file: "account-application.story.test.ts", describeTitle: "サイドバーの nav" },
+];
+
 const TEST_FUNCTIONS = new Set(["test", "it"]);
 
 const rootIdentifierOf = (expression: Node): string | undefined => {
@@ -46,26 +63,34 @@ const titleOf = (call: CallExpression): string | undefined => {
     : undefined;
 };
 
-const testNamesIn = (root: Node): string[] => {
+const testNamesIn = (root: Node, withinDescribe?: string): string[] => {
   const names: string[] = [];
-  const visit = (node: Node): void => {
+  const visit = (node: Node, inside: boolean): void => {
     if (isCallExpression(node)) {
+      const caller = rootIdentifierOf(node.expression) ?? "";
       const title = titleOf(node);
-      if (TEST_FUNCTIONS.has(rootIdentifierOf(node.expression) ?? "") && title !== undefined) {
+      if (inside && TEST_FUNCTIONS.has(caller) && title !== undefined) {
         names.push(title);
       }
+      if (caller === "describe" && title !== undefined && title === withinDescribe) {
+        node.forEachChild((child) => visit(child, true));
+        return;
+      }
     }
-    node.forEachChild(visit);
+    node.forEachChild((child) => visit(child, inside));
   };
-  visit(root);
+  visit(root, withinDescribe === undefined);
   return names;
 };
 
-const testNamesOfEach = (sources: ReadonlyMap<string, string>) =>
+const testNamesOfEach = (
+  sources: ReadonlyMap<string, string>,
+  describeIn: (path: string) => string | undefined = () => undefined,
+) =>
   withFixtureProject(sources, async (getSourceFile) => {
     const names = new Map<string, string[]>();
     for (const path of sources.keys()) {
-      names.set(path, testNamesIn(await getSourceFile(path)));
+      names.set(path, testNamesIn(await getSourceFile(path), describeIn(path)));
     }
     return names;
   });
@@ -107,12 +132,13 @@ const staleRenames = (
   ]);
 };
 
-const namesOfOldAndNew = (oldSource: string, newSource: string) =>
+const namesOfOldAndNew = (oldSource: string, newSource: string, describeTitle?: string) =>
   testNamesOfEach(
     new Map([
       ["old.test.ts", oldSource],
       ["new.test.ts", newSource],
     ]),
+    (path) => (path === "old.test.ts" ? describeTitle : undefined),
   ).then((names) => ({
     oldNames: names.get("old.test.ts") ?? [],
     newNames: names.get("new.test.ts") ?? [],
@@ -122,8 +148,9 @@ const testNamesMissingFrom = async (
   oldSource: string,
   newSource: string,
   renames: Renames = NO_RENAMES,
+  describeTitle?: string,
 ) => {
-  const { oldNames, newNames } = await namesOfOldAndNew(oldSource, newSource);
+  const { oldNames, newNames } = await namesOfOldAndNew(oldSource, newSource, describeTitle);
   return missingNames(oldNames, newNames, renames);
 };
 
@@ -193,9 +220,13 @@ const effectUiTestFiles = new Set(repoFiles(":(glob)web/**/__tests__/*.test.ts")
 
 const newFileOf = (oldFile: string) => oldFile.replace(FOLDKIT_TESTS_DIRECTORY, "/__tests__/");
 
+const isBeingFilledByPageTasks = (oldFile: string) =>
+  PAIRS_BEING_FILLED_BY_PAGE_TASKS.some((name) => oldFile.endsWith(`/${name}`));
+
 const carriedOverPairs = oldTestFiles
   .map((oldFile) => ({ oldFile, newFile: newFileOf(oldFile) }))
-  .filter(({ newFile }) => effectUiTestFiles.has(newFile));
+  .filter(({ newFile }) => effectUiTestFiles.has(newFile))
+  .filter(({ oldFile }) => !isBeingFilledByPageTasks(oldFile));
 
 const readRepoFile = (file: string) => readFileSync(join(REPO_ROOT, file), "utf8");
 
@@ -232,6 +263,16 @@ describe("旧い試験の名前の比べ方", () => {
     expect(await testNamesMissingFrom(generated, generated.replaceAll("label", "kind"))).toEqual(
       [],
     );
+  });
+
+  test("describe を指すと、その describe の中の名前だけを比べる", async () => {
+    const nested = `
+      describe("外", () => {
+        test("外の名前", () => {});
+        describe("内", () => { test("内の名前", () => {}); });
+      });
+    `;
+    expect(await testNamesMissingFrom(nested, "", NO_RENAMES, "内")).toEqual(["内の名前"]);
   });
 
   test("同じ名前の test が 2 本あるうち 1 本を消しても、消えたと返す", async () => {
@@ -283,6 +324,47 @@ describe("旧い試験の名前の比べ方", () => {
 describe("Foldkit の試験から effect/ui の試験への引き継ぎ", () => {
   test("旧い試験と新しい試験が両方ある組が、1 組以上ある", () => {
     expect(carriedOverPairs.length).toBeGreaterThan(0);
+  });
+
+  test("途中の組の表は、旧い file と新しい file が両方在る行だけを持つ", () => {
+    expect(
+      PAIRS_BEING_FILLED_BY_PAGE_TASKS.filter(
+        (name) =>
+          !oldTestFiles.some(
+            (oldFile) => oldFile.endsWith(`/${name}`) && effectUiTestFiles.has(newFileOf(oldFile)),
+          ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("途中の組から引き継いだ describe の表は、途中の組の行だけを持つ", () => {
+    expect(
+      DESCRIBES_CARRIED_BY_PAGE_TASKS.filter(
+        ({ file }) => !PAIRS_BEING_FILLED_BY_PAGE_TASKS.includes(file),
+      ),
+    ).toEqual([]);
+  });
+
+  test("途中の組から引き継いだ describe の test の名前は、どれも対の新しい file に在る", async () => {
+    const problems = await Promise.all(
+      DESCRIBES_CARRIED_BY_PAGE_TASKS.flatMap(({ file, describeTitle }) =>
+        oldTestFiles
+          .filter((oldFile) => oldFile.endsWith(`/${file}`))
+          .map(async (oldFile) => {
+            const newFile = newFileOf(oldFile);
+            const { oldNames, newNames } = await namesOfOldAndNew(
+              readRepoFile(oldFile),
+              readRepoFile(newFile),
+              describeTitle,
+            );
+            return [
+              ...(oldNames.length === 0 ? [`${oldFile} に describe が無い: ${describeTitle}`] : []),
+              ...missingNames(oldNames, newNames).map((name) => `${newFile} に無い: ${name}`),
+            ];
+          }),
+      ),
+    );
+    expect(problems.flat()).toEqual([]);
   });
 
   test("旧い file の test の名前は、どれも対の新しい file に在る", async () => {

@@ -9,15 +9,10 @@ import { LoadReleasedFeatures } from "../../shared/released-features";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
 import { AuthAppNoDeps } from "../auth/main";
 import { AUTH_ROUTER, AuthRoute } from "../auth/route";
-import { LeaveToSignIn, LoadDocument, ReplaceDocument } from "../document-navigation";
+import { type DocumentLeft, recordingDocumentNavigation } from "./document-navigation-fakes";
 import { answeringFetchWith } from "./sign-in-fakes";
 
 export const AUTH_APP_ORIGIN = "http://localhost";
-
-type DocumentLeft =
-  | Readonly<{ _tag: "ReplaceDocument"; href: string }>
-  | Readonly<{ _tag: "LoadDocument"; href: string }>
-  | Readonly<{ _tag: "LeaveToSignIn" }>;
 
 type AuthAppOpened = Readonly<{
   play: AuthAppPlay;
@@ -31,21 +26,9 @@ const authAppLeaving = (documentLeft: Array<DocumentLeft>) =>
     Component.provide(
       Layer.mergeAll(
         LoadReleasedFeatures.toLayer(() => Effect.succeed(NOTHING_RELEASED)),
-        ReplaceDocument.toLayer(({ href }) =>
-          Effect.sync(() => {
-            documentLeft.push({ _tag: "ReplaceDocument", href });
-          }),
-        ),
-        LoadDocument.toLayer(({ href }) =>
-          Effect.sync(() => {
-            documentLeft.push({ _tag: "LoadDocument", href });
-          }),
-        ),
-        LeaveToSignIn.toLayer(() =>
-          Effect.sync(() => {
-            documentLeft.push({ _tag: "LeaveToSignIn" });
-          }),
-        ),
+        recordingDocumentNavigation((left) => {
+          documentLeft.push(left);
+        }),
       ),
     ),
   );
