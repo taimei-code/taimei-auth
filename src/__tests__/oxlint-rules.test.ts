@@ -7008,11 +7008,13 @@ const lintGroup = (group: readonly Case[], mode: LintMode = "Syntax"): void => {
   }
 };
 
+const OXLINT_RUNS_FOR_ALL_FIXTURE_GROUPS_TIMEOUT_MS = 60_000;
+
 beforeAll(() => {
   for (const group of groupsWithDistinctPaths(CASES)) lintGroup(group);
   lintGroup(TYPE_AWARE_CASES, "TypeAware");
   lintImportBanZones();
-});
+}, OXLINT_RUNS_FOR_ALL_FIXTURE_GROUPS_TIMEOUT_MS);
 
 afterAll(() => {
   for (const fixtureDir of fixtureDirs) rmSync(fixtureDir, { recursive: true, force: true });
@@ -7630,7 +7632,7 @@ describe("依存の package は、root の import を止める範囲で、subpat
         stoppedLinesByPath.set(filename, (stoppedLinesByPath.get(filename) ?? new Set()).add(line));
       }
     }
-  });
+  }, OXLINT_RUNS_FOR_ALL_FIXTURE_GROUPS_TIMEOUT_MS);
 
   test("root を止める範囲では、同じ package の subpath も止まる", () => {
     expect(
