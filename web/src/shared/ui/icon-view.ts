@@ -64,3 +64,9 @@ export const loadingStatusView = <M>(h: Html.H<M>, label: string): View.Element<
 
 export const fullScreenStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
   statusView(h, label, { wrapper: "flex min-h-svh items-center justify-center", icon: "size-6" });
+
+export const listLoadingStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
+  statusView(h, label, { wrapper: "flex justify-center py-12", icon: "size-6" });
+
+export const dialogLoadingStatusView = <M>(h: Html.H<M>, label: string): View.Element<M> =>
+  statusView(h, label, { wrapper: "flex justify-center py-8", icon: "size-5" });
