@@ -123,8 +123,3 @@ export const buttonView = <Message>(
     },
     h,
   );
-
-export const buttonLinkView = <Message>(
-  config: Readonly<{ label: string; href: string }>,
-  h: HtmlBuilder<Message>,
-): Html => h.a([h.Href(config.href), h.Class(CLASS_BY_LOOK.primary)], [config.label]);

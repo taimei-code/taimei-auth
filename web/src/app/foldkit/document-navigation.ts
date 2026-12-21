@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command } from "foldkit";
 import { defineMessageUnion } from "foldkit/message";
 import { pushUrl, UrlRequest } from "foldkit/navigation";
@@ -60,9 +60,6 @@ export const LeaveAfterAccountDeleted = Command.define("LeaveAfterAccountDeleted
     Effect.as(Message.CompletedLeaveAfterAccountDeleted()),
   ),
 });
-
-export const originOf = (url: Url): string =>
-  `${url.protocol}//${url.host}${Option.match(url.port, { onNone: () => "", onSome: (port) => `:${port}` })}`;
 
 export const commandForLink = (request: UrlRequest, isOwnRoute: (url: Url) => boolean) =>
   UrlRequest.match(request, {

@@ -13,9 +13,9 @@ import { fromString } from "foldkit/url";
 import { RedirectTargetSearch } from "@core/invitation/accept-path";
 
 import { AccountRoute, urlToAccountRoute } from "../account/route";
-import { AuthRoute, urlToAuthRoute } from "../auth/foldkit/route";
-import { AuthRoute as EffectUiAuthRoute } from "../auth/route";
+import { AuthRoute } from "../auth/route";
 import { runtimeForPath } from "../runtime-for-path";
+import { authRouteAt } from "./auth-app-play";
 
 const authBaseUrl = "https://auth.taimei-code.com";
 const fromTaimei = {
@@ -25,12 +25,6 @@ const fromTaimei = {
 };
 
 const searchOf = (url: string) => Object.fromEntries(new URL(url).searchParams);
-
-const authRouteOf = (url: string) =>
-  Option.match(fromString(url), {
-    onNone: () => AuthRoute.NotFound({ path: url }),
-    onSome: urlToAuthRoute,
-  });
 
 const accountRouteTagOf = (url: string) =>
   Option.match(fromString(url), {
@@ -73,42 +67,7 @@ test("auth-client が組むエラー画面の URL は、/auth の application �
   ).toBe("Auth");
 });
 
-describe("auth-client が組む画面の URL の query は、その画面の search の schema で読める", () => {
-  test.each([...AUTH_ERROR_REASONS])("エラー画面は理由 %s をそのまま読む", (reason) => {
-    expect(authRouteOf(buildAuthErrorUrl({ authBaseUrl, reason }))).toEqual(
-      AuthRoute.Error({ reason: Option.some(reason) }),
-    );
-  });
-
-  test("エラー画面は共通画面 SPA の内部の理由も読む", () => {
-    expect(authRouteOf(`${authBaseUrl}/auth/error?reason=invalid_redirect_url`)).toEqual(
-      AuthRoute.Error({ reason: Option.some("invalid_redirect_url") }),
-    );
-  });
-
-  test("エラー画面は定義外の理由を、理由なしとして読む", () => {
-    expect(authRouteOf(`${authBaseUrl}/auth/error?reason=bogus`)).toEqual(
-      AuthRoute.Error({ reason: Option.none() }),
-    );
-  });
-
-  test("共通ログイン画面は service_name と redirect_url を Foldkit の route に読む", () => {
-    expect(authRouteOf(buildAuthLoginUrl(fromTaimei))).toEqual(
-      AuthRoute.SignIn({
-        purpose: {
-          type: "Ordinary",
-          target: { service_name: "taimei", redirect_url: fromTaimei.returnTo },
-        },
-      }),
-    );
-  });
-
-  test("事業所作成画面は service_name と redirect_url を Foldkit の route に読む", () => {
-    expect(authRouteOf(buildCompanySignupUrl(fromTaimei))).toEqual(
-      AuthRoute.SignUpCompany({ service_name: "taimei", redirect_url: fromTaimei.returnTo }),
-    );
-  });
-
+describe("auth-client が組むアカウント管理画面の URL の query は、その画面の search の schema で読める", () => {
   test("メンバー画面は service_name と redirect_url を読む", () => {
     expect(Schema.decodeSync(RedirectTargetSearch)(searchOf(buildMembersUrl(fromTaimei)))).toEqual({
       service_name: "taimei",
@@ -117,44 +76,41 @@ describe("auth-client が組む画面の URL の query は、その画面の sea
   });
 });
 
-const effectUiAuthRouteOf = (url: string) => {
+const authRouteOf = (url: string) => {
   const { pathname, search } = new URL(url);
-  return Option.getOrThrowWith(
-    EffectUiAuthRoute.parse(`${pathname}${search}`),
-    () => new Error("route に当たらない"),
-  );
+  return authRouteAt(`${pathname}${search}`);
 };
 
-describe("auth-client が組む画面の URL の query は、effect/ui の route の search の schema でも読める", () => {
+describe("auth-client が組む画面の URL の query は、/auth の route の search の schema で読める", () => {
   test.each([...AUTH_ERROR_REASONS])("エラー画面は理由 %s をそのまま読む", (reason) => {
-    expect(effectUiAuthRouteOf(buildAuthErrorUrl({ authBaseUrl, reason }))).toEqual(
-      EffectUiAuthRoute.Error({ search: { reason: Option.some(reason) } }),
+    expect(authRouteOf(buildAuthErrorUrl({ authBaseUrl, reason }))).toEqual(
+      AuthRoute.Error({ search: { reason: Option.some(reason) } }),
     );
   });
 
   test("エラー画面は共通画面 SPA の内部の理由も読む", () => {
-    expect(effectUiAuthRouteOf(`${authBaseUrl}/auth/error?reason=invalid_redirect_url`)).toEqual(
-      EffectUiAuthRoute.Error({ search: { reason: Option.some("invalid_redirect_url") } }),
+    expect(authRouteOf(`${authBaseUrl}/auth/error?reason=invalid_redirect_url`)).toEqual(
+      AuthRoute.Error({ search: { reason: Option.some("invalid_redirect_url") } }),
     );
   });
 
   test("エラー画面は定義外の理由を、理由なしとして読む", () => {
-    expect(effectUiAuthRouteOf(`${authBaseUrl}/auth/error?reason=bogus`)).toEqual(
-      EffectUiAuthRoute.Error({ search: { reason: Option.none() } }),
+    expect(authRouteOf(`${authBaseUrl}/auth/error?reason=bogus`)).toEqual(
+      AuthRoute.Error({ search: { reason: Option.none() } }),
     );
   });
 
   test("共通ログイン画面は service_name と redirect_url を effect/ui の route に読む", () => {
-    expect(effectUiAuthRouteOf(buildAuthLoginUrl(fromTaimei))).toEqual(
-      EffectUiAuthRoute.SignIn({
+    expect(authRouteOf(buildAuthLoginUrl(fromTaimei))).toEqual(
+      AuthRoute.SignIn({
         search: { service_name: "taimei", redirect_url: fromTaimei.returnTo },
       }),
     );
   });
 
   test("事業所作成画面は service_name と redirect_url を effect/ui の route に読む", () => {
-    expect(effectUiAuthRouteOf(buildCompanySignupUrl(fromTaimei))).toEqual(
-      EffectUiAuthRoute.SignUpCompany({
+    expect(authRouteOf(buildCompanySignupUrl(fromTaimei))).toEqual(
+      AuthRoute.SignUpCompany({
         search: { service_name: "taimei", redirect_url: fromTaimei.returnTo },
       }),
     );

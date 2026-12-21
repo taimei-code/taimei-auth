@@ -221,7 +221,7 @@ const PAGES_WITH_THEIR_OWN_RACE_TESTS = [
   "web/src/membership/pages/Members.ts",
 ];
 
-const DOMAINS_SHARING_RACE_TESTS = [["account", "invitation"], ["company"], ["auth"], ["mfa"]];
+const DOMAINS_SHARING_RACE_TESTS = [["account"]];
 
 const namesOfStoryTests = (pages: readonly string[]) =>
   pages.map((page) => testsOf(page).story).flatMap(testNamesIn);

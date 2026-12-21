@@ -990,7 +990,9 @@ const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
 
 const EFFECT_UI_ENTRY_PATHS = [NON_PRODUCTION_ENTRY_PATH, "web/src/app/auth/entry.ts"];
 
-const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/src/app/*/foldkit/entry.ts"];
+const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
+
+const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts"];
 
 export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
 
@@ -1856,10 +1858,10 @@ const ROWS: readonly Row[] = [
   {
     name: "passkey-sign-in-only-in-passkey-sign-in",
     within: ["web/src/**"],
-    allowedIn: ["web/src/passkey/passkey-sign-in.ts", "web/src/passkey/foldkit/passkey-sign-in.ts"],
+    allowedIn: ["web/src/passkey/passkey-sign-in.ts"],
     matchers: [{ kind: "member", paths: [".passkeySignIn"] }],
     message:
-      "パスキーのログインの API を呼び、ログインの結果を決めるのは passkey/passkey-sign-in.ts (旧い形は passkey/foldkit/passkey-sign-in.ts) だけ (失敗は理由を区別しない 1 種類にする。画面は返った PasskeySignIn を match する)",
+      "パスキーのログインの API を呼び、ログインの結果を決めるのは passkey/passkey-sign-in.ts だけ (失敗は理由を区別しない 1 種類にする。画面は返った PasskeySignIn を match する)",
   },
   {
     name: "released-features-only-in-shared",
@@ -3997,27 +3999,33 @@ const ROWS: readonly Row[] = [
   },
   {
     name: "no-foldkit-outside-foldkit-dirs",
-    within: [
-      "web/src/shared/**",
-      "web/src/app/*/route.ts",
-      "web/src/app/*.ts",
-      "web/src/app/auth/*.ts",
-      "web/src/auth/*.ts",
-      "web/src/auth/pages/*.ts",
-      "web/src/invitation/pages/*.ts",
-      "web/src/mfa/pages/*.ts",
-      "web/src/company/pages/SignUpCompany.ts",
-      "web/src/passkey/passkey-sign-in.ts",
-    ],
+    within: ["web/src/shared/**", "web/src/app/*.ts"],
     allowedIn: [
       "web/src/shared/foldkit/**",
       ...SHARED_PARTS_ONLY_ACCOUNT_USES,
-      "web/src/app/account/route.ts",
       "web/src/app/start-application.ts",
     ],
-    matchers: [importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//)],
+    matchers: [FOLDKIT_IMPORT],
     message:
-      "shared/・app/*/route.ts・app/ と auth/ の直下と auth/pages/ の直下と invitation/pages/ と mfa/pages/ の直下、company/pages/SignUpCompany.ts、passkey/passkey-sign-in.ts は Foldkit を import せず、effect/ui で書く。旧い形は foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と app/account/route.ts、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+      "shared/・app/ の直下は Foldkit を import せず、effect/ui で書く。旧い形は shared/foldkit/ の下に置く。例外は、/account だけが使い T-004 で書き直す shared/ui の部品と、旧い形の application を起こす app/start-application.ts で、書き直したら許す所から外す",
+  },
+  {
+    name: "no-foldkit-in-auth-screens",
+    within: [
+      "web/src/app/auth/**",
+      "web/src/auth/**",
+      "web/src/invitation/pages/**",
+      "web/src/mfa/pages/**",
+      "web/src/company/pages/SignUpCompany.ts",
+      "web/src/company/pages/foldkit/**",
+      "web/src/passkey/passkey-sign-in.ts",
+      "web/src/passkey/foldkit/**",
+    ],
+    includesTestFiles: true,
+    allowedIn: ["web/src/auth/pages/foldkit/AuthError.ts"],
+    matchers: [FOLDKIT_IMPORT],
+    message:
+      "/auth の画面 (app/auth/・auth/・invitation/pages/・mfa/pages/・company/pages/SignUpCompany.ts・passkey/passkey-sign-in.ts。auth/ は試験も) は effect/ui で書き、Foldkit を import しない。foldkit/ の下に旧い形を戻さない。例外は、/account が T-005 まで使う auth/pages/foldkit/AuthError.ts だけ",
   },
   {
     name: "no-root-alias-in-web",
@@ -4035,24 +4043,23 @@ const ROWS: readonly Row[] = [
       "web/src/account/__tests__/Security.scene.test.ts": ["effect/testing"],
       "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
       "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
-      "web/src/app/__tests__/foldkit/spa-command-failures.test.ts": ["effect/testing"],
       [EFFECT_UI_TEST_RUNNERS]: ["effect/testing"],
       "web/src/shared/__tests__/effect-ui-runners.test.ts": ["effect/testing"],
     },
     matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
-    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts (旧い形を試す foldkit/ の同じ名前の file も)、Play に TestClock を渡す effect-ui-runners.ts とその試験) の effect/testing だけ`,
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡す effect-ui-runners.ts とその試験) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
-    allowedIn: ["web/src/app/*/route.ts", "web/src/app/*/foldkit/route.ts"],
+    allowedIn: ["web/src/app/*/route.ts"],
     includesTestFiles: true,
     matchers: [
       packageImport(["foldkit/route"]),
       namedImport("foldkit", ROUTE_NAMES),
       namedImport("effect/ui", ROUTE_NAMES),
     ],
-    message: `route は app/*/route.ts と app/*/foldkit/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `route は app/*/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
   {
     name: "browser-mount-only-in-entries",
@@ -4175,7 +4182,6 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**"],
     allowedIn: [
       "web/src/app/*/main.ts",
-      "web/src/app/*/foldkit/main.ts",
       "web/src/shared/released-features.ts",
       "web/src/shared/foldkit/released-features.ts",
     ],
