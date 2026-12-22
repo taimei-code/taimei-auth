@@ -16,4 +16,4 @@ const accountRoutes = {
 export const AccountRoute: Route.Union<typeof accountRoutes> = Route.union(accountRoutes);
 export type AccountRoute = typeof AccountRoute.Type;
 
-export const ACCOUNT_ROUTER = { routes: AccountRoute, restore: false } as const;
+export const ACCOUNT_ROUTER = { routes: AccountRoute, restore: false, focus: false } as const;

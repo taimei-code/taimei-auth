@@ -271,6 +271,7 @@
     "taimei/hidden-trap-link-only-in-canary-tokens": "error",
     "taimei/route-href-only-in-app-main": "error",
     "taimei/page-child-keyed-by-props": "error",
+    "taimei/page-contract-filled-by-same-named-page": "error",
     "taimei/effect-ui-mapped-row-keyed": "error",
     "taimei/no-array-index-key-in-effect-ui": "error",
     "taimei/no-module-level-mutable-state-in-effect-ui": "error",

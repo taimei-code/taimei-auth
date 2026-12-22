@@ -14,7 +14,7 @@ import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { Submission } from "../../shared/submission";
 import { AccountAppNoDeps } from "../account/main";
-import { PAGES_NOT_YET_MIGRATED } from "../account/pages";
+import { ACCOUNT_PAGES } from "../account/pages";
 import { AccountRoute } from "../account/route";
 import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
 import { countOf, issuedTagsOf, runAccountAppAt, stateWithCurrent } from "./account-app-play";
@@ -183,7 +183,7 @@ describe("アカウント管理画面の知らない path", () => {
 describe("まだ移していない page", () => {
   test("後のタスクが埋めるまで、枠の中に既定のエラーの文言を出す", async () => {
     await runAccountAppAt(
-      "/account/sessions",
+      "/account/security",
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.expect(logoutButton).toExist();
@@ -192,7 +192,7 @@ describe("まだ移していない page", () => {
             .toHaveText(/エラーが発生しました/);
           yield* play.expect(HtmlLocator.role("main")).toHaveCount(1);
         }),
-      { pages: PAGES_NOT_YET_MIGRATED },
+      { pages: ACCOUNT_PAGES },
     );
   });
 });

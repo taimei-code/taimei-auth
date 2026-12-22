@@ -11,6 +11,8 @@ import {
   SecurityPage,
   SessionsPage,
 } from "../../account/page-contracts";
+import { Connections } from "../../account/pages/Connections";
+import { Sessions } from "../../account/pages/Sessions";
 import { authErrorAlertView } from "../../auth/pages/AuthError";
 
 const pageNotYetMigrated = <Self, Props>(page: Feature.Service<Self, Props, never>) =>
@@ -27,12 +29,12 @@ const pageNotYetMigrated = <Self, Props>(page: Feature.Service<Self, Props, neve
     }),
   );
 
-export const PAGES_NOT_YET_MIGRATED = Layer.mergeAll(
+export const ACCOUNT_PAGES = Layer.mergeAll(
   pageNotYetMigrated(ProfilePage),
   pageNotYetMigrated(CompaniesPage),
   pageNotYetMigrated(CompanySettingsPage),
   pageNotYetMigrated(MembersPage),
   pageNotYetMigrated(SecurityPage),
-  pageNotYetMigrated(SessionsPage),
-  pageNotYetMigrated(ConnectionsPage),
+  SessionsPage.toLayer(Sessions),
+  ConnectionsPage.toLayer(Connections),
 );

@@ -87,6 +87,7 @@ const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 const REL_OUTSIDE_EXTERNAL_LINK_VIEW = "taimei(rel-only-in-external-link-view)";
 const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
 const PAGE_CHILD_NOT_KEYED_BY_PROPS = "taimei(page-child-keyed-by-props)";
+const PAGE_CONTRACT_FILLED_BY_OTHER_NAME = "taimei(page-contract-filled-by-same-named-page)";
 const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
 const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
@@ -942,6 +943,36 @@ const CASES: readonly Case[] = [
     source:
       'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { key: "k", props, onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
     expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は page の契約を別の名前の page で埋められない",
+    path: "web/src/app/account/swapped-pages.ts",
+    source: [
+      "declare const SessionsPage: { readonly toLayer: (page: object) => unknown };",
+      "declare const Connections: object;",
+      "export const layer = SessionsPage.toLayer(Connections);",
+    ].join("\n"),
+    expectedRules: [PAGE_CONTRACT_FILLED_BY_OTHER_NAME],
+  },
+  {
+    name: "application は namespace で import した page の契約も、別の名前の page で埋められない",
+    path: "web/src/app/account/swapped-namespace-pages.ts",
+    source: [
+      "declare const Contracts: { readonly SessionsPage: { readonly toLayer: (page: object) => unknown } };",
+      "declare const Connections: object;",
+      "export const layer = Contracts.SessionsPage.toLayer(Connections);",
+    ].join("\n"),
+    expectedRules: [PAGE_CONTRACT_FILLED_BY_OTHER_NAME],
+  },
+  {
+    name: "application は page の契約を同じ名前の page で埋められる",
+    path: "web/src/app/account/paired-pages.ts",
+    source: [
+      "declare const SessionsPage: { readonly toLayer: (page: object) => unknown };",
+      "declare const Sessions: object;",
+      "export const layer = SessionsPage.toLayer(Sessions);",
+    ].join("\n"),
+    expectedRules: [],
   },
   {
     name: "web の試験は globalThis.fetch を自分で差し替えられない",

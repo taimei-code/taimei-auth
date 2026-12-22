@@ -1252,6 +1252,14 @@ const PAGE_COMPONENT_NAME = /Page$/;
 
 const KEYED_BY_PROPS_MODULE = "web/src/app/keyed-by-props";
 
+const pageContractFilledByOtherName = reportedOnCall((call) => {
+  const contract = memberPathOf(call.callee).match(/(?:^|\.)(\w+)Page\.toLayer$/)?.[1];
+  const [page] = call.arguments ?? [];
+  return contract === undefined || (page?.type === "Identifier" && page.name === contract)
+    ? []
+    : [call];
+});
+
 const isCallOf = (node: AstNode | undefined, names: ReadonlySet<string>) =>
   node?.type === "CallExpression" &&
   node.callee?.type === "Identifier" &&
@@ -4441,6 +4449,13 @@ const ROWS: readonly Row[] = [
     matchers: [pageChildNotKeyedByProps],
     message:
       "application が page の component (<名前>Page) を子に置く時は、app/keyed-by-props の keyedByProps(props) の spread 1 つと onEmit だけを渡し、onEmit に event の tag ごとの handler の object を書く。page の module を namespace で import しない。key を props の全体から作るので、URL の値が変わると page は init から作り直され、前の URL の遅い応答が届かない。onEmit を object で書くと、handler を 1 つ欠いた時に型エラーになる",
+  },
+  {
+    name: "page-contract-filled-by-same-named-page",
+    within: ["web/src/app/**"],
+    matchers: [pageContractFilledByOtherName],
+    message:
+      "page の契約は同じ名前の page で埋める (SessionsPage.toLayer(Sessions))。契約の props と events が同じ形だと、別の page を渡しても型が通り、違う画面が出る",
   },
   {
     name: "focus-only-through-focus-field",
