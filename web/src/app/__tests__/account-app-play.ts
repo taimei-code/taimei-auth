@@ -15,7 +15,11 @@ import {
   SwitchCompany,
 } from "../../account/current-company";
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
-import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
+import {
+  fetchStub,
+  replyingSpaHttpClient,
+  spaHttpClientOver,
+} from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/released-features";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
 import { ShowNotice } from "../../shared/ui/toast-view";
@@ -64,7 +68,14 @@ export type AccountAppFakes = Readonly<{
   answers?: Partial<Answers>;
   pages?: typeof STAND_IN_PAGES | typeof ACCOUNT_PAGES;
   spaHttpClient?: Layer.Layer<SpaHttpClient>;
+  deleteAccountAnswer?: () => Promise<Response>;
 }>;
+
+const spaHttpClientOf = ({ spaHttpClient, deleteAccountAnswer }: AccountAppFakes) =>
+  spaHttpClient ??
+  (deleteAccountAnswer === undefined
+    ? replyingSpaHttpClient().layer
+    : spaHttpClientOver(fetchStub(deleteAccountAnswer)));
 
 const fakeServices = (issued: Array<Issued>, fakes: AccountAppFakes) => {
   const answers = { ...DEFAULT_ANSWERS, ...fakes.answers };
@@ -122,10 +133,7 @@ export const runAccountAppAt = <A, E>(
       return yield* body({ play, history, router, issued });
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          Router.memory({ ...ACCOUNT_ROUTER, history }),
-          fakes.spaHttpClient ?? replyingSpaHttpClient().layer,
-        ),
+        Layer.mergeAll(Router.memory({ ...ACCOUNT_ROUTER, history }), spaHttpClientOf(fakes)),
       ),
     ),
   );
@@ -135,3 +143,13 @@ export const issuedTagsOf = (issued: ReadonlyArray<Issued>) => issued.map(({ _ta
 
 export const countOf = (issued: ReadonlyArray<Issued>, tag: Issued["_tag"]) =>
   issuedTagsOf(issued).filter((issuedTag) => issuedTag === tag).length;
+
+export const untilIssued = (issued: ReadonlyArray<Issued>, tag: Issued["_tag"]) =>
+  Effect.promise(async () => {
+    for (let turn = 0; turn < 1_000 && countOf(issued, tag) === 0; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    if (countOf(issued, tag) === 0) {
+      throw new Error(`${tag} の Command が出なかった`);
+    }
+  });

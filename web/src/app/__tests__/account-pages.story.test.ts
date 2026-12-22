@@ -4,12 +4,23 @@ import type { HtmlHead } from "effect/ui/html";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { whileBetterAuthAnswers } from "../../account/__tests__/better-auth-answers";
+import {
+  BETTER_AUTH_FAILURE,
+  SIGNED_IN,
+  whileBetterAuthAnswers,
+  whileProfileUpdateAnswers,
+} from "../../account/__tests__/better-auth-answers";
 import { ACCOUNT_PAGES } from "../account/pages";
 import { ACCOUNT_ROUTER } from "../account/route";
-import { runAccountAppAt } from "./account-app-play";
+import { issuedTagsOf, runAccountAppAt, untilIssued } from "./account-app-play";
 
 const MIGRATED_PAGES = [
+  {
+    name: "プロフィール",
+    path: "/account",
+    answered: SIGNED_IN.body,
+    shown: "プロフィール写真",
+  },
   {
     name: "セッション",
     path: "/account/sessions",
@@ -34,7 +45,7 @@ const MIGRATED_PAGES = [
 describe("application に組み込んだ page", () => {
   test.each(
     MIGRATED_PAGES,
-  )("sidebar で $name へ移ると、見出しと一覧を出し、title が替わり、page は押した link から focus を奪わない", async ({
+  )("sidebar で $name へ移ると、見出しと内容を出し、title が替わり、page は押した link から focus を奪わない", async ({
     name,
     path,
     answered,
@@ -61,5 +72,46 @@ describe("application に組み込んだ page", () => {
 
   test("router は、移動の後に押した link の focus を document の先頭へ戻さない (Router.memory は focus を動かさないので、上の test では見えない)", () => {
     expect(ACCOUNT_ROUTER.focus).toBe(false);
+  });
+
+  const saveButton = HtmlLocator.role("button", { name: "保存" });
+
+  test("プロフィールの保存の成功と失敗を、application が通知する", async () => {
+    for (const [answer, text] of [
+      [SIGNED_IN, "保存しました。"],
+      [BETTER_AUTH_FAILURE, "Internal Server Error"],
+    ] as const) {
+      await whileProfileUpdateAnswers(answer, () =>
+        runAccountAppAt(
+          "/account",
+          ({ play }) =>
+            Effect.gen(function* () {
+              yield* play.click(saveButton);
+              yield* play.expect(Locator.text(text)).toExist();
+            }),
+          { pages: ACCOUNT_PAGES },
+        ),
+      );
+    }
+  });
+
+  test("退会の要求で session が切れていたら、application がログイン画面へ移す", async () => {
+    const issued = await whileBetterAuthAnswers(SIGNED_IN, () =>
+      runAccountAppAt(
+        "/account",
+        ({ play, issued }) =>
+          Effect.gen(function* () {
+            yield* play.click(HtmlLocator.role("button", { name: "退会する" }));
+            yield* play.click(HtmlLocator.role("button", { name: "退会を確定する" }));
+            yield* untilIssued(issued, "LeaveToSignIn");
+            return issuedTagsOf(issued);
+          }),
+        {
+          pages: ACCOUNT_PAGES,
+          deleteAccountAnswer: async () => Response.json({ _tag: "Unauthorized" }, { status: 401 }),
+        },
+      ),
+    );
+    expect(issued).toEqual(["LoadReleasedFeatures", "LoadCompanyState", "LeaveToSignIn"]);
   });
 });

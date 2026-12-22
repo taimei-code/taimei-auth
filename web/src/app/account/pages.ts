@@ -12,6 +12,7 @@ import {
   SessionsPage,
 } from "../../account/page-contracts";
 import { Connections } from "../../account/pages/Connections";
+import { Profile } from "../../account/pages/Profile";
 import { Sessions } from "../../account/pages/Sessions";
 import { authErrorAlertView } from "../../auth/pages/AuthError";
 
@@ -31,7 +32,7 @@ const pageNotYetMigrated = <Self, Props, Events>(page: Feature.Service<Self, Pro
   );
 
 export const ACCOUNT_PAGES = Layer.mergeAll(
-  pageNotYetMigrated(ProfilePage),
+  ProfilePage.toLayer(Profile),
   pageNotYetMigrated(CompaniesPage),
   pageNotYetMigrated(CompanySettingsPage),
   pageNotYetMigrated(MembersPage),
