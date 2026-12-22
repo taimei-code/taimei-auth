@@ -8,6 +8,7 @@ import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signa
 import { DeleteAccount as EffectUiDeleteAccount } from "../../account/account-deletion";
 import { DeleteAccount } from "../../account/foldkit/account-deletion";
 import { LoadSecuritySettings } from "../../account/pages/foldkit/Security";
+import { LoadSecuritySettings as EffectUiLoadSecuritySettings } from "../../account/pages/Security";
 import {
   LoadCompanyState as EffectUiLoadCompanyState,
   RefreshCompanyState as EffectUiRefreshCompanyState,
@@ -160,6 +161,12 @@ const effectUiDeletePasskey = () =>
 const effectUiRegisterPasskey = () =>
   effectUiRunnable(EffectUiRegisterPasskey.make(), EffectUiRegisterPasskey.layer);
 const deleteAccount = () => DeleteAccount({ visit: VISIT });
+const effectUiLoadSecuritySettings = () =>
+  effectUiRunnable(
+    EffectUiLoadSecuritySettings.make({ maybeTexts: Option.none() }),
+    EffectUiLoadSecuritySettings.layer,
+  );
+
 const effectUiDeleteAccount = (): RunnableCommand => ({
   effect: EffectUiDeleteAccount.make().effect.pipe(
     Effect.provide(EffectUiDeleteAccount.layer.pipe(Layer.provide(OwnAccountDeletedSignal.layer))),
@@ -281,6 +288,11 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
       Unauthorized: "Unauthorized",
       ReauthenticationRequired: "ReauthenticationRequired",
     },
+  ],
+  [
+    "effect/ui のセキュリティの設定の取得",
+    effectUiLoadSecuritySettings,
+    { Unauthorized: "Unauthorized" },
   ],
   [
     "アカウントの削除",
@@ -653,6 +665,7 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
     "セキュリティの設定の取得",
     () => LoadSecuritySettings({ visit: VISIT, refreshNumber: 0, maybeTexts: Option.none() }),
   ],
+  ["effect/ui のセキュリティの設定の取得", effectUiLoadSecuritySettings],
   ["事業所の状態の取得", () => LoadCompanyState()],
   [
     "事業所の状態の再取得",

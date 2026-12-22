@@ -34,6 +34,7 @@ const DESCRIBES_CARRIED_BY_PAGE_TASKS = [
     describeTitle: "現在の事業所の session の切れた操作",
   },
   { file: "account-application.story.test.ts", describeTitle: "サイドバーの nav" },
+  { file: "account-application.story.test.ts", describeTitle: "セキュリティの画面の再認証" },
 ];
 
 const TEST_FUNCTIONS = new Set(["test", "it"]);
@@ -163,6 +164,22 @@ const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
   "web/src/account/__tests__/Profile.story.test.ts": {
     "唯一の OWNER の事業所があると中断し、文言を出す":
       "唯一の OWNER の事業所があると中断し、dialog を閉じて文言を退会の欄に渡す",
+  },
+  "web/src/account/__tests__/Security.scene.test.ts": {
+    "dialog を閉じる操作の後、閉じる animation が終わるまで中身を描き、終わると消す":
+      "dialog を閉じる操作の後、dialog の題名は消え、「有効にする」が残る",
+  },
+  "web/src/account/__tests__/Security.story.test.ts": {
+    "%s の後、閉じる animation の間に送った submit は、無効化を送らず状態を変えない":
+      "%s の後は、コードの入力と送信の button が消え、無効化を送らない",
+    "閉じ終わると入力は残らず、開き直すと空の入力で始まる":
+      "コードを打って閉じた後に開き直すと、空の入力で始まる",
+    "dialog の表示に失敗して閉じた状態へ戻ると、入力は残らず、submit は無効化を送らない":
+      "dialog を開いたまま page を作り直すと、入力は残らず、無効化を送らない",
+    "無効化に成功して閉じる animation の間に開き直すと、前の結果をそこで報告して読み直し、後の閉じ終わりで出し直さない":
+      "無効化に成功して閉じる animation の間に開き直しても、読み直しは前の結果の 1 回だけ出し、閉じても出し直さない",
+    "削除できると、dialog が閉じ切ってから一覧と MFA を読み直し、読めたら削除した旨を知らせる":
+      "削除できると、dialog が閉じ始めた時に一覧と MFA を読み直し、読めたら削除した旨を知らせる",
   },
   "web/src/mfa/__tests__/mfa-disabling.story.test.ts": {
     "dialog を閉じ、無効にしたことを伝えて、MFA の見出しへ focus を移す":

@@ -1018,6 +1018,7 @@ const CASES: readonly Case[] = [
     ["web/src/mfa/mfa-disabling.ts", "@foldkit/ui"],
     ["web/src/mfa/copy-result.ts", "./foldkit/copy-result"],
     ["web/src/passkey/passkey-settings.ts", "./foldkit/passkey-settings"],
+    ["web/src/account/pages/Security.ts", "./foldkit/Security"],
   ].map(([path = "", source = ""]) => ({
     name: `effect/ui で書いた認証手段の画面は Foldkit も foldkit/ の dir も import できない: ${path} が ${source}`,
     path,
