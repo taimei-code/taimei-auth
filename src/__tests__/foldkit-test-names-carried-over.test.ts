@@ -37,6 +37,43 @@ const DESCRIBES_CARRIED_BY_PAGE_TASKS = [
   { file: "account-application.story.test.ts", describeTitle: "セキュリティの画面の再認証" },
 ];
 
+const SAME_NAME = null;
+
+const TESTS_CARRIED_BY_PART_TASKS = [
+  {
+    oldFile: "web/src/company/__tests__/foldkit/Companies.story.test.ts",
+    newFile: "web/src/company/__tests__/add-company.story.test.ts",
+    names: {
+      "追加の送信中は dialog を閉じる要求を捨て、送信の前なら閉じる": SAME_NAME,
+      "事業所の作成が想定外の失敗をすると、dialog の中に作成の失敗の文言を出す": SAME_NAME,
+    },
+  },
+  {
+    oldFile: "web/src/company/__tests__/foldkit/Companies.story.test.ts",
+    newFile: "web/src/membership/__tests__/ownership-transfer.story.test.ts",
+    names: {
+      "委譲の dialog を閉じて開き直した後に届いた古い一覧は描かない": SAME_NAME,
+      "委譲の要求の番号が同じでも、page を離れる前の要求の一覧は描かない":
+        "page を作り直した後に届いた、作り直す前の要求の一覧は描かない",
+      "閉じる要求 (Esc と閉じるボタン) の後、閉じる animation の間に委譲を押しても、委譲を送らず状態を変えない":
+        SAME_NAME,
+      "閉じる animation の間に開き直した後に届いた、開く前の古い一覧は描かない": SAME_NAME,
+      "委譲の候補を読み、委譲が失敗すると dialog の中に委譲の失敗の文言を出す": SAME_NAME,
+      "委譲の候補の取得が想定外の失敗をすると、取得の失敗の状態にする": SAME_NAME,
+    },
+  },
+  {
+    oldFile: "web/src/app/__tests__/foldkit/account-company-exclusion.story.test.ts",
+    newFile: "web/src/app/__tests__/account-company-exclusion.story.test.ts",
+    names: {
+      "事業所の切替の送信中は、事業所の追加の「作成する」を押せない": SAME_NAME,
+      "事業所の切替の送信中は、オーナーの委譲の「委譲」を押せない": SAME_NAME,
+    },
+  },
+] as const satisfies ReadonlyArray<
+  Readonly<{ oldFile: string; newFile: string; names: Readonly<Record<string, string | null>> }>
+>;
+
 const TEST_FUNCTIONS = new Set(["test", "it"]);
 
 const rootIdentifierOf = (expression: Node): string | undefined => {
@@ -159,6 +196,13 @@ const staleRenamesFor = async (oldSource: string, newSource: string, renames: Re
   const { oldNames, newNames } = await namesOfOldAndNew(oldSource, newSource);
   return staleRenames(oldNames, newNames, renames);
 };
+
+const namesCarriedElsewhere = (oldFile: string, newFile: string): ReadonlySet<string> =>
+  new Set(
+    TESTS_CARRIED_BY_PART_TASKS.filter(
+      (carried) => carried.oldFile === oldFile && carried.newFile !== newFile,
+    ).flatMap(({ names }) => Object.keys(names)),
+  );
 
 const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
   "web/src/account/__tests__/Profile.story.test.ts": {
@@ -430,6 +474,27 @@ describe("Foldkit の試験から effect/ui の試験への引き継ぎ", () => 
     expect(problems.flat()).toEqual([]);
   });
 
+  test("部品のタスクが引き継いだ test は、旧い file に在り、移した先の file に在る", async () => {
+    const names = await testNamesOfEach(
+      new Map(
+        TESTS_CARRIED_BY_PART_TASKS.flatMap(({ oldFile, newFile }) =>
+          [oldFile, newFile].map((file) => [file, readRepoFile(file)] as const),
+        ),
+      ),
+    );
+    expect(
+      TESTS_CARRIED_BY_PART_TASKS.flatMap(({ oldFile, newFile, names: carried }) => [
+        ...missingNames(Object.keys(carried), names.get(oldFile) ?? []).map(
+          (name) => `${oldFile} に無い: ${name}`,
+        ),
+        ...missingNames(
+          Object.entries(carried).map(([oldName, newName]) => newName ?? oldName),
+          names.get(newFile) ?? [],
+        ).map((name) => `${newFile} に無い: ${name}`),
+      ]),
+    ).toEqual([]);
+  });
+
   test("旧い file の test の名前は、どれも対の新しい file に在る", async () => {
     const sources = new Map(
       carriedOverPairs.flatMap(({ oldFile, newFile }) => [
@@ -441,7 +506,9 @@ describe("Foldkit の試験から effect/ui の試験への引き継ぎ", () => 
     expect(
       carriedOverPairs.flatMap(({ oldFile, newFile }) =>
         missingNames(
-          names.get(oldFile) ?? [],
+          (names.get(oldFile) ?? []).filter(
+            (name) => !namesCarriedElsewhere(oldFile, newFile).has(name),
+          ),
           names.get(newFile) ?? [],
           RENAMED_IN_EFFECT_UI[newFile],
         ).map((name) => `${newFile} に無い: ${name}`),

@@ -16,6 +16,7 @@ import {
 } from "../../account/current-company";
 import { RefreshCompanyState, SwitchCompany } from "../../account/foldkit/current-company";
 import { LoadCompanyState } from "../account/foldkit/main";
+import { AddCompany as EffectUiAddCompany } from "../../company/add-company";
 import { AddCompany } from "../../company/foldkit/add-company";
 import { DeleteCompany } from "../../company/foldkit/company-deletion";
 import { UpdateCompany } from "../../company/pages/foldkit/CompanySettings";
@@ -39,6 +40,10 @@ import {
   Message as OwnershipTransferMessage,
   TransferOwnership,
 } from "../../membership/foldkit/ownership-transfer";
+import {
+  LoadCandidates as EffectUiLoadCandidates,
+  TransferOwnership as EffectUiTransferOwnership,
+} from "../../membership/ownership-transfer";
 import {
   ChangeRole,
   LoadMembers,
@@ -175,6 +180,21 @@ const effectUiDeleteAccount = (): RunnableCommand => ({
 const deleteCompany = () =>
   DeleteCompany({ visit: VISIT, companyId: COMPANY_ID, companyName: "テスト株式会社" });
 const addCompany = () => AddCompany({ ...REQUEST, name: "テスト株式会社", orgCode: "CORPORATE" });
+const effectUiAddCompany = () =>
+  effectUiRunnable(
+    EffectUiAddCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }),
+    EffectUiAddCompany.layer,
+  );
+const effectUiLoadCandidates = () =>
+  effectUiRunnable(
+    EffectUiLoadCandidates.make({ companyId: COMPANY_ID, selfUserId: SELF_USER_ID }),
+    EffectUiLoadCandidates.layer,
+  );
+const effectUiTransferOwnership = () =>
+  effectUiRunnable(
+    EffectUiTransferOwnership.make({ companyId: COMPANY_ID, candidate: CANDIDATE }),
+    EffectUiTransferOwnership.layer,
+  );
 const createCompany = (): RunnableCommand => ({
   effect: CreateCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }).effect.pipe(
     Effect.provide(CreateCompany.layer),
@@ -310,6 +330,24 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
     { Forbidden: "Forbidden", LastOwner: "LastOwner", Unauthorized: "Unauthorized" },
   ],
   ["事業所の追加", addCompany, { Unauthorized: "Unauthorized" }],
+  ["effect/ui の事業所の追加", effectUiAddCompany, { Unauthorized: "Unauthorized" }],
+  [
+    "effect/ui のオーナー委譲の候補の取得",
+    effectUiLoadCandidates,
+    { Forbidden: "Unexpected", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui のオーナー委譲",
+    effectUiTransferOwnership,
+    {
+      Forbidden: "Unexpected",
+      NotFound: "Unexpected",
+      InvalidArgument: "Unexpected",
+      AlreadyOwner: "Unexpected",
+      LastOwner: "Unexpected",
+      Unauthorized: "Unauthorized",
+    },
+  ],
   [
     "最初の事業所の作成",
     createCompany,
@@ -555,6 +593,17 @@ describe("画面を持つ Command は、通信の失敗と応答の形の違反�
     );
   });
 
+  for (const [label, command] of [
+    ["effect/ui の事業所の追加", effectUiAddCompany],
+    ["effect/ui のオーナー委譲の候補の取得", effectUiLoadCandidates],
+    ["effect/ui のオーナー委譲", effectUiTransferOwnership],
+  ] as const) {
+    test(`${label}で通信が失敗すると、想定外の失敗になる`, async () => {
+      failToConnect();
+      expect(await runWith(command()).overTheWire()).toMatchObject({ failure: "Unexpected" });
+    });
+  }
+
   test("会社からの脱退で通信が失敗すると、想定外の失敗になる", async () => {
     failToConnect();
     expect(await runWith(leaveCompany()).overTheWire()).toEqual(
@@ -648,6 +697,9 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ["effect/ui のアカウントの削除", effectUiDeleteAccount],
   ["事業所の削除", deleteCompany],
   ["事業所の追加", addCompany],
+  ["effect/ui の事業所の追加", effectUiAddCompany],
+  ["effect/ui のオーナー委譲の候補の取得", effectUiLoadCandidates],
+  ["effect/ui のオーナーの委譲", effectUiTransferOwnership],
   ["最初の事業所の作成", createCompany],
   ["所属の一覧の取得", loadMemberships],
   ["現在の事業所の切り替え", switchCompany],

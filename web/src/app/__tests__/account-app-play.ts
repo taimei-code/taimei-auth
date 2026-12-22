@@ -112,7 +112,7 @@ const fakeServices = (issued: Array<Issued>, fakes: AccountAppFakes) => {
 const mountedAccountApp = (issued: Array<Issued>, fakes: AccountAppFakes) =>
   HtmlPlay.make(accountAppProviding(fakeServices(issued, fakes)), Router.props(AccountRoute));
 
-type AccountAppOpened = Readonly<{
+export type AccountAppOpened = Readonly<{
   play: Effect.Success<ReturnType<typeof mountedAccountApp>>;
   history: ReturnType<typeof Router.memoryHistory>;
   router: Router.Router;
