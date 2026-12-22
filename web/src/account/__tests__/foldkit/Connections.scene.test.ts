@@ -37,4 +37,17 @@ describe("連携アカウントの画面", () => {
       expect(text("12345")).toExist(),
     );
   });
+
+  test("GitHub 以外の連携先は、icon の代わりに連携先の名前の頭文字を出す", () => {
+    scene(
+      { update, view },
+      given(
+        withList({
+          _tag: "Loaded",
+          accounts: [{ id: "a1", providerId: "google", accountId: "12345" }],
+        }),
+      ),
+      expect(role("listitem")).toHaveText("ggoogle12345"),
+    );
+  });
 });

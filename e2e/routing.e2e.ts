@@ -14,7 +14,7 @@ const EVIL_URL = "https://evil.example.com/";
 
 const signedIn = async (page: Page) => {
   await signInWithMagicLink(page, "e2e-signin@example.com");
-  await expect(page.getByRole("heading", { name: "プロフィール" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
 };
 
 const returnToOf = (url: string) => new URL(url).searchParams.get("redirect_url");
@@ -204,6 +204,20 @@ test("sidebar で移ると、document の title が移った先の画面の名�
   await page.getByRole("link", { name: "セキュリティ" }).click();
 
   await expect(page).toHaveTitle("セキュリティ | taimei-auth");
+});
+
+test("sidebar でセッションと連携アカウントへ移ると、title と見出しが替わり、focus は押した link に残る", async ({
+  page,
+}) => {
+  await signedIn(page);
+
+  for (const name of ["セッション", "連携アカウント"]) {
+    const link = page.getByRole("link", { name });
+    await link.click();
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page).toHaveTitle(`${name} | taimei-auth`);
+    await expect(link).toBeFocused();
+  }
 });
 
 test("プロフィール写真のファイルの入力欄は keyboard の focus を受ける", async ({ page }) => {

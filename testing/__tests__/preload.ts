@@ -12,6 +12,7 @@ import { recordingEmailSender } from "../sent-links";
 
 if (process.env.DATABASE_URL) requireLocalDatabase(process.env.DATABASE_URL);
 
+process.env.TZ = "UTC";
 process.env.MFA_TOTP_ENCRYPTION_KEYS ??= TEST_MFA_TOTP_ENCRYPTION_KEYS;
 process.env.AUTH_SERVICE_URL ??= TEST_AUTH_SERVICE_URL;
 process.env.AUTH_TRUSTED_ORIGINS ??= TEST_AUTH_TRUSTED_ORIGINS;
