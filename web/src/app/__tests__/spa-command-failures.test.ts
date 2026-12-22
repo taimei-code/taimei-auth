@@ -22,6 +22,11 @@ import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/f
 import { CreateCompany, LoadMemberships } from "../../company/pages/SignUpCompany";
 import { DisableMfa } from "../../mfa/foldkit/mfa-disabling";
 import { ActivateMfa, EnrollMfa } from "../../mfa/foldkit/mfa-enrollment";
+import { DisableMfa as EffectUiDisableMfa } from "../../mfa/mfa-disabling";
+import {
+  ActivateMfa as EffectUiActivateMfa,
+  EnrollMfa as EffectUiEnrollMfa,
+} from "../../mfa/mfa-enrollment";
 import {
   CreateInvitation,
   LoadInvitations,
@@ -127,6 +132,21 @@ const REQUEST = { visit: VISIT, requestNumber: REQUEST_NUMBER };
 const enrollMfa = () => EnrollMfa(REQUEST);
 const activateMfa = () => ActivateMfa({ ...REQUEST, code: "123456", enrollmentId: "enrollment-1" });
 const disableMfa = () => DisableMfa({ ...REQUEST, code: "123456", kind: "totp" });
+const effectUiRunnable = <R>(
+  command: { readonly effect: Effect.Effect<unknown, never, R> },
+  layer: Layer.Layer<R, never, SpaHttpClient>,
+): RunnableCommand => ({ effect: command.effect.pipe(Effect.provide(layer)) });
+const effectUiEnrollMfa = () => effectUiRunnable(EffectUiEnrollMfa.make(), EffectUiEnrollMfa.layer);
+const effectUiActivateMfa = () =>
+  effectUiRunnable(
+    EffectUiActivateMfa.make({ code: "123456", enrollmentId: "enrollment-1" }),
+    EffectUiActivateMfa.layer,
+  );
+const effectUiDisableMfa = () =>
+  effectUiRunnable(
+    EffectUiDisableMfa.make({ code: "123456", kind: "totp" }),
+    EffectUiDisableMfa.layer,
+  );
 const deleteAccount = () => DeleteAccount({ visit: VISIT });
 const effectUiDeleteAccount = (): RunnableCommand => ({
   effect: EffectUiDeleteAccount.make().effect.pipe(
@@ -191,6 +211,42 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
   [
     "MFA の無効化",
     disableMfa,
+    {
+      InvalidCode: "InvalidCode",
+      Locked: "Locked",
+      NotEnabled: "NotEnabled",
+      RateLimited: "RateLimited",
+      Unauthorized: "Unauthorized",
+    },
+  ],
+  [
+    "effect/ui の MFA の登録",
+    effectUiEnrollMfa,
+    {
+      AlreadyEnabled: "AlreadyEnabled",
+      EnrollmentChanged: "EnrollmentChanged",
+      RateLimited: "RateLimited",
+      Unauthorized: "Unauthorized",
+      ReauthenticationRequired: "ReauthenticationRequired",
+    },
+  ],
+  [
+    "effect/ui の MFA の有効化",
+    effectUiActivateMfa,
+    {
+      InvalidCode: "InvalidCode",
+      Locked: "Locked",
+      EnrollmentChanged: "EnrollmentChanged",
+      AlreadyEnabled: "AlreadyEnabled",
+      MfaNotFound: "MfaNotFound",
+      RateLimited: "RateLimited",
+      Unauthorized: "Unauthorized",
+      ReauthenticationRequired: "ReauthenticationRequired",
+    },
+  ],
+  [
+    "effect/ui の MFA の無効化",
+    effectUiDisableMfa,
     {
       InvalidCode: "InvalidCode",
       Locked: "Locked",
@@ -529,6 +585,9 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ["MFA の登録", enrollMfa],
   ["MFA の有効化", activateMfa],
   ["MFA の無効化", disableMfa],
+  ["effect/ui の MFA の登録", effectUiEnrollMfa],
+  ["effect/ui の MFA の有効化", effectUiActivateMfa],
+  ["effect/ui の MFA の無効化", effectUiDisableMfa],
   ["アカウントの削除", deleteAccount],
   ["effect/ui のアカウントの削除", effectUiDeleteAccount],
   ["事業所の削除", deleteCompany],

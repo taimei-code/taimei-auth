@@ -59,6 +59,7 @@ const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-ste
 const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
+const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
 const SECURITY_CHANGE_INTERRUPTIBLE = "taimei(security-change-request-uninterruptible)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
@@ -991,6 +992,35 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/uninterruptible-change-probe.ts",
     source: securityChangeSource(wrapped),
     expectedRules: [],
+  })),
+  {
+    name: "画面は dialogView で確認の dialog を自分で書けない",
+    path: "web/src/passkey/passkey-settings.ts",
+    source: 'import { dialogView } from "../shared/ui/dialog-view";\nexport { dialogView };',
+    expectedRules: [LOW_LEVEL_DIALOG_VIEW],
+  },
+  {
+    name: "段階を持つ MFA の有効化は dialogView を使える",
+    path: "web/src/mfa/mfa-enrollment.ts",
+    source: 'import { dialogView } from "../shared/ui/dialog-view";\nexport { dialogView };',
+    expectedRules: [],
+  },
+  {
+    name: "画面は dialogView と同じ file の dialogFooterView を使える",
+    path: "web/src/passkey/passkey-settings.ts",
+    source:
+      'import { dialogFooterView } from "../shared/ui/dialog-view";\nexport { dialogFooterView };',
+    expectedRules: [],
+  },
+  ...[
+    ["web/src/mfa/mfa-enrollment.ts", "foldkit/html"],
+    ["web/src/mfa/mfa-disabling.ts", "@foldkit/ui"],
+    ["web/src/mfa/copy-result.ts", "./foldkit/copy-result"],
+  ].map(([path = "", source = ""]) => ({
+    name: `effect/ui で書いた認証手段の画面は Foldkit も foldkit/ の dir も import できない: ${path} が ${source}`,
+    path,
+    source: `import { old } from "${source}";\nexport { old };`,
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   })),
   {
     name: "page が ShowNotice か NoticeToast を import すると、lint が止める",

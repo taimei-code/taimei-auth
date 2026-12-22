@@ -39,6 +39,20 @@ export const answeringSpaHttpClient = (answer: (url: URL, headers: Headers) => R
     ),
   );
 
+export const recordingSpaHttpClient = (answer: (path: string) => unknown) => {
+  const sent: Array<Readonly<{ path: string; body: unknown }>> = [];
+  const layer = spaHttpClientOver(
+    fetchStub(async (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      const text = await new Response(init?.body).text();
+      const body: unknown = text === "" ? null : JSON.parse(text);
+      sent.push({ path: pathname, body });
+      return Response.json(answer(pathname));
+    }),
+  );
+  return { sent, layer };
+};
+
 export const replyingSpaHttpClient = () => {
   let reply: () => Promise<Response> = () => Promise.resolve(new Response(null, { status: 500 }));
   return {

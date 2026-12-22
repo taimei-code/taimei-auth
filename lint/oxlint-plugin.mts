@@ -1509,6 +1509,8 @@ const HIDDEN_TRAP_LINK_VIEW_MODULE = "web/src/shared/ui/hidden-trap-link-view";
 
 const TOAST_VIEW_MODULE = "web/src/shared/ui/toast-view";
 
+const DIALOG_VIEW_MODULE = "web/src/shared/ui/dialog-view";
+
 const EFFECT_UI_SOURCE = /^effect\/ui(\/|$)/;
 
 const isEffectUiSource = (source: string) => EFFECT_UI_SOURCE.test(source);
@@ -3886,6 +3888,14 @@ const ROWS: readonly Row[] = [
       "確認の dialog は shared/foldkit/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/foldkit/mfa-enrollment.ts) だけが使う",
   },
   {
+    name: "low-level-dialog-view-only-in-enrollment",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/confirmation-dialog.ts", "web/src/mfa/mfa-enrollment.ts"],
+    matchers: [namedImport(DIALOG_VIEW_MODULE, ["dialogView", "dialogEmitsOf"])],
+    message:
+      "確認の dialog は shared/ui/confirmation-dialog.ts の ConfirmationDialog で書く。開閉を自分で持つ shared/ui/dialog-view.ts の dialogView は、段階を持つ MFA の有効化 (mfa/mfa-enrollment.ts) だけが使う",
+  },
+  {
     name: "no-external-font-host",
     within: ["web/**", "testing/**", "src/email/**"],
     matchers: [{ kind: "literal", pattern: /fonts\.(googleapis|gstatic)\.com/ }],
@@ -4435,10 +4445,10 @@ const ROWS: readonly Row[] = [
   {
     name: "kit-dialog-only-in-dialog-view",
     within: ["web/**"],
-    allowedIn: ["web/src/shared/ui/dialog-view.ts"],
+    allowedIn: ["web/src/shared/ui/dialog-view.ts", "web/src/shared/__tests__/settled-dialog.ts"],
     includesTestFiles: true,
     matchers: [namedImport("effect/ui/kit", KIT_DIALOG_NAMES)],
-    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView で書く (閉じる途中の表示と送信中の扱いを 1 か所に置く house の dialog)。effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)}`,
+    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView で書く (閉じる途中の表示と送信中の扱いを 1 か所に置く house の dialog)。effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここと、TestHost が出さない閉じ終わりの知らせを試験で出す web/src/shared/__tests__/settled-dialog.ts だけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)}`,
   },
   {
     name: "submission-predicates-only-in-submission",

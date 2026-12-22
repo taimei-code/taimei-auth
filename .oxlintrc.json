@@ -203,6 +203,7 @@
     "taimei/confirmation-transition-only-through-stepped": "error",
     "taimei/current-company-transition-only-through-stepped": "error",
     "taimei/low-level-dialog-folds-only-in-enrollment": "error",
+    "taimei/low-level-dialog-view-only-in-enrollment": "error",
     "taimei/dialog-transition-state-only-in-dialog-view": "error",
     "taimei/dialog-visible-only-by-is-dialog-visible": "error",
     "taimei/mfa-failure-messages-import-only-in-mfa": "error",
