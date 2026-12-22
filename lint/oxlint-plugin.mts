@@ -45,8 +45,10 @@ type AstNode = {
 
 type Comment = { readonly type: "Line" | "Block" | "Shebang"; readonly value: string };
 
+type ScopeDefinition = { readonly type: string; readonly node: AstNode };
+
 type Scope = {
-  readonly set: ReadonlyMap<string, unknown>;
+  readonly set: ReadonlyMap<string, { readonly defs: readonly ScopeDefinition[] }>;
   readonly upper: Scope | null;
 };
 
@@ -1472,33 +1474,14 @@ const SINGLE_VALUE_MAP_NAMESPACES = new Set([
   "Stream",
 ]);
 
-const mapCallbackOf = (call: AstNode): AstNode | undefined =>
+const listMapArgumentsOf = (call: AstNode): readonly AstNode[] =>
   isMethodCall(call, "map") &&
   !SINGLE_VALUE_MAP_NAMESPACES.has(lastNameOf(call.callee?.object) ?? "")
-    ? (call.arguments ?? []).find(isFunctionNode)
-    : undefined;
+    ? (call.arguments ?? [])
+    : [];
 
-const readsIdOf = (node: AstNode, parameter: string): boolean =>
-  nodesWithin(
-    node,
-    (candidate) =>
-      candidate.type === "MemberExpression" &&
-      candidate.computed !== true &&
-      candidate.object?.type === "Identifier" &&
-      candidate.object.name === parameter &&
-      candidate.property?.name === "id",
-  ).length > 0;
-
-const isIdentityBearingCallback = (callback: AstNode) => {
-  const [first] = callback.params ?? [];
-  if (first?.type === "Identifier") {
-    return readsIdOf(callback, first.name ?? "");
-  }
-  return (
-    first?.type === "ObjectPattern" &&
-    (first.properties ?? []).some((property) => propertyKeyNameOf(property) === "id")
-  );
-};
+const mapCallbackOf = (call: AstNode): AstNode | undefined =>
+  listMapArgumentsOf(call).find(isFunctionNode);
 
 const CHAIN_SEGMENTS: Readonly<Record<string, (node: AstNode) => readonly string[]>> = {
   CallExpression: (node) => chainSegmentsOf(node.callee),
@@ -1522,12 +1505,48 @@ const isUnkeyedRowElement = (expression: AstNode) => {
   return root === "h" && ROW_ELEMENT_TAGS.has(tag ?? "") && !rest.includes("key");
 };
 
-const unkeyedMappedRowsOf = (call: AstNode): readonly AstNode[] => {
-  const callback = mapCallbackOf(call);
-  return callback !== undefined && isIdentityBearingCallback(callback)
-    ? returnedExpressionsOf(callback).filter(isUnkeyedRowElement)
-    : [];
+const definitionNamed = (scope: Scope | null, name: string): ScopeDefinition | undefined =>
+  scope === null ? undefined : (scope.set.get(name)?.defs[0] ?? definitionNamed(scope.upper, name));
+
+const DEFINED_VALUE: Readonly<Record<string, (node: AstNode) => AstNode | undefined>> = {
+  Variable: (node) => nodeOrUndefined(node.init),
+  FunctionName: (node) => node,
 };
+
+const valueReferredBy = (context: RuleContext, node: AstNode | undefined): AstNode | undefined => {
+  if (node?.type !== "Identifier") {
+    return node;
+  }
+  const definition = definitionNamed(context.sourceCode.getScope(node), node.name ?? "");
+  return definition === undefined ? undefined : DEFINED_VALUE[definition.type]?.(definition.node);
+};
+
+const elementsDrawnBy = (
+  context: RuleContext,
+  written: AstNode | undefined,
+  visited: ReadonlySet<AstNode> = new Set(),
+): readonly AstNode[] => {
+  const value = valueReferredBy(context, written);
+  if (value === undefined || visited.has(value)) {
+    return [];
+  }
+  const next = new Set([...visited, value]);
+  if (isNestedFunction(value)) {
+    return returnedExpressionsOf(value).flatMap((each) => elementsDrawnBy(context, each, next));
+  }
+  return value.type === "CallExpression" && value.callee?.type === "Identifier"
+    ? elementsDrawnBy(context, value.callee, next)
+    : [value];
+};
+
+const unkeyedMappedRow: Matcher = inEffectUiFiles((context, report) =>
+  reportingOnCall((call) =>
+    listMapArgumentsOf(call)
+      .slice(0, 1)
+      .flatMap((callback) => elementsDrawnBy(context, callback))
+      .filter(isUnkeyedRowElement),
+  )(report),
+);
 
 const keyArgumentsIn = (node: AstNode): readonly AstNode[] =>
   nodesWithin(
@@ -4469,9 +4488,9 @@ const ROWS: readonly Row[] = [
   {
     name: "effect-ui-mapped-row-keyed",
     within: SCREEN_PATHS,
-    matchers: [inEffectUiFilesOnCall(unkeyedMappedRowsOf)],
+    matchers: [unkeyedMappedRow],
     message:
-      "effect/ui の view で、並べる row (li・div・tr・article・section) を map で作り、item の id を読む時は、row に h.li.key(item.id) のように key を付ける。key が無いと、並びが変わった時や row が減った時に、残る row を同じ位置で更新して、event の handler が別の row に付く",
+      "effect/ui の view で、並べる row (li・div・tr・article・section) を map で作る時は、row に h.li.key(item.id) のように key を付ける。row を同じ file の関数や変数に任せる時は、その要素に付ける。key が無いと、並びが変わった時や row が減った時に、残る row を同じ位置で更新して、event の handler が別の row に付く",
   },
   {
     name: "no-array-index-key-in-effect-ui",
