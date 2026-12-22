@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import { HtmlPlay } from "effect/ui/html/testing";
 
 import { ENABLE, ENROLLMENT } from "../../shared/__tests__/mfa-screen";
+import { reopeningControls } from "../../shared/__tests__/reopening-controls";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
 import { MfaDisabling, MfaDisablingEvents } from "../mfa-disabling";
 import {
@@ -49,18 +50,9 @@ const Props = Schema.Struct({ opening: Schema.String, showsOpener: Schema.Boolea
 
 const FIRST_OPENING = { opening: "1", showsOpener: true };
 
-const controlsOf = (play: {
-  readonly root: { readonly setProps: (props: typeof Props.Type) => void };
-}) => {
-  let props = FIRST_OPENING;
-  const change = (next: typeof Props.Type) => {
-    props = next;
-    play.root.setProps(props);
-  };
-  return {
-    reopen: () => change({ ...props, opening: `${props.opening}+` }),
-    hideOpener: () => change({ ...props, showsOpener: false }),
-  };
+const controlsOf = (play: Parameters<typeof reopeningControls<typeof Props.Type>>[0]) => {
+  const { change, reopen } = reopeningControls(play, FIRST_OPENING);
+  return { reopen, hideOpener: () => change((props) => ({ ...props, showsOpener: false })) };
 };
 
 export const openEnrollmentHost = (api: Layer.Layer<SpaHttpClient>) => {
