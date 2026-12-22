@@ -1,7 +1,16 @@
 import { expect, type Page, test } from "@playwright/test";
-import { expectSignInLanding, reseedFixture, signInWithMagicLink } from "./helpers";
+import { endpointPattern, routeEndpoint } from "./contract-mock";
+import {
+  ACCOUNT_SESSIONS_URL,
+  expectSignInLanding,
+  reseedFixture,
+  signInWithMagicLink,
+} from "./helpers";
 
-const DIALOG_PARTS = { backdrop: "dialog > :first-child", panel: 'dialog > [id$="-panel"]' };
+const DIALOG_PARTS = {
+  backdrop: "dialog > :first-child, [data-dialog-backdrop]",
+  panel: 'dialog > [id$="-panel"], div[role="dialog"]',
+};
 
 const recordDialogTransitions = (page: Page) =>
   page.evaluate((parts) => {
@@ -11,7 +20,7 @@ const recordDialogTransitions = (page: Page) =>
       }
       const part = Object.entries(parts).find(([, selector]) => target.matches(selector))?.[0];
       if (part !== undefined) {
-        const phase = target.hasAttribute("data-leave") ? "leave" : "enter";
+        const phase = target.matches("[data-leave], [data-ending-style]") ? "leave" : "enter";
         const recorded = document.documentElement.dataset.dialogTransitions ?? "";
         document.documentElement.dataset.dialogTransitions = `${recorded} ${part}:${propertyName}:${phase}`;
       }
@@ -58,6 +67,31 @@ test("共同 OWNER がいれば退会でき、共通ログイン画面へ移り 
   expect(await session.json()).toBeNull();
   const cookies = await page.context().cookies();
   expect(cookies.filter((c) => c.name.includes("session"))).toEqual([]);
+});
+
+test("退会の応答の前に「戻る」で別の page へ移っても、退会が済むと共通ログイン画面へ移る", async ({
+  page,
+}) => {
+  reseedFixture("withdraw");
+  await signInWithMagicLink(page, "e2e-withdraw@example.com");
+  await page.getByRole("link", { name: "セッション" }).click();
+  await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
+  await page.getByRole("link", { name: "プロフィール" }).click();
+  const answerDeletion = Promise.withResolvers<void>();
+  await routeEndpoint(page, "account.deleteAccount", async (route) => {
+    await answerDeletion.promise;
+    await route.continue();
+  });
+  const requested = page.waitForRequest(endpointPattern("account.deleteAccount"));
+
+  await page.getByRole("button", { name: "退会する" }).click();
+  await page.getByRole("button", { name: "退会を確定する" }).click();
+  await requested;
+  await page.goBack();
+  await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
+  answerDeletion.resolve();
+
+  await expectSignInLanding(page);
 });
 
 test("dialog は開く時と閉じる時に backdrop と panel をフェードし、panel を拡大縮小する", async ({
