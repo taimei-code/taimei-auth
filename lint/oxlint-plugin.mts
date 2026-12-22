@@ -3907,6 +3907,7 @@ const ROWS: readonly Row[] = [
       "web/src/company/foldkit/company-deletion.ts",
       "web/src/company/pages/foldkit/Companies.ts",
       "web/src/company/pages/foldkit/CompanySettings.ts",
+      "web/src/membership/ownership-transfer.ts",
       "web/src/membership/foldkit/ownership-transfer.ts",
     ],
     matchers: [
