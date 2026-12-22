@@ -1,6 +1,7 @@
 import { Array, Predicate, Schema, SchemaTransformation } from "effect";
-import { Feature } from "effect/ui";
+import { Feature, UiSchema } from "effect/ui";
 
+import { NoticeTone } from "../shared/ui/toast-view";
 import { CompanyMemberships } from "./current-company";
 
 const LastOfRepeatedValues = Schema.optional(
@@ -25,31 +26,43 @@ const CompanyPageProps = Schema.Struct({ companyMemberships: CompanyMemberships 
 
 const NoPageProps = Schema.Struct({});
 
+export const PageEvents = UiSchema.TaggedEnum({
+  Notified: { tone: NoticeTone, text: Schema.String },
+  RequiredSignIn: {},
+});
+export type PageEvents = typeof PageEvents.Type;
+
 export class ProfilePage extends Feature.Service<ProfilePage>()("account/ProfilePage", {
   props: CompanyPageProps,
+  events: PageEvents,
 }) {}
 
 export class CompaniesPage extends Feature.Service<CompaniesPage>()("account/CompaniesPage", {
   props: CompanyPageProps,
+  events: PageEvents,
 }) {}
 
 export class CompanySettingsPage extends Feature.Service<CompanySettingsPage>()(
   "account/CompanySettingsPage",
-  { props: CompanyPageProps },
+  { props: CompanyPageProps, events: PageEvents },
 ) {}
 
 export class MembersPage extends Feature.Service<MembersPage>()("account/MembersPage", {
   props: Schema.Struct({ companyMemberships: CompanyMemberships, search: MembersSearch }),
+  events: PageEvents,
 }) {}
 
 export class SecurityPage extends Feature.Service<SecurityPage>()("account/SecurityPage", {
   props: NoPageProps,
+  events: PageEvents,
 }) {}
 
 export class SessionsPage extends Feature.Service<SessionsPage>()("account/SessionsPage", {
   props: NoPageProps,
+  events: PageEvents,
 }) {}
 
 export class ConnectionsPage extends Feature.Service<ConnectionsPage>()("account/ConnectionsPage", {
   props: NoPageProps,
+  events: PageEvents,
 }) {}

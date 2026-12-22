@@ -38,8 +38,8 @@ export const companySummaryOf = (state: CompanyMemberships): string =>
     Unavailable: ({ failure }) => `取得できなかった ${failure}`,
   });
 
-const standIn = <Self, Props>(
-  page: Feature.Service<Self, Props, never>,
+const standIn = <Self, Props, Events>(
+  page: Feature.Service<Self, Props, Events>,
   label: string,
   summaryOf: (props: Props) => string,
 ) =>
@@ -49,6 +49,7 @@ const standIn = <Self, Props>(
       props: page.props,
       model: StandInModel,
       message: StandInMessage,
+      events: page.events,
       reads: {
         operations: {
           provider: PageOperations,

@@ -38,7 +38,7 @@ import { LoadReleasedFeatures } from "../../shared/released-features";
 import { isSubmitting, Submission } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { fullScreenStatusView, iconView, loadingStatusView } from "../../shared/ui/icon-view";
-import { type NoticeTone, noticeToastView, ShowNotice } from "../../shared/ui/toast-view";
+import { NoticeTone, noticeToastView, ShowNotice } from "../../shared/ui/toast-view";
 import {
   DocumentNavigation,
   LeaveToCompanySignup,
@@ -51,6 +51,7 @@ import {
   CompanySettingsPage,
   ConnectionsPage,
   MembersPage,
+  type PageEvents,
   ProfilePage,
   SecurityPage,
   SessionsPage,
@@ -88,6 +89,8 @@ export const AccountMessage = UiSchema.TaggedEnum({
   ReceivedCurrentCompanyMessage: { message: CurrentCompanyMessage },
   ClickedSignOut: {},
   SettledSignOut: { result: SignOutResult },
+  NotifiedPage: { tone: NoticeTone, text: Schema.String },
+  RequiredSignInPage: {},
 });
 type AccountMessage = typeof AccountMessage.Type;
 
@@ -111,6 +114,12 @@ const loadReleasedFeatures = LoadReleasedFeatures.make().pipe(
 const loadCompanyState = LoadCompanyState.make().pipe(
   Command.map((outcome) => AccountMessage.LoadedCompanyState({ outcome })),
 );
+
+const pageEventHandlers = {
+  Notified: ({ tone, text }: Extract<PageEvents, { readonly _tag: "Notified" }>) =>
+    AccountMessage.NotifiedPage({ tone, text }),
+  RequiredSignIn: () => AccountMessage.RequiredSignInPage(),
+};
 
 const signOutCommand = SignOut.make().pipe(
   Command.map((result) => AccountMessage.SettledSignOut({ result })),
@@ -261,6 +270,8 @@ export const AccountAppNoDeps = Html.component({
         : $.evolve({ signOut: Submission.Idle() }).run(
             ShowNotice.make({ tone: "Error", text: SIGN_OUT_FAILED }),
           ),
+    NotifiedPage: ($, { tone, text }) => $.run(ShowNotice.make({ tone, text })),
+    RequiredSignInPage: ($) => $.run(LeaveToSignIn.make()),
   },
   subscriptions: ({ model }) => [
     Router.subscription(AccountRoute, model.route, (route) =>
@@ -310,6 +321,7 @@ export const AccountAppNoDeps = Html.component({
               ProfilePage.render(h, {
                 key: AccountRoute.print(route),
                 props: { companyMemberships },
+                onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
@@ -318,6 +330,7 @@ export const AccountAppNoDeps = Html.component({
               CompaniesPage.render(h, {
                 key: AccountRoute.print(route),
                 props: { companyMemberships },
+                onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
@@ -326,6 +339,7 @@ export const AccountAppNoDeps = Html.component({
               CompanySettingsPage.render(h, {
                 key: companyKeyOf(route),
                 props: { companyMemberships },
+                onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
@@ -334,6 +348,7 @@ export const AccountAppNoDeps = Html.component({
               MembersPage.render(h, {
                 key: companyKeyOf(route),
                 props: { companyMemberships, search: route.search },
+                onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
@@ -342,6 +357,7 @@ export const AccountAppNoDeps = Html.component({
               SecurityPage.render(h, {
                 key: AccountRoute.print(route),
                 props: {},
+                onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
@@ -350,6 +366,7 @@ export const AccountAppNoDeps = Html.component({
               SessionsPage.render(h, {
                 key: AccountRoute.print(route),
                 props: {},
+                onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
@@ -358,6 +375,7 @@ export const AccountAppNoDeps = Html.component({
               ConnectionsPage.render(h, {
                 key: AccountRoute.print(route),
                 props: {},
+                onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),

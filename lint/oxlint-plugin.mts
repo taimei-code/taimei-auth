@@ -1260,6 +1260,14 @@ const pageContractFilledByOtherName = reportedOnCall((call) => {
     : [call];
 });
 
+const pageRenderedWithoutOnEmit = reportedOnCall((call) => {
+  const [, options] = call.arguments ?? [];
+  return !/(?:^|\.)\w+Page\.render$/.test(memberPathOf(call.callee)) ||
+    objectPropertiesOf(options).some((property) => propertyKeyNameOf(property) === "onEmit")
+    ? []
+    : [call];
+});
+
 const isCallOf = (node: AstNode | undefined, names: ReadonlySet<string>) =>
   node?.type === "CallExpression" &&
   node.callee?.type === "Identifier" &&
@@ -1455,6 +1463,8 @@ const routeHrefMintedOutsideRouteHref: Matcher = {
 };
 
 const HIDDEN_TRAP_LINK_VIEW_MODULE = "web/src/shared/ui/hidden-trap-link-view";
+
+const TOAST_VIEW_MODULE = "web/src/shared/ui/toast-view";
 
 const EFFECT_UI_SOURCE = /^effect\/ui(\/|$)/;
 
@@ -4456,6 +4466,24 @@ const ROWS: readonly Row[] = [
     matchers: [pageContractFilledByOtherName],
     message:
       "page の契約は同じ名前の page で埋める (SessionsPage.toLayer(Sessions))。契約の props と events が同じ形だと、別の page を渡しても型が通り、違う画面が出る",
+  },
+  {
+    name: "page-render-handles-events",
+    within: ["web/src/app/**"],
+    matchers: [pageRenderedWithoutOnEmit],
+    message:
+      "application が page の契約を描く時は、render の options に onEmit を直に書く (SessionsPage.render(h, { ..., onEmit: ... }))。effect/ui は onEmit の書き忘れを型で止めず、page が出した知らせと session 切れが黙って捨てられる",
+  },
+  {
+    name: "notice-only-in-app",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/app/**", "web/src/shared/ui/toast-view.ts"],
+    matchers: [
+      namedImport(TOAST_VIEW_MODULE, ["NoticeToast", "noticeToastView", "ShowNotice"]),
+      namedImport("effect/ui/kit", ["Toaster", "ToasterRelay", "ToastProvider"]),
+    ],
+    message:
+      "通知を出すのは application (web/src/app/**) だけ。page は契約の events の Notified を $.emit(...) で出し、application の update が ShowNotice を返す (docs/adr/0023-web-foldkit.md の Decision 6)",
   },
   {
     name: "focus-only-through-focus-field",

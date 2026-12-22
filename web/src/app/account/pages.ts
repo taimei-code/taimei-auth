@@ -15,13 +15,14 @@ import { Connections } from "../../account/pages/Connections";
 import { Sessions } from "../../account/pages/Sessions";
 import { authErrorAlertView } from "../../auth/pages/AuthError";
 
-const pageNotYetMigrated = <Self, Props>(page: Feature.Service<Self, Props, never>) =>
+const pageNotYetMigrated = <Self, Props, Events>(page: Feature.Service<Self, Props, Events>) =>
   page.toLayer(
     Html.component({
       name: "PageNotYetMigrated",
       props: page.props,
       model: Schema.Null,
       message: UiSchema.TaggedEnum({}),
+      events: page.events,
     }).make({
       init: () => null,
       update: {},

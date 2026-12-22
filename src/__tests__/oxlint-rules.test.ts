@@ -89,6 +89,8 @@ const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
 const PAGE_CHILD_NOT_KEYED_BY_PROPS = "taimei(page-child-keyed-by-props)";
 const PAGE_CONTRACT_FILLED_BY_OTHER_NAME = "taimei(page-contract-filled-by-same-named-page)";
 const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
+const PAGE_RENDERED_WITHOUT_ON_EMIT = "taimei(page-render-handles-events)";
+const NOTICE_OUTSIDE_APP = "taimei(notice-only-in-app)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
 const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
@@ -922,6 +924,50 @@ const CASES: readonly Case[] = [
     source:
       'import { hiddenTrapLinkView } from "../../shared/ui/hidden-trap-link-view";\nexport { hiddenTrapLinkView };',
     expectedRules: [HIDDEN_TRAP_LINK_OUTSIDE_CANARY],
+  },
+  {
+    name: "page が ShowNotice か NoticeToast を import すると、lint が止める",
+    path: "web/src/account/pages/NoticeProbe.ts",
+    source:
+      'import { NoticeToast, ShowNotice } from "../../shared/ui/toast-view";\nexport { NoticeToast, ShowNotice };',
+    expectedRules: [NOTICE_OUTSIDE_APP],
+  },
+  {
+    name: "page が effect/ui/kit の Toaster で直に通知を出すと、lint が止める",
+    path: "web/src/account/pages/ToasterProbe.ts",
+    source: 'import { Toaster } from "effect/ui/kit";\nexport { Toaster };',
+    expectedRules: [NOTICE_OUTSIDE_APP],
+  },
+  ...['{ key: "a" }', "options"].map((options) => ({
+    name: `application は page の契約を onEmit 無しで描けない: ${options}`,
+    path: "web/src/app/account/render-without-on-emit.ts",
+    source: [
+      "declare const SessionsPage: { readonly render: (h: object, options: object) => unknown };",
+      "declare const options: object;",
+      `export const view = [options, SessionsPage.render({}, ${options})];`,
+    ].join("\n"),
+    expectedRules: [PAGE_RENDERED_WITHOUT_ON_EMIT],
+  })),
+  {
+    name: "application は page の契約を onEmit を付けて描ける",
+    path: "web/src/app/account/render-with-on-emit.ts",
+    source: [
+      "declare const SessionsPage: { readonly render: (h: object, options: object) => unknown };",
+      'export const view = SessionsPage.render({}, { key: "a", onEmit: {} });',
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "page は通知の種類の NoticeTone を import できる",
+    path: "web/src/account/pages/NoticeToneProbe.ts",
+    source: 'import { NoticeTone } from "../../shared/ui/toast-view";\nexport { NoticeTone };',
+    expectedRules: [],
+  },
+  {
+    name: "application は ShowNotice を import できる",
+    path: "web/src/app/account/NoticeProbe.ts",
+    source: 'import { ShowNotice } from "../../shared/ui/toast-view";\nexport { ShowNotice };',
+    expectedRules: [],
   },
   {
     name: "web の file は RouteHref.make で文字列に印を付けられない",
@@ -7731,6 +7777,7 @@ const RULES_STOPPING_IMPORTS_FOR_OTHER_REASONS = new Set([
   "taimei(no-effect-http-value-import-in-web)",
   "taimei(no-effect-in-db)",
   "taimei(no-react-outside-web)",
+  "taimei(notice-only-in-app)",
   "taimei(screen-framework-static-import-only)",
   "taimei(scripts-import-only-node-builtins)",
   "taimei(sdk-effect-only-in-consumer-api)",
