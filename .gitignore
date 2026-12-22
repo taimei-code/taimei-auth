@@ -11,6 +11,7 @@ staging-bundle/
 test-results/
 playwright-report/
 .code-proof/
+.build/
 # TLS を復号する proxy 用のローカル CA (Dockerfile が COPY する)
 certs/*.pem
 
