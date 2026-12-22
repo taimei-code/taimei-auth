@@ -26,6 +26,13 @@ const present = (overrides: Partial<Model> = {}): Model => ({
   ...overrides,
 });
 
+const presentWith = (fields: Partial<Extract<Model["profile"], { _tag: "Present" }>>): Model => {
+  const base = present();
+  return base.profile._tag === "Present"
+    ? { ...base, profile: { ...base.profile, ...fields } }
+    : base;
+};
+
 describe("プロフィールの画面", () => {
   test("見出し、メールアドレス (変えられない)、名前、保存、写真、退会のボタンを出す", () => {
     scene(
@@ -37,6 +44,14 @@ describe("プロフィールの画面", () => {
       expect(role("button", { name: "保存" })).toBeEnabled(),
       expect(text("プロフィール写真")).toExist(),
       expect(role("button", { name: "退会する" })).toExist(),
+    );
+  });
+
+  test("写真の大きさの上限は、数と単位の間で改行しない", () => {
+    scene(
+      { update, view: profileView() },
+      given(present()),
+      expect(text("PNG / JPEG / WebP, 5\u00a0MB\u00a0まで")).toExist(),
     );
   });
 
@@ -57,6 +72,53 @@ describe("プロフィールの画面", () => {
       },
       given(present()),
       expect(text("現在の事業所")).toExist(),
+      expect(text("株式会社サンプル (オーナー)")).toExist(),
+      expect(text("法人")).toExist(),
+    );
+  });
+
+  test("写真が無ければ名前の頭文字を大文字で、名前も無ければ ? を出し、写真があれば名前を代替の文にして出す", () => {
+    for (const [loadedName, initial] of [
+      ["taro", "T"],
+      ["", "?"],
+    ] as const) {
+      scene(
+        { update, view: profileView() },
+        given(presentWith({ loadedName })),
+        expect(text(initial)).toExist(),
+        expect(role("img")).toBeAbsent(),
+      );
+    }
+    scene(
+      { update, view: profileView() },
+      given(presentWith({ maybeImageUrl: Option.some("https://blob.example/a.png") })),
+      expect(role("img", { name: "山田" })).toHaveAttr("src", "https://blob.example/a.png"),
+      expect(role("img", { name: "山田" })).toHaveAttr("referrerpolicy", "no-referrer"),
+    );
+  });
+
+  test("空の名前を送った後は、名前の欄に必須の誤りを出す", () => {
+    scene(
+      { update, view: profileView() },
+      given(presentWith({ nameDraft: "", showsRequiredErrors: true })),
+      expect(text("名前を入力してください。")).toExist(),
+      expect(label("名前")).toHaveAttr("aria-invalid", "true"),
+    );
+  });
+
+  test("保存中と写真の送信中は、欄とボタンを止めて文言を替え、写真の失敗は alert で出す", () => {
+    scene(
+      { update, view: profileView() },
+      given(presentWith({ save: Submission.Submitting(), avatar: Submission.Submitting() })),
+      expect(label("名前")).toBeDisabled(),
+      expect(role("button", { name: "保存中…" })).toExist(),
+      expect(label("アップロード中…")).toBeDisabled(),
+    );
+    scene(
+      { update, view: profileView() },
+      given(presentWith({ avatar: Submission.Rejected({ message: "送れませんでした" }) })),
+      expect(role("alert")).toHaveText("送れませんでした"),
+      expect(label("画像を変更")).toBeEnabled(),
     );
   });
 

@@ -15,6 +15,7 @@ import {
   FIRST_DIALOG_CLOSING,
   FIRST_DIALOG_OPENING,
 } from "../../../shared/__tests__/foldkit/dialog-resolvers";
+import { runScoped } from "../../../shared/__tests__/effect-ui-runners";
 import { DeleteAccount } from "../../foldkit/account-deletion";
 import * as AccountDeletion from "../../foldkit/account-deletion";
 import {
@@ -27,6 +28,14 @@ import {
   update,
   UploadAvatar,
 } from "../../pages/foldkit/Profile";
+import { UPLOADED_IMAGE_URL, whileAvatarUploadAnswers } from "../avatar-upload-answers";
+import {
+  BETTER_AUTH_FAILURE,
+  signedInWith,
+  whileBetterAuthAnswers,
+  whileNetworkIsDown,
+  whileProfileUpdateAnswers,
+} from "../better-auth-answers";
 
 const VISIT = 3;
 
@@ -68,6 +77,45 @@ describe("プロフィールを開く", () => {
         expect(next.profile._tag).toBe("Loading");
       }),
     );
+  });
+
+  test("session の読み取りに失敗したら、何も出さない", () => {
+    expect(
+      update(opened().model, Message.FailedLoadSession({ visit: VISIT })).model.profile._tag,
+    ).toBe("Absent");
+  });
+
+  test("session の結果が二重に届いても、最初の結果を保つ", () => {
+    const absent = update(opened().model, Message.FailedLoadSession({ visit: VISIT })).model;
+    const again = Message.SucceededLoadSession({ visit: VISIT, maybeUser: Option.some(USER) });
+    expect(update(absent, again).model).toEqual(absent);
+    expect(update(loaded(), Message.FailedLoadSession({ visit: VISIT })).model).toEqual(loaded());
+  });
+});
+
+describe("session の要求", () => {
+  const load = () => runScoped(LoadSession({ visit: VISIT }).effect);
+
+  test("user の名前とメールアドレスと写真を渡し、null と空の写真は写真なしにする", async () => {
+    for (const [image, maybeImageUrl] of [
+      ["https://blob.example/a.png", Option.some("https://blob.example/a.png")],
+      ["", Option.none()],
+      [null, Option.none()],
+    ] as const) {
+      expect(await whileBetterAuthAnswers(signedInWith(image), load)).toEqual(
+        Message.SucceededLoadSession({
+          visit: VISIT,
+          maybeUser: Option.some({ ...USER, maybeImageUrl }),
+        }),
+      );
+    }
+  });
+
+  test("session が無い時と better-auth の失敗の応答は user なしに、通信の失敗は読み取りの失敗にする", async () => {
+    const withoutUser = Message.SucceededLoadSession({ visit: VISIT, maybeUser: Option.none() });
+    expect(await whileBetterAuthAnswers({ status: 200, body: null }, load)).toEqual(withoutUser);
+    expect(await whileBetterAuthAnswers(BETTER_AUTH_FAILURE, load)).toEqual(withoutUser);
+    expect(await whileNetworkIsDown(load)).toEqual(Message.FailedLoadSession({ visit: VISIT }));
   });
 });
 
@@ -126,6 +174,76 @@ describe("名前の保存", () => {
       expectNoOutMessage(),
     );
   });
+
+  test("空白だけの名前は送らず、必須の誤りを出して名前の欄へ focus を移し、直して送ると誤りを消す", () => {
+    const blank = update(loaded(), Message.UpdatedName({ value: " " })).model;
+    const refused = update(blank, Message.SubmittedProfileForm());
+    expect(refused.commands).toMatchObject([{ name: "FocusProfileName" }]);
+    expect(presentOf(refused.model)).toMatchObject({
+      showsRequiredErrors: true,
+      save: { _tag: "Idle" },
+    });
+    const fixed = update(refused.model, Message.UpdatedName({ value: "山田太郎" })).model;
+    expect(presentOf(fixed)?.showsRequiredErrors).toBe(true);
+    const sent = update(fixed, Message.SubmittedProfileForm());
+    expect(sent.commands).toMatchObject([{ name: SaveProfile.name, args: { name: "山田太郎" } }]);
+    expect(presentOf(sent.model)?.showsRequiredErrors).toBe(false);
+  });
+
+  test("保存中に打った名前は受けない", () => {
+    const saving = update(loaded(), Message.SubmittedProfileForm()).model;
+    expect(update(saving, Message.UpdatedName({ value: "別の名前" })).model).toEqual(saving);
+  });
+
+  test("保存に失敗したら、写真の頭文字に使う名前は元のまま、打った名前を残して送り直せる", () => {
+    const saving = update(
+      update(loaded(), Message.UpdatedName({ value: "佐藤" })).model,
+      Message.SubmittedProfileForm(),
+    ).model;
+    const failed = update(saving, Message.FailedSaveProfile({ visit: VISIT, message: "失敗" }));
+    expect(presentOf(failed.model)).toMatchObject({
+      loadedName: "山田",
+      nameDraft: "佐藤",
+      save: { _tag: "Idle" },
+    });
+    expect(update(failed.model, Message.SubmittedProfileForm()).commands).toMatchObject([
+      { name: SaveProfile.name },
+    ]);
+  });
+
+  test("保存の結果が二重に届いても、通知は最初の 1 回だけ出す", () => {
+    const saving = update(loaded(), Message.SubmittedProfileForm()).model;
+    const saved = update(saving, Message.SucceededSaveProfile({ visit: VISIT }));
+    const again = update(saved.model, Message.FailedSaveProfile({ visit: VISIT, message: "失敗" }));
+    expect(saved.outMessage).toEqual(
+      OutMessage.Notified({ tone: "Success", text: "保存しました。" }),
+    );
+    expect(again).toEqual({ model: saved.model });
+  });
+});
+
+describe("名前の保存の要求", () => {
+  const save = () => runScoped(SaveProfile({ visit: VISIT, name: "山田太郎" }).effect);
+
+  test("名前を送り、成功の message にする", async () => {
+    const { saved, sent } = await whileProfileUpdateAnswers(
+      { status: 200, body: { status: true } },
+      async (bodies) => ({ saved: await save(), sent: bodies }),
+    );
+    expect(saved).toEqual(Message.SucceededSaveProfile({ visit: VISIT }));
+    expect(sent).toEqual([JSON.stringify({ name: "山田太郎" })]);
+  });
+
+  test("better-auth の error の文言を失敗に載せ、文言が無い時と通信の失敗は既定の文言にする", async () => {
+    const failedWith = (text: string) => Message.FailedSaveProfile({ visit: VISIT, message: text });
+    expect(
+      await whileBetterAuthAnswers({ status: 400, body: { message: "長すぎます" } }, save),
+    ).toEqual(failedWith("長すぎます"));
+    expect(await whileBetterAuthAnswers({ status: 500, body: {} }, save)).toEqual(
+      failedWith("保存に失敗しました。"),
+    );
+    expect(await whileNetworkIsDown(save)).toEqual(failedWith("保存に失敗しました。"));
+  });
 });
 
 describe("プロフィール写真", () => {
@@ -158,6 +276,96 @@ describe("プロフィール写真", () => {
     const second = update(first.model, Message.SelectedAvatarFiles({ files: [file] }));
     expect(first.commands).toMatchObject([{ name: UploadAvatar.name }]);
     expect(second.commands).toBeUndefined();
+  });
+
+  test("file を選ばずに閉じたら、何も送らない", () => {
+    expect(update(loaded(), Message.SelectedAvatarFiles({ files: [] }))).toEqual({
+      model: loaded(),
+    });
+  });
+
+  test("送れたら新しい写真に替え、送った後の保存に失敗しても送れた写真を出し、送る前に失敗したら前の写真を残す", () => {
+    const uploading = update(
+      loaded(),
+      Message.SelectedAvatarFiles({ files: [new File(["x"], "me.png")] }),
+    ).model;
+    const maybeImageUrl = Option.some("https://blob.example/b.png");
+    const sent = update(
+      uploading,
+      Message.SucceededUploadAvatar({ visit: VISIT, imageUrl: "https://blob.example/b.png" }),
+    ).model;
+    expect(presentOf(sent)).toMatchObject({ maybeImageUrl, avatar: { _tag: "Idle" } });
+    const again = update(sent, Message.SelectedAvatarFiles({ files: [new File(["x"], "c.png")] }));
+    const failed = Message.FailedUploadAvatar({
+      visit: VISIT,
+      maybeImageUrl: Option.none(),
+      message: "失敗",
+    });
+    expect(presentOf(update(again.model, failed).model)?.maybeImageUrl).toEqual(maybeImageUrl);
+    expect(presentOf(update(uploading, { ...failed, maybeImageUrl }).model)?.maybeImageUrl).toEqual(
+      maybeImageUrl,
+    );
+  });
+
+  test("写真の結果が二重に届いても、最初の結果を保つ", () => {
+    const succeeded = Message.SucceededUploadAvatar({ visit: VISIT, imageUrl: "a" });
+    const sent = update(
+      update(loaded(), Message.SelectedAvatarFiles({ files: [new File(["x"], "me.png")] })).model,
+      succeeded,
+    ).model;
+    expect(update(sent, { ...succeeded, imageUrl: "b" }).model).toEqual(sent);
+  });
+});
+
+describe("プロフィール写真の要求", () => {
+  const file = new File(["x"], "me.png", { type: "image/png" });
+  const upload = () => runScoped(UploadAvatar({ visit: VISIT, file }).effect);
+
+  test("契約の path で token を取り、写真を送り、その URL を user に保存する", async () => {
+    const { uploaded, sent } = await whileAvatarUploadAnswers({}, async (requests) => ({
+      uploaded: await upload(),
+      sent: requests,
+    }));
+    expect(uploaded).toEqual(
+      Message.SucceededUploadAvatar({ visit: VISIT, imageUrl: UPLOADED_IMAGE_URL }),
+    );
+    expect(sent).toEqual([
+      "POST /api/account/avatar/upload-token",
+      "PUT /blob/",
+      `/api/auth/update-user ${JSON.stringify({ image: UPLOADED_IMAGE_URL })}`,
+    ]);
+  });
+
+  test("token を取れなければ写真を送らず、送った後の保存に失敗したら、送れた写真の URL と文言を失敗に載せる", async () => {
+    const failedWith = (maybeImageUrl: Option.Option<string>, text: string) =>
+      Message.FailedUploadAvatar({ visit: VISIT, maybeImageUrl, message: text });
+    expect(
+      await whileAvatarUploadAnswers(
+        { uploadToken: async () => new Response(null, { status: 400 }) },
+        async (requests) => ({ uploaded: await upload(), sent: requests }),
+      ),
+    ).toEqual({
+      uploaded: failedWith(Option.none(), "Vercel Blob: Failed to  retrieve the client token"),
+      sent: ["POST /api/account/avatar/upload-token"],
+    });
+    const refusingWith = (body: object) => ({
+      updateUser: async () => Response.json(body, { status: 400 }),
+    });
+    expect(await whileAvatarUploadAnswers(refusingWith({ message: "だめ" }), upload)).toEqual(
+      failedWith(Option.some(UPLOADED_IMAGE_URL), "だめ"),
+    );
+    expect(await whileAvatarUploadAnswers(refusingWith({}), upload)).toEqual(
+      failedWith(Option.some(UPLOADED_IMAGE_URL), "画像の保存に失敗しました"),
+    );
+    expect(
+      await whileAvatarUploadAnswers(
+        { updateUser: () => Promise.reject(new TypeError("network down")) },
+        upload,
+      ),
+    ).toMatchObject({ maybeImageUrl: Option.some(UPLOADED_IMAGE_URL) });
+    expect(
+      await whileAvatarUploadAnswers({ updateUser: () => Promise.reject("network down") }, upload),
+    ).toEqual(failedWith(Option.some(UPLOADED_IMAGE_URL), "アップロードに失敗しました"));
   });
 });
 
