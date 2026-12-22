@@ -285,7 +285,8 @@ export const acceptPasskeyDeletions = (
     await route.fulfill({ json: { ok: true } });
   });
 
-export const confirmationDialog = (page: Page) => page.getByRole("dialog");
+export const confirmationDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "パスキーの削除" });
 
 export const confirmDeletionButton = (page: Page) =>
   confirmationDialog(page).getByRole("button", { name: /削除/ });

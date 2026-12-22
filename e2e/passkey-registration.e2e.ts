@@ -187,7 +187,7 @@ test("browser の作成が options の示す時間を過ぎて失敗すると、
 
   await registerButton(page).click();
 
-  await expect(page.getByText(RETRY_PROMPT)).toBeVisible();
+  await expect(page.getByText(RETRY_PROMPT).first()).toBeVisible();
 });
 
 test("登録の API が時間切れで拒んだ時は、browser の作成が時間を過ぎた時と同じやり直しを促す文言が出る", async ({
