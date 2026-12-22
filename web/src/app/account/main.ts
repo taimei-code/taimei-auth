@@ -55,7 +55,7 @@ import {
   SecurityPage,
   SessionsPage,
 } from "../../account/page-contracts";
-import { PAGES_NOT_YET_MIGRATED } from "./pages";
+import { ACCOUNT_PAGES } from "./pages";
 import { AccountRoute } from "./route";
 
 const SignOutResult = Schema.Literals(["signedOut", "failed"]);
@@ -379,11 +379,7 @@ const ACCOUNT_COMMANDS = Layer.mergeAll(
 );
 
 export const accountAppProviding = <R>(
-  services: Layer.Layer<
-    Layer.Success<typeof ACCOUNT_COMMANDS | typeof PAGES_NOT_YET_MIGRATED>,
-    never,
-    R
-  >,
+  services: Layer.Layer<Layer.Success<typeof ACCOUNT_COMMANDS | typeof ACCOUNT_PAGES>, never, R>,
 ) =>
   AccountAppNoDeps.pipe(
     Component.provide(services),
@@ -398,6 +394,4 @@ export const accountAppProviding = <R>(
     Component.provide(Toaster.layer),
   );
 
-export const AccountApp = accountAppProviding(
-  Layer.mergeAll(PAGES_NOT_YET_MIGRATED, ACCOUNT_COMMANDS),
-);
+export const AccountApp = accountAppProviding(Layer.mergeAll(ACCOUNT_PAGES, ACCOUNT_COMMANDS));

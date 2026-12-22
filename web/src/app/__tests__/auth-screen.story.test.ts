@@ -4,14 +4,13 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
-import { fetchStub, spaHttpClientOver } from "../../shared/__tests__/replying-spa-http-client";
-import { playAuthAppAt } from "./auth-app-play";
 import {
   answeringFetchWith,
-  arrivedWithin,
-  decodeMagicLinkRequest,
-  MAGIC_LINK_SENT,
-} from "./sign-in-fakes";
+  fetchStub,
+  spaHttpClientOver,
+} from "../../shared/__tests__/replying-spa-http-client";
+import { playAuthAppAt } from "./auth-app-play";
+import { arrivedWithin, decodeMagicLinkRequest, MAGIC_LINK_SENT } from "./sign-in-fakes";
 
 const SESSION = { session: { id: "session-1" }, user: { id: "user-1" } };
 

@@ -4,13 +4,15 @@ import { Component, Router } from "effect/ui";
 import { HtmlPlay } from "effect/ui/html/testing";
 import type { TestHost } from "effect/ui/testing";
 
-import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
+import {
+  answeringFetchWith,
+  replyingSpaHttpClient,
+} from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/released-features";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
 import { AuthAppNoDeps } from "../auth/main";
 import { AUTH_ROUTER, AuthRoute } from "../auth/route";
 import { type DocumentLeft, recordingDocumentNavigation } from "./document-navigation-fakes";
-import { answeringFetchWith } from "./sign-in-fakes";
 
 export const AUTH_APP_ORIGIN = "http://localhost";
 

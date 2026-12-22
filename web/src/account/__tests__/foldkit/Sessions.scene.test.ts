@@ -51,4 +51,17 @@ describe("セッションの画面", () => {
       expect(text("Firefox on Linux")).toExist(),
     );
   });
+
+  test("user agent と IP address の無い session は、不明なデバイスと — を期限と並べて出す", () => {
+    scene(
+      { update, view },
+      given(
+        withList({
+          _tag: "Loaded",
+          sessions: [{ id: "s1", userAgent: "", ipAddress: "", expiresAtLabel: "2026/11/09 9:00" }],
+        }),
+      ),
+      expect(role("listitem")).toHaveText("不明なデバイスIP: — ・ 期限: 2026/11/09 9:00"),
+    );
+  });
 });

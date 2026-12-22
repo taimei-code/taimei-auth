@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { Effect } from "effect";
 import { given, message, model, story } from "foldkit/story";
 
 import { init, LoadSessions, Message, type Model, update } from "../../pages/foldkit/Sessions";
+import { BETTER_AUTH_FAILURE, whileBetterAuthAnswers } from "../better-auth-answers";
 
 const VISIT = 4;
 
@@ -60,6 +62,38 @@ describe("セッションの一覧を読む", () => {
       model((next) => {
         expect(listTagOf(next)).toBe("Loading");
       }),
+    );
+  });
+});
+
+describe("セッションの一覧の要求", () => {
+  const load = () => Effect.runPromise(LoadSessions({ visit: VISIT }).effect);
+
+  test("session の token は持たず、null の user agent と IP address は空の文字にし、期限は日本語の書式の日時にする", async () => {
+    const body = [
+      {
+        id: "s1",
+        userAgent: "Firefox on Linux",
+        ipAddress: "127.0.0.1",
+        expiresAt: "2026-11-09T09:00:00.000Z",
+        token: "session-token",
+      },
+      { id: "s2", userAgent: null, ipAddress: null, expiresAt: "2026-11-10T09:00:00.000Z" },
+    ];
+    expect(await whileBetterAuthAnswers({ status: 200, body }, load)).toEqual(
+      Message.SucceededLoadSessions({
+        visit: VISIT,
+        sessions: [
+          SESSION,
+          { id: "s2", userAgent: "", ipAddress: "", expiresAtLabel: "2026/11/10 9:00" },
+        ],
+      }),
+    );
+  });
+
+  test("better-auth が失敗の応答を返すと、読み込みの失敗の message にする", async () => {
+    expect(await whileBetterAuthAnswers(BETTER_AUTH_FAILURE, load)).toEqual(
+      Message.FailedLoadSessions({ visit: VISIT }),
     );
   });
 });

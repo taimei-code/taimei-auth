@@ -20,7 +20,7 @@ import { LoadReleasedFeatures } from "../../shared/released-features";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
 import { ShowNotice } from "../../shared/ui/toast-view";
 import { accountAppProviding, SignOut } from "../account/main";
-import type { PAGES_NOT_YET_MIGRATED } from "../account/pages";
+import type { ACCOUNT_PAGES } from "../account/pages";
 import { ACCOUNT_ROUTER, AccountRoute } from "../account/route";
 import { type DocumentLeft, recordingDocumentNavigation } from "./document-navigation-fakes";
 import { STAND_IN_PAGES } from "./account-stand-in-pages";
@@ -62,7 +62,7 @@ const DEFAULT_ANSWERS: Answers = {
 
 export type AccountAppFakes = Readonly<{
   answers?: Partial<Answers>;
-  pages?: typeof STAND_IN_PAGES | typeof PAGES_NOT_YET_MIGRATED;
+  pages?: typeof STAND_IN_PAGES | typeof ACCOUNT_PAGES;
   spaHttpClient?: Layer.Layer<SpaHttpClient>;
 }>;
 

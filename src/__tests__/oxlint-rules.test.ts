@@ -87,6 +87,7 @@ const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 const REL_OUTSIDE_EXTERNAL_LINK_VIEW = "taimei(rel-only-in-external-link-view)";
 const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
 const PAGE_CHILD_NOT_KEYED_BY_PROPS = "taimei(page-child-keyed-by-props)";
+const PAGE_CONTRACT_FILLED_BY_OTHER_NAME = "taimei(page-contract-filled-by-same-named-page)";
 const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
 const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
@@ -235,7 +236,120 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
       "declare const h: any;",
       "declare const items: readonly { readonly id: string; readonly name: string }[];",
       "export const rows = items.map((item) => h.li.key(item.id).children(item.name));",
-      "export const labels = items.map((item) => h.li.children(item.name));",
+      "export const labels = items.map((item) => h.span.children(item.name));",
+    ].join("\n"),
+  },
+  {
+    row: EFFECT_UI_MAPPED_ROW_KEYED,
+    subject: "map で作る row が item の id を読まず、key も付けない",
+    file: "MappedRowWithoutId",
+    violating: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly name: string }[];",
+      "export const rows = items.map((item) => h.li.children(item.name));",
+    ].join("\n"),
+    passing: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly name: string }[];",
+      "export const rows = items.map((item) => h.li.key(item.name).children(item.name));",
+    ].join("\n"),
+  },
+  {
+    row: EFFECT_UI_MAPPED_ROW_KEYED,
+    subject: "map に名前で渡した関数が、key の無い row を返す",
+    file: "ReferencedMappedRow",
+    violating: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "const rowView = (item: Item) => h.li.children(item.name);",
+      "export const rows = items.map(rowView);",
+    ].join("\n"),
+    passing: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "const rowView = (item: Item) => h.li.key(item.id).children(item.name);",
+      "export const rows = items.map(rowView);",
+    ].join("\n"),
+  },
+  {
+    row: EFFECT_UI_MAPPED_ROW_KEYED,
+    subject: "map が呼ぶ関数が、別の関数に key の無い row を任せる",
+    file: "TwiceDelegatedMappedRow",
+    violating: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "const innerView = (item: Item) => h.li.children(item.name);",
+      "const rowView = (item: Item) => innerView(item);",
+      "export const rows = items.map((item) => rowView(item));",
+    ].join("\n"),
+    passing: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "const innerView = (item: Item) => h.li.key(item.id).children(item.name);",
+      "const rowView = (item: Item) => innerView(item);",
+      'const nestedView = (item: Item): unknown => item.name === "" ? nestedView(item) : h.li.key(item.id);',
+      "export const nested = items.map((item) => nestedView(item));",
+      "export const rows = items.map((item) => rowView(item));",
+    ].join("\n"),
+  },
+  {
+    row: EFFECT_UI_MAPPED_ROW_KEYED,
+    subject: "map の callback が、変数に入れた key の無い row を返す",
+    file: "MappedRowInVariable",
+    violating: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "export const rows = items.map((item: Item) => { const row = h.li.children(item.name); return row; });",
+    ].join("\n"),
+    passing: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "export const rows = items.map((item: Item) => { const row = h.li.key(item.id).children(item.name); return row; });",
+    ].join("\n"),
+  },
+  {
+    row: EFFECT_UI_MAPPED_ROW_KEYED,
+    subject:
+      "引数で受け取った関数に row を任せる view の、container の div は key が無くても通り、map が直に作る div は止める",
+    file: "RowViewAsParameter",
+    violating: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "export const listView = () => h.div.children(items.map((item: Item) => h.div.children(item.name)));",
+    ].join("\n"),
+    passing: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      "type RowView = (item: Item) => unknown;",
+      "export const listView = (rowView: RowView) => h.div.children(items.map((item) => rowView(item)));",
+      "export const boxView = ({ rowView }: { rowView: RowView }) => h.div.children(items.map((item) => rowView(item)));",
+    ].join("\n"),
+  },
+  {
+    row: EFFECT_UI_MAPPED_ROW_KEYED,
+    subject: "map が呼ぶ同じ file の関数が、key の無い row を返す",
+    file: "DelegatedMappedRow",
+    violating: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      'const rowView = (name: string) => h.li.class("flex").children(name);',
+      "export const rows = items.map((item) => rowView(item.name));",
+    ].join("\n"),
+    passing: [
+      "declare const h: any;",
+      "declare const items: readonly { readonly id: string; readonly name: string }[];",
+      "type Item = (typeof items)[number];",
+      'const rowView = (item: Item) => h.li.key(item.id).class("flex").children(item.name);',
+      'const headingView = () => h.div.class("font-semibold");',
+      "export const rows = [headingView(), items.map((item) => rowView(item))];",
     ].join("\n"),
   },
   {
@@ -829,6 +943,48 @@ const CASES: readonly Case[] = [
     source:
       'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { key: "k", props, onEmit: { AcceptedInvitation: () => undefined, RequiredSignIn: () => undefined } });',
     expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+  },
+  {
+    name: "application は page の契約を別の名前の page で埋められない",
+    path: "web/src/app/account/swapped-pages.ts",
+    source: [
+      "declare const SessionsPage: { readonly toLayer: (page: object) => unknown };",
+      "declare const Connections: object;",
+      "export const layer = SessionsPage.toLayer(Connections);",
+    ].join("\n"),
+    expectedRules: [PAGE_CONTRACT_FILLED_BY_OTHER_NAME],
+  },
+  {
+    name: "application は namespace で import した page の契約も、別の名前の page で埋められない",
+    path: "web/src/app/account/swapped-namespace-pages.ts",
+    source: [
+      "declare const Contracts: { readonly SessionsPage: { readonly toLayer: (page: object) => unknown } };",
+      "declare const Connections: object;",
+      "export const layer = Contracts.SessionsPage.toLayer(Connections);",
+    ].join("\n"),
+    expectedRules: [PAGE_CONTRACT_FILLED_BY_OTHER_NAME],
+  },
+  {
+    name: "application は page の契約を同じ名前の page で埋められる",
+    path: "web/src/app/account/paired-pages.ts",
+    source: [
+      "declare const SessionsPage: { readonly toLayer: (page: object) => unknown };",
+      "declare const Sessions: object;",
+      "export const layer = SessionsPage.toLayer(Sessions);",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "web の試験は globalThis.fetch を自分で差し替えられない",
+    path: "web/src/account/__tests__/hand-swapped-fetch.test.ts",
+    source: "globalThis.fetch = fetch;",
+    expectedRules: ["taimei(global-fetch-swap-only-in-shared-fake)"],
+  },
+  {
+    name: "web の試験は globalThis.fetch を読める",
+    path: "web/src/account/__tests__/reading-fetch.test.ts",
+    source: "export const current = globalThis.fetch;",
+    expectedRules: [],
   },
   {
     name: "application は keyedByProps に重ねて page の子の props を書けない",
