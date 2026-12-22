@@ -1,6 +1,6 @@
 import { NOTHING_RELEASED, ReleasedFeatures } from "@core/feature-flag-contract";
-import { Effect, Layer, Option, Schema } from "effect";
-import { Command, Component, Head, Router, UiSchema, View } from "effect/ui";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
+import { Command, Component, Head, Router, Subscription, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { NavigationLinks, Toaster, ToasterRelay } from "effect/ui/kit";
 import {
@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide";
 
+import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
   CompanyMemberships,
   CurrentCompany,
@@ -41,6 +42,7 @@ import { fullScreenStatusView, iconView, loadingStatusView } from "../../shared/
 import { NoticeTone, noticeToastView, ShowNotice } from "../../shared/ui/toast-view";
 import {
   DocumentNavigation,
+  LeaveAfterAccountDeleted,
   LeaveToCompanySignup,
   LeaveToSignIn,
   ReplaceDocument,
@@ -91,6 +93,7 @@ export const AccountMessage = UiSchema.TaggedEnum({
   SettledSignOut: { result: SignOutResult },
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
   RequiredSignInPage: {},
+  DeletedAccount: {},
 });
 type AccountMessage = typeof AccountMessage.Type;
 
@@ -113,6 +116,10 @@ const loadReleasedFeatures = LoadReleasedFeatures.make().pipe(
 
 const loadCompanyState = LoadCompanyState.make().pipe(
   Command.map((outcome) => AccountMessage.LoadedCompanyState({ outcome })),
+);
+
+const accountDeleted = Stream.fromEffect(
+  OwnAccountDeletedSignal.use(({ raised }) => Effect.as(raised, AccountMessage.DeletedAccount())),
 );
 
 const pageEventHandlers = {
@@ -272,11 +279,13 @@ export const AccountAppNoDeps = Html.component({
           ),
     NotifiedPage: ($, { tone, text }) => $.run(ShowNotice.make({ tone, text })),
     RequiredSignInPage: ($) => $.run(LeaveToSignIn.make()),
+    DeletedAccount: ($) => $.run(LeaveAfterAccountDeleted.make()),
   },
   subscriptions: ({ model }) => [
     Router.subscription(AccountRoute, model.route, (route) =>
       AccountMessage.ChangedRoute({ route }),
     ),
+    Subscription.make("accountDeleted", accountDeleted),
   ],
   head: ({ model }) => [Head.title(documentTitleOf(titleOf(model.route)))],
   view: (h, model) => {
@@ -409,7 +418,7 @@ export const accountAppProviding = <R>(
         }),
       },
     ]),
-    Component.provide(Toaster.layer),
+    Component.provide(Layer.merge(Toaster.layer, OwnAccountDeletedSignal.layer)),
   );
 
 export const AccountApp = accountAppProviding(Layer.mergeAll(ACCOUNT_PAGES, ACCOUNT_COMMANDS));

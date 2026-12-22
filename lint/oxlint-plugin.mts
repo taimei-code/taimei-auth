@@ -1260,6 +1260,21 @@ const pageContractFilledByOtherName = reportedOnCall((call) => {
     : [call];
 });
 
+const REQUESTS_DELETING_OWN_ACCOUNT =
+  /(?:^|\.)(?:account\.deleteAccount|company\.delete|membership\.remove)$/;
+
+const isInsideRaisedAfter = (node: AstNode | undefined): boolean =>
+  node !== undefined &&
+  ((node.type === "CallExpression" && memberPathOf(node.callee).endsWith(".raisedAfter")) ||
+    isInsideRaisedAfter(nodeOrUndefined(node.parent)));
+
+const ownAccountDeletedSilently = reportedOnCall((call) =>
+  REQUESTS_DELETING_OWN_ACCOUNT.test(memberPathOf(call.callee)) &&
+  !isInsideRaisedAfter(nodeOrUndefined(call.parent))
+    ? [call]
+    : [],
+);
+
 const pageRenderedWithoutOnEmit = reportedOnCall((call) => {
   const [, options] = call.arguments ?? [];
   return !/(?:^|\.)\w+Page\.render$/.test(memberPathOf(call.callee)) ||
@@ -3725,7 +3740,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "退会が成功したかは、その message を持つ page の述語 (Profile.isAccountDeleted・Companies.isLastCompanyLeft・CompanySettings.isLastCompanyDeleted) で判定する。ほかの file で message を直接比べない",
+      "本人のアカウントが消えたことを page の message で表さない。effect/ui の Command は、削除の要求を account/own-account-deleted-signal.ts の OwnAccountDeletedSignal の raisedAfter で包み (応答から本人のアカウントが消えたかを返す関数も渡す。ほかのメンバーを外した時の account_deleted は本人のことではない)、application がその知らせを受けて document を離れる (page を離れると message は届かない)。Foldkit の旧い形は、その message を持つ page の述語 (Profile.isAccountDeleted・Companies.isLastCompanyLeft・CompanySettings.isLastCompanyDeleted) で判定する",
   },
   {
     name: "company-change-message-only-in-owning-module",
@@ -4466,6 +4481,14 @@ const ROWS: readonly Row[] = [
     matchers: [pageContractFilledByOtherName],
     message:
       "page の契約は同じ名前の page で埋める (SessionsPage.toLayer(Sessions))。契約の props と events が同じ形だと、別の page を渡しても型が通り、違う画面が出る",
+  },
+  {
+    name: "own-account-deletion-raises-signal",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/foldkit/**"],
+    matchers: [ownAccountDeletedSilently],
+    message:
+      "本人のアカウントが消えうる要求 (account.deleteAccount・company.delete・membership.remove) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)",
   },
   {
     name: "page-render-handles-events",
