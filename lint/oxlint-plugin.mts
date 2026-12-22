@@ -1260,8 +1260,17 @@ const pageContractFilledByOtherName = reportedOnCall((call) => {
     : [call];
 });
 
-const REQUESTS_DELETING_OWN_ACCOUNT =
-  /(?:^|\.)(?:account\.deleteAccount|company\.delete|membership\.remove)$/;
+const isRequestTo = (endpoints: readonly string[]) => (call: AstNode) =>
+  endpoints.some((endpoint) => endsWithPath(memberPathOf(call.callee), endpoint));
+
+const COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT = ["company.delete", "membership.remove"];
+
+const REQUESTS_DELETING_OWN_ACCOUNT = [
+  "account.deleteAccount",
+  ...COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT,
+];
+
+const isRequestDeletingOwnAccount = isRequestTo(REQUESTS_DELETING_OWN_ACCOUNT);
 
 const isInsideCall = (
   node: AstNode,
@@ -1277,14 +1286,32 @@ const isInsideCall = (
 const isRaisedAfterCall = (call: AstNode) => memberPathOf(call.callee).endsWith(".raisedAfter");
 
 const ownAccountDeletedSilently = reportedOnCall((call) =>
-  REQUESTS_DELETING_OWN_ACCOUNT.test(memberPathOf(call.callee)) &&
-  !isInsideCall(call, isRaisedAfterCall)
-    ? [call]
-    : [],
+  isRequestDeletingOwnAccount(call) && !isInsideCall(call, isRaisedAfterCall) ? [call] : [],
 );
 
-const SECURITY_CHANGE_REQUESTS =
-  /(?:^|\.)(?:mfa\.(?:enroll|activate|disable)|passkey(?:Api)?\.(?:delete|register))$/;
+const COMPANY_OPERATIONS_KEEPING_OWN_ACCOUNT = [
+  "company.add",
+  "company.update",
+  "membership.changeRole",
+  "membership.transferOwnership",
+  "invitation.create",
+  "invitation.revoke",
+];
+
+const CHANGE_REQUESTS = [
+  "mfa.enroll",
+  "mfa.activate",
+  "mfa.disable",
+  "passkey.delete",
+  "passkey.register",
+  ...COMPANY_OPERATIONS_KEEPING_OWN_ACCOUNT,
+];
+
+const isChangeRequest = isRequestTo([
+  ...CHANGE_REQUESTS,
+  "passkeyApi.delete",
+  "passkeyApi.register",
+]);
 
 const isUninterruptible = (node: AstNode | undefined) =>
   memberPathOf(node) === "Effect.uninterruptible";
@@ -1296,12 +1323,78 @@ const appliesUninterruptibleTo = (call: AstNode, inside: AstNode) => {
   );
 };
 
-const securityChangeInterruptible = reportedOnCall((call) =>
-  SECURITY_CHANGE_REQUESTS.test(memberPathOf(call.callee)) &&
-  !isInsideCall(call, appliesUninterruptibleTo)
-    ? [call]
-    : [],
+const changeRequestInterruptible = reportedOnCall((call) =>
+  isChangeRequest(call) && !isInsideCall(call, appliesUninterruptibleTo) ? [call] : [],
 );
+
+const COMPANY_OPERATIONS = [
+  ...COMPANY_OPERATIONS_KEEPING_OWN_ACCOUNT,
+  ...COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT,
+];
+
+const isCompanyOperation = isRequestTo(COMPANY_OPERATIONS);
+
+const COMPANY_CHANGING_READ_IN_UPDATE = /^\$\.reads\.\w+\.isCompanyChanging$/;
+
+const isReportingPageOperations = (read: AstNode) =>
+  memberPathOf(nodeOrUndefined(propertyNamed(read, "provider")?.value)) === "PageOperations" &&
+  propertyNamed(read, "report") !== undefined;
+
+const enclosing = (node: AstNode, accepts: (outer: AstNode) => boolean): AstNode | undefined => {
+  const parent = nodeOrUndefined(node.parent);
+  return parent === undefined || accepts(parent) ? parent : enclosing(parent, accepts);
+};
+
+const enclosingUpdateHandler = (node: AstNode) =>
+  enclosing(node, ({ params }) => params?.[0]?.name === "$");
+
+const enclosingClassName = (node: AstNode) =>
+  enclosing(node, ({ type }) => type === "ClassDeclaration")?.id?.name;
+
+const companyOperationOutsideExclusion: Matcher = {
+  kind: "custom",
+  visitors: (report) => {
+    const requests: AstNode[] = [];
+    const issues: AstNode[] = [];
+    const handlersReadingCompanyChanging = new Set<AstNode | undefined>();
+    let reportsOperating = false;
+    const isGuarded = (issue: AstNode) => {
+      const handler = enclosingUpdateHandler(issue);
+      return handler !== undefined && handlersReadingCompanyChanging.has(handler);
+    };
+    return {
+      CallExpression: (node) => {
+        if (isCompanyOperation(node)) {
+          requests.push(node);
+        }
+        if (memberPathOf(node.callee).endsWith(".make")) {
+          issues.push(node);
+        }
+      },
+      ObjectExpression: (node) => {
+        reportsOperating ||= isReportingPageOperations(node);
+      },
+      MemberExpression: (node) => {
+        if (COMPANY_CHANGING_READ_IN_UPDATE.test(memberPathOf(node))) {
+          handlersReadingCompanyChanging.add(enclosingUpdateHandler(node));
+        }
+      },
+      "Program:exit": () => {
+        for (const request of requests) {
+          const command = enclosingClassName(request);
+          const issuesOfCommand = issues.filter(
+            ({ callee }) => command !== undefined && memberPathOf(callee) === `${command}.make`,
+          );
+          if (!reportsOperating || issuesOfCommand.length === 0) {
+            report(request);
+          } else {
+            issuesOfCommand.filter((issue) => !isGuarded(issue)).forEach((issue) => report(issue));
+          }
+        }
+      },
+    };
+  },
+};
 
 const writesOnEmit = (call: AstNode) =>
   objectPropertiesOf(call.arguments?.[1]).some(
@@ -3809,10 +3902,12 @@ const ROWS: readonly Row[] = [
     name: "company-change-message-only-in-owning-module",
     within: ["web/src/**"],
     allowedIn: [
+      "web/src/company/add-company.ts",
       "web/src/company/foldkit/add-company.ts",
       "web/src/company/foldkit/company-deletion.ts",
       "web/src/company/pages/foldkit/Companies.ts",
       "web/src/company/pages/foldkit/CompanySettings.ts",
+      "web/src/membership/ownership-transfer.ts",
       "web/src/membership/foldkit/ownership-transfer.ts",
     ],
     matchers: [
@@ -3828,7 +3923,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "事業所を変えた成功かは、その message を持つ module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する。ほかの file で message を直接比べない (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
+      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・TransferredOwnership) で親に知らせる (page を離れた後の成功は届かない。その時に事業所の状態を読み直す形は #795 で決める)。Foldkit の旧い形は、その module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
   },
   {
     name: "failure-messages-not-exported",
@@ -4558,16 +4653,21 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**"],
     allowedIn: ["web/src/**/foldkit/**"],
     matchers: [ownAccountDeletedSilently],
-    message:
-      "本人のアカウントが消えうる要求 (account.deleteAccount・company.delete・membership.remove) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)",
+    message: `本人のアカウントが消えうる要求 (${REQUESTS_DELETING_OWN_ACCOUNT.join("・")}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)`,
   },
   {
-    name: "security-change-request-uninterruptible",
+    name: "change-request-uninterruptible",
     within: ["web/src/**"],
     allowedIn: ["web/src/**/foldkit/**"],
-    matchers: [securityChangeInterruptible],
-    message:
-      "認証手段を変える要求 (mfa.enroll・mfa.activate・mfa.disable・passkey.delete・passkey.register) は、client.mfa.disable(...).pipe(Effect.uninterruptible, ...) のように、要求より後の Effect.uninterruptible で包む。effect/ui は page を離れると Command を中断するので、包まないと要求が途中で切れる (#790)。パスキーの登録は passkey/passkey-registration.ts の registerPasskey が中で包んでいる",
+    matchers: [changeRequestInterruptible],
+    message: `認証手段か事業所を変える要求 (${CHANGE_REQUESTS.join("・")}) は、client.mfa.disable(...).pipe(Effect.uninterruptible, ...) のように、要求より後の Effect.uninterruptible で包む。effect/ui は page を離れると Command を中断するので、包まないと要求が途中で切れる (#790)。パスキーの登録は passkey/passkey-registration.ts の registerPasskey が中で包んでいる`,
+  },
+  {
+    name: "company-operation-reads-page-operations",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/foldkit/**"],
+    matchers: [companyOperationOutsideExclusion],
+    message: `事業所の画面の操作の要求 (${COMPANY_OPERATIONS.join("・")}) を送る Command は、それを出す component と同じ file に置く。component は reads に { provider: PageOperations, report: 送信中か } を書き、Command を make する update の handler ごとに $.reads.operations.isCompanyChanging を読んで、true の間は出さない (account/page-operations.ts。view で button を止めるだけでは足りない)。どちらを書き忘れても型は通り、事業所の切り替えと操作が同時に走る (GLOSSARY.md の「現在の事業所」)`,
   },
   {
     name: "page-render-handles-events",

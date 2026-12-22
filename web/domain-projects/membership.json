@@ -4,6 +4,9 @@
   "exclude": ["../src/membership/pages", "../src/membership/__tests__"],
   "references": [
     {
+      "path": "./account.json"
+    },
+    {
       "path": "./shared.json"
     },
     {

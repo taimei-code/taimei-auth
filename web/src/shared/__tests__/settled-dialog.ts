@@ -16,3 +16,6 @@ export const keptWhileClosing = <S extends HtmlScene.Steps.Any>(scene: S, key: s
 
 export const settledClosed = <S extends HtmlScene.Steps.Any>(scene: S, key: string) =>
   scene.childEmit(Dialog, key, { _tag: "Settled", open: false });
+
+export const askedToClose = <S extends HtmlScene.Steps.Any>(scene: S, key: string) =>
+  scene.childEmit(Dialog, key, { _tag: "RequestedClose", reason: "close-press" });
