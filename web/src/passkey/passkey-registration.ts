@@ -3,7 +3,7 @@ import { Data, Effect } from "effect";
 import type { DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
 import { createPasskey, PasskeyCreation, type PasskeyCreationFailed } from "./webauthn";
 
-type PasskeyApi = SpaHttpClient["Service"]["passkey"];
+export type PasskeyApi = SpaHttpClient["Service"]["passkey"];
 
 export type PasskeyFailure = DeclaredFailure<"passkey", keyof PasskeyApi>;
 
@@ -32,4 +32,5 @@ export const registerPasskey = (
         Cancelled: () => Effect.succeed(PasskeyRegistration.Cancelled()),
       }),
     ),
+    Effect.uninterruptible,
   );

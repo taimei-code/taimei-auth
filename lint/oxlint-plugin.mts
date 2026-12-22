@@ -1263,14 +1263,42 @@ const pageContractFilledByOtherName = reportedOnCall((call) => {
 const REQUESTS_DELETING_OWN_ACCOUNT =
   /(?:^|\.)(?:account\.deleteAccount|company\.delete|membership\.remove)$/;
 
-const isInsideRaisedAfter = (node: AstNode | undefined): boolean =>
-  node !== undefined &&
-  ((node.type === "CallExpression" && memberPathOf(node.callee).endsWith(".raisedAfter")) ||
-    isInsideRaisedAfter(nodeOrUndefined(node.parent)));
+const isInsideCall = (
+  node: AstNode,
+  accepts: (enclosing: AstNode, inside: AstNode) => boolean,
+): boolean => {
+  const parent = nodeOrUndefined(node.parent);
+  return (
+    parent !== undefined &&
+    ((parent.type === "CallExpression" && accepts(parent, node)) || isInsideCall(parent, accepts))
+  );
+};
+
+const isRaisedAfterCall = (call: AstNode) => memberPathOf(call.callee).endsWith(".raisedAfter");
 
 const ownAccountDeletedSilently = reportedOnCall((call) =>
   REQUESTS_DELETING_OWN_ACCOUNT.test(memberPathOf(call.callee)) &&
-  !isInsideRaisedAfter(nodeOrUndefined(call.parent))
+  !isInsideCall(call, isRaisedAfterCall)
+    ? [call]
+    : [],
+);
+
+const SECURITY_CHANGE_REQUESTS =
+  /(?:^|\.)(?:mfa\.(?:enroll|activate|disable)|passkey(?:Api)?\.(?:delete|register))$/;
+
+const isUninterruptible = (node: AstNode | undefined) =>
+  memberPathOf(node) === "Effect.uninterruptible";
+
+const appliesUninterruptibleTo = (call: AstNode, inside: AstNode) => {
+  const steps = call.arguments ?? [];
+  return (
+    isUninterruptible(call.callee) || steps.slice(steps.indexOf(inside) + 1).some(isUninterruptible)
+  );
+};
+
+const securityChangeInterruptible = reportedOnCall((call) =>
+  SECURITY_CHANGE_REQUESTS.test(memberPathOf(call.callee)) &&
+  !isInsideCall(call, appliesUninterruptibleTo)
     ? [call]
     : [],
 );
@@ -1480,6 +1508,8 @@ const routeHrefMintedOutsideRouteHref: Matcher = {
 const HIDDEN_TRAP_LINK_VIEW_MODULE = "web/src/shared/ui/hidden-trap-link-view";
 
 const TOAST_VIEW_MODULE = "web/src/shared/ui/toast-view";
+
+const DIALOG_VIEW_MODULE = "web/src/shared/ui/dialog-view";
 
 const EFFECT_UI_SOURCE = /^effect\/ui(\/|$)/;
 
@@ -2061,10 +2091,13 @@ const ROWS: readonly Row[] = [
   {
     name: "passkey-list-only-in-passkey-settings",
     within: ["web/src/**"],
-    allowedIn: ["web/src/passkey/foldkit/passkey-settings.ts"],
+    allowedIn: [
+      "web/src/passkey/foldkit/passkey-settings.ts",
+      "web/src/passkey/passkey-settings.ts",
+    ],
     matchers: [{ kind: "member", paths: [".passkeys"] }],
     message:
-      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/foldkit/passkey-settings.ts の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
+      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/passkey-settings.ts (旧い形は passkey/foldkit/passkey-settings.ts) の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
   },
   {
     name: "passkey-sign-in-only-in-passkey-sign-in",
@@ -3858,6 +3891,14 @@ const ROWS: readonly Row[] = [
       "確認の dialog は shared/foldkit/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/foldkit/mfa-enrollment.ts) だけが使う",
   },
   {
+    name: "low-level-dialog-view-only-in-enrollment",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/shared/ui/confirmation-dialog.ts", "web/src/mfa/mfa-enrollment.ts"],
+    matchers: [namedImport(DIALOG_VIEW_MODULE, ["dialogView", "dialogEmitsOf"])],
+    message:
+      "確認の dialog は shared/ui/confirmation-dialog.ts の ConfirmationDialog で書く。開閉を自分で持つ shared/ui/dialog-view.ts の dialogView は、段階を持つ MFA の有効化 (mfa/mfa-enrollment.ts) だけが使う",
+  },
+  {
     name: "no-external-font-host",
     within: ["web/**", "testing/**", "src/email/**"],
     matchers: [{ kind: "literal", pattern: /fonts\.(googleapis|gstatic)\.com/ }],
@@ -4407,10 +4448,10 @@ const ROWS: readonly Row[] = [
   {
     name: "kit-dialog-only-in-dialog-view",
     within: ["web/**"],
-    allowedIn: ["web/src/shared/ui/dialog-view.ts"],
+    allowedIn: ["web/src/shared/ui/dialog-view.ts", "web/src/shared/__tests__/settled-dialog.ts"],
     includesTestFiles: true,
     matchers: [namedImport("effect/ui/kit", KIT_DIALOG_NAMES)],
-    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView で書く (閉じる途中の表示と送信中の扱いを 1 か所に置く house の dialog)。effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここだけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)}`,
+    message: `dialog は web/src/shared/ui/dialog-view.ts の dialogView で書く (閉じる途中の表示と送信中の扱いを 1 か所に置く house の dialog)。effect/ui/kit の ${KIT_DIALOG_NAMES.join("・")} を import するのもここと、TestHost が出さない閉じ終わりの知らせを試験で出す web/src/shared/__tests__/settled-dialog.ts だけ。${namedImportOnly("effect/ui/kit", KIT_DIALOG_NAMES)}`,
   },
   {
     name: "submission-predicates-only-in-submission",
@@ -4489,6 +4530,14 @@ const ROWS: readonly Row[] = [
     matchers: [ownAccountDeletedSilently],
     message:
       "本人のアカウントが消えうる要求 (account.deleteAccount・company.delete・membership.remove) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)",
+  },
+  {
+    name: "security-change-request-uninterruptible",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/foldkit/**"],
+    matchers: [securityChangeInterruptible],
+    message:
+      "認証手段を変える要求 (mfa.enroll・mfa.activate・mfa.disable・passkey.delete・passkey.register) は、client.mfa.disable(...).pipe(Effect.uninterruptible, ...) のように、要求より後の Effect.uninterruptible で包む。effect/ui は page を離れると Command を中断するので、包まないと要求が途中で切れる (#790)。パスキーの登録は passkey/passkey-registration.ts の registerPasskey が中で包んでいる",
   },
   {
     name: "page-render-handles-events",

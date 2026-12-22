@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DateTime, Effect, Option } from "effect";
 
 import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../../shared/__tests__/foldkit/dialog-resolvers";
-import { replyingSpaHttpClient } from "../../../shared/__tests__/replying-spa-http-client";
+import {
+  answeringSpaHttpClient,
+  replyingSpaHttpClient,
+} from "../../../shared/__tests__/replying-spa-http-client";
 import { SpaHttpClient } from "../../../shared/spa-http-client";
 import {
   DeletePasskey,
@@ -15,6 +18,7 @@ import {
   update,
 } from "../../foldkit/passkey-settings";
 import * as PasskeySettings from "../../foldkit/passkey-settings";
+import { installPasskeyBrowser, uninstallPasskeyBrowser } from "../passkey-browser";
 
 const VISIT = 3;
 
@@ -59,6 +63,90 @@ describe("一覧を読む", () => {
   test("通信に失敗して読めない時は、取得できなかった状態になり、画面全体を失敗にしない", async () => {
     wire.failToConnect();
     expect((await listed())._tag).toBe("Failed");
+  });
+
+  test("パスキーに対応する browser では登録できる状態になり、提供元の名前と最後に使った日を読む。提供元の名前が無い項目は「パスキー」と呼ぶ", async () => {
+    installPasskeyBrowser(() => Promise.resolve({}));
+    wire.answerWith(200, {
+      passkeys: [
+        {
+          id: "p1",
+          created_at: "2026-01-02T03:04:05.000Z",
+          last_used_at: "2026-05-06T03:00:00.000Z",
+          provider_name: "Google パスワードマネージャー",
+        },
+        {
+          id: "p2",
+          created_at: "2026-01-02T03:04:05.000Z",
+          last_used_at: null,
+          provider_name: null,
+        },
+      ],
+    });
+    const list = await listed().finally(uninstallPasskeyBrowser);
+    expect(list).toMatchObject({
+      _tag: "Shown",
+      registrable: true,
+      passkeys: [
+        {
+          providerName: "Google パスワードマネージャー",
+          maybeLastUsedAt: Option.some(DateTime.makeUnsafe("2026-05-06T03:00:00.000Z")),
+        },
+        { providerName: "パスキー", maybeLastUsedAt: Option.none() },
+      ],
+    });
+  });
+});
+
+const OPTIONS = {
+  rp: { name: "taimei" },
+  user: { id: "dXNlcg", name: "me@example.test", displayName: "me@example.test" },
+  challenge: "Y2hhbGxlbmdl",
+  pubKeyCredParams: [],
+};
+
+const CREDENTIAL = {
+  id: "Y3JlZGVudGlhbA",
+  rawId: "Y3JlZGVudGlhbA",
+  type: "public-key",
+  response: { clientDataJSON: "e30", attestationObject: "YXR0" },
+  clientExtensionResults: {},
+};
+
+const answeringPasskeyApi = () => {
+  const paths: Array<string> = [];
+  const layer = answeringSpaHttpClient((url) => {
+    paths.push(url.pathname);
+    return Response.json(url.pathname.endsWith("/registration-options") ? OPTIONS : { ok: true });
+  });
+  return { paths, layer };
+};
+
+describe("browser と server の結果を写す", () => {
+  afterEach(uninstallPasskeyBrowser);
+
+  const registrationResult = () => {
+    const api = answeringPasskeyApi();
+    return Effect.runPromise(RegisterPasskey(CURRENT).effect.pipe(Effect.provide(api.layer)));
+  };
+
+  test("browser でパスキーを作って server に保存できると、登録できたことになる", async () => {
+    installPasskeyBrowser(() => Promise.resolve(CREDENTIAL));
+    expect(await registrationResult()).toEqual(Message.SucceededRegisterPasskey(CURRENT));
+  });
+
+  test("browser の dialog を閉じると、登録を取り消したことになる", async () => {
+    installPasskeyBrowser(() => Promise.reject(new DOMException("dismissed", "NotAllowedError")));
+    expect(await registrationResult()).toEqual(Message.CancelledRegisterPasskey(CURRENT));
+  });
+
+  test("削除は押した項目の id の API を呼び、成功すると削除できたことになる", async () => {
+    const api = answeringPasskeyApi();
+    const result = await Effect.runPromise(
+      DeletePasskey({ ...CURRENT, passkeyId: "passkey-9" }).effect.pipe(Effect.provide(api.layer)),
+    );
+    expect(api.paths).toEqual(["/api/account/passkeys/passkey-9/delete"]);
+    expect(result).toEqual(Message.SucceededDeletePasskey(CURRENT));
   });
 });
 
@@ -256,5 +344,70 @@ describe("パスキーを削除する", () => {
         .isOpen,
     ).toBe(false);
     expect(update(deleting(), Message.ClickedRegister()).commands ?? []).toEqual([]);
+  });
+});
+
+describe("削除の dialog が閉じ切った後の focus", () => {
+  const TITLE_SELECTOR = "#passkey-title";
+  const STUBBED_GLOBALS = [
+    "HTMLElement",
+    "HTMLDialogElement",
+    "requestAnimationFrame",
+    "document",
+  ] as const;
+  const originals = STUBBED_GLOBALS.map((key) => [key, Reflect.get(globalThis, key)] as const);
+  let focused: Array<string> = [];
+
+  class StubElement {
+    constructor(readonly selector: string) {}
+    focus() {
+      focused.push(this.selector);
+    }
+    hasAttribute() {
+      return true;
+    }
+    setAttribute() {}
+  }
+
+  beforeEach(() => {
+    focused = [];
+    Object.assign(globalThis, {
+      HTMLElement: StubElement,
+      HTMLDialogElement: class {},
+      requestAnimationFrame: (callback: () => void) => queueMicrotask(callback),
+      document: { querySelector: (selector: string) => new StubElement(selector) },
+    });
+  });
+
+  afterEach(() => {
+    for (const [key, original] of originals) {
+      if (original === undefined) {
+        Reflect.deleteProperty(globalThis, key);
+      } else {
+        Reflect.set(globalThis, key, original);
+      }
+    }
+  });
+
+  const focusedAfterClosing = async (response: Message) => {
+    const closed = afterDialogClosed(update(deleting(), response).model);
+    const commands = closed.commands ?? [];
+    expect(commands).not.toEqual([]);
+    await Effect.runPromise(
+      Effect.forEach(commands, ({ effect }) => effect).pipe(Effect.provide(wire.layer)),
+    );
+    return focused;
+  };
+
+  test("削除できると、focus をパスキーの行の見出しへ移す", async () => {
+    expect(await focusedAfterClosing(Message.SucceededDeletePasskey(CURRENT))).toEqual([
+      TITLE_SELECTOR,
+    ]);
+  });
+
+  test("削除に失敗した時は、focus をパスキーの行の見出しへ移さない", async () => {
+    expect(
+      await focusedAfterClosing(Message.FailedDeletePasskey({ ...CURRENT, failure: "NotFound" })),
+    ).toEqual([]);
   });
 });

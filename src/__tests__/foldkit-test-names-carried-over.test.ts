@@ -164,6 +164,28 @@ const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
     "唯一の OWNER の事業所があると中断し、文言を出す":
       "唯一の OWNER の事業所があると中断し、dialog を閉じて文言を退会の欄に渡す",
   },
+  "web/src/mfa/__tests__/mfa-disabling.story.test.ts": {
+    "dialog を閉じ、無効にしたことを伝えて、MFA の見出しへ focus を移す":
+      "dialog を閉じ始め、無効にしたことを伝える",
+  },
+  "web/src/mfa/__tests__/mfa-enrollment.story.test.ts": {
+    "dialog が見えている間に有効化が通ると、リカバリーコードを出し、閉じ終わるまで報告しない":
+      "dialog が見えている間に有効化が通ると、リカバリーコードを出し、閉じ始めるまで報告しない",
+    "リカバリーコードを出している dialog の要素が無くなると、有効にしたことをそこで報告する":
+      "リカバリーコードを出している dialog への閉じる要求で、有効にしたことを 1 回だけ報告する",
+    "有効化の途中で dialog の要素が無くなっていた時は、有効にしたことをその場で報告する":
+      "有効化の途中の閉じる要求は受けず、通った後の閉じる要求で有効にしたことを報告する",
+    "「控えたので閉じる」で閉じ終わると、有効にしたことを伝え、リカバリーコードを手放し、MFA の見出しへ focus を移す":
+      "「控えたので閉じる」を押すと有効にしたことを伝え、閉じ終わるとリカバリーコードを手放す",
+  },
+  "web/src/passkey/__tests__/passkey-settings.story.test.ts": {
+    "削除できると、dialog が閉じ切ってから親に読み直しを頼む":
+      "削除できると、dialog が閉じ始めた時に親に読み直しを頼む",
+    "見つからずに失敗すると、dialog が閉じ切ってから再読み込みを促す文言を error で知らせる":
+      "見つからずに失敗すると、dialog が閉じ始めた時に再読み込みを促す文言を error で知らせる",
+    "削除の途中で session が切れると、dialog が閉じ切ってからログインし直しを頼む":
+      "削除の途中で session が切れると、dialog が閉じ始めた時にログインし直しを頼む",
+  },
   "web/src/shared/__tests__/dialog-view.test.ts": {
     "Option と配列と入れ子の Submodel の中にある、開いた dialog を放す":
       "page の子を外すと、入れ子・配列の行・条件つきで描いた開いた dialog は、portal も背景を押せなくする層も残さない",

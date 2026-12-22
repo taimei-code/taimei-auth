@@ -59,6 +59,8 @@ const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-ste
 const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
+const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
+const SECURITY_CHANGE_INTERRUPTIBLE = "taimei(security-change-request-uninterruptible)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
 const EXTERNAL_FONT = "taimei(no-external-font-host)";
@@ -108,6 +110,17 @@ const WINDOW_IN_VIEW_SOURCE =
   'import { Command } from "foldkit";\nexport const view = () => [window.location.href, Command];';
 const DATE_NOW_SOURCE =
   'import { Command } from "foldkit";\nexport const read = () => [Date.now(), Command];';
+const securityChangeSource = (expression: string) =>
+  [
+    'import { Effect } from "effect";',
+    "type Request = (options?: object) => Effect.Effect<string>;",
+    "type Mfa = { status: Request; enroll: Request; activate: Request; disable: Request };",
+    "type PasskeyApi = { delete: Request; register: Request };",
+    "declare const mfa: Mfa;",
+    "declare const passkeyApi: PasskeyApi;",
+    "declare const client: { mfa: Mfa; passkey: PasskeyApi };",
+    `export const changed = [client, mfa, passkeyApi, Effect.as(${expression}, 1)];`,
+  ].join("\n");
 const EVERY_SCREEN_FORM_SOURCE =
   'import { Effect } from "effect";\nimport { Command, Runtime } from "foldkit";\nimport { mfaStatusAtom } from "./mfa-atom";\ntype Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const all = (h: Builder) => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, h.button([]), Runtime.run, Command];';
 const EVERY_SCREEN_FORM_RULES = [
@@ -948,6 +961,74 @@ const CASES: readonly Case[] = [
       },
     ];
   }),
+  ...[
+    "client.mfa.enroll()",
+    'client.mfa.activate({ payload: "a" })',
+    'client.mfa.disable({ payload: "a" })',
+    'client.passkey.delete({ params: "a" })',
+    'client.passkey.register({ payload: "a" })',
+    'mfa.disable({ payload: "a" })',
+    'passkeyApi.delete({ params: "a" })',
+  ].map((request) => ({
+    name: `認証手段を変える要求を Effect.uninterruptible で包まないと、lint が止める: ${request}`,
+    path: "web/src/mfa/interruptible-change-probe.ts",
+    source: securityChangeSource(`${request}.pipe(Effect.asVoid)`),
+    expectedRules: [SECURITY_CHANGE_INTERRUPTIBLE],
+  })),
+  {
+    name: "認証手段を変える要求より前に Effect.uninterruptible を書いても包んだことにならず、lint が止める",
+    path: "web/src/mfa/interruptible-change-probe.ts",
+    source: securityChangeSource(
+      "client.mfa.status().pipe(Effect.uninterruptible, Effect.andThen(client.mfa.disable()))",
+    ),
+    expectedRules: [SECURITY_CHANGE_INTERRUPTIBLE],
+  },
+  ...[
+    "client.mfa.enroll().pipe(Effect.uninterruptible, Effect.asVoid)",
+    "Effect.uninterruptible(client.mfa.enroll())",
+    "client.mfa.status().pipe(Effect.andThen(passkeyApi.register()), Effect.uninterruptible)",
+  ].map((wrapped) => ({
+    name: `認証手段を変える要求は、Effect.uninterruptible で包めば書ける: ${wrapped}`,
+    path: "web/src/mfa/uninterruptible-change-probe.ts",
+    source: securityChangeSource(wrapped),
+    expectedRules: [],
+  })),
+  {
+    name: "画面は dialogView で確認の dialog を自分で書けない",
+    path: "web/src/passkey/passkey-settings.ts",
+    source: 'import { dialogView } from "../shared/ui/dialog-view";\nexport { dialogView };',
+    expectedRules: [LOW_LEVEL_DIALOG_VIEW],
+  },
+  {
+    name: "段階を持つ MFA の有効化は dialogView を使える",
+    path: "web/src/mfa/mfa-enrollment.ts",
+    source: 'import { dialogView } from "../shared/ui/dialog-view";\nexport { dialogView };',
+    expectedRules: [],
+  },
+  {
+    name: "画面は dialogView と同じ file の dialogFooterView を使える",
+    path: "web/src/passkey/passkey-settings.ts",
+    source:
+      'import { dialogFooterView } from "../shared/ui/dialog-view";\nexport { dialogFooterView };',
+    expectedRules: [],
+  },
+  ...[
+    ["web/src/mfa/mfa-enrollment.ts", "foldkit/html"],
+    ["web/src/mfa/mfa-disabling.ts", "@foldkit/ui"],
+    ["web/src/mfa/copy-result.ts", "./foldkit/copy-result"],
+    ["web/src/passkey/passkey-settings.ts", "./foldkit/passkey-settings"],
+  ].map(([path = "", source = ""]) => ({
+    name: `effect/ui で書いた認証手段の画面は Foldkit も foldkit/ の dir も import できない: ${path} が ${source}`,
+    path,
+    source: `import { old } from "${source}";\nexport { old };`,
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+  })),
+  {
+    name: "effect/ui で書いたパスキーの設定も、browser の WebAuthn の API を直に呼べない",
+    path: "web/src/passkey/passkey-settings.ts",
+    source: "export const created = () => navigator.credentials.create({});",
+    expectedRules: ["taimei(webauthn-call-only-in-passkey-webauthn)"],
+  },
   {
     name: "page が ShowNotice か NoticeToast を import すると、lint が止める",
     path: "web/src/account/pages/NoticeProbe.ts",
@@ -6912,6 +6993,12 @@ const CASES: readonly Case[] = [
   {
     name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: web/src/passkey/foldkit/passkey-settings.ts では lint が止めない",
     path: "web/src/passkey/foldkit/passkey-settings.ts",
+    source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",
+    expectedRules: [],
+  },
+  {
+    name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: effect/ui で書いた web/src/passkey/passkey-settings.ts でも lint が止めない",
+    path: "web/src/passkey/passkey-settings.ts",
     source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",
     expectedRules: [],
   },

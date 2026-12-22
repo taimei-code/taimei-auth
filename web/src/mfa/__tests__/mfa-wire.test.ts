@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
 
-import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
+import {
+  recordingSpaHttpClient,
+  replyingSpaHttpClient,
+} from "../../shared/__tests__/replying-spa-http-client";
 import * as MfaDisabling from "../foldkit/mfa-disabling";
 import * as MfaEnrollment from "../foldkit/mfa-enrollment";
+import { DisableMfa, MfaDisablingMessage } from "../mfa-disabling";
+import { EnrollMfa, MfaEnrollmentMessage } from "../mfa-enrollment";
 import { MfaChallengePageMessage, VerifyCode } from "../pages/MfaChallenge";
 
 const wire = replyingSpaHttpClient();
@@ -90,6 +95,40 @@ describe("MFA の API の応答の status と body から、画面に出す結�
         requestNumber: REQUEST_NUMBER,
         failure: "AlreadyEnabled",
       }),
+    );
+  });
+
+  const enrolled = () =>
+    Effect.runPromise(
+      EnrollMfa.make().effect.pipe(Effect.provide(EnrollMfa.layer.pipe(Layer.provide(wire.layer)))),
+    );
+
+  const disabledWith = (layer: typeof wire.layer) =>
+    Effect.runPromise(
+      DisableMfa.make({ code: "123456", kind: "totp" }).effect.pipe(
+        Effect.provide(DisableMfa.layer.pipe(Layer.provide(layer))),
+      ),
+    );
+
+  test("effect/ui の無効化が試行枠の 429 (RateLimited) を返すと、回数の上限の失敗になる", async () => {
+    answerWith(429, { _tag: "RateLimited" });
+    expect(await disabledWith(wire.layer)).toEqual(
+      MfaDisablingMessage.FailedDisableMfa({ failure: "RateLimited" }),
+    );
+  });
+
+  test("effect/ui の無効化はコードと種類を送り、成功すると無効化できたことになる", async () => {
+    const api = recordingSpaHttpClient(() => ({ ok: true }));
+    expect(await disabledWith(api.layer)).toEqual(MfaDisablingMessage.SucceededDisableMfa());
+    expect(api.sent).toEqual([
+      { path: "/api/account/mfa/disable", body: { code: "123456", kind: "totp" } },
+    ]);
+  });
+
+  test("effect/ui の登録が 409 の AlreadyEnabled を返すと、再読み込みの案内の失敗になる", async () => {
+    answerWith(409, { _tag: "AlreadyEnabled" });
+    expect(await enrolled()).toEqual(
+      MfaEnrollmentMessage.FailedEnrollMfa({ failure: "AlreadyEnabled" }),
     );
   });
 });

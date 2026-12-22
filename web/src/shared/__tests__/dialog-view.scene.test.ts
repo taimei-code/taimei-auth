@@ -57,6 +57,15 @@ describe("dialogView", () => {
     );
   });
 
+  test("kit が focus を枠に移しても、枠は輪郭を描かない", async () => {
+    await runScoped(
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(probe({ open: true, isClosingBlocked: false }), {});
+        s.expect(dialog).toHaveAttribute("class", /(^| )focus:outline-none( |$)/);
+      }),
+    );
+  });
+
   test("backdrop は overlay の class を持ち、閉じる途中の表示を kit の data 属性の class で持つ", async () => {
     await runScoped(
       Effect.gen(function* () {
