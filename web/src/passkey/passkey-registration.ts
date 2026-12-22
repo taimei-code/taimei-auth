@@ -32,4 +32,5 @@ export const registerPasskey = (
         Cancelled: () => Effect.succeed(PasskeyRegistration.Cancelled()),
       }),
     ),
+    Effect.uninterruptible,
   );

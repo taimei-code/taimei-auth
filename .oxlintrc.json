@@ -267,6 +267,7 @@
     "taimei/rel-only-in-external-link-view": "error",
     "taimei/href-only-from-route": "error",
     "taimei/own-account-deletion-raises-signal": "error",
+    "taimei/security-change-request-uninterruptible": "error",
     "taimei/page-render-handles-events": "error",
     "taimei/notice-only-in-app": "error",
     "taimei/focus-only-through-focus-field": "error",

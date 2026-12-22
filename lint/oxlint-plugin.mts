@@ -1263,14 +1263,42 @@ const pageContractFilledByOtherName = reportedOnCall((call) => {
 const REQUESTS_DELETING_OWN_ACCOUNT =
   /(?:^|\.)(?:account\.deleteAccount|company\.delete|membership\.remove)$/;
 
-const isInsideRaisedAfter = (node: AstNode | undefined): boolean =>
-  node !== undefined &&
-  ((node.type === "CallExpression" && memberPathOf(node.callee).endsWith(".raisedAfter")) ||
-    isInsideRaisedAfter(nodeOrUndefined(node.parent)));
+const isInsideCall = (
+  node: AstNode,
+  accepts: (enclosing: AstNode, inside: AstNode) => boolean,
+): boolean => {
+  const parent = nodeOrUndefined(node.parent);
+  return (
+    parent !== undefined &&
+    ((parent.type === "CallExpression" && accepts(parent, node)) || isInsideCall(parent, accepts))
+  );
+};
+
+const isRaisedAfterCall = (call: AstNode) => memberPathOf(call.callee).endsWith(".raisedAfter");
 
 const ownAccountDeletedSilently = reportedOnCall((call) =>
   REQUESTS_DELETING_OWN_ACCOUNT.test(memberPathOf(call.callee)) &&
-  !isInsideRaisedAfter(nodeOrUndefined(call.parent))
+  !isInsideCall(call, isRaisedAfterCall)
+    ? [call]
+    : [],
+);
+
+const SECURITY_CHANGE_REQUESTS =
+  /(?:^|\.)(?:mfa\.(?:enroll|activate|disable)|passkey(?:Api)?\.(?:delete|register))$/;
+
+const isUninterruptible = (node: AstNode | undefined) =>
+  memberPathOf(node) === "Effect.uninterruptible";
+
+const appliesUninterruptibleTo = (call: AstNode, inside: AstNode) => {
+  const steps = call.arguments ?? [];
+  return (
+    isUninterruptible(call.callee) || steps.slice(steps.indexOf(inside) + 1).some(isUninterruptible)
+  );
+};
+
+const securityChangeInterruptible = reportedOnCall((call) =>
+  SECURITY_CHANGE_REQUESTS.test(memberPathOf(call.callee)) &&
+  !isInsideCall(call, appliesUninterruptibleTo)
     ? [call]
     : [],
 );
@@ -4489,6 +4517,14 @@ const ROWS: readonly Row[] = [
     matchers: [ownAccountDeletedSilently],
     message:
       "本人のアカウントが消えうる要求 (account.deleteAccount・company.delete・membership.remove) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)",
+  },
+  {
+    name: "security-change-request-uninterruptible",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/foldkit/**"],
+    matchers: [securityChangeInterruptible],
+    message:
+      "認証手段を変える要求 (mfa.enroll・mfa.activate・mfa.disable・passkey.delete・passkey.register) は、client.mfa.disable(...).pipe(Effect.uninterruptible, ...) のように、要求より後の Effect.uninterruptible で包む。effect/ui は page を離れると Command を中断するので、包まないと要求が途中で切れる (#790)。パスキーの登録は passkey/passkey-registration.ts の registerPasskey が中で包んでいる",
   },
   {
     name: "page-render-handles-events",

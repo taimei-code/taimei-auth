@@ -59,6 +59,7 @@ const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-ste
 const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
+const SECURITY_CHANGE_INTERRUPTIBLE = "taimei(security-change-request-uninterruptible)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
 const EXTERNAL_FONT = "taimei(no-external-font-host)";
@@ -108,6 +109,17 @@ const WINDOW_IN_VIEW_SOURCE =
   'import { Command } from "foldkit";\nexport const view = () => [window.location.href, Command];';
 const DATE_NOW_SOURCE =
   'import { Command } from "foldkit";\nexport const read = () => [Date.now(), Command];';
+const securityChangeSource = (expression: string) =>
+  [
+    'import { Effect } from "effect";',
+    "type Request = (options?: object) => Effect.Effect<string>;",
+    "type Mfa = { status: Request; enroll: Request; activate: Request; disable: Request };",
+    "type PasskeyApi = { delete: Request; register: Request };",
+    "declare const mfa: Mfa;",
+    "declare const passkeyApi: PasskeyApi;",
+    "declare const client: { mfa: Mfa; passkey: PasskeyApi };",
+    `export const changed = [client, mfa, passkeyApi, Effect.as(${expression}, 1)];`,
+  ].join("\n");
 const EVERY_SCREEN_FORM_SOURCE =
   'import { Effect } from "effect";\nimport { Command, Runtime } from "foldkit";\nimport { mfaStatusAtom } from "./mfa-atom";\ntype Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const all = (h: Builder) => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, h.button([]), Runtime.run, Command];';
 const EVERY_SCREEN_FORM_RULES = [
@@ -948,6 +960,38 @@ const CASES: readonly Case[] = [
       },
     ];
   }),
+  ...[
+    "client.mfa.enroll()",
+    'client.mfa.activate({ payload: "a" })',
+    'client.mfa.disable({ payload: "a" })',
+    'client.passkey.delete({ params: "a" })',
+    'client.passkey.register({ payload: "a" })',
+    'mfa.disable({ payload: "a" })',
+    'passkeyApi.delete({ params: "a" })',
+  ].map((request) => ({
+    name: `認証手段を変える要求を Effect.uninterruptible で包まないと、lint が止める: ${request}`,
+    path: "web/src/mfa/interruptible-change-probe.ts",
+    source: securityChangeSource(`${request}.pipe(Effect.asVoid)`),
+    expectedRules: [SECURITY_CHANGE_INTERRUPTIBLE],
+  })),
+  {
+    name: "認証手段を変える要求より前に Effect.uninterruptible を書いても包んだことにならず、lint が止める",
+    path: "web/src/mfa/interruptible-change-probe.ts",
+    source: securityChangeSource(
+      "client.mfa.status().pipe(Effect.uninterruptible, Effect.andThen(client.mfa.disable()))",
+    ),
+    expectedRules: [SECURITY_CHANGE_INTERRUPTIBLE],
+  },
+  ...[
+    "client.mfa.enroll().pipe(Effect.uninterruptible, Effect.asVoid)",
+    "Effect.uninterruptible(client.mfa.enroll())",
+    "client.mfa.status().pipe(Effect.andThen(passkeyApi.register()), Effect.uninterruptible)",
+  ].map((wrapped) => ({
+    name: `認証手段を変える要求は、Effect.uninterruptible で包めば書ける: ${wrapped}`,
+    path: "web/src/mfa/uninterruptible-change-probe.ts",
+    source: securityChangeSource(wrapped),
+    expectedRules: [],
+  })),
   {
     name: "page が ShowNotice か NoticeToast を import すると、lint が止める",
     path: "web/src/account/pages/NoticeProbe.ts",
