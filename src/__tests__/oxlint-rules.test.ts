@@ -831,6 +831,18 @@ const CASES: readonly Case[] = [
     expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
   },
   {
+    name: "web の試験は globalThis.fetch を自分で差し替えられない",
+    path: "web/src/account/__tests__/hand-swapped-fetch.test.ts",
+    source: "globalThis.fetch = fetch;",
+    expectedRules: ["taimei(global-fetch-swap-only-in-shared-fake)"],
+  },
+  {
+    name: "web の試験は globalThis.fetch を読める",
+    path: "web/src/account/__tests__/reading-fetch.test.ts",
+    source: "export const current = globalThis.fetch;",
+    expectedRules: [],
+  },
+  {
     name: "application は keyedByProps に重ねて page の子の props を書けない",
     path: "web/src/app/auth/PageChildPropsProbe.ts",
     source:

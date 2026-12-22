@@ -12,6 +12,7 @@ import { canaryIconId } from "../../auth/canary-tokens";
 import { OtherPageLink, SignInOrSignUpPage } from "../../auth/pages/SignInOrSignUp";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import {
+  answeringFetchWith,
   answeringSpaHttpClient,
   fetchStub,
   spaHttpClientOver,
@@ -24,7 +25,6 @@ import { ReplaceDocument } from "../document-navigation";
 import { keyedByProps } from "../keyed-by-props";
 import { AUTH_APP_ORIGIN, authAppPropsAt, authRouteAt, playAuthAppAt } from "./auth-app-play";
 import {
-  answeringFetchWith,
   arrivedWithin,
   decodeMagicLinkRequest,
   MAGIC_LINK_SENT,

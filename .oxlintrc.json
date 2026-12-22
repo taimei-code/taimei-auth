@@ -154,6 +154,7 @@
     "taimei/unsafe-type-exception-only-in-listed-places": "error",
     "taimei/unknown-record-schema-only-in-config-invariant-helpers": "error",
     "taimei/fetch-stub-only-in-live-runner": "error",
+    "taimei/global-fetch-swap-only-in-shared-fake": "error",
     "taimei/health-ping-only-in-probe": "error",
     "taimei/no-catch-in-health-drivers": "error",
     "taimei/health-route-only-in-health-handler": "error",

@@ -1,30 +1,8 @@
 import { Effect, Schema } from "effect";
 import { TestHost } from "effect/ui/testing";
 
-import { fetchStub } from "../../shared/__tests__/replying-spa-http-client";
-
 const MagicLinkRequest = Schema.fromJsonString(Schema.Struct({ callbackURL: Schema.String }));
 export const decodeMagicLinkRequest = Schema.decodeUnknownSync(MagicLinkRequest);
-
-type FetchCall = Readonly<{ url: string; body: string }>;
-
-export const answeringFetchWith = (reply: (call: FetchCall) => Promise<Response>) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const original = globalThis.fetch;
-      globalThis.fetch = fetchStub(async (input, init) =>
-        reply({
-          url: input instanceof Request ? input.url : String(input),
-          body: typeof init?.body === "string" ? init.body : "",
-        }),
-      );
-      return original;
-    }),
-    (original) =>
-      Effect.sync(() => {
-        globalThis.fetch = original;
-      }),
-  );
 
 export const MAGIC_LINK_SENT = { status: true };
 

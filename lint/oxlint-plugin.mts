@@ -3216,6 +3216,26 @@ const ROWS: readonly Row[] = [
       "fetch の偽物は範囲ごとの fetchStub (src・testing は src/__tests__/live-runner.ts、web は web/src/shared/__tests__/replying-spa-http-client.ts) で作る。preconnect を足して typeof fetch に合わせる書き方を各 file で繰り返さない",
   },
   {
+    name: "global-fetch-swap-only-in-shared-fake",
+    within: ["web/**/__tests__/**"],
+    allowedIn: ["web/src/shared/__tests__/replying-spa-http-client.ts"],
+    includesTestFiles: true,
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          AssignmentExpression: (node) => {
+            if (memberPathOf(node.left) === "globalThis.fetch") {
+              report(node);
+            }
+          },
+        }),
+      },
+    ],
+    message:
+      "web の試験が globalThis.fetch を差し替えるのは、shared/__tests__/replying-spa-http-client.ts の answeringFetchWith だけ。Scope が閉じる時に元へ戻すので、戻し忘れて次の試験に漏れない",
+  },
+  {
     name: "health-ping-only-in-probe",
     within: ["src/**"],
     allowedIn: ["src/health/probe.ts"],

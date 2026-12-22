@@ -1,4 +1,4 @@
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { SpaHttpClient } from "../spa-http-client";
@@ -6,6 +6,26 @@ import { SpaHttpClient } from "../spa-http-client";
 export const fetchStub = (
   impl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
 ): typeof fetch => Object.assign(impl, { preconnect: globalThis.fetch.preconnect });
+
+type FetchCall = Readonly<{ url: string; body: string }>;
+
+export const answeringFetchWith = (reply: (call: FetchCall) => Promise<Response>) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const original = globalThis.fetch;
+      globalThis.fetch = fetchStub(async (input, init) =>
+        reply({
+          url: input instanceof Request ? input.url : String(input),
+          body: typeof init?.body === "string" ? init.body : "",
+        }),
+      );
+      return original;
+    }),
+    (original) =>
+      Effect.sync(() => {
+        globalThis.fetch = original;
+      }),
+  );
 
 export const spaHttpClientOver = (fetch: typeof globalThis.fetch) =>
   SpaHttpClient.layer("http://localhost").pipe(
