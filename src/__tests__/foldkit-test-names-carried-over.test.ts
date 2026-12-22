@@ -178,6 +178,14 @@ const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
     "「控えたので閉じる」で閉じ終わると、有効にしたことを伝え、リカバリーコードを手放し、MFA の見出しへ focus を移す":
       "「控えたので閉じる」を押すと有効にしたことを伝え、閉じ終わるとリカバリーコードを手放す",
   },
+  "web/src/passkey/__tests__/passkey-settings.story.test.ts": {
+    "削除できると、dialog が閉じ切ってから親に読み直しを頼む":
+      "削除できると、dialog が閉じ始めた時に親に読み直しを頼む",
+    "見つからずに失敗すると、dialog が閉じ切ってから再読み込みを促す文言を error で知らせる":
+      "見つからずに失敗すると、dialog が閉じ始めた時に再読み込みを促す文言を error で知らせる",
+    "削除の途中で session が切れると、dialog が閉じ切ってからログインし直しを頼む":
+      "削除の途中で session が切れると、dialog が閉じ始めた時にログインし直しを頼む",
+  },
   "web/src/shared/__tests__/dialog-view.test.ts": {
     "Option と配列と入れ子の Submodel の中にある、開いた dialog を放す":
       "page の子を外すと、入れ子・配列の行・条件つきで描いた開いた dialog は、portal も背景を押せなくする層も残さない",

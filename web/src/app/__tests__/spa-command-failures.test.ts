@@ -55,6 +55,11 @@ import {
   RegisterPasskey,
   Message as PasskeySettingsMessage,
 } from "../../passkey/foldkit/passkey-settings";
+import {
+  DeletePasskey as EffectUiDeletePasskey,
+  loadPasskeyList as effectUiLoadPasskeyList,
+  RegisterPasskey as EffectUiRegisterPasskey,
+} from "../../passkey/passkey-settings";
 import { signInWithPasskey } from "../../passkey/passkey-sign-in";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/foldkit/released-features";
@@ -147,6 +152,13 @@ const effectUiDisableMfa = () =>
     EffectUiDisableMfa.make({ code: "123456", kind: "totp" }),
     EffectUiDisableMfa.layer,
   );
+const effectUiDeletePasskey = () =>
+  effectUiRunnable(
+    EffectUiDeletePasskey.make({ passkeyId: "passkey-1" }),
+    EffectUiDeletePasskey.layer,
+  );
+const effectUiRegisterPasskey = () =>
+  effectUiRunnable(EffectUiRegisterPasskey.make(), EffectUiRegisterPasskey.layer);
 const deleteAccount = () => DeleteAccount({ visit: VISIT });
 const effectUiDeleteAccount = (): RunnableCommand => ({
   effect: EffectUiDeleteAccount.make().effect.pipe(
@@ -253,6 +265,21 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
       NotEnabled: "NotEnabled",
       RateLimited: "RateLimited",
       Unauthorized: "Unauthorized",
+    },
+  ],
+  [
+    "effect/ui のパスキーの削除",
+    effectUiDeletePasskey,
+    { NotFound: "NotFound", RateLimited: "RateLimited", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui のパスキーの登録の options の取得",
+    effectUiRegisterPasskey,
+    {
+      RateLimited: "RateLimited",
+      PasskeyLimitReached: "PasskeyLimitReached",
+      Unauthorized: "Unauthorized",
+      ReauthenticationRequired: "ReauthenticationRequired",
     },
   ],
   [
@@ -425,6 +452,13 @@ describe("画面を持つ Command は、契約が宣言した失敗を、画面�
     );
   });
 
+  test("effect/ui のパスキーの削除で通信が失敗すると、想定外の失敗になる", async () => {
+    failToConnect();
+    expect(await runWith(effectUiDeletePasskey()).overTheWire()).toMatchObject({
+      failure: "Unexpected",
+    });
+  });
+
   test("MFA の状態の取得は、回数の上限の失敗を受けても、失敗を区別せず 1 つの失敗になる", async () => {
     expect(await runWith(loadChallengeState()).declaredFailure("RateLimited")).toEqual(
       MfaChallengePageMessage.FailedLoadChallengeState({ failure: "Unexpected" }),
@@ -588,6 +622,16 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ["effect/ui の MFA の登録", effectUiEnrollMfa],
   ["effect/ui の MFA の有効化", effectUiActivateMfa],
   ["effect/ui の MFA の無効化", effectUiDisableMfa],
+  ["effect/ui のパスキーの削除", effectUiDeletePasskey],
+  ["effect/ui のパスキーの登録の options の取得", effectUiRegisterPasskey],
+  [
+    "effect/ui のパスキーの一覧の取得",
+    () => ({
+      effect: SpaHttpClient.use((client) => effectUiLoadPasskeyList(client.passkey)).pipe(
+        Effect.orDie,
+      ),
+    }),
+  ],
   ["アカウントの削除", deleteAccount],
   ["effect/ui のアカウントの削除", effectUiDeleteAccount],
   ["事業所の削除", deleteCompany],

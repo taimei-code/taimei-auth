@@ -2091,10 +2091,13 @@ const ROWS: readonly Row[] = [
   {
     name: "passkey-list-only-in-passkey-settings",
     within: ["web/src/**"],
-    allowedIn: ["web/src/passkey/foldkit/passkey-settings.ts"],
+    allowedIn: [
+      "web/src/passkey/foldkit/passkey-settings.ts",
+      "web/src/passkey/passkey-settings.ts",
+    ],
     matchers: [{ kind: "member", paths: [".passkeys"] }],
     message:
-      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/foldkit/passkey-settings.ts の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
+      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/passkey-settings.ts (旧い形は passkey/foldkit/passkey-settings.ts) の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
   },
   {
     name: "passkey-sign-in-only-in-passkey-sign-in",

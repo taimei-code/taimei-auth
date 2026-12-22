@@ -1016,12 +1016,19 @@ const CASES: readonly Case[] = [
     ["web/src/mfa/mfa-enrollment.ts", "foldkit/html"],
     ["web/src/mfa/mfa-disabling.ts", "@foldkit/ui"],
     ["web/src/mfa/copy-result.ts", "./foldkit/copy-result"],
+    ["web/src/passkey/passkey-settings.ts", "./foldkit/passkey-settings"],
   ].map(([path = "", source = ""]) => ({
     name: `effect/ui で書いた認証手段の画面は Foldkit も foldkit/ の dir も import できない: ${path} が ${source}`,
     path,
     source: `import { old } from "${source}";\nexport { old };`,
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   })),
+  {
+    name: "effect/ui で書いたパスキーの設定も、browser の WebAuthn の API を直に呼べない",
+    path: "web/src/passkey/passkey-settings.ts",
+    source: "export const created = () => navigator.credentials.create({});",
+    expectedRules: ["taimei(webauthn-call-only-in-passkey-webauthn)"],
+  },
   {
     name: "page が ShowNotice か NoticeToast を import すると、lint が止める",
     path: "web/src/account/pages/NoticeProbe.ts",
@@ -6986,6 +6993,12 @@ const CASES: readonly Case[] = [
   {
     name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: web/src/passkey/foldkit/passkey-settings.ts では lint が止めない",
     path: "web/src/passkey/foldkit/passkey-settings.ts",
+    source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",
+    expectedRules: [],
+  },
+  {
+    name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: effect/ui で書いた web/src/passkey/passkey-settings.ts でも lint が止めない",
+    path: "web/src/passkey/passkey-settings.ts",
     source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",
     expectedRules: [],
   },
