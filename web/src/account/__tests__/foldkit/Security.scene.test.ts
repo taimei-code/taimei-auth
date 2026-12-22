@@ -89,6 +89,70 @@ describe("セキュリティの画面", () => {
     );
   });
 
+  test("見出しに説明を添え、MFA の行の後にパスキーの行を並べる", () => {
+    scene(
+      { update, view },
+      given(loaded({ _tag: "Disabled" }, { _tag: "Shown", passkeys: [], registrable: false })),
+      expect(text("認証方法とセキュリティ設定")).toExist(),
+      expect(role("list")).toHaveAttr("role", "list"),
+      expect(role("list")).toHaveText(/^多要素認証 \(MFA\).*パスキー/s),
+      expect(role("heading", { name: "多要素認証 (MFA)" })).toHaveAttr("id", "mfa-title"),
+      expect(
+        text("認証アプリ (TOTP) を登録すると、ログイン時に確認コードの入力を求めます"),
+      ).toExist(),
+    );
+  });
+
+  test("状態を読む間の status は「読み込み中…」と読み上げる", () => {
+    scene({ update, view }, given(init(1).model), expect(role("status")).toHaveText("読み込み中…"));
+  });
+
+  test("状態の取得が時間切れで終わると、時間切れで取得できなかった旨を alert で出す", () => {
+    scene(
+      { update, view },
+      given({ ...init(1).model, mfa: { _tag: "Failed", failure: "TimedOut" } }),
+      expect(role("alert")).toHaveText(
+        "多要素認証 (MFA) の設定状態を取得できませんでした。応答が時間切れになりました。ページを再読み込みしてください。",
+      ),
+    );
+  });
+
+  test("リカバリーコードの残りが 4 個なら注意を出さず、3 個なら少ない旨を、0 個なら使い切った旨を出す", () => {
+    const FEW = text("リカバリーコードの残りが少なくなっています。", { exact: false });
+    const NONE = text("リカバリーコードを使い切りました。", { exact: false });
+    const remaining = (count: number) =>
+      given(loaded({ _tag: "Enabled", recoveryCodesRemaining: count }));
+    scene({ update, view }, remaining(4), expect(FEW).toBeAbsent(), expect(NONE).toBeAbsent());
+    scene({ update, view }, remaining(3), expect(FEW).toExist(), expect(NONE).toBeAbsent());
+    scene({ update, view }, remaining(0), expect(FEW).toBeAbsent(), expect(NONE).toExist());
+  });
+
+  test("「有効」は塗りつぶした badge で、「無効」は控えめな badge で出す", () => {
+    scene(
+      { update, view },
+      given(loaded({ _tag: "Enabled", recoveryCodesRemaining: 8 })),
+      expect(text("有効")).toHaveClass("bg-primary"),
+    );
+    scene(
+      { update, view },
+      given(loaded({ _tag: "Disabled" })),
+      expect(text("無効")).toHaveClass("bg-secondary"),
+    );
+  });
+
+  test("有効なら「有効にする」を、無効なら「無効にする」を出さない", () => {
+    scene(
+      { update, view },
+      given(loaded({ _tag: "Enabled", recoveryCodesRemaining: 8 })),
+      expect(role("button", { name: "有効にする" })).toBeAbsent(),
+    );
+    scene(
+      { update, view },
+      given(loaded({ _tag: "Disabled" })),
+      expect(role("button", { name: "無効にする" })).toBeAbsent(),
+    );
+  });
+
   describe("パスキーの行", () => {
     const USED = {
       id: "passkey-1",
@@ -364,6 +428,38 @@ describe("MFA の有効化の dialog を閉じる animation", () => {
       Command.resolveAll(...FIRST_DIALOG_CLOSING_RESOLVERS, DIALOG_RESOURCES_RELEASED_RESOLVER),
       expect(role("heading", { name: DIALOG_TITLE })).toBeAbsent(),
       Mount.expectEnded(Dialog.AcquireResources),
+    );
+  });
+});
+
+describe("リカバリーコードを出している間の読み直し", () => {
+  test("別の読み直しが「有効」で届いても、リカバリーコードの dialog は消えない", () => {
+    const showingCodes = [
+      MfaEnrollment.Message.ClickedEnable(),
+      MfaEnrollment.Message.SucceededEnrollMfa({
+        visit: 1,
+        requestNumber: 1,
+        enrollment: ENROLLMENT,
+      }),
+      MfaEnrollment.Message.ClickedNext(),
+      MfaEnrollment.Message.UpdatedCode({ value: "123456" }),
+      MfaEnrollment.Message.SubmittedCode(),
+      MfaEnrollment.Message.SucceededActivateMfa({ visit: 1, requestNumber: 2 }),
+    ].reduce(
+      (current, message) => update(current, enrollment(message)).model,
+      loaded({ _tag: "Disabled" }),
+    );
+    const reloaded = update(
+      showingCodes,
+      succeededLoad({ _tag: "Enabled", recoveryCodesRemaining: 10 }, { _tag: "Loading" }),
+    ).model;
+    scene(
+      { update, view },
+      given(reloaded),
+      Mount.resolve(Dialog.AcquireResources, Dialog.Message.SucceededAcquireResources()),
+      Command.resolveAll(...pendingDialogTransitionResolvers(reloaded.enrollment.dialog)),
+      expect(text("aaaaa-11111")).toExist(),
+      expect(text("リカバリーコードの残り: 10 個")).toExist(),
     );
   });
 });
