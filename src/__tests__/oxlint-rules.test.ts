@@ -2458,6 +2458,13 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(company-change-message-only-in-owning-module)"],
   },
   {
+    name: "effect/ui の事業所の追加の成功の message を、親の page で直接比べられない",
+    path: "web/src/company/pages/zz-company-change.ts",
+    source:
+      'import { CompanyAdditionMessage } from "../add-company";\nexport const added = CompanyAdditionMessage.SucceededAddCompany;',
+    expectedRules: ["taimei(company-change-message-only-in-owning-module)"],
+  },
+  {
     name: "退会の成功の message は、持ち主の page の file では直接比べられる: web/src/account/pages/foldkit/Profile.ts では lint が止めない",
     path: "web/src/account/pages/foldkit/Profile.ts",
     source:

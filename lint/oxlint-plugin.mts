@@ -3902,6 +3902,7 @@ const ROWS: readonly Row[] = [
     name: "company-change-message-only-in-owning-module",
     within: ["web/src/**"],
     allowedIn: [
+      "web/src/company/add-company.ts",
       "web/src/company/foldkit/add-company.ts",
       "web/src/company/foldkit/company-deletion.ts",
       "web/src/company/pages/foldkit/Companies.ts",
@@ -3921,7 +3922,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "事業所を変えた成功かは、その message を持つ module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する。ほかの file で message を直接比べない (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
+      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・TransferredOwnership) で親に知らせる (page を離れた後の成功は届かない。その時に事業所の状態を読み直す形は #795 で決める)。Foldkit の旧い形は、その module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
   },
   {
     name: "failure-messages-not-exported",
