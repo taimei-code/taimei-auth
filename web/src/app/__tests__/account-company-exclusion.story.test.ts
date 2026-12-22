@@ -5,6 +5,12 @@ import { Locator } from "effect/ui/testing";
 
 import { CurrentCompanyMessage } from "../../account/current-company";
 import { AccountMessage } from "../account/main";
+import { ACCOUNT_PAGES } from "../account/pages";
+import {
+  SIGNED_IN,
+  SIGNED_IN_USER,
+  whileProfileUpdateAnswers,
+} from "../../account/__tests__/better-auth-answers";
 import { COMPANY_B } from "../../account/__tests__/company-memberships";
 import { issuedTagsOf, runAccountAppAt, stateWithCurrent } from "./account-app-play";
 import {
@@ -75,6 +81,25 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
         }),
       { answers: { refreshCompanyState: () => Deferred.await(refreshed) } },
     );
+  });
+
+  test("事業所の切替・再読込の最中でも、プロフィールの保存は Command を出す", async () => {
+    const sent = await whileProfileUpdateAnswers(SIGNED_IN, (bodies) =>
+      runAccountAppAt(
+        "/account",
+        ({ play }) =>
+          Effect.gen(function* () {
+            yield* play.change(switcher, COMPANY_B.companyId);
+            yield* play.expect(switcher).toBeDisabled();
+            yield* play.click(HtmlLocator.role("button", { name: "保存" }));
+            yield* play.expect(Locator.text("保存しました。")).toExist();
+            yield* play.expect(switcher).toBeDisabled();
+            return bodies;
+          }),
+        { pages: ACCOUNT_PAGES, answers: { switchCompany: () => Effect.never } },
+      ),
+    );
+    expect(sent).toEqual([JSON.stringify({ name: SIGNED_IN_USER.name })]);
   });
 
   test("事業所の page の操作の途中は枠の select を止め、選ばれても切り替えを送らず、操作が済むと送る", async () => {

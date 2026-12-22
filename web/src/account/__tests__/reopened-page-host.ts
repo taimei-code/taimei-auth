@@ -5,13 +5,17 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
+import { PageEvents } from "../page-contracts";
 
 class ReopenedPage extends Feature.Service<ReopenedPage>()("account/ReopenedPage", {
   props: Schema.Struct({}),
+  events: PageEvents,
 }) {}
 
 type LateFailure<Failure, Success> = Readonly<{
-  pageLoading: (load: () => Effect.Effect<Failure | Success>) => Component.Mountable<{}, never>;
+  pageLoading: (
+    load: () => Effect.Effect<Failure | Success>,
+  ) => Component.Mountable<{}, PageEvents>;
   lateFailure: Failure;
   currentSuccess: Success;
   shownAfterSuccess: string;

@@ -4,6 +4,8 @@ import { TestClock } from "effect/testing";
 
 import { spaEndpointTable } from "@core/spa-contract-table";
 
+import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
+import { DeleteAccount as EffectUiDeleteAccount } from "../../account/account-deletion";
 import { DeleteAccount } from "../../account/foldkit/account-deletion";
 import { LoadSecuritySettings } from "../../account/pages/foldkit/Security";
 import {
@@ -126,6 +128,11 @@ const enrollMfa = () => EnrollMfa(REQUEST);
 const activateMfa = () => ActivateMfa({ ...REQUEST, code: "123456", enrollmentId: "enrollment-1" });
 const disableMfa = () => DisableMfa({ ...REQUEST, code: "123456", kind: "totp" });
 const deleteAccount = () => DeleteAccount({ visit: VISIT });
+const effectUiDeleteAccount = (): RunnableCommand => ({
+  effect: EffectUiDeleteAccount.make().effect.pipe(
+    Effect.provide(EffectUiDeleteAccount.layer.pipe(Layer.provide(OwnAccountDeletedSignal.layer))),
+  ),
+});
 const deleteCompany = () =>
   DeleteCompany({ visit: VISIT, companyId: COMPANY_ID, companyName: "テスト株式会社" });
 const addCompany = () => AddCompany({ ...REQUEST, name: "テスト株式会社", orgCode: "CORPORATE" });
@@ -195,6 +202,11 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
   [
     "アカウントの削除",
     deleteAccount,
+    { LastOwner: "LastOwner", NotFound: "NotFound", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui のアカウントの削除",
+    effectUiDeleteAccount,
     { LastOwner: "LastOwner", NotFound: "NotFound", Unauthorized: "Unauthorized" },
   ],
   [
@@ -518,6 +530,7 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ["MFA の有効化", activateMfa],
   ["MFA の無効化", disableMfa],
   ["アカウントの削除", deleteAccount],
+  ["effect/ui のアカウントの削除", effectUiDeleteAccount],
   ["事業所の削除", deleteCompany],
   ["事業所の追加", addCompany],
   ["最初の事業所の作成", createCompany],

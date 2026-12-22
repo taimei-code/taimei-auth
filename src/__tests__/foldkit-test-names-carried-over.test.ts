@@ -160,6 +160,10 @@ const staleRenamesFor = async (oldSource: string, newSource: string, renames: Re
 };
 
 const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
+  "web/src/account/__tests__/Profile.story.test.ts": {
+    "唯一の OWNER の事業所があると中断し、文言を出す":
+      "唯一の OWNER の事業所があると中断し、dialog を閉じて文言を退会の欄に渡す",
+  },
   "web/src/shared/__tests__/dialog-view.test.ts": {
     "Option と配列と入れ子の Submodel の中にある、開いた dialog を放す":
       "page の子を外すと、入れ子・配列の行・条件つきで描いた開いた dialog は、portal も背景を押せなくする層も残さない",

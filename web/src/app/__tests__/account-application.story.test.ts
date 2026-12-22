@@ -1,23 +1,34 @@
 import { describe, expect, test } from "bun:test";
 import { NOTHING_RELEASED } from "@core/feature-flag-contract";
 import { Deferred, Effect, Option } from "effect";
+import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, Story } from "effect/ui/testing";
 
 import {
   CurrentCompanyMessage,
   init as initCurrentCompany,
+  LoadCompanyState,
   LoadCompanyStateOutcome,
 } from "../../account/current-company";
 import { PageOperations } from "../../account/page-operations";
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
+import { LoadReleasedFeatures } from "../../shared/released-features";
 import { Submission } from "../../shared/submission";
-import { AccountAppNoDeps } from "../account/main";
+import { AccountAppNoDeps, AccountMessage } from "../account/main";
 import { ACCOUNT_PAGES } from "../account/pages";
 import { AccountRoute } from "../account/route";
+import { SIGNED_IN, whileBetterAuthAnswers } from "../../account/__tests__/better-auth-answers";
 import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
-import { countOf, issuedTagsOf, runAccountAppAt, stateWithCurrent } from "./account-app-play";
+import { LeaveAfterAccountDeleted } from "../document-navigation";
+import {
+  countOf,
+  issuedTagsOf,
+  runAccountAppAt,
+  stateWithCurrent,
+  untilIssued,
+} from "./account-app-play";
 import { STAND_IN_PAGE_LABELS } from "./account-stand-in-pages";
 
 const logoutButton = HtmlLocator.role("button", { name: "ログアウト" });
@@ -193,6 +204,84 @@ describe("まだ移していない page", () => {
           yield* play.expect(HtmlLocator.role("main")).toHaveCount(1);
         }),
       { pages: ACCOUNT_PAGES },
+    );
+  });
+});
+
+const ANOTHER_PAGE_PATH = "/account/security";
+
+const deletionButton = HtmlLocator.role("button", { name: "退会する" });
+
+const dialog = HtmlLocator.role("dialog");
+
+describe("dialog を開いたまま page が替わる", () => {
+  test("退会の dialog を開いたまま別の画面へ URL が替わると、その dialog の資源を放す", async () => {
+    await whileBetterAuthAnswers(SIGNED_IN, () =>
+      runAccountAppAt(
+        "/account",
+        ({ play, router }) =>
+          Effect.gen(function* () {
+            yield* play.click(deletionButton);
+            yield* play.expect(dialog).toExist();
+            yield* router.navigate(ANOTHER_PAGE_PATH);
+            yield* play.expect(dialog).toBeAbsent();
+            yield* play.expect(Locator.attr("data-dialog-backdrop")).toBeAbsent();
+            yield* play.expect(logoutButton).toExist();
+          }),
+        { pages: ACCOUNT_PAGES },
+      ),
+    );
+  });
+});
+
+describe("退会した後の遷移", () => {
+  test.each([
+    {
+      label: "プロフィールで退会した",
+      path: "/account",
+      deleting: [deletionButton, HtmlLocator.role("button", { name: "退会を確定する" })],
+    },
+  ])("$label 後は、その画面のままでも別の画面へ移った後でも、application が退会の後のログイン画面へ document を置き換える", async ({
+    path,
+    deleting,
+  }) => {
+    for (const shownPath of [path, ANOTHER_PAGE_PATH]) {
+      const answered = Promise.withResolvers<Response>();
+      const left = await whileBetterAuthAnswers(SIGNED_IN, () =>
+        runAccountAppAt(
+          path,
+          ({ play, router, issued }) =>
+            Effect.gen(function* () {
+              for (const button of deleting) {
+                yield* play.click(button);
+              }
+              yield* router.navigate(shownPath);
+              yield* play.expect(logoutButton).toExist();
+              const before = countOf(issued, "LeaveAfterAccountDeleted");
+              answered.resolve(Response.json({ ok: true }));
+              yield* untilIssued(issued, "LeaveAfterAccountDeleted");
+              yield* play.expect(logoutButton).toExist();
+              return [before, countOf(issued, "LeaveAfterAccountDeleted")];
+            }),
+          { pages: ACCOUNT_PAGES, deleteAccountAnswer: () => answered.promise },
+        ),
+      );
+      expect(left).toEqual([0, 1]);
+    }
+  });
+
+  test("アカウントが消えた知らせを受けると、LeaveAfterAccountDeleted を 1 つだけ返す", async () => {
+    await runScoped(
+      Effect.map(Story.make(AccountAppNoDeps, { route: AccountRoute.Security() }), (s) => {
+        s.resolve(LoadReleasedFeatures, NOTHING_RELEASED)
+          .resolve(
+            LoadCompanyState,
+            LoadCompanyStateOutcome.FailedLoadCompanyState({ failure: "Unexpected" }),
+          )
+          .send(AccountMessage.DeletedAccount())
+          .expectExact(LeaveAfterAccountDeleted)
+          .resolve(LeaveAfterAccountDeleted, Component.noop);
+      }),
     );
   });
 });

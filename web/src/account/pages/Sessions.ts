@@ -105,6 +105,7 @@ export const SessionsNoDeps = Html.component({
   props: SessionsPage.props,
   model: Schema.Struct({ list: SessionList }),
   message: SessionsMessage,
+  events: SessionsPage.events,
 }).make({
   init: ($) => $.set({ list: SessionList.Loading() }).run(LoadSessions.make()),
   update: {

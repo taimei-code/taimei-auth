@@ -89,6 +89,9 @@ const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
 const PAGE_CHILD_NOT_KEYED_BY_PROPS = "taimei(page-child-keyed-by-props)";
 const PAGE_CONTRACT_FILLED_BY_OTHER_NAME = "taimei(page-contract-filled-by-same-named-page)";
 const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
+const PAGE_RENDERED_WITHOUT_ON_EMIT = "taimei(page-render-handles-events)";
+const OWN_ACCOUNT_DELETED_SILENTLY = "taimei(own-account-deletion-raises-signal)";
+const NOTICE_OUTSIDE_APP = "taimei(notice-only-in-app)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
 const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
@@ -922,6 +925,72 @@ const CASES: readonly Case[] = [
     source:
       'import { hiddenTrapLinkView } from "../../shared/ui/hidden-trap-link-view";\nexport { hiddenTrapLinkView };',
     expectedRules: [HIDDEN_TRAP_LINK_OUTSIDE_CANARY],
+  },
+  ...[
+    "account.deleteAccount()",
+    'company.delete({ params: "a" })',
+    'membership.remove({ params: "a" })',
+  ].flatMap((request) => {
+    const declared =
+      "declare const client: { account: { deleteAccount(): object }; company: { delete(options: object): object }; membership: { remove(options: object): object } };\ndeclare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object };";
+    return [
+      {
+        name: `本人のアカウントが消えうる要求を raisedAfter の外で呼ぶと、lint が止める: ${request}`,
+        path: "web/src/company/deletion-probe.ts",
+        source: `${declared}\nexport const deleted = [signal, client.${request}];`,
+        expectedRules: [OWN_ACCOUNT_DELETED_SILENTLY],
+      },
+      {
+        name: `本人のアカウントが消えうる要求は raisedAfter の引数の中で呼べる: ${request}`,
+        path: "web/src/company/raised-deletion-probe.ts",
+        source: `${declared}\nexport const deleted = signal.raisedAfter([client.${request}], () => true);`,
+        expectedRules: [],
+      },
+    ];
+  }),
+  {
+    name: "page が ShowNotice か NoticeToast を import すると、lint が止める",
+    path: "web/src/account/pages/NoticeProbe.ts",
+    source:
+      'import { NoticeToast, ShowNotice } from "../../shared/ui/toast-view";\nexport { NoticeToast, ShowNotice };',
+    expectedRules: [NOTICE_OUTSIDE_APP],
+  },
+  {
+    name: "page が effect/ui/kit の Toaster で直に通知を出すと、lint が止める",
+    path: "web/src/account/pages/ToasterProbe.ts",
+    source: 'import { Toaster } from "effect/ui/kit";\nexport { Toaster };',
+    expectedRules: [NOTICE_OUTSIDE_APP],
+  },
+  ...['{ key: "a" }', "options"].map((options) => ({
+    name: `application は page の契約を onEmit 無しで描けない: ${options}`,
+    path: "web/src/app/account/render-without-on-emit.ts",
+    source: [
+      "declare const SessionsPage: { readonly render: (h: object, options: object) => unknown };",
+      "declare const options: object;",
+      `export const view = [options, SessionsPage.render({}, ${options})];`,
+    ].join("\n"),
+    expectedRules: [PAGE_RENDERED_WITHOUT_ON_EMIT],
+  })),
+  {
+    name: "application は page の契約を onEmit を付けて描ける",
+    path: "web/src/app/account/render-with-on-emit.ts",
+    source: [
+      "declare const SessionsPage: { readonly render: (h: object, options: object) => unknown };",
+      'export const view = SessionsPage.render({}, { key: "a", onEmit: {} });',
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "page は通知の種類の NoticeTone を import できる",
+    path: "web/src/account/pages/NoticeToneProbe.ts",
+    source: 'import { NoticeTone } from "../../shared/ui/toast-view";\nexport { NoticeTone };',
+    expectedRules: [],
+  },
+  {
+    name: "application は ShowNotice を import できる",
+    path: "web/src/app/account/NoticeProbe.ts",
+    source: 'import { ShowNotice } from "../../shared/ui/toast-view";\nexport { ShowNotice };',
+    expectedRules: [],
   },
   {
     name: "web の file は RouteHref.make で文字列に印を付けられない",
@@ -2143,6 +2212,13 @@ const CASES: readonly Case[] = [
     path: "web/src/app/account/foldkit/zz-deleted.ts",
     source:
       'import * as Companies from "../../../company/pages/foldkit/Companies";\nexport const deleted = Companies.Message.SucceededLeaveLastCompany;',
+    expectedRules: ["taimei(account-deleted-message-only-in-owning-page)"],
+  },
+  {
+    name: "effect/ui の退会は、成功を message で表せない",
+    path: "web/src/account/account-deletion.ts",
+    source:
+      "declare const Message: { SucceededDeleteAccount: () => unknown };\nexport const deleted = Message.SucceededDeleteAccount();",
     expectedRules: ["taimei(account-deleted-message-only-in-owning-page)"],
   },
   {
@@ -7731,6 +7807,7 @@ const RULES_STOPPING_IMPORTS_FOR_OTHER_REASONS = new Set([
   "taimei(no-effect-http-value-import-in-web)",
   "taimei(no-effect-in-db)",
   "taimei(no-react-outside-web)",
+  "taimei(notice-only-in-app)",
   "taimei(screen-framework-static-import-only)",
   "taimei(scripts-import-only-node-builtins)",
   "taimei(sdk-effect-only-in-consumer-api)",

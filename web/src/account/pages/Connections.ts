@@ -106,6 +106,7 @@ export const ConnectionsNoDeps = Html.component({
   props: ConnectionsPage.props,
   model: Schema.Struct({ list: LinkedAccountList }),
   message: ConnectionsMessage,
+  events: ConnectionsPage.events,
 }).make({
   init: ($) => $.set({ list: LinkedAccountList.Loading() }).run(LoadLinkedAccounts.make()),
   update: {

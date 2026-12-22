@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html";
 
 const REQUIRED_MARK_EXPLANATION = "* は必須の項目です。";
 
-export type FormLayout = "space-y-3" | "space-y-4";
+export type FormLayout = "space-y-3" | "space-y-4" | "space-y-5";
 
 export const formView = <M>(
   h: Html.H<M>,
