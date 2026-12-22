@@ -270,6 +270,7 @@
     "taimei/own-account-deletion-raises-signal": "error",
     "taimei/security-change-request-uninterruptible": "error",
     "taimei/page-render-handles-events": "error",
+    "taimei/child-component-handles-events": "error",
     "taimei/notice-only-in-app": "error",
     "taimei/focus-only-through-focus-field": "error",
     "taimei/route-href-brand-only-in-route-href": "error",
