@@ -1,3 +1,18 @@
+export const REGISTRATION_OPTIONS = {
+  rp: { name: "taimei" },
+  user: { id: "dXNlcg", name: "me@example.test", displayName: "me@example.test" },
+  challenge: "Y2hhbGxlbmdl",
+  pubKeyCredParams: [],
+};
+
+export const CREATED_CREDENTIAL = {
+  id: "Y3JlZGVudGlhbA",
+  rawId: "Y3JlZGVudGlhbA",
+  type: "public-key",
+  response: { clientDataJSON: "e30", attestationObject: "YXR0" },
+  clientExtensionResults: {},
+};
+
 const originalCredentials = Object.getOwnPropertyDescriptor(globalThis.navigator, "credentials");
 
 export const installPasskeyBrowser = (create: () => Promise<unknown>) => {

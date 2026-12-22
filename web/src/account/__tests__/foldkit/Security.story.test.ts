@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DateTime, Option, Redacted } from "effect";
+import { DateTime, Effect, Fiber, Option, Redacted } from "effect";
 import { Command, expectOutMessage, given, message, model, story } from "foldkit/story";
 
 import * as MfaDisabling from "../../../mfa/foldkit/mfa-disabling";
@@ -9,6 +9,7 @@ import {
   FIRST_DIALOG_CLOSING_MESSAGES,
   FIRST_DIALOG_OPENING,
 } from "../../../shared/__tests__/foldkit/dialog-resolvers";
+import { arrived, runHoldingSpaHttpClient } from "../../../shared/__tests__/held-spa-http-client";
 import { isDialogVisible } from "../../../shared/foldkit/ui/dialog-view";
 import {
   init,
@@ -115,6 +116,65 @@ describe("セキュリティの画面を開く", () => {
         }),
       ).model.mfa._tag,
     ).toBe("Failed");
+  });
+});
+
+describe("セキュリティの設定を読む要求", () => {
+  test("MFA の状態とパスキーの一覧を同時に読み、リカバリーコードの残りの数を渡す", async () => {
+    await runHoldingSpaHttpClient((api) =>
+      Effect.gen(function* () {
+        const loading = yield* Effect.forkChild(
+          LoadSecuritySettings({
+            visit: VISIT,
+            refreshNumber: 0,
+            maybeTexts: Option.none(),
+          }).effect.pipe(Effect.provide(api.layer)),
+        );
+        yield* arrived;
+        expect(api.requests.map(({ path }) => path).toSorted()).toEqual([
+          "/api/account/mfa",
+          "/api/account/passkeys",
+        ]);
+        for (const [index, { path }] of api.requests.entries()) {
+          api.answer(
+            index,
+            path.endsWith("/mfa")
+              ? { enabled: true, recovery_codes_remaining: 7 }
+              : { passkeys: [] },
+          );
+        }
+        expect(yield* Fiber.join(loading)).toMatchObject({
+          mfa: { _tag: "Enabled", recoveryCodesRemaining: 7 },
+          passkeyList: { _tag: "Shown", passkeys: [] },
+        });
+      }),
+    );
+  });
+});
+
+describe("古い読み直し", () => {
+  test("古い読み直しの結果は、成功でも失敗でも知らせず、状態も変えない", () => {
+    const texts = Option.some({ doneText: "済んだ。", actionText: "済んだ" });
+    const reloading: Model = { ...disabled(), refreshNumber: 2 };
+    for (const stale of [
+      Message.SucceededLoadSecuritySettings({
+        passkeyList: { _tag: "Loading" },
+        visit: VISIT,
+        refreshNumber: 1,
+        mfa: { _tag: "Enabled", recoveryCodesRemaining: 10 },
+        maybeTexts: texts,
+      }),
+      Message.FailedLoadSecuritySettings({
+        visit: VISIT,
+        refreshNumber: 1,
+        failure: "Unexpected",
+        maybeTexts: texts,
+      }),
+    ]) {
+      const result = update(reloading, stale);
+      expect(result.model).toEqual(reloading);
+      expect(result.outMessage).toBeUndefined();
+    }
   });
 });
 
@@ -611,6 +671,46 @@ describe("登録と状態の取得の失敗", () => {
         expect(next.mfa._tag).toBe("Loading");
       }),
     );
+  });
+});
+
+describe("パスキーを変えた後の読み直しの失敗", () => {
+  const PASSKEY = {
+    id: "passkey-1",
+    createdAt: DateTime.makeUnsafe("2026-03-04T03:00:00.000Z"),
+    maybeLastUsedAt: Option.none(),
+    providerName: "パスキー",
+  };
+
+  const reloadedAfter = (current: Model, message: Message) => {
+    const command = (update(current, message).commands ?? []).find(
+      ({ name }) => name === LoadSecuritySettings.name,
+    );
+    return command?.args;
+  };
+
+  test("登録と削除の後の読み直しが失敗した時に出す文言を、読み直しに添える", () => {
+    const registering = send(disabled(), passkeyMessage(PasskeySettings.Message.ClickedRegister()));
+    expect(
+      reloadedAfter(
+        registering,
+        passkeyMessage(
+          PasskeySettings.Message.SucceededRegisterPasskey({ visit: VISIT, requestNumber: 1 }),
+        ),
+      ),
+    ).toMatchObject({ maybeTexts: Option.some({ actionText: "パスキーを登録しました" }) });
+    const closing = send(
+      disabled(),
+      passkeyMessage(PasskeySettings.Message.ClickedDelete({ passkey: PASSKEY })),
+      passkeyMessage(PasskeySettings.Message.ClickedConfirmDeletion()),
+      passkeyMessage(
+        PasskeySettings.Message.SucceededDeletePasskey({ visit: VISIT, requestNumber: 1 }),
+      ),
+      passkeyDialogPaintedClosing,
+    );
+    expect(reloadedAfter(closing, passkeyDialogClosed)).toMatchObject({
+      maybeTexts: Option.some({ actionText: "パスキーを削除しました" }),
+    });
   });
 });
 

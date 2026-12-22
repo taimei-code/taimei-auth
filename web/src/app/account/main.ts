@@ -44,6 +44,7 @@ import {
   DocumentNavigation,
   LeaveAfterAccountDeleted,
   LeaveToCompanySignup,
+  LeaveToReauthentication,
   LeaveToSignIn,
   ReplaceDocument,
 } from "../document-navigation";
@@ -93,6 +94,7 @@ export const AccountMessage = UiSchema.TaggedEnum({
   SettledSignOut: { result: SignOutResult },
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
   RequiredSignInPage: {},
+  RequiredReauthenticationPage: {},
   DeletedAccount: {},
 });
 type AccountMessage = typeof AccountMessage.Type;
@@ -126,6 +128,7 @@ const pageEventHandlers = {
   Notified: ({ tone, text }: Extract<PageEvents, { readonly _tag: "Notified" }>) =>
     AccountMessage.NotifiedPage({ tone, text }),
   RequiredSignIn: () => AccountMessage.RequiredSignInPage(),
+  RequiredReauthentication: () => AccountMessage.RequiredReauthenticationPage(),
 };
 
 const signOutCommand = SignOut.make().pipe(
@@ -279,6 +282,7 @@ export const AccountAppNoDeps = Html.component({
           ),
     NotifiedPage: ($, { tone, text }) => $.run(ShowNotice.make({ tone, text })),
     RequiredSignInPage: ($) => $.run(LeaveToSignIn.make()),
+    RequiredReauthenticationPage: ($) => $.run(LeaveToReauthentication.make()),
     DeletedAccount: ($) => $.run(LeaveAfterAccountDeleted.make()),
   },
   subscriptions: ({ model }) => [

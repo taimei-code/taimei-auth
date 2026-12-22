@@ -1303,13 +1303,43 @@ const securityChangeInterruptible = reportedOnCall((call) =>
     : [],
 );
 
-const pageRenderedWithoutOnEmit = reportedOnCall((call) => {
-  const [, options] = call.arguments ?? [];
-  return !/(?:^|\.)\w+Page\.render$/.test(memberPathOf(call.callee)) ||
-    objectPropertiesOf(options).some((property) => propertyKeyNameOf(property) === "onEmit")
-    ? []
-    : [call];
-});
+const writesOnEmit = (call: AstNode) =>
+  objectPropertiesOf(call.arguments?.[1]).some(
+    (property) => propertyKeyNameOf(property) === "onEmit",
+  );
+
+const pageRenderedWithoutOnEmit = reportedOnCall((call) =>
+  /(?:^|\.)\w+Page\.render$/.test(memberPathOf(call.callee)) && !writesOnEmit(call) ? [call] : [],
+);
+
+const CHILDREN_WITHOUT_EVENTS = ["CopyResult"];
+
+const isChildComponentName = (name: string) =>
+  /^[A-Z]/.test(name) && !CHILDREN_WITHOUT_EVENTS.includes(name);
+
+const childPlacedWithoutOnEmit: Matcher = {
+  kind: "custom",
+  visitors: (report) => {
+    const children = new Set<string>();
+    return {
+      ImportDeclaration: (node) => {
+        if (!stringOf(node.source)?.startsWith(".")) {
+          return;
+        }
+        for (const specifier of node.specifiers ?? []) {
+          if (isChildComponentName(importedNameOf(specifier) ?? "")) {
+            children.add(specifier.local?.name ?? "");
+          }
+        }
+      },
+      CallExpression: (node) => {
+        if (isCallOf(node, children) && !writesOnEmit(node)) {
+          report(node);
+        }
+      },
+    };
+  },
+};
 
 const isCallOf = (node: AstNode | undefined, names: ReadonlySet<string>) =>
   node?.type === "CallExpression" &&
@@ -4545,6 +4575,13 @@ const ROWS: readonly Row[] = [
     matchers: [pageRenderedWithoutOnEmit],
     message:
       "application が page の契約を描く時は、render の options に onEmit を直に書く (SessionsPage.render(h, { ..., onEmit: ... }))。effect/ui は onEmit の書き忘れを型で止めず、page が出した知らせと session 切れが黙って捨てられる",
+  },
+  {
+    name: "child-component-handles-events",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/foldkit/**"],
+    matchers: [childPlacedWithoutOnEmit],
+    message: `effect/ui の子の component を置く時は、options に onEmit を直に書く (MfaDisabling(h, { props, onEmit: { ... } }))。effect/ui は onEmit の書き忘れを型で止めず、子が出した結果と session 切れが黙って捨てられる。event を出さない子は lint/oxlint-plugin.mts の CHILDREN_WITHOUT_EVENTS (${CHILDREN_WITHOUT_EVENTS.join("・")}) に足す`,
   },
   {
     name: "notice-only-in-app",

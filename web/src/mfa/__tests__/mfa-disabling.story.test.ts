@@ -5,8 +5,12 @@ import { HtmlCommand } from "effect/ui/html";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
-import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { arrived, heldSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
+import { runScoped } from "../../shared/__tests__/effect-ui-runners";
+import {
+  arrived,
+  type HeldSpaHttpClient,
+  runHoldingSpaHttpClient,
+} from "../../shared/__tests__/held-spa-http-client";
 import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";
 import {
   DisableMfa,
@@ -15,9 +19,15 @@ import {
   MfaDisablingMessage,
   MfaDisablingNoDeps,
 } from "../mfa-disabling";
-import { CANCEL, CLOSE, CODE_INPUT, DISABLE, openDisablingHost, SUBMIT_DISABLE } from "./mfa-play";
-
-const INVALID_CODE_TEXT = "入力されたコードが正しくありません。";
+import {
+  CANCEL,
+  CLOSE,
+  CODE_INPUT,
+  DISABLE,
+  INVALID_CODE_TEXT,
+  SUBMIT_DISABLE,
+} from "../../shared/__tests__/mfa-screen";
+import { openDisablingHost } from "./mfa-play";
 
 const clickedDisable = MfaDisablingMessage.ClickedDisable();
 const requestedClose = MfaDisablingMessage.RequestedClose();
@@ -46,14 +56,14 @@ const phaseOf = (s: DisablingStory) => s.model.confirmation._tag;
 const draftOf = (s: DisablingStory) =>
   Option.getOrUndefined(ConfirmationDialog.contextOf(s.model.confirmation))?.draft;
 
-const opened = Effect.gen(function* () {
-  const api = heldSpaHttpClient();
-  const play = yield* HtmlPlay.make(MfaDisabling.pipe(Component.provide(api.layer)), {
-    showsOpener: true,
+const opened = (api: HeldSpaHttpClient) =>
+  Effect.gen(function* () {
+    const play = yield* HtmlPlay.make(MfaDisabling.pipe(Component.provide(api.layer)), {
+      showsOpener: true,
+    });
+    yield* play.click(DISABLE);
+    return play;
   });
-  yield* play.click(DISABLE);
-  return { play, api };
-});
 
 describe("MFA の無効化のコードの入力", () => {
   test("確認コードは、全角と空白とハイフンを除いて送る", async () => {
@@ -84,9 +94,9 @@ describe("MFA の無効化のコードの入力", () => {
     ["リカバリーコード", true],
   ] as const) {
     test(`${name}が空のまま送ると、送らずに入力を促す文言を出して欄へ focus を移す`, async () => {
-      await runOnTestHost(
+      await runHoldingSpaHttpClient((api) =>
         Effect.gen(function* () {
-          const { play, api } = yield* opened;
+          const play = yield* opened(api);
           if (toggles) {
             yield* play.click("リカバリーコードを使う");
           }
@@ -103,9 +113,9 @@ describe("MFA の無効化のコードの入力", () => {
   }
 
   test("無効化に失敗すると、コードの欄へ focus を移す", async () => {
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
-        const { play, api } = yield* opened;
+        const play = yield* opened(api);
         yield* play.type(CODE_INPUT, "000000");
         play.root.send(submittedCode);
         yield* arrived;
@@ -163,16 +173,16 @@ describe("MFA の無効化の二重の操作と、結果の持ち方", () => {
     });
   });
 
-  type Opened = Effect.Success<typeof opened>["play"];
+  type Opened = Effect.Success<ReturnType<typeof opened>>;
 
   for (const [name, close] of [
     ["キャンセルの操作", (play: Opened) => play.click(CANCEL)],
     ["閉じる要求 (Esc と閉じるボタン)", (play: Opened) => play.click(CLOSE)],
   ] as const) {
     test(`${name}の後、閉じる animation の間に送った submit は、無効化を送らず状態を変えない`, async () => {
-      await runOnTestHost(
+      await runHoldingSpaHttpClient((api) =>
         Effect.gen(function* () {
-          const { play, api } = yield* opened;
+          const play = yield* opened(api);
           yield* play.type(CODE_INPUT, "654321");
           yield* close(play);
           yield* play.expect(CODE_INPUT).toBeAbsent();
@@ -232,7 +242,7 @@ describe("MFA の無効化の二重の操作と、結果の持ち方", () => {
 });
 
 describe("MFA の dialog が、作り直す前の page の応答を受けない", () => {
-  const submittedTwice = (api: ReturnType<typeof heldSpaHttpClient>) =>
+  const submittedTwice = (api: HeldSpaHttpClient) =>
     Effect.gen(function* () {
       const { play, reopen } = yield* openDisablingHost(api.layer);
       const send = Effect.gen(function* () {
@@ -249,28 +259,24 @@ describe("MFA の dialog が、作り直す前の page の応答を受けない"
     });
 
   test("無効化を送った後に「戻る」「進む」でセキュリティを作り直し、新しい page で無効化を送った後に前の page の失敗の応答が届いても、新しい dialog に誤りの文言は出ない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const play = yield* submittedTwice(api);
         api.answer(0, { _tag: "InvalidCode" }, 400);
         yield* arrived;
         yield* play.expect(CODE_INPUT).toBeDisabled();
         yield* play.expect(Locator.text(INVALID_CODE_TEXT)).toBeAbsent();
-        yield* api.answerPending;
       }),
     );
   });
 
   test("同じ page で送った無効化の失敗の応答が届くと、dialog に誤りの文言が出る", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const play = yield* submittedTwice(api);
         api.answer(1, { _tag: "InvalidCode" }, 400);
         yield* arrived;
         yield* play.expect(Locator.text(INVALID_CODE_TEXT)).toExist();
-        yield* api.answerPending;
       }),
     );
   });
@@ -278,8 +284,7 @@ describe("MFA の dialog が、作り直す前の page の応答を受けない"
 
 describe("画面を離れた後の MFA の無効化の要求", () => {
   test("無効化の途中で画面を離れても、送った無効化の要求を中断しない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, reopen } = yield* openDisablingHost(api.layer);
         yield* play.click(DISABLE);
@@ -290,7 +295,6 @@ describe("画面を離れた後の MFA の無効化の要求", () => {
         yield* play.expect(CODE_INPUT).toBeAbsent();
         yield* arrived;
         expect(api.requests[0]?.signal?.aborted).toBe(false);
-        yield* api.answerPending;
       }),
     );
   });

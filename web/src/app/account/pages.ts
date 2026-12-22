@@ -13,6 +13,7 @@ import {
 } from "../../account/page-contracts";
 import { Connections } from "../../account/pages/Connections";
 import { Profile } from "../../account/pages/Profile";
+import { Security } from "../../account/pages/Security";
 import { Sessions } from "../../account/pages/Sessions";
 import { authErrorAlertView } from "../../auth/pages/AuthError";
 
@@ -36,7 +37,7 @@ export const ACCOUNT_PAGES = Layer.mergeAll(
   pageNotYetMigrated(CompaniesPage),
   pageNotYetMigrated(CompanySettingsPage),
   pageNotYetMigrated(MembersPage),
-  pageNotYetMigrated(SecurityPage),
+  SecurityPage.toLayer(Security),
   SessionsPage.toLayer(Sessions),
   ConnectionsPage.toLayer(Connections),
 );

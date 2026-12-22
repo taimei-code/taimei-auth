@@ -29,6 +29,7 @@ const NoPageProps = Schema.Struct({});
 export const PageEvents = UiSchema.TaggedEnum({
   Notified: { tone: NoticeTone, text: Schema.String },
   RequiredSignIn: {},
+  RequiredReauthentication: {},
 });
 export type PageEvents = typeof PageEvents.Type;
 

@@ -14,6 +14,8 @@ import {
 import { PageOperations } from "../../account/page-operations";
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
+import type { OperatedPlay } from "../../shared/__tests__/mfa-screen";
+import { arrived } from "../../shared/__tests__/held-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/released-features";
 import { Submission } from "../../shared/submission";
 import { AccountAppNoDeps, AccountMessage } from "../account/main";
@@ -21,6 +23,18 @@ import { ACCOUNT_PAGES } from "../account/pages";
 import { AccountRoute } from "../account/route";
 import { SIGNED_IN, whileBetterAuthAnswers } from "../../account/__tests__/better-auth-answers";
 import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
+import {
+  ENROLL,
+  openScanStep,
+  refused,
+  REGISTER_PASSKEY,
+  REGISTRATION_OPTIONS_PATH,
+  securityApi,
+} from "../../account/__tests__/security-play";
+import {
+  installPasskeyBrowser,
+  uninstallPasskeyBrowser,
+} from "../../shared/__tests__/passkey-browser";
 import { LeaveAfterAccountDeleted } from "../document-navigation";
 import {
   countOf,
@@ -194,7 +208,7 @@ describe("アカウント管理画面の知らない path", () => {
 describe("まだ移していない page", () => {
   test("後のタスクが埋めるまで、枠の中に既定のエラーの文言を出す", async () => {
     await runAccountAppAt(
-      "/account/security",
+      "/account/companies",
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.expect(logoutButton).toExist();
@@ -582,5 +596,39 @@ describe("サイドバーの nav", () => {
       }),
     );
     expect(hrefs).toEqual(SIDEBAR_LINKS.map(({ path }) => path));
+  });
+});
+
+describe("セキュリティの画面の再認証", () => {
+  const leftAfterRefusing = (
+    request: string,
+    operate: (play: OperatedPlay) => Effect.Effect<void, unknown>,
+  ) => {
+    const api = securityApi();
+    api.answerWith(request, () => refused(403, "ReauthenticationRequired"));
+    return runAccountAppAt(
+      "/account/security",
+      ({ play, issued }) =>
+        Effect.gen(function* () {
+          yield* arrived;
+          yield* operate(play);
+          yield* untilIssued(issued, "LeaveToReauthentication");
+          return issuedTagsOf(issued).filter((tag) => tag.startsWith("LeaveTo"));
+        }),
+      { pages: ACCOUNT_PAGES, spaHttpClient: api.layer },
+    );
+  };
+
+  test("MFA の登録が再認証を求めると、今の URL を戻り先にして再認証の入口へ移る", async () => {
+    expect(await leftAfterRefusing(ENROLL, openScanStep)).toEqual(["LeaveToReauthentication"]);
+  });
+
+  test("パスキーの登録が再認証を求めると、今の URL を戻り先にして再認証の入口へ移る", async () => {
+    installPasskeyBrowser(() => Promise.resolve({}));
+    expect(
+      await leftAfterRefusing(REGISTRATION_OPTIONS_PATH, (play) =>
+        play.click(REGISTER_PASSKEY),
+      ).finally(uninstallPasskeyBrowser),
+    ).toEqual(["LeaveToReauthentication"]);
   });
 });

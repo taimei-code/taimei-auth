@@ -11,8 +11,12 @@ import {
   CopyText,
   WaitBeforeHidingCopyResult,
 } from "../copy-result";
-import { installClipboard, recordingClipboard, restoreClipboard } from "./fake-clipboard";
-import { COPIED, COPY_SECRET, SECRET } from "./mfa-play";
+import {
+  installClipboard,
+  recordingClipboard,
+  restoreClipboard,
+} from "../../shared/__tests__/fake-clipboard";
+import { COPIED, COPY_SECRET, SECRET } from "../../shared/__tests__/mfa-screen";
 
 const props = { text: Redacted.make(SECRET), label: "secret をコピー" };
 

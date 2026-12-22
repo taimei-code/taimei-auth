@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { arrived, heldSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
+import { arrived, runHoldingSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
 import { keptWhileClosing, settledClosed } from "../../shared/__tests__/settled-dialog";
 import { DisableMfa, MfaDisablingMessage, MfaDisablingNoDeps } from "../mfa-disabling";
 import {
@@ -14,9 +14,9 @@ import {
   CLOSE,
   CODE_INPUT,
   DISABLE,
-  openDisablingHost,
   SUBMIT_DISABLE,
-} from "./mfa-play";
+} from "../../shared/__tests__/mfa-screen";
+import { openDisablingHost } from "./mfa-play";
 
 const RECOVERY_INPUT = HtmlLocator.label("リカバリーコード");
 const USE_RECOVERY = button("リカバリーコードを使う");
@@ -107,8 +107,7 @@ describe("MFA の無効化の dialog を閉じる animation", () => {
 
 describe("page が開くボタンを出さなくした後の MFA の無効化", () => {
   test("開くボタンは消え、開いている dialog と入力は残る", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, hideOpener } = yield* openDisablingHost(api.layer);
         yield* play.click(DISABLE);

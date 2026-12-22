@@ -69,6 +69,7 @@ test("無効化ダイアログは error を表示し、閉じると入力状態�
   );
 
   await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toHaveCount(0);
   await row.getByRole("button", { name: "無効にする" }).click();
   dialog = page.getByRole("dialog");
   await expect(dialog.locator("#mfa-disable-code")).toHaveValue("");

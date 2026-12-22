@@ -6,7 +6,11 @@ import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
 import { advanceClock, runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { arrived, heldSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
+import {
+  arrived,
+  type HeldSpaHttpClient,
+  runHoldingSpaHttpClient,
+} from "../../shared/__tests__/held-spa-http-client";
 import { recordingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import {
   ActivateMfa,
@@ -25,18 +29,15 @@ import {
   ENROLLMENT,
   ENROLLMENT_ANSWER,
   NEXT,
-  openEnrollmentHost,
   QR_STEP_TEXT,
   button,
   COPIED,
   COPY_SECRET,
-  type EnrollmentPlay,
-  scanningPlay,
-  succeededEnroll,
   TITLE,
   submitCode,
-} from "./mfa-play";
-import { installClipboard, restoreClipboard } from "./fake-clipboard";
+} from "../../shared/__tests__/mfa-screen";
+import { openEnrollmentHost, type EnrollmentPlay, scanningPlay, succeededEnroll } from "./mfa-play";
+import { installClipboard, restoreClipboard } from "../../shared/__tests__/fake-clipboard";
 
 const clickedEnable = MfaEnrollmentMessage.ClickedEnable();
 const requestedClose = MfaEnrollmentMessage.RequestedClose();
@@ -513,7 +514,7 @@ describe("登録の失敗と QR コード", () => {
 });
 
 describe("MFA の dialog が、作り直す前の page の応答を受けない", () => {
-  const requestedTwice = (api: ReturnType<typeof heldSpaHttpClient>) =>
+  const requestedTwice = (api: HeldSpaHttpClient) =>
     Effect.gen(function* () {
       const { play, reopen } = yield* openEnrollmentHost(api.layer);
       yield* play.click(ENABLE);
@@ -526,28 +527,24 @@ describe("MFA の dialog が、作り直す前の page の応答を受けない"
     });
 
   test("有効化の要求の後に「戻る」「進む」でセキュリティを作り直し、新しい page で有効化を要求した後に前の page の応答が届いても、新しい dialog は QR コードの段に進まない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const play = yield* requestedTwice(api);
         api.answer(0, ENROLLMENT_ANSWER);
         yield* arrived;
         yield* play.expect(Locator.text("読み込み中…")).toExist();
         yield* play.expect(Locator.text(QR_STEP_TEXT)).toBeAbsent();
-        yield* api.answerPending;
       }),
     );
   });
 
   test("同じ page で要求した有効化の応答が届くと、dialog は QR コードの段に進む", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const play = yield* requestedTwice(api);
         api.answer(1, ENROLLMENT_ANSWER);
         yield* arrived;
         yield* play.expect(Locator.text(QR_STEP_TEXT)).toExist();
-        yield* api.answerPending;
       }),
     );
   });
@@ -555,8 +552,7 @@ describe("MFA の dialog が、作り直す前の page の応答を受けない"
 
 describe("画面を離れた後の MFA の有効化の要求", () => {
   test("登録の途中で画面を離れても、送った登録の要求を中断しない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, reopen } = yield* openEnrollmentHost(api.layer);
         yield* play.click(ENABLE);
@@ -565,14 +561,12 @@ describe("画面を離れた後の MFA の有効化の要求", () => {
         yield* play.expect(CLOSE).toBeAbsent();
         yield* arrived;
         expect(api.requests[0]?.signal?.aborted).toBe(false);
-        yield* api.answerPending;
       }),
     );
   });
 
   test("有効化の途中で画面を離れても、送った有効化の要求を中断しない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, reopen } = yield* openEnrollmentHost(api.layer);
         yield* play.click(ENABLE);
@@ -589,7 +583,6 @@ describe("画面を離れた後の MFA の有効化の要求", () => {
           "/api/account/mfa/activate",
         ]);
         expect(api.requests[1]?.signal?.aborted).toBe(false);
-        yield* api.answerPending;
       }),
     );
   });

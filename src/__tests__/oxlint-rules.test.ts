@@ -92,6 +92,7 @@ const PAGE_CHILD_NOT_KEYED_BY_PROPS = "taimei(page-child-keyed-by-props)";
 const PAGE_CONTRACT_FILLED_BY_OTHER_NAME = "taimei(page-contract-filled-by-same-named-page)";
 const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
 const PAGE_RENDERED_WITHOUT_ON_EMIT = "taimei(page-render-handles-events)";
+const CHILD_PLACED_WITHOUT_ON_EMIT = "taimei(child-component-handles-events)";
 const OWN_ACCOUNT_DELETED_SILENTLY = "taimei(own-account-deletion-raises-signal)";
 const NOTICE_OUTSIDE_APP = "taimei(notice-only-in-app)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
@@ -1017,6 +1018,7 @@ const CASES: readonly Case[] = [
     ["web/src/mfa/mfa-disabling.ts", "@foldkit/ui"],
     ["web/src/mfa/copy-result.ts", "./foldkit/copy-result"],
     ["web/src/passkey/passkey-settings.ts", "./foldkit/passkey-settings"],
+    ["web/src/account/pages/Security.ts", "./foldkit/Security"],
   ].map(([path = "", source = ""]) => ({
     name: `effect/ui で書いた認証手段の画面は Foldkit も foldkit/ の dir も import できない: ${path} が ${source}`,
     path,
@@ -1058,6 +1060,31 @@ const CASES: readonly Case[] = [
     source: [
       "declare const SessionsPage: { readonly render: (h: object, options: object) => unknown };",
       'export const view = SessionsPage.render({}, { key: "a", onEmit: {} });',
+    ].join("\n"),
+    expectedRules: [],
+  },
+  ...["{ props: {} }", "options"].map((options) => ({
+    name: `子の component を onEmit 無しで置けない: ${options}`,
+    path: "web/src/account/pages/ChildProbe.ts",
+    source: [
+      'import { MfaDisabling as Child } from "../../mfa/mfa-disabling";',
+      "declare const options: object;",
+      `export const view = [options, Child({}, ${options})];`,
+    ].join("\n"),
+    expectedRules: [CHILD_PLACED_WITHOUT_ON_EMIT],
+  })),
+  {
+    name: "子の component は onEmit を付ければ置け、event を出さない子と package の component は onEmit 無しで置ける",
+    path: "web/src/account/pages/ChildProbe.ts",
+    source: [
+      'import { Toaster } from "effect/ui";',
+      'import { CopyResult } from "../../mfa/copy-result";',
+      'import { MfaDisabling } from "../../mfa/mfa-disabling";',
+      "export const view = [",
+      "  MfaDisabling({}, { props: {}, onEmit: {} }),",
+      "  CopyResult({}, { props: {} }),",
+      "  Toaster({}, {}),",
+      "];",
     ].join("\n"),
     expectedRules: [],
   },
@@ -1148,7 +1175,7 @@ const CASES: readonly Case[] = [
     path: "web/src/app/auth/PageChildNoEmitProbe.ts",
     source:
       'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nimport { keyedByProps } from "../keyed-by-props";\nconst props = { invitationToken: "t", redirectUrl: "/a" };\nexport { keyedByProps, props };\nexport const view = (h: unknown) => AcceptInvitationPage(h, { ...keyedByProps(props) });',
-    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
+    expectedRules: [CHILD_PLACED_WITHOUT_ON_EMIT, PAGE_CHILD_NOT_KEYED_BY_PROPS],
   },
   {
     name: "application は page の子の onEmit を object の外の値で渡せない",

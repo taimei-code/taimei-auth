@@ -10,19 +10,30 @@ import {
   whileBetterAuthAnswers,
   whileProfileUpdateAnswers,
 } from "../../account/__tests__/better-auth-answers";
+import { securityApi } from "../../account/__tests__/security-play";
+import { arrived } from "../../shared/__tests__/held-spa-http-client";
 import { ACCOUNT_PAGES } from "../account/pages";
 import { ACCOUNT_ROUTER } from "../account/route";
 import { issuedTagsOf, runAccountAppAt, untilIssued } from "./account-app-play";
 
 const MIGRATED_PAGES = [
   {
+    name: "セキュリティ",
+    from: "/account",
+    path: "/account/security",
+    answered: SIGNED_IN.body,
+    shown: "リカバリーコードの残り: 7 個",
+  },
+  {
     name: "プロフィール",
+    from: "/account/security",
     path: "/account",
     answered: SIGNED_IN.body,
     shown: "プロフィール写真",
   },
   {
     name: "セッション",
+    from: "/account/security",
     path: "/account/sessions",
     answered: [
       {
@@ -36,6 +47,7 @@ const MIGRATED_PAGES = [
   },
   {
     name: "連携アカウント",
+    from: "/account/security",
     path: "/account/connections",
     answered: [{ id: "a1", providerId: "github", accountId: "12345" }],
     shown: "12345",
@@ -47,6 +59,7 @@ describe("application に組み込んだ page", () => {
     MIGRATED_PAGES,
   )("sidebar で $name へ移ると、見出しと内容を出し、title が替わり、page は押した link から focus を奪わない", async ({
     name,
+    from,
     path,
     answered,
     shown,
@@ -54,17 +67,18 @@ describe("application に組み込んだ page", () => {
     const link = HtmlLocator.role("link", { name });
     const moved = await whileBetterAuthAnswers({ status: 200, body: answered }, () =>
       runAccountAppAt(
-        "/account/security",
+        from,
         ({ play, router }) =>
           Effect.gen(function* () {
             yield* play.focus(link);
             yield* router.navigate(path);
+            yield* arrived;
             yield* play.expect(HtmlLocator.role("heading", { name })).toExist();
             yield* play.expect(Locator.text(shown)).toExist();
             yield* play.expect(link).toBeFocused();
             return play.root.head<HtmlHead.HtmlHead>().title;
           }),
-        { pages: ACCOUNT_PAGES },
+        { pages: ACCOUNT_PAGES, spaHttpClient: securityApi({ mfa: 7 }).layer },
       ),
     );
     expect(moved).toBe(`${name} | taimei-auth`);

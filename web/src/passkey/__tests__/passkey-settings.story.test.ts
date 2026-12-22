@@ -5,8 +5,12 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
-import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { arrived, heldSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
+import { runScoped } from "../../shared/__tests__/effect-ui-runners";
+import {
+  arrived,
+  type HeldSpaHttpClient,
+  runHoldingSpaHttpClient,
+} from "../../shared/__tests__/held-spa-http-client";
 import {
   answeringSpaHttpClient,
   replyingSpaHttpClient,
@@ -23,7 +27,12 @@ import {
   PasskeySettingsNoDeps,
   RegisterPasskey,
 } from "../passkey-settings";
-import { installPasskeyBrowser, uninstallPasskeyBrowser } from "./passkey-browser";
+import {
+  CREATED_CREDENTIAL,
+  installPasskeyBrowser,
+  REGISTRATION_OPTIONS,
+  uninstallPasskeyBrowser,
+} from "../../shared/__tests__/passkey-browser";
 
 const wire = replyingSpaHttpClient();
 
@@ -95,26 +104,13 @@ describe("一覧を読む", () => {
   });
 });
 
-const OPTIONS = {
-  rp: { name: "taimei" },
-  user: { id: "dXNlcg", name: "me@example.test", displayName: "me@example.test" },
-  challenge: "Y2hhbGxlbmdl",
-  pubKeyCredParams: [],
-};
-
-const CREDENTIAL = {
-  id: "Y3JlZGVudGlhbA",
-  rawId: "Y3JlZGVudGlhbA",
-  type: "public-key",
-  response: { clientDataJSON: "e30", attestationObject: "YXR0" },
-  clientExtensionResults: {},
-};
-
 const answeringPasskeyApi = () => {
   const paths: Array<string> = [];
   const layer = answeringSpaHttpClient((url) => {
     paths.push(url.pathname);
-    return Response.json(url.pathname.endsWith("/registration-options") ? OPTIONS : { ok: true });
+    return Response.json(
+      url.pathname.endsWith("/registration-options") ? REGISTRATION_OPTIONS : { ok: true },
+    );
   });
   return { paths, layer };
 };
@@ -132,7 +128,7 @@ describe("browser と server の結果を写す", () => {
   };
 
   test("browser でパスキーを作って server に保存できると、登録できたことになる", async () => {
-    installPasskeyBrowser(() => Promise.resolve(CREDENTIAL));
+    installPasskeyBrowser(() => Promise.resolve(CREATED_CREDENTIAL));
     expect(await registrationResult()).toEqual(PasskeySettingsMessage.SucceededRegisterPasskey());
   });
 
@@ -166,7 +162,7 @@ const CONFIRM = button("削除する");
 const DIALOG = HtmlLocator.role("dialog", { name: "パスキーの削除" });
 const TITLE = HtmlLocator.role("heading", { name: "パスキー" });
 
-const openPasskeys = (api: ReturnType<typeof heldSpaHttpClient>) => {
+const openPasskeys = (api: HeldSpaHttpClient) => {
   const Host = Html.component({
     name: "PasskeyHost",
     props: Schema.Struct({ opening: Schema.String }),
@@ -338,8 +334,7 @@ describe("パスキーを登録する", () => {
   });
 
   test("前の画面の登録の応答は、今の登録を終わらせない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, reopen } = yield* openPasskeys(api);
         yield* play.click(REGISTER);
@@ -352,7 +347,6 @@ describe("パスキーを登録する", () => {
         yield* play.expect(REGISTER).toHaveAttribute("aria-disabled", "true");
         expect(play.root.emitted).toEqual([]);
         expect(api.requests).toHaveLength(2);
-        yield* api.answerPending;
       }),
     );
   });
@@ -464,8 +458,7 @@ describe("パスキーを削除する", () => {
   });
 
   test("前の画面の削除の応答は、今の削除を終わらせない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, reopen } = yield* openPasskeys(api);
         yield* play.click(DELETE_BUTTON);
@@ -481,7 +474,6 @@ describe("パスキーを削除する", () => {
         yield* play.expect(CONFIRM).toHaveAttribute("aria-disabled", "true");
         expect(play.root.emitted).toEqual([]);
         expect(api.requests).toHaveLength(2);
-        yield* api.answerPending;
       }),
     );
   });
@@ -520,9 +512,8 @@ describe("パスキーを削除する", () => {
 });
 
 describe("削除の dialog が閉じ切った後の focus", () => {
-  const closedAfter = (response: Response) =>
+  const closedAfter = (api: HeldSpaHttpClient, response: Response) =>
     Effect.gen(function* () {
-      const api = heldSpaHttpClient();
       const play = yield* HtmlPlay.make(PasskeySettings.pipe(Component.provide(api.layer)), {
         list: LIST,
       });
@@ -538,18 +529,18 @@ describe("削除の dialog が閉じ切った後の focus", () => {
     });
 
   test("削除できると、focus をパスキーの行の見出しへ移す", async () => {
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
-        const play = yield* closedAfter(Response.json({ ok: true }));
+        const play = yield* closedAfter(api, Response.json({ ok: true }));
         yield* play.expect(TITLE).toBeFocused();
       }),
     );
   });
 
   test("削除に失敗した時は、focus をパスキーの行の見出しへ移さない", async () => {
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
-        const play = yield* closedAfter(Response.json({ _tag: "NotFound" }, { status: 404 }));
+        const play = yield* closedAfter(api, Response.json({ _tag: "NotFound" }, { status: 404 }));
         yield* play.expect(TITLE).toBeFocused(false);
       }),
     );
@@ -560,19 +551,18 @@ describe("画面を離れた後の要求", () => {
   afterEach(uninstallPasskeyBrowser);
 
   test("登録の途中で画面を離れても、browser で作ったパスキーを server に保存し、保存の要求を中断しない", async () => {
-    const api = heldSpaHttpClient();
     const browser = Promise.withResolvers<unknown>();
     installPasskeyBrowser(() => browser.promise);
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, reopen } = yield* openPasskeys(api);
         yield* play.click(REGISTER);
         yield* arrived;
-        api.requests[0]?.answer(Response.json(OPTIONS));
+        api.requests[0]?.answer(Response.json(REGISTRATION_OPTIONS));
         yield* arrived;
         reopen();
         yield* play.expect(REGISTER).toExist();
-        browser.resolve(CREDENTIAL);
+        browser.resolve(CREATED_CREDENTIAL);
         yield* arrived;
         expect(api.requests.map(({ path }) => path)).toEqual([
           "/api/account/passkeys/registration-options",
@@ -581,14 +571,12 @@ describe("画面を離れた後の要求", () => {
         reopen();
         yield* arrived;
         expect(api.requests[1]?.signal?.aborted).toBe(false);
-        yield* api.answerPending;
       }),
     );
   });
 
   test("削除の途中で画面を離れても、送った削除の要求を中断しない", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, reopen } = yield* openPasskeys(api);
         yield* play.click(DELETE_BUTTON);
@@ -598,7 +586,6 @@ describe("画面を離れた後の要求", () => {
         yield* play.expect(DIALOG).toBeAbsent();
         yield* arrived;
         expect(api.requests[0]?.signal?.aborted).toBe(false);
-        yield* api.answerPending;
       }),
     );
   });

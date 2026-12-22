@@ -18,7 +18,10 @@ import {
   update,
 } from "../../foldkit/passkey-settings";
 import * as PasskeySettings from "../../foldkit/passkey-settings";
-import { installPasskeyBrowser, uninstallPasskeyBrowser } from "../passkey-browser";
+import {
+  installPasskeyBrowser,
+  uninstallPasskeyBrowser,
+} from "../../../shared/__tests__/passkey-browser";
 
 const VISIT = 3;
 

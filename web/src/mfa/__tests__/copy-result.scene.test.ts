@@ -10,7 +10,7 @@ import {
   CopyText,
   WaitBeforeHidingCopyResult,
 } from "../copy-result";
-import { button, SECRET } from "./mfa-play";
+import { button, SECRET } from "../../shared/__tests__/mfa-screen";
 
 const LABEL = "secret をコピー";
 
