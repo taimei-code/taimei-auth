@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { advanceClock, runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { arrived, heldSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
+import { arrived, runHoldingSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
 import { keptWhileClosing, settledClosed } from "../../shared/__tests__/settled-dialog";
 import {
   ActivateMfa,
@@ -16,28 +16,36 @@ import {
 } from "../mfa-enrollment";
 import {
   BACK,
-  button,
   CLOSE,
+  CLOSE_AFTER_SAVING,
   CODE_INPUT,
   ENABLE,
   ENROLLMENT,
   ENROLLMENT_ANSWER,
   NEXT,
-  openEnrollmentHost,
+  NOT_COPIED,
   QR_STEP_TEXT,
   SECRET,
   SUBMIT_ENABLE,
   COPIED,
+  COPY_CODES,
   COPY_SECRET,
+  TITLE,
+  submitCode,
+} from "../../shared/__tests__/mfa-screen";
+import {
+  openEnrollmentHost,
   type EnrollmentPlay,
   scanningPlay,
   startingPlay,
   succeededEnroll,
-  TITLE,
   openSilentEnrollment,
-  submitCode,
 } from "./mfa-play";
-import { installClipboard, recordingClipboard, restoreClipboard } from "./fake-clipboard";
+import {
+  installClipboard,
+  recordingClipboard,
+  restoreClipboard,
+} from "../../shared/__tests__/fake-clipboard";
 
 const QR_ALT = HtmlLocator.role("img", { name: "認証アプリで読み取る QR コード" });
 const QR_UNAVAILABLE = Locator.text(
@@ -47,9 +55,6 @@ const DESCRIPTION = Locator.text(
   "認証アプリを登録すると、ログイン時に確認コードの入力を求めます。",
 );
 const EMPTY_CODE = Locator.text("確認コードを入力してください。");
-const COPY_CODES = button("リカバリーコードをコピー");
-const CLOSE_AFTER_SAVING = button("控えたので閉じる");
-const NOT_COPIED = Locator.text("コピーできませんでした");
 
 const activate = (play: EnrollmentPlay) =>
   Effect.gen(function* () {
@@ -247,8 +252,7 @@ describe("MFA の有効化の dialog を閉じる animation", () => {
 
 describe("page が開くボタンを出さなくした後の MFA の有効化", () => {
   test("開くボタンは消え、開いている dialog とリカバリーコードとコピーのボタンは残る", async () => {
-    const api = heldSpaHttpClient();
-    await runOnTestHost(
+    await runHoldingSpaHttpClient((api) =>
       Effect.gen(function* () {
         const { play, hideOpener } = yield* openEnrollmentHost(api.layer);
         yield* play.click(ENABLE);
