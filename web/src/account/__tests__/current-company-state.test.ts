@@ -10,14 +10,8 @@ import {
   pageMembershipKeyOf,
   readCompanyState,
 } from "../current-company";
-import {
-  COMPANY_A,
-  COMPANY_B,
-  currentOf,
-  NO_COMPANY,
-  unselectedOf,
-  wireMembershipOf,
-} from "./company-memberships";
+import { COMPANY_A, COMPANY_B, currentOf, NO_COMPANY, unselectedOf } from "./company-memberships";
+import { wireMembershipOf } from "../../shared/__tests__/company-memberships-answer";
 
 const readWith = (body: unknown) =>
   Effect.runPromise(

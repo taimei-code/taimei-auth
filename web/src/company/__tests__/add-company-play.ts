@@ -20,6 +20,22 @@ export const CREATE = HtmlLocator.role("button", { name: "作成する" });
 export const CLOSE_ADDITION = HtmlLocator.role("button", { name: "閉じる" });
 export const NAME_ERROR = Locator.text("事業所名を入力してください。");
 
+export const CREATED_ON_WIRE = {
+  company: {
+    id: "company-new",
+    name: COMPANY_NAME,
+    org_code: "CORPORATE",
+    activation_status: "ACTIVE",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  membership: {
+    id: "membership-new",
+    role: "OWNER",
+    company_id: "company-new",
+    joined_at: "2026-01-01T00:00:00.000Z",
+  },
+};
+
 const Props = Schema.Struct({ opening: Schema.String });
 
 const FIRST_OPENING = { opening: "1" };

@@ -4,11 +4,8 @@ import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { ENABLED } from "../../shared/__tests__/enabled";
-import {
-  COMPANY_A,
-  COMPANY_B,
-  wireMembershipOf,
-} from "../../account/__tests__/company-memberships";
+import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
+import { wireMembershipOf } from "../../shared/__tests__/company-memberships-answer";
 import {
   answeringSpaHttpClient,
   replyingSpaHttpClient,

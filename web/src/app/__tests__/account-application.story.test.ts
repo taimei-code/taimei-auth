@@ -27,11 +27,11 @@ import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-membership
 import {
   ENROLL,
   openScanStep,
-  refused,
   REGISTER_PASSKEY,
   REGISTRATION_OPTIONS_PATH,
   securityApi,
 } from "../../account/__tests__/security-play";
+import { refused } from "../../shared/__tests__/routed-spa-http-client";
 import {
   installPasskeyBrowser,
   uninstallPasskeyBrowser,

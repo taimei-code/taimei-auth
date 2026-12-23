@@ -20,11 +20,8 @@ import {
   TransferOwnership,
 } from "../../membership/ownership-transfer";
 import { CREATE, NAME_INPUT, OPEN_ADDITION } from "../../company/__tests__/add-company-play";
-import {
-  OPEN_TRANSFER,
-  TRANSFER,
-  TRANSFER_PROPS,
-} from "../../membership/__tests__/ownership-transfer-play";
+import { TRANSFER_PROPS } from "../../membership/__tests__/ownership-transfer-play";
+import { OPEN_TRANSFER, TRANSFER } from "../../shared/__tests__/ownership-transfer-screen";
 import { AccountMessage } from "../account/main";
 import { ACCOUNT_PAGES } from "../account/pages";
 import {

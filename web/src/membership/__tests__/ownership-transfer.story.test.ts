@@ -17,13 +17,15 @@ import {
 import {
   CLOSE_TRANSFER,
   TRANSFER_DIALOG,
-  membersOnWire,
-  OPEN_TRANSFER,
   openTransferHost,
-  SELF_USER_ID,
-  TRANSFER,
   TRANSFER_PROPS,
 } from "./ownership-transfer-play";
+import {
+  membersOnWire,
+  OPEN_TRANSFER,
+  SELF_USER_ID,
+  TRANSFER,
+} from "../../shared/__tests__/ownership-transfer-screen";
 
 const CANDIDATE = { userId: "user-mate", label: "メイト" };
 

@@ -21,12 +21,14 @@ import {
 import {
   CLOSE_TRANSFER,
   TRANSFER_DIALOG,
-  membersOnWire,
-  OPEN_TRANSFER,
   openTransferHost,
-  TRANSFER,
   TRANSFER_PROPS,
 } from "./ownership-transfer-play";
+import {
+  membersOnWire,
+  OPEN_TRANSFER,
+  TRANSFER,
+} from "../../shared/__tests__/ownership-transfer-screen";
 
 const DIALOG_KEY = "ownership-transfer";
 

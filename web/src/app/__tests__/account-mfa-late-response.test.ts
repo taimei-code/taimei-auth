@@ -9,9 +9,9 @@ import {
   disableMfa,
   ENROLL,
   openScanStep,
-  refused,
   securityApi,
 } from "../../account/__tests__/security-play";
+import { refused } from "../../shared/__tests__/routed-spa-http-client";
 import {
   ENROLLMENT_ANSWER,
   INVALID_CODE_TEXT,
