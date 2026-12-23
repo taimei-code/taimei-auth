@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { reseedFixture, signInWithMagicLink, SWITCH_EMAIL } from "./helpers";
+import { noticeText, reseedFixture, signInWithMagicLink, SWITCH_EMAIL } from "./helpers";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 
 test.beforeEach(() => reseedFixture("switch"));
@@ -58,7 +58,7 @@ test("招待の送信が試行枠の 429 (RateLimited) を受けると、回数�
   await page.getByRole("button", { name: "招待する" }).click();
 
   await expect(
-    page.getByText("招待の送信回数が上限に達しました。時間をおいて再試行してください。"),
+    noticeText(page, "招待の送信回数が上限に達しました。時間をおいて再試行してください。"),
   ).toBeVisible();
   await expect(page.getByText("招待を送信しました。")).toHaveCount(0);
 });
