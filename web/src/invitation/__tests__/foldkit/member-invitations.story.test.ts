@@ -26,6 +26,9 @@ const PENDING = {
 const SENT_TEXTS = { doneText: "招待を送信しました。", actionText: "招待を送信しました" };
 const REVOKED_TEXTS = { doneText: "招待を取り消しました。", actionText: "招待を取り消しました" };
 
+const OPERATION_TIMED_OUT =
+  "応答が時間切れになったため、操作が済んだか確かめられませんでした。ページを再読み込みして確かめてください。";
+
 const opened = (
   assignableRoles: ReadonlyArray<"MEMBER" | "ADMIN" | "OWNER"> = ["MEMBER", "ADMIN"],
 ) =>
@@ -130,6 +133,20 @@ describe("招待の送信", () => {
     );
   });
 
+  test("送信中に届いた入力は捨て、送ったメールアドレスを残す", () => {
+    const typing = update(sending(), Message.UpdatedEmail({ value: "later@example.com" }));
+    expect(typing.model.emailDraft).toBe(" new@example.com ");
+  });
+
+  test("送信が Unauthorized を受けると、送信中のままログイン画面への移動を頼む", () => {
+    const failed = update(
+      sending(),
+      Message.FailedCreateInvitation({ visit: VISIT, failure: "Unauthorized" }),
+    );
+    expect(failed.model.sending._tag).toBe("Submitting");
+    expect(failed.outMessage).toEqual(OutMessage.RequiredSignIn());
+  });
+
   test("送信の成功でメールを空にして一覧を取り直し、取り直しが終わるまで送信中のまま通知しない", () => {
     const succeeded = update(
       sending(),
@@ -170,6 +187,7 @@ describe("招待の送信", () => {
     ["RateLimited", "招待の送信回数が上限に達しました。時間をおいて再試行してください。"],
     ["Forbidden", "招待する権限がありません。"],
     ["Unexpected", "招待の送信に失敗しました。"],
+    ["TimedOut", OPERATION_TIMED_OUT],
   ] as const)("送信の %s の失敗はその失敗の文言を通知する", (failure, text) => {
     story(
       update,
@@ -181,6 +199,41 @@ describe("招待の送信", () => {
 });
 
 describe("招待の取り消し", () => {
+  test("取り消しの成功で一覧を取り直し、取り直せたら取り消した旨を通知する", () => {
+    const revoked = update(
+      update(loaded(), Message.ClickedRevoke({ invitationId: PENDING.id })).model,
+      Message.SucceededRevokeInvitation({ visit: VISIT }),
+    );
+    expect(revoked.model.revoking._tag).toBe("Revoking");
+    expect(revoked.outMessage).toBeUndefined();
+    expect(revoked.commands).toMatchObject([
+      { name: LoadInvitations.name, args: { listNumber: 1, reload: { _tag: "Revoked" } } },
+    ]);
+    const reloaded = update(
+      revoked.model,
+      Message.SucceededLoadInvitations({
+        visit: VISIT,
+        listNumber: 1,
+        invitations: [],
+        reload: { _tag: "Revoked", texts: REVOKED_TEXTS },
+      }),
+    );
+    expect(reloaded.model.pending).toEqual({ _tag: "Loaded", invitations: [] });
+    expect(reloaded.model.revoking._tag).toBe("Idle");
+    expect(reloaded.outMessage).toEqual(
+      OutMessage.Notified({ tone: "Success", text: "招待を取り消しました。" }),
+    );
+  });
+
+  test("取り消しが Unauthorized を受けると、取り消し中のままログイン画面への移動を頼む", () => {
+    const failed = update(
+      update(loaded(), Message.ClickedRevoke({ invitationId: PENDING.id })).model,
+      Message.FailedRevokeInvitation({ visit: VISIT, failure: "Unauthorized" }),
+    );
+    expect(failed.model.revoking._tag).toBe("Revoking");
+    expect(failed.outMessage).toEqual(OutMessage.RequiredSignIn());
+  });
+
   test("取消の二重の click では、取り消しを 1 回だけ送る", () => {
     const first = update(loaded(), Message.ClickedRevoke({ invitationId: PENDING.id }));
     const second = update(first.model, Message.ClickedRevoke({ invitationId: PENDING.id }));
@@ -194,6 +247,7 @@ describe("招待の取り消し", () => {
     ["Forbidden", "招待を取り消す権限がありません。"],
     ["NotFoundOrNotPending", "招待の取り消しに失敗しました。"],
     ["Unexpected", "招待の取り消しに失敗しました。"],
+    ["TimedOut", OPERATION_TIMED_OUT],
   ] as const)("取り消しの %s の失敗はその失敗の文言を通知する", (failure, text) => {
     story(
       update,
