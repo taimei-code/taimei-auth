@@ -42,19 +42,30 @@ export const CompaniesPageEvents = UiSchema.TaggedEnum({
 });
 export type CompaniesPageEvents = typeof CompaniesPageEvents.Type;
 
+export const CompanySettingsPageEvents = UiSchema.TaggedEnum({
+  ...PAGE_EVENT_FIELDS,
+  UpdatedCompanyState: { texts: RefreshTexts },
+  DeletedCompany: { companyName: Schema.String },
+});
+export type CompanySettingsPageEvents = typeof CompanySettingsPageEvents.Type;
+
 export class ProfilePage extends Feature.Service<ProfilePage>()("account/ProfilePage", {
   props: CompanyPageProps,
   events: PageEvents,
 }) {}
 
 export class CompaniesPage extends Feature.Service<CompaniesPage>()("account/CompaniesPage", {
-  props: Schema.Struct({ companyMemberships: CompanyMemberships, switching: Switching }),
+  props: Schema.Struct({
+    companyMemberships: CompanyMemberships,
+    switching: Switching,
+    focusesTitle: Schema.Boolean,
+  }),
   events: CompaniesPageEvents,
 }) {}
 
 export class CompanySettingsPage extends Feature.Service<CompanySettingsPage>()(
   "account/CompanySettingsPage",
-  { props: CompanyPageProps, events: PageEvents },
+  { props: CompanyPageProps, events: CompanySettingsPageEvents },
 ) {}
 
 export class MembersPage extends Feature.Service<MembersPage>()("account/MembersPage", {

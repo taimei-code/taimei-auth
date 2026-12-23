@@ -69,6 +69,23 @@ describe("事業所の名前と事業形態の保存", () => {
     expect(second.commands ?? []).toEqual([]);
   });
 
+  test("事業形態を変えて保存すると、選んだ事業形態を送る", () => {
+    const personal = update(editing(), Message.SelectedOrgCode({ orgCode: "PERSONAL" })).model;
+    expect(update(personal, Message.SubmittedCompanyForm()).commands).toMatchObject([
+      { name: UpdateCompany.name, args: { name: OWNER.companyName, orgCode: "PERSONAL" } },
+    ]);
+  });
+
+  test("保存の送信中に届いた入力と選択は捨てる", () => {
+    const submitting = saving();
+    expect(update(submitting, Message.UpdatedName({ value: "別の名前" })).model).toEqual(
+      submitting,
+    );
+    expect(update(submitting, Message.SelectedOrgCode({ orgCode: "PERSONAL" })).model).toEqual(
+      submitting,
+    );
+  });
+
   test("空白だけの名前は送らず、事業所名の欄へ focus する", () => {
     const blank = update(editing(), Message.UpdatedName({ value: "   " })).model;
     expect(
@@ -227,6 +244,37 @@ describe("保存と削除の想定外の失敗", () => {
       expectOutMessage(
         OutMessage.Notified({ tone: "Error", text: "事業所の削除に失敗しました。" }),
       ),
+      DIALOG_RESOURCES_RELEASED,
+    );
+  });
+
+  test("保存と削除が時間切れで失敗すると、済んだか確かめられなかった旨を通知する", () => {
+    const timedOut = OutMessage.Notified({
+      tone: "Error",
+      text: "応答が時間切れになったため、操作が済んだか確かめられませんでした。ページを再読み込みして確かめてください。",
+    });
+    story(
+      update,
+      given(saving()),
+      message(Message.FailedUpdateCompany({ visit: VISIT, failure: "TimedOut" })),
+      expectOutMessage(timedOut),
+    );
+    story(
+      update,
+      given(editing()),
+      message(deletionMessage(CompanyDeletion.Message.ClickedDeleteCompany())),
+      ...FIRST_DIALOG_OPENING,
+      message(
+        deletionMessage(
+          CompanyDeletion.Message.ClickedConfirmDeletion({ companyName: OWNER.companyName }),
+        ),
+      ),
+      Command.resolve(
+        CompanyDeletion.DeleteCompany,
+        CompanyDeletion.Message.FailedDeleteCompany({ visit: VISIT, failure: "TimedOut" }),
+      ),
+      ...FIRST_DIALOG_CLOSING,
+      expectOutMessage(timedOut),
       DIALOG_RESOURCES_RELEASED,
     );
   });

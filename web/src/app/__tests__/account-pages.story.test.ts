@@ -36,6 +36,13 @@ const MIGRATED_PAGES = [
     shown: "オーナー ・ 法人",
   },
   {
+    name: "事業所設定",
+    from: "/account/security",
+    path: "/account/company-settings",
+    answered: SIGNED_IN.body,
+    shown: "事業所名と事業形態の編集",
+  },
+  {
     name: "セキュリティ",
     from: "/account",
     path: "/account/security",

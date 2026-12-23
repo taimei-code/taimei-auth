@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { NOTHING_RELEASED } from "@core/feature-flag-contract";
 import { Deferred, Effect, Exit, Option } from "effect";
-import { Component } from "effect/ui";
+import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator, Story } from "effect/ui/testing";
+import { Locator, type Play, Story } from "effect/ui/testing";
 
 import { ENABLED } from "../../shared/__tests__/enabled";
 import {
@@ -11,6 +11,7 @@ import {
   init as initCurrentCompany,
   LoadCompanyState,
   LoadCompanyStateOutcome,
+  RefreshCompanyState,
 } from "../../account/current-company";
 import { PageOperations } from "../../account/page-operations";
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
@@ -26,6 +27,8 @@ import { SIGNED_IN, whileBetterAuthAnswers } from "../../account/__tests__/bette
 import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
 import {
   companiesApi,
+  DELETE_OF_A,
+  deletedCompany,
   MANAGED_COMPANY,
   JOINED_COMPANY,
   leaveButtonOf,
@@ -54,11 +57,25 @@ import {
 } from "../../shared/__tests__/passkey-browser";
 import { LeaveAfterAccountDeleted } from "../document-navigation";
 import {
+  CANCEL_DELETION,
+  CONFIRM_DELETION,
+  CORPORATE,
+  DELETION_DIALOG,
+  NOT_OWNER_TEXT,
+  OPEN_DELETION,
+  PERSONAL,
+  SAVE,
+  SETTINGS_HEADING,
+  SETTINGS_NAME_INPUT,
+  settleDeletionDialog,
+} from "../../company/__tests__/company-settings-play";
+import {
   COMPANY_OPERATIONS,
   OPERATION_NAMES,
   type OperationName,
   refreshCountOf,
   runCompaniesApp,
+  SETTINGS_PATH,
   startHeld,
 } from "./account-companies-play";
 import {
@@ -303,10 +320,22 @@ const lastMembershipLeft = (): Deletion => {
   };
 };
 
+const lastCompanyDeleted = (): Deletion => {
+  const api = companiesApi();
+  const held = api.hold(DELETE_OF_A);
+  return {
+    deleting: [OPEN_DELETION, CONFIRM_DELETION],
+    fakes: { spaHttpClient: api.layer },
+    answer: () => held[0]?.(deletedCompany(true)),
+    whileSignedIn: (run) => runScoped(whileSignedIn(Effect.promise(run))),
+  };
+};
+
 describe("退会した後の遷移", () => {
   test.each([
     { label: "プロフィールで退会した", path: "/account", arrange: profileDeletion },
     { label: "最後の所属から抜けた", path: "/account/companies", arrange: lastMembershipLeft },
+    { label: "最後の事業所を削除した", path: SETTINGS_PATH, arrange: lastCompanyDeleted },
   ])("$label 後は、その画面のままでも別の画面へ移った後でも、application が退会の後のログイン画面へ document を置き換える", async ({
     path,
     arrange,
@@ -364,11 +393,14 @@ const settled = ({ play }: AccountAppOpened) =>
     Effect.andThen(play.expect(logoutButton).toExist()),
   );
 
+const COMPANIES_HEADING = HtmlLocator.role("heading", { name: "所属事業所" });
+
 const moveToAnotherPage = ({ play, router }: AccountAppOpened) =>
   router
     .navigate(ANOTHER_PAGE_PATH)
     .pipe(
-      Effect.andThen(play.expect(HtmlLocator.role("heading", { name: "所属事業所" })).toBeAbsent()),
+      Effect.andThen(play.expect(COMPANIES_HEADING).toBeAbsent()),
+      Effect.andThen(play.expect(SETTINGS_HEADING).toBeAbsent()),
     );
 
 const afterAnswer = (
@@ -377,19 +409,22 @@ const afterAnswer = (
   answer: (succeeded: () => Response) => Response,
 ) => {
   const api = companiesApi();
-  const { succeeded, doneText } = COMPANY_OPERATIONS[name];
-  return runCompaniesApp(api, (opened) =>
-    Effect.gen(function* () {
-      const { play } = opened;
-      const held = yield* startHeld(opened, api, name);
-      if (leftPage) {
-        yield* moveToAnotherPage(opened);
-      }
-      held[0]?.(answer(succeeded));
-      yield* settled(opened);
-      const noticed = yield* Effect.exit(play.expect(Locator.text(doneText)).toExist());
-      return { refreshes: refreshCountOf(api), noticed: Exit.isSuccess(noticed) };
-    }),
+  const { path, succeeded, doneText } = COMPANY_OPERATIONS[name];
+  return runCompaniesApp(
+    api,
+    (opened) =>
+      Effect.gen(function* () {
+        const { play } = opened;
+        const held = yield* startHeld(opened, api, name);
+        if (leftPage) {
+          yield* moveToAnotherPage(opened);
+        }
+        held[0]?.(answer(succeeded));
+        yield* settled(opened);
+        const noticed = yield* Effect.exit(play.expect(Locator.text(doneText)).toExist());
+        return { refreshes: refreshCountOf(api), noticed: Exit.isSuccess(noticed) };
+      }),
+    { path },
   );
 };
 
@@ -446,21 +481,26 @@ describe("事業所を変える操作の後の、事業所の状態の読み直�
   });
 
   test.each([
-    false,
-    true,
-  ])("最後の所属から抜けた後は、事業所の状態を読み直さない (page を離れた後: %s)", async (leftPage) => {
+    ["leave", false],
+    ["leave", true],
+    ["deletion", false],
+    ["deletion", true],
+  ] as const)("最後の所属が消える %s の後は、事業所の状態を読み直さない (page を離れた後: %s)", async (name, leftPage) => {
     const api = companiesApi();
-    await runCompaniesApp(api, (opened) =>
-      Effect.gen(function* () {
-        const held = yield* startHeld(opened, api, "leave");
-        if (leftPage) {
-          yield* moveToAnotherPage(opened);
-        }
-        held[0]?.(leftCompany(true));
-        yield* untilIssued(opened.issued, "LeaveAfterAccountDeleted");
-        yield* settled(opened);
-        expect(refreshCountOf(api)).toBe(0);
-      }),
+    await runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          const held = yield* startHeld(opened, api, name);
+          if (leftPage) {
+            yield* moveToAnotherPage(opened);
+          }
+          held[0]?.(leftCompany(true));
+          yield* untilIssued(opened.issued, "LeaveAfterAccountDeleted");
+          yield* settled(opened);
+          expect(refreshCountOf(api)).toBe(0);
+        }),
+      { path: COMPANY_OPERATIONS[name].path },
     );
   });
 });
@@ -480,6 +520,20 @@ describe("事業所を変える操作の応答が、page を離れた後に届�
     );
   });
 
+  test("事業所設定の保存の成功が、別の page へ URL が替わった後に届くと、事業所の状態の読み直しを 1 つ出す", async () => {
+    expect(await afterAnswer("save", true, (succeeded) => succeeded())).toEqual({
+      refreshes: 1,
+      noticed: false,
+    });
+  });
+
+  test("事業所の削除の失敗が、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない", async () => {
+    expect(await afterAnswer("deletion", true, () => refused(403, "Forbidden"))).toEqual({
+      refreshes: 0,
+      noticed: false,
+    });
+  });
+
   test("自分の user id の読み取りが、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない", async () => {
     const api = companiesApi();
     const session = Promise.withResolvers<Response>();
@@ -494,9 +548,7 @@ describe("事業所を変える操作の応答が、page を離れた後に届�
                   yield* arrived;
                   yield* play.expect(LEAVE).toHaveCount(2);
                   yield* router.navigate(ANOTHER_PAGE_PATH);
-                  yield* play
-                    .expect(HtmlLocator.role("heading", { name: "所属事業所" }))
-                    .toBeAbsent();
+                  yield* play.expect(COMPANIES_HEADING).toBeAbsent();
                   session.resolve(Response.json({ user: { id: SELF_USER_ID } }));
                   yield* arrived;
                   yield* play.expect(logoutButton).toExist();
@@ -555,6 +607,112 @@ describe("事業所から抜けた後の読み直しまで", () => {
   });
 });
 
+const remainsOnB = () => membershipsAnswer(MANAGED_COMPANY, [MANAGED_COMPANY]);
+
+const afterDeletingA = <A, E>(
+  body: (opened: AccountAppOpened) => Effect.Effect<A, E>,
+  refreshed: () => Response = remainsOnB,
+) => {
+  const api = companiesApi();
+  return runCompaniesApp(
+    api,
+    (opened) =>
+      Effect.gen(function* () {
+        const held = yield* startHeld(opened, api, "deletion");
+        api.answerWith(MEMBERSHIPS, refreshed);
+        held[0]?.(deletedCompany());
+        yield* settled(opened);
+        expect(refreshCountOf(api)).toBe(1);
+        return yield* body(opened);
+      }),
+    { path: SETTINGS_PATH },
+  );
+};
+
+describe("所属が残る事業所の削除の後", () => {
+  test("所属が残る事業所の削除の後は、一覧へ移り事業所の状態を読み直す", async () => {
+    await afterDeletingA(({ play, history }) =>
+      Effect.gen(function* () {
+        expect(history.entries()).toEqual([SETTINGS_PATH, "/account/companies"]);
+        yield* play.expect(DELETION_DIALOG).toBeAbsent();
+        yield* play.expect(COMPANIES_HEADING).toExist();
+        yield* play.expect(rowOf(MANAGED_COMPANY)).toExist();
+        yield* play.expect(rowOf(COMPANY_A)).toBeAbsent();
+        yield* play
+          .expect(HtmlLocator.role("dialog", { name: "「事業所A」を削除しました。" }))
+          .toExist();
+      }),
+    );
+  });
+
+  test("所属が残る事業所の削除の後に URL が替わって画面が替わると、見出しへの focus を 1 回だけ出し、その後の移動では出さない", async () => {
+    await afterDeletingA(({ play, router }) =>
+      Effect.gen(function* () {
+        yield* play.expect(COMPANIES_HEADING).toBeFocused();
+        yield* play.focus(logoutButton);
+        yield* router.navigate(ANOTHER_PAGE_PATH);
+        yield* play.expect(COMPANIES_HEADING).toBeAbsent();
+        yield* router.navigate("/account/companies");
+        yield* play.expect(COMPANIES_HEADING).toExist();
+        yield* play.expect(logoutButton).toBeFocused();
+      }),
+    );
+  });
+
+  test("所属が残る事業所の削除の後に一覧でない page へ URL が替わると、その後に一覧を開いても見出しへの focus を出さない", async () => {
+    await runScoped(
+      Effect.map(Story.make(AccountAppNoDeps, { route: AccountRoute.CompanySettings() }), (s) => {
+        s.resolve(LoadReleasedFeatures, NOTHING_RELEASED)
+          .resolve(
+            LoadCompanyState,
+            LoadCompanyStateOutcome.FailedLoadCompanyState({ failure: "Unexpected" }),
+          )
+          .send(AccountMessage.DeletedCompanyPage({ companyName: COMPANY_A.companyName }))
+          .resolve(Router.Push, "blocked")
+          .resolve(
+            RefreshCompanyState,
+            CurrentCompanyMessage.SucceededRefreshCompanyState({
+              refreshNumber: 1,
+              state: { _tag: "Unavailable", failure: "Unexpected" },
+              maybeDoneText: Option.none(),
+            }),
+          );
+        expect(s.model.focusesCompaniesTitle).toBe(true);
+        s.send(AccountMessage.ChangedRoute({ route: AccountRoute.Security() }));
+        s.send(AccountMessage.ChangedRoute({ route: AccountRoute.Companies() }));
+        expect(s.model.focusesCompaniesTitle).toBe(false);
+      }),
+    );
+  });
+
+  test("事業所の削除の後の読み直しが失敗すると、削除したが表示の更新に失敗した旨を知らせる", async () => {
+    await afterDeletingA(
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play
+            .expect(
+              Locator.text(
+                "事業所を削除しましたが、表示の更新に失敗しました。ページを再読み込みしてください。",
+              ),
+            )
+            .toExist();
+          yield* play.expect(COMPANIES_HEADING).toExist();
+        }),
+      () => new Response(null, { status: 500 }),
+    );
+  });
+
+  test("一覧へ移った直後に「戻る」で事業所設定へ戻ると、残った事業所の設定になる", async () => {
+    await afterDeletingA(({ play, router }) =>
+      Effect.gen(function* () {
+        yield* router.back;
+        yield* play.expect(Locator.text(NOT_OWNER_TEXT)).toExist();
+        yield* play.expect(DELETION_DIALOG).toBeAbsent();
+      }),
+    );
+  });
+});
+
 describe("page から頼まれる事業所の操作", () => {
   test("一覧の切替を押すと、現在の事業所の切り替えを送る", async () => {
     const api = companiesApi();
@@ -601,6 +759,214 @@ describe("page から頼まれる事業所の操作", () => {
         yield* play.expect(rowOf(MANAGED_COMPANY)).toBeAbsent();
       }),
     );
+  });
+});
+
+const ANOTHER_OWNED = { ...MANAGED_COMPANY, role: "OWNER" } as const;
+
+const settingsAfterRefresh = (
+  refreshed: () => Response,
+  prepare: (opened: AccountAppOpened) => Effect.Effect<void, Play.StepError>,
+  body: (opened: AccountAppOpened) => Effect.Effect<void, Play.StepError>,
+) => {
+  const api = companiesApi();
+  return runCompaniesApp(
+    api,
+    (opened) =>
+      Effect.gen(function* () {
+        yield* prepare(opened);
+        api.answerWith(MEMBERSHIPS, refreshed);
+        opened.play.root.send(
+          AccountMessage.UpdatedCompanyStatePage({
+            texts: { maybeDoneText: Option.none(), actionText: "事業所を切り替えました" },
+          }),
+        );
+        yield* settled(opened);
+        yield* body(opened);
+      }),
+    { path: SETTINGS_PATH },
+  );
+};
+
+describe("事業所の状態の読み直しと事業所設定の画面", () => {
+  test("読み直しで現在の事業所が変わると、事業所設定の画面を新しい事業所の値で入れ直す", async () => {
+    await settingsAfterRefresh(
+      () => membershipsAnswer(ANOTHER_OWNED, [COMPANY_A, ANOTHER_OWNED]),
+      ({ play }) => play.type(SETTINGS_NAME_INPUT, "書きかけの名前"),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(SETTINGS_NAME_INPUT).toHaveValue(ANOTHER_OWNED.companyName);
+          yield* play.expect(PERSONAL).toBeChecked();
+          yield* play.expect(CORPORATE).toBeChecked(false);
+        }),
+    );
+  });
+
+  test("保存の応答の前に page を離れて戻った後に応答が届くと、触っていない入力欄は新しい名前になり、次の保存は新しい名前を送る", async () => {
+    const api = companiesApi();
+    const renamedA = { ...COMPANY_A, companyName: "事業所A2" };
+    await runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          const { play, router } = opened;
+          yield* play.type(SETTINGS_NAME_INPUT, renamedA.companyName);
+          const held = yield* startHeld(opened, api, "save");
+          yield* moveToAnotherPage(opened);
+          yield* router.navigate(SETTINGS_PATH);
+          yield* play.expect(SETTINGS_NAME_INPUT).toHaveValue(COMPANY_A.companyName);
+          api.answerWith(MEMBERSHIPS, () => membershipsAnswer(renamedA, [renamedA]));
+          held[0]?.(COMPANY_OPERATIONS.save.succeeded());
+          yield* settled(opened);
+          yield* play.expect(SETTINGS_NAME_INPUT).toHaveValue(renamedA.companyName);
+          yield* play.click(PERSONAL);
+          yield* play.click(SAVE);
+          yield* arrived;
+          expect(api.bodyOf(COMPANY_OPERATIONS.save.request)).toEqual({
+            name: renamedA.companyName,
+            org_code: "PERSONAL",
+          });
+        }),
+      { path: SETTINGS_PATH },
+    );
+  });
+
+  test("読み直しで現在の事業所の名前だけが変わっても、事業所設定の page の状態をそのまま保つ。保存の後の読み直しで、開いている削除の dialog と focus を失わない", async () => {
+    const renamedA = { ...COMPANY_A, companyName: "事業所A2" };
+    await settingsAfterRefresh(
+      () => membershipsAnswer(renamedA, [renamedA, MANAGED_COMPANY]),
+      ({ play }) =>
+        play
+          .type(SETTINGS_NAME_INPUT, "書きかけの名前")
+          .pipe(Effect.andThen(play.click(OPEN_DELETION))),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(DELETION_DIALOG).toExist();
+          yield* play
+            .expect(Locator.text("「事業所A2」を削除します。この操作は元に戻せません。"))
+            .toExist();
+          yield* play.click(CANCEL_DELETION);
+          yield* play.expect(SETTINGS_NAME_INPUT).toHaveValue("書きかけの名前");
+        }),
+    );
+  });
+
+  test("事業所設定の page で、現在の事業所が同じまま役割だけが OWNER から ADMIN になる読み直しが届くと、オーナーのみの案内が出て事業所名の入力欄が無くなる", async () => {
+    const demotedA = { ...COMPANY_A, role: "ADMIN" } as const;
+    await settingsAfterRefresh(
+      () => membershipsAnswer(demotedA, [demotedA, MANAGED_COMPANY]),
+      ({ play }) => play.expect(SETTINGS_NAME_INPUT).toExist(),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(Locator.text(NOT_OWNER_TEXT)).toExist();
+          yield* play.expect(SETTINGS_NAME_INPUT).toBeAbsent();
+        }),
+    );
+  });
+
+  test("削除の dialog を開いているだけで URL が替わっても、事業所の状態を読み直さない", async () => {
+    const api = companiesApi();
+    await runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          yield* opened.play.click(OPEN_DELETION);
+          yield* opened.play.expect(DELETION_DIALOG).toExist();
+          yield* moveToAnotherPage(opened);
+          yield* settled(opened);
+          yield* opened.play.expect(DELETION_DIALOG).toBeAbsent();
+          expect(refreshCountOf(api)).toBe(0);
+        }),
+      { path: SETTINGS_PATH },
+    );
+  });
+});
+
+describe("事業所の設定の送信中の切り替え", () => {
+  const switchToB = AccountMessage.SelectedCompany({ companyId: MANAGED_COMPANY.companyId });
+
+  const switchesAfter = (
+    name: "save" | "deletion",
+    steps: (
+      opened: AccountAppOpened,
+      held: Array<(response: Response) => void>,
+    ) => Effect.Effect<void, Play.StepError>,
+  ) => {
+    const api = companiesApi();
+    return runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          const held = yield* startHeld(opened, api, name);
+          yield* steps(opened, held);
+          opened.play.root.send(switchToB);
+          yield* settled(opened);
+          return countOf(opened.issued, "SwitchCompany");
+        }),
+      { path: SETTINGS_PATH },
+    );
+  };
+
+  test("保存の送信中は枠の select を止め、選ばれても切り替えを送らない", async () => {
+    expect(await switchesAfter("save", ({ play }) => play.expect(switcher).toBeDisabled())).toBe(0);
+  });
+
+  test("枠の切り替えが済むまでは、保存と削除のボタンを押せない", async () => {
+    await runCompaniesApp(
+      companiesApi(),
+      ({ play }) =>
+        Effect.gen(function* () {
+          play.root.send(switchToB);
+          for (const blocked of [SAVE, OPEN_DELETION]) {
+            yield* play.expect(blocked).toHaveAttribute("aria-disabled", "true");
+          }
+        }),
+      { path: SETTINGS_PATH, answers: { switchCompany: () => Effect.never } },
+    );
+  });
+
+  test("削除の送信中は、枠で選ばれても切り替えを送らない", async () => {
+    expect(await switchesAfter("deletion", () => Effect.void)).toBe(0);
+  });
+
+  test("削除が拒まれて dialog が閉じる animation の間は、枠で選ばれても切り替えを送らず、閉じ切ると送る", async () => {
+    expect(
+      await switchesAfter("deletion", (opened, held) =>
+        Effect.gen(function* () {
+          held[0]?.(refused(403, "Forbidden"));
+          yield* settled(opened);
+          yield* opened.play.expect(DELETION_DIALOG).toBeAbsent();
+          opened.play.root.send(switchToB);
+          yield* settled(opened);
+          expect(countOf(opened.issued, "SwitchCompany")).toBe(0);
+          yield* settleDeletionDialog(opened.play.root);
+          yield* opened.play.expect(switcher).toHaveAttributes(ENABLED);
+        }),
+      ),
+    ).toBe(1);
+  });
+
+  const saved = (opened: AccountAppOpened, held: Array<(response: Response) => void>) =>
+    Effect.gen(function* () {
+      held[0]?.(COMPANY_OPERATIONS.save.succeeded());
+      yield* settled(opened);
+      yield* opened.play.expect(Locator.text(COMPANY_OPERATIONS.save.doneText)).toExist();
+    });
+
+  test("保存の送信中に別の事業所を選んでも、保存の成功が届けば完了を通知する", async () => {
+    expect(
+      await switchesAfter("save", (opened, held) => {
+        opened.play.root.send(switchToB);
+        return Effect.andThen(
+          saved(opened, held),
+          Effect.sync(() => expect(countOf(opened.issued, "SwitchCompany")).toBe(0)),
+        );
+      }),
+    ).toBe(1);
+  });
+
+  test("保存の成功が届いた後は、枠の select で別の事業所を選ぶと切り替えを送る", async () => {
+    expect(await switchesAfter("save", saved)).toBe(1);
   });
 });
 
@@ -828,6 +1194,7 @@ const sidebarSceneAt = (path: string) =>
         entry: { _tag: "Ready", company: initCurrentCompany(stateWithCurrent(COMPANY_A)) },
         signOut: Submission.Idle(),
         releasedFeatures: NOTHING_RELEASED,
+        focusesCompaniesTitle: false,
       },
       {},
       [[PageOperations, { isCompanyChanging: false, isPageOperating: false }]],

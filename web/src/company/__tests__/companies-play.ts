@@ -57,6 +57,9 @@ export const ADD_COMPANY = "POST /api/account/companies/add";
 export const CANDIDATES_OF_A = `GET /api/account/companies/${OWNED_COMPANY.companyId}/members`;
 export const TRANSFER_OF_A = `POST /api/account/companies/${OWNED_COMPANY.companyId}/transfer-ownership`;
 
+export const UPDATE_OF_A = `POST /api/account/companies/${OWNED_COMPANY.companyId}`;
+export const DELETE_OF_A = `POST /api/account/companies/${OWNED_COMPANY.companyId}/delete`;
+
 export const membershipsAnswer = (
   current: Membership,
   memberships: ReadonlyArray<Membership> = [current],
@@ -71,6 +74,18 @@ export const leftCompany = (accountDeleted = false) =>
 
 export const addedCompany = () => Response.json(CREATED_ON_WIRE);
 
+export const updatedCompany = () =>
+  Response.json({
+    company: {
+      id: OWNED_COMPANY.companyId,
+      name: OWNED_COMPANY.companyName,
+      org_code: OWNED_COMPANY.orgCode,
+      activation_status: "ACTIVE",
+    },
+  });
+
+export const deletedCompany = leftCompany;
+
 export const transferred = () => Response.json({ ok: true });
 
 const candidatesOfA = () => Response.json(membersOnWire([MATE.userId, MATE.label]));
@@ -83,6 +98,8 @@ export const companiesApi = () =>
     [ADD_COMPANY, addedCompany],
     [CANDIDATES_OF_A, candidatesOfA],
     [TRANSFER_OF_A, transferred],
+    [UPDATE_OF_A, updatedCompany],
+    [DELETE_OF_A, () => deletedCompany()],
   ]);
 
 export type CompaniesApi = ReturnType<typeof companiesApi>;
@@ -137,7 +154,11 @@ const companiesHost = (api: CompaniesApi) =>
       view: (h) =>
         CompaniesPage.render(h, {
           key: h.props.opening,
-          props: { companyMemberships: h.props.companyMemberships, switching: Switching.Idle() },
+          props: {
+            companyMemberships: h.props.companyMemberships,
+            switching: Switching.Idle(),
+            focusesTitle: false,
+          },
           onEmit: {
             Notified: (event) => event,
             RequiredSignIn: (event) => event,

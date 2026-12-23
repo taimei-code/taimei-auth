@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   companySwitcher,
+  noticeText,
   LONG_ENOUGH_FOR_ANY_LIMIT,
   reseedFixture,
   signInWithMagicLink,
@@ -79,7 +80,8 @@ test("保存は成功したが事業所の状態の再取得が失敗すると�
   await page.getByRole("button", { name: "保存" }).click();
 
   await expect(
-    page.getByText(
+    noticeText(
+      page,
       "事業所情報を更新しましたが、表示の更新に失敗しました。ページを再読み込みしてください。",
     ),
   ).toBeVisible();
@@ -213,7 +215,7 @@ test("事業所設定の保存の要求に応答が返らないまま時間が�
   await requested;
   await page.clock.fastForward(LONG_ENOUGH_FOR_ANY_LIMIT);
 
-  await expect(page.getByText(TIMED_OUT)).toBeVisible();
+  await expect(noticeText(page, TIMED_OUT)).toBeVisible();
   await expect(page.getByRole("button", { name: "保存" })).toBeEnabled();
 });
 
@@ -226,6 +228,6 @@ test("事業所設定の保存の要求が失敗の応答で終わった時は�
   await nameInput.fill("e2e-co-switch-a-renamed");
   await page.getByRole("button", { name: "保存" }).click();
 
-  await expect(page.getByText("更新に失敗しました。")).toBeVisible();
+  await expect(noticeText(page, "更新に失敗しました。")).toBeVisible();
   expect(await page.getByText(TIMED_OUT).count()).toBe(0);
 });

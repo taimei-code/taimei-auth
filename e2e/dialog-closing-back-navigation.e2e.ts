@@ -26,11 +26,15 @@ const enterFromProfile = async (page: Page, email: string, sidebarLink: string) 
 
 const goBackToProfileWhileDialogIsClosing = async (page: Page) => {
   await expect(page.locator(CLOSING_DIALOG_PART).first()).toBeAttached();
+  const leavesWhileClosing = (await page.locator(CLOSING_DIALOG_PART).count()) > 0;
   await page.goBack();
+  await expect(page).toHaveURL(
+    leavesWhileClosing ? PROFILE_URL : `${PROFILE_URL}/company-settings`,
+  );
   await expect(page).toHaveURL(PROFILE_URL);
 };
 
-test("事業所の削除が成功して dialog が閉じる animation の間に「戻る」で別の page へ移ると、枠の現在の事業所が残った事業所になる", async ({
+test("事業所の削除が成功した直後に「戻る」で page を離れると、枠の現在の事業所が残った事業所になる", async ({
   page,
 }) => {
   reseedFixture("delete-multi");
@@ -39,7 +43,9 @@ test("事業所の削除が成功して dialog が閉じる animation の間に�
 
   await page.getByRole("button", { name: "削除する" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "削除する" }).click();
-  await goBackToProfileWhileDialogIsClosing(page);
+  const companiesTitle = page.getByRole("heading", { name: "所属事業所", exact: true });
+  await expect(page.locator(CLOSING_DIALOG_PART).or(companiesTitle).first()).toBeAttached();
+  await page.goBack();
 
   await expect(frame(page).getByText(REMAINING_COMPANY)).toBeVisible();
   await expect(frame(page).getByText(DELETED_COMPANY)).toHaveCount(0);
