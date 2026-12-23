@@ -3926,6 +3926,7 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**"],
     allowedIn: [
       "web/src/company/add-company.ts",
+      "web/src/company/company-deletion.ts",
       "web/src/company/foldkit/add-company.ts",
       "web/src/company/foldkit/company-deletion.ts",
       "web/src/company/pages/Companies.ts",
@@ -3947,7 +3948,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft で包み、application がその知らせを受けて読み直す)。Foldkit の旧い形は、その module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
+      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・DeletedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState (事業所の削除だけは、一覧へ移るので DeletedCompany) で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft で包み、application がその知らせを受けて読み直す)。Foldkit の旧い形は、その module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
   },
   {
     name: "failure-messages-not-exported",

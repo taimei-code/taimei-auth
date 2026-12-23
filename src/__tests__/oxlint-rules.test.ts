@@ -2495,6 +2495,20 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(account-deleted-message-only-in-owning-page)"],
   },
   {
+    name: "effect/ui の事業所の削除は、最後の所属が消えた成功を message で表せない",
+    path: "web/src/company/company-deletion.ts",
+    source:
+      "declare const Message: { SucceededDeleteLastCompany: () => unknown };\nexport const deleted = Message.SucceededDeleteLastCompany();",
+    expectedRules: ["taimei(account-deleted-message-only-in-owning-page)"],
+  },
+  {
+    name: "effect/ui の事業所の削除の成功の message を、親の page で直接比べられない",
+    path: "web/src/company/pages/zz-company-deletion.ts",
+    source:
+      'import { CompanyDeletionMessage } from "../company-deletion";\nexport const deleted = CompanyDeletionMessage.SucceededDeleteCompany;',
+    expectedRules: ["taimei(company-change-message-only-in-owning-module)"],
+  },
+  {
     name: "事業所を変えた成功の message を、持ち主の module の外で直接比べられない",
     path: "web/src/app/account/foldkit/zz-company-change.ts",
     source:

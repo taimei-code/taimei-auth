@@ -262,6 +262,12 @@ const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
     "要求の番号が同じでも、page を離れる前の要求の失敗は、送信中の form に失敗を出さない":
       "page を作り直した後に届いた、作り直す前の要求の失敗は、送信中の form に失敗を出さない",
   },
+  "web/src/company/__tests__/company-deletion.story.test.ts": {
+    "削除できると、dialog が閉じ切ってから 1 回だけ削除した旨を報告する":
+      "削除できると、dialog が閉じ始めた時に 1 回だけ削除した旨を報告する",
+    "削除が拒まれると、dialog が閉じ切ってから文言を error で通知する":
+      "削除が拒まれると、dialog が閉じ始めた時に文言を error で通知する",
+  },
   "web/src/mfa/__tests__/mfa-disabling.story.test.ts": {
     "dialog を閉じ、無効にしたことを伝えて、MFA の見出しへ focus を移す":
       "dialog を閉じ始め、無効にしたことを伝える",
