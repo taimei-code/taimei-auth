@@ -61,6 +61,7 @@ const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
 const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
 const CHANGE_REQUEST_INTERRUPTIBLE = "taimei(change-request-uninterruptible)";
+const ENABLED_CHECK_INCOMPLETE = "taimei(enabled-check-sees-every-way-to-disable)";
 const COMPANY_OPERATION_OUTSIDE_EXCLUSION = "taimei(company-operation-reads-page-operations)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
@@ -1003,6 +1004,20 @@ const CASES: readonly Case[] = [
     ),
     expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
   },
+  ...[
+    { written: "toBeDisabled(false)", expectedRules: [ENABLED_CHECK_INCOMPLETE] },
+    {
+      written: 'toHaveAttribute("aria-disabled", false)',
+      expectedRules: [ENABLED_CHECK_INCOMPLETE],
+    },
+    { written: "toBeDisabled()", expectedRules: [] },
+    { written: 'toHaveAttribute("aria-disabled", "true")', expectedRules: [] },
+  ].map(({ written, expectedRules }) => ({
+    name: `押せることの確認は、無効にする 2 つの形の両方を見る: ${written}`,
+    path: "web/src/company/__tests__/enabled-probe.scene.test.ts",
+    source: `declare const found: { toBeDisabled(disabled?: boolean): object; toHaveAttribute(name: string, value: string | false): object };\nexport const checked = found.${written};`,
+    expectedRules,
+  })),
   ...[
     "company.add",
     "company.update",

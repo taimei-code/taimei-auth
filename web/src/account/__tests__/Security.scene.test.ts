@@ -4,6 +4,7 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { installClipboard, restoreClipboard } from "../../shared/__tests__/fake-clipboard";
 import {
   BACK,
@@ -279,7 +280,7 @@ describe("セキュリティの画面", () => {
       api.hold(REGISTRATION_OPTIONS_PATH);
       await onSecurityPage(api, ({ play }) =>
         Effect.gen(function* () {
-          yield* play.expect(REGISTER_PASSKEY).toHaveAttribute("aria-disabled", false);
+          yield* play.expect(REGISTER_PASSKEY).toHaveAttributes(ENABLED);
           yield* play.click(REGISTER_PASSKEY);
           yield* arrived;
           expect(api.countOf(REGISTRATION_OPTIONS_PATH)).toBe(1);
@@ -339,7 +340,7 @@ describe("セキュリティの画面", () => {
     test("9 本の時は「登録する」を押せ、上限の文言を出さない", async () => {
       await playedWith(DISABLED, listing(9, true), (play) =>
         Effect.gen(function* () {
-          yield* play.expect(REGISTER_PASSKEY).toHaveAttribute("aria-disabled", false);
+          yield* play.expect(REGISTER_PASSKEY).toHaveAttributes(ENABLED);
           yield* play.expect(LIMIT_NOTICE).toBeAbsent();
         }),
       );

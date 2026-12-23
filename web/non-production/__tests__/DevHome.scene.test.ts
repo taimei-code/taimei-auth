@@ -3,6 +3,7 @@ import { Effect, Option } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../src/shared/__tests__/enabled";
 import { runScoped } from "../../src/shared/__tests__/effect-ui-runners";
 import { DevHome } from "../DevHome";
 import type { DevHomeProps, PageAccount, Viewer } from "../page-props";
@@ -116,7 +117,7 @@ describe("開発者ホームは、ログイン中の利用者と、選んでロ�
         s.expect(inForm(button("dev-owner@example.comログイン中")))
           .toBeDisabled()
           .expect(inForm(button("dev-admin@example.com")))
-          .toBeDisabled(false)
+          .toHaveAttributes(ENABLED)
           .expect(inForm(button("dev-admin@example.com")))
           .toHaveAttribute("name", "userId")
           .expect(inForm(button("dev-admin@example.com")))

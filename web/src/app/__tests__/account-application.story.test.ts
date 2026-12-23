@@ -5,6 +5,7 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import {
   CurrentCompanyMessage,
   init as initCurrentCompany,
@@ -311,7 +312,7 @@ describe("現在の事業所の切り替え", () => {
           yield* play.expect(switcher).toBeDisabled();
           yield* play.change(switcher, COMPANY_B.companyId).pipe(Effect.ignore);
           yield* Deferred.succeed(switched, CurrentCompanyMessage.SucceededSwitchCompany());
-          yield* play.expect(switcher).toBeDisabled(false);
+          yield* play.expect(switcher).toHaveAttributes(ENABLED);
           return issued.filter(
             ({ _tag }) => _tag === "SwitchCompany" || _tag === "RefreshCompanyState",
           );
@@ -331,7 +332,7 @@ describe("現在の事業所の切り替え", () => {
         ({ play, issued }) =>
           Effect.gen(function* () {
             yield* play.change(switcher, COMPANY_B.companyId);
-            yield* play.expect(switcher).toBeDisabled(false);
+            yield* play.expect(switcher).toHaveAttributes(ENABLED);
             return countOf(issued, "LoadReleasedFeatures");
           }),
         {
@@ -437,7 +438,7 @@ describe("現在の事業所の session の切れた操作", () => {
         ({ play, issued }) =>
           Effect.gen(function* () {
             yield* play.change(switcher, COMPANY_B.companyId);
-            yield* play.expect(switcher).toBeDisabled(false);
+            yield* play.expect(switcher).toHaveAttributes(ENABLED);
             return countOf(issued, "LeaveToSignIn");
           }),
         answers,

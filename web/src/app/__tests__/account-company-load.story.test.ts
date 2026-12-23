@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import {
   COMPANY_A,
   COMPANY_B,
@@ -93,7 +94,7 @@ describe("現在の事業所が決まっていない所属の画面", () => {
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.expect(HtmlLocator.label("事業所を切り替え")).toHaveValue("");
-          yield* play.expect(HtmlLocator.label("事業所を切り替え")).toBeDisabled(false);
+          yield* play.expect(HtmlLocator.label("事業所を切り替え")).toHaveAttributes(ENABLED);
         }),
       {
         spaHttpClient: answeredWith({

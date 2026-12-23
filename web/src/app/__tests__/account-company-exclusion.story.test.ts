@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { CurrentCompanyMessage } from "../../account/current-company";
 import { CompaniesPage } from "../../account/page-contracts";
 import {
@@ -79,7 +80,7 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
           yield* play.click(startOperation);
           yield* play.expect(operating).toBeAbsent();
           yield* Deferred.succeed(switched, CurrentCompanyMessage.SucceededSwitchCompany());
-          yield* play.expect(switcher).toBeDisabled(false);
+          yield* play.expect(switcher).toHaveAttributes(ENABLED);
           yield* play.click(startOperation);
           yield* play.expect(operating).toExist();
         }),
@@ -99,7 +100,7 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.change(switcher, COMPANY_B.companyId);
-          yield* play.expect(switcher).toBeDisabled(false);
+          yield* play.expect(switcher).toHaveAttributes(ENABLED);
           yield* play.click(startOperation);
           yield* play.expect(operating).toBeAbsent();
           yield* Deferred.succeed(refreshed, refreshedOnB(1));
@@ -139,7 +140,7 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
         yield* play.expect(operating).toExist();
         const whileOperating = issuedTagsOf(issued).filter((tag) => tag === "SwitchCompany");
         yield* play.click(endOperation);
-        yield* play.expect(switcher).toBeDisabled(false);
+        yield* play.expect(switcher).toHaveAttributes(ENABLED);
         yield* play.change(switcher, COMPANY_B.companyId);
         return {
           whileOperating,
@@ -245,7 +246,7 @@ const blockedWhileSwitching = (operation: PartsOperation) => {
         yield* prepare(play);
         yield* play.expect(start).toHaveAttribute("aria-disabled", "true");
         yield* Deferred.succeed(switched, CurrentCompanyMessage.SucceededSwitchCompany());
-        yield* play.expect(start).toBeDisabled(false);
+        yield* play.expect(start).toHaveAttributes(ENABLED);
         expect(parts.sent).toEqual([]);
         yield* play.click(start);
         expect(parts.sent).toHaveLength(1);
@@ -274,14 +275,14 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
       ({ play, issued }) =>
         Effect.gen(function* () {
           yield* prepare(play);
-          yield* play.expect(switcher).toBeDisabled(false);
+          yield* play.expect(switcher).toHaveAttributes(ENABLED);
           yield* play.click(start);
           yield* play.expect(switcher).toBeDisabled();
           play.root.send(AccountMessage.SelectedCompany({ companyId: COMPANY_B.companyId }));
           yield* play.expect(start).toHaveAttribute("aria-disabled", "true");
           expect(countOf(issued, "SwitchCompany")).toBe(0);
           yield* refuse;
-          yield* play.expect(switcher).toBeDisabled(false);
+          yield* play.expect(switcher).toHaveAttributes(ENABLED);
           yield* play.change(switcher, COMPANY_B.companyId);
           expect(countOf(issued, "SwitchCompany")).toBe(1);
         }),

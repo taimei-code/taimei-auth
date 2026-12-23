@@ -7,6 +7,7 @@ import { Locator, Story } from "effect/ui/testing";
 
 import type { SignInPurpose } from "@core/sign-in-params";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { PASSKEY_SIGN_IN_FAILURE_TEXTS, PasskeySignIn } from "../../passkey/passkey-sign-in";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { fieldRef } from "../../shared/focus-field";
@@ -707,7 +708,7 @@ describe("古い画面の結果", () => {
           SignInOrSignUpPageMessage.SucceededSendMagicLink(),
         );
         yield* play.expect(HtmlLocator.label("メールアドレス")).toHaveValue("");
-        yield* play.expect(HtmlLocator.label("メールアドレス")).toBeDisabled(false);
+        yield* play.expect(HtmlLocator.label("メールアドレス")).toHaveAttributes(ENABLED);
         yield* play.expect(Locator.text(EMAIL)).toBeAbsent();
       }),
     );

@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { PageOperations } from "../../account/page-operations";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import {
@@ -111,7 +112,7 @@ describe("オーナーの委譲の dialog", () => {
         TransferOwnership,
         OwnershipTransferMessage.FailedTransferOwnership({ failure: "Unexpected" }),
       );
-      s.expect(CLOSE_TRANSFER).toBeDisabled(false);
+      s.expect(CLOSE_TRANSFER).toHaveAttributes(ENABLED);
     });
   });
 

@@ -1214,6 +1214,16 @@ const attributeWritten = (reports: (attribute: WrittenAttribute) => boolean): Ma
       .map((attribute) => attribute.node),
   );
 
+const isFalse = (node: AstNode | undefined) => node?.type === "Literal" && node.value === false;
+
+const enabledCheckSeeingOneWayToDisable = reportedOnCall((call) => {
+  const [first, second] = call.arguments ?? [];
+  const seesOnlyNative = isMethodCall(call, "toBeDisabled") && isFalse(first);
+  const seesOnlyAria =
+    isMethodCall(call, "toHaveAttribute") && stringOf(first) === "aria-disabled" && isFalse(second);
+  return seesOnlyNative || seesOnlyAria ? [call] : [];
+});
+
 const isRouteHrefCall = (node: AstNode | undefined) =>
   node?.type === "CallExpression" && isMethodCall(node, "href");
 
@@ -4534,6 +4544,14 @@ const ROWS: readonly Row[] = [
     within: ["web/**"],
     matchers: [effectSubpathImport(isEffectUiTestingSource)],
     message: `${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} を import するのは web の試験 (__tests__ の下) だけ。本番の file は import しない`,
+  },
+  {
+    name: "enabled-check-sees-every-way-to-disable",
+    within: ["web/**/__tests__/**"],
+    includesTestFiles: true,
+    matchers: [enabledCheckSeeingOneWayToDisable],
+    message:
+      "押せることは .toHaveAttributes(ENABLED) (web/src/shared/__tests__/enabled.ts) で確かめる。toBeDisabled(false) は native の disabled だけを見るので、aria-disabled で止める shared/ui の buttonView の button には、止まっていても通る。aria-disabled だけを見る書き方は、native の disabled で止まる入力欄を見逃す",
   },
   {
     name: "effect-ui-test-runs-through-runners",

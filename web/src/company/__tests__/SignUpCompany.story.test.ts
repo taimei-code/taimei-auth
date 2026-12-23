@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { Submission } from "../../shared/submission";
@@ -490,7 +491,7 @@ describe("二重の結果と古い応答", () => {
         yield* finishCheck(1);
         yield* play.type(nameInput, "株式会社サンプル");
         yield* finishCreation(0);
-        yield* play.expect(nameInput).toBeDisabled(false);
+        yield* play.expect(nameInput).toHaveAttributes(ENABLED);
         const confirmedAfterLateResult = play.root.model()?.confirmedFor;
         yield* play.submit(companyForm);
         yield* finishCreation(1);

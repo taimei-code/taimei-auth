@@ -3,6 +3,7 @@ import { Effect, Option } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { type CompanyMemberships, CurrentCompanyMessage } from "../../account/current-company";
 import { AccountRoute } from "../account/route";
 import { COMPANY_A, COMPANY_B, currentOf } from "../../account/__tests__/company-memberships";
@@ -44,7 +45,7 @@ const expectDraftAfterRefresh = (
         yield* play.click(HtmlLocator.role("button", { name: DRAFT_BUTTON }));
         yield* play.expect(drafted).toExist();
         yield* play.change(switcher, COMPANY_B.companyId);
-        yield* play.expect(switcher).toBeDisabled(false);
+        yield* play.expect(switcher).toHaveAttributes(ENABLED);
         yield* play.expect(pageOf(label)).toHaveText(new RegExp(`^${companySummaryOf(state)}`));
         yield* keepsDraft ? play.expect(drafted).toExist() : play.expect(drafted).toBeAbsent();
       }),

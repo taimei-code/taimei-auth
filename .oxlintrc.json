@@ -257,6 +257,7 @@
     "taimei/no-error-in-effect-ui-command-service": "error",
     "taimei/effect-ui-handler-returns-step": "error",
     "taimei/effect-ui-testing-only-in-web-tests": "error",
+    "taimei/enabled-check-sees-every-way-to-disable": "error",
     "taimei/effect-ui-test-runs-through-runners": "error",
     "taimei/screen-framework-static-import-only": "error",
     "taimei/kit-form-parts-only-in-shared-ui": "error",

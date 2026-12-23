@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { RouteHref, routeHref } from "../../shared/route-href";
 import { MFA_FAILURE_MESSAGES } from "../mfa-failure-messages";
@@ -329,7 +330,7 @@ describe("二重の結果と古い応答", () => {
         yield* challenge.finishLoad(1);
         yield* play.expect(codeInput).toExist();
         yield* challenge.finishVerify("123456");
-        yield* play.expect(codeInput).toBeDisabled(false);
+        yield* play.expect(codeInput).toHaveAttributes(ENABLED);
         const redirectedAfterLateResult = play.root.model()?.redirectedTo;
         yield* play.type(codeInput, "654321");
         yield* play.submit(codeInput);

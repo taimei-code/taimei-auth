@@ -8,6 +8,7 @@ import { Locator, Story, TestHost } from "effect/ui/testing";
 
 import { NOTHING_RELEASED } from "@core/feature-flag-contract";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { canaryIconId } from "../../auth/canary-tokens";
 import { OtherPageLink, SignInOrSignUpPage } from "../../auth/pages/SignInOrSignUp";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
@@ -646,7 +647,7 @@ describe("共通ログイン画面と共通サインアップ画面への入り�
           release();
           yield* arrivedWithin(() => answered === 1);
           yield* play.expect(Locator.text("Magic Link を送信しました")).toBeAbsent();
-          yield* play.expect(emailField).toBeDisabled(false);
+          yield* play.expect(emailField).toHaveAttributes(ENABLED);
           yield* play.expect(emailField).toHaveValue("");
         }),
       ),
@@ -1029,7 +1030,7 @@ describe("Back で戻った画面", () => {
           yield* play.expect(Locator.text("taimei に登録")).toExist();
           yield* router.back;
           yield* play.expect(Locator.text("taimei にログイン")).toExist();
-          yield* play.expect(emailField).toBeDisabled(false);
+          yield* play.expect(emailField).toHaveAttributes(ENABLED);
           yield* play.expect(emailField).toHaveValue("");
         }),
       ),
