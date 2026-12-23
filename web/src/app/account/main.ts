@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide";
 
+import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
   CompanyMemberships,
@@ -26,7 +27,9 @@ import {
   LoadCompanyState,
   LoadCompanyStateOutcome,
   pageMembershipKeyOf,
+  refresh,
   RefreshCompanyState,
+  type RefreshTexts,
   stepped,
   SwitchCompany,
   switchTo,
@@ -96,6 +99,7 @@ export const AccountMessage = UiSchema.TaggedEnum({
   RequiredSignInPage: {},
   RequiredReauthenticationPage: {},
   DeletedAccount: {},
+  ChangedCompanyAfterLeavingPage: {},
 });
 type AccountMessage = typeof AccountMessage.Type;
 
@@ -112,6 +116,11 @@ type CompanyStep = Component.Step<
 
 const AFTER_SIGN_OUT_HREF = "/";
 
+const AFTER_LEAVING_PAGE: RefreshTexts = {
+  maybeDoneText: Option.none(),
+  actionText: "画面を移動しました",
+};
+
 const loadReleasedFeatures = LoadReleasedFeatures.make().pipe(
   Command.map((releasedFeatures) => AccountMessage.LoadedReleasedFeatures({ releasedFeatures })),
 );
@@ -123,6 +132,17 @@ const loadCompanyState = LoadCompanyState.make().pipe(
 const accountDeleted = Stream.fromEffect(
   OwnAccountDeletedSignal.use(({ raised }) => Effect.as(raised, AccountMessage.DeletedAccount())),
 );
+
+const companyChangedAfterLeavingPage = Stream.unwrap(
+  CompanyChangedSignal.useSync(({ raised }) =>
+    Stream.map(raised, () => AccountMessage.ChangedCompanyAfterLeavingPage()),
+  ),
+);
+
+const enteredPage = (pageKey: string) =>
+  Subscription.make("enteredPage", pageKey, () =>
+    Stream.fromEffectDrain(CompanyChangedSignal.use((signal) => signal.enteredPage)),
+  );
 
 const pageEventHandlers = {
   Notified: ({ tone, text }: Extract<PageEvents, { readonly _tag: "Notified" }>) =>
@@ -161,6 +181,16 @@ const currentCompanyConfig = ($: AccountStep) => ({
         noticeDone(maybeDoneText)(step).run(loadReleasedFeatures),
   },
 });
+
+const refreshing = ($: AccountStep, texts: RefreshTexts) =>
+  Entry.guards.Ready($.model.entry)
+    ? stepped(refresh($.model.entry.company, texts), currentCompanyConfig($))
+    : $;
+
+const pageKeyOf = (route: AccountRoute, companyMemberships: CompanyMemberships): string =>
+  AccountRoute.guards.CompanySettings(route) || AccountRoute.guards.Members(route)
+    ? `${AccountRoute.print(route)}#${pageMembershipKeyOf(companyMemberships)}`
+    : AccountRoute.print(route);
 
 type NavTag = Exclude<AccountRoute["_tag"], "NotFound">;
 
@@ -284,12 +314,17 @@ export const AccountAppNoDeps = Html.component({
     RequiredSignInPage: ($) => $.run(LeaveToSignIn.make()),
     RequiredReauthenticationPage: ($) => $.run(LeaveToReauthentication.make()),
     DeletedAccount: ($) => $.run(LeaveAfterAccountDeleted.make()),
+    ChangedCompanyAfterLeavingPage: ($) => refreshing($, AFTER_LEAVING_PAGE),
   },
   subscriptions: ({ model }) => [
     Router.subscription(AccountRoute, model.route, (route) =>
       AccountMessage.ChangedRoute({ route }),
     ),
     Subscription.make("accountDeleted", accountDeleted),
+    Subscription.make("companyChangedAfterLeavingPage", companyChangedAfterLeavingPage),
+    ...(Entry.guards.Ready(model.entry)
+      ? [enteredPage(pageKeyOf(model.route, model.entry.company.state))]
+      : []),
   ],
   head: ({ model }) => [Head.title(documentTitleOf(titleOf(model.route)))],
   view: (h, model) => {
@@ -325,32 +360,31 @@ export const AccountAppNoDeps = Html.component({
       Ready: ({ company }) => {
         const companyMemberships = company.state;
         const framed = <R>(page: View.Child<AccountMessage, R>) => frameView(company, page);
-        const companyKeyOf = (route: AccountRoute) =>
-          `${AccountRoute.print(route)}#${pageMembershipKeyOf(companyMemberships)}`;
+        const key = pageKeyOf(model.route, companyMemberships);
         return AccountRoute.match(model.route, {
           NotFound: () => authErrorView(h, Option.none()),
-          Profile: (route) =>
+          Profile: () =>
             framed(
               ProfilePage.render(h, {
-                key: AccountRoute.print(route),
+                key,
                 props: { companyMemberships },
                 onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
-          Companies: (route) =>
+          Companies: () =>
             framed(
               CompaniesPage.render(h, {
-                key: AccountRoute.print(route),
+                key,
                 props: { companyMemberships },
                 onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
-          CompanySettings: (route) =>
+          CompanySettings: () =>
             framed(
               CompanySettingsPage.render(h, {
-                key: companyKeyOf(route),
+                key,
                 props: { companyMemberships },
                 onEmit: pageEventHandlers,
                 fallback: pageFallback,
@@ -359,34 +393,34 @@ export const AccountAppNoDeps = Html.component({
           Members: (route) =>
             framed(
               MembersPage.render(h, {
-                key: companyKeyOf(route),
+                key,
                 props: { companyMemberships, search: route.search },
                 onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
-          Security: (route) =>
+          Security: () =>
             framed(
               SecurityPage.render(h, {
-                key: AccountRoute.print(route),
+                key,
                 props: {},
                 onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
-          Sessions: (route) =>
+          Sessions: () =>
             framed(
               SessionsPage.render(h, {
-                key: AccountRoute.print(route),
+                key,
                 props: {},
                 onEmit: pageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
-          Connections: (route) =>
+          Connections: () =>
             framed(
               ConnectionsPage.render(h, {
-                key: AccountRoute.print(route),
+                key,
                 props: {},
                 onEmit: pageEventHandlers,
                 fallback: pageFallback,
@@ -422,7 +456,9 @@ export const accountAppProviding = <R>(
         }),
       },
     ]),
-    Component.provide(Layer.merge(Toaster.layer, OwnAccountDeletedSignal.layer)),
+    Component.provide(
+      Layer.mergeAll(Toaster.layer, OwnAccountDeletedSignal.layer, CompanyChangedSignal.layer),
+    ),
   );
 
 export const AccountApp = accountAppProviding(Layer.mergeAll(ACCOUNT_PAGES, ACCOUNT_COMMANDS));

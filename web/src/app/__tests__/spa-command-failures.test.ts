@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 
 import { spaEndpointTable } from "@core/spa-contract-table";
 
+import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import { DeleteAccount as EffectUiDeleteAccount } from "../../account/account-deletion";
 import { DeleteAccount } from "../../account/foldkit/account-deletion";
@@ -183,7 +184,7 @@ const addCompany = () => AddCompany({ ...REQUEST, name: "テスト株式会社",
 const effectUiAddCompany = () =>
   effectUiRunnable(
     EffectUiAddCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }),
-    EffectUiAddCompany.layer,
+    EffectUiAddCompany.layer.pipe(Layer.provide(CompanyChangedSignal.layer)),
   );
 const effectUiLoadCandidates = () =>
   effectUiRunnable(
@@ -193,7 +194,7 @@ const effectUiLoadCandidates = () =>
 const effectUiTransferOwnership = () =>
   effectUiRunnable(
     EffectUiTransferOwnership.make({ companyId: COMPANY_ID, candidate: CANDIDATE }),
-    EffectUiTransferOwnership.layer,
+    EffectUiTransferOwnership.layer.pipe(Layer.provide(CompanyChangedSignal.layer)),
   );
 const createCompany = (): RunnableCommand => ({
   effect: CreateCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }).effect.pipe(

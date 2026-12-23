@@ -1,9 +1,10 @@
-import { Effect, type Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import { PageOperations } from "../../account/page-operations";
 import { reopeningControls } from "../../shared/__tests__/reopening-controls";
 import type { SpaHttpClient } from "../../shared/spa-http-client";
@@ -61,7 +62,7 @@ export const openAdditionHost = (api: Layer.Layer<SpaHttpClient>) => {
         }),
     })
     .pipe(
-      Component.provide(api),
+      Component.provide(Layer.merge(api, CompanyChangedSignal.layer)),
       Component.provide([
         { provider: PageOperations, props: () => ({ isCompanyChanging: false }) },
       ]),

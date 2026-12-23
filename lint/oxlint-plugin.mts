@@ -1275,6 +1275,19 @@ const isRequestTo = (endpoints: readonly string[]) => (call: AstNode) =>
 
 const COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT = ["company.delete", "membership.remove"];
 
+const COMPANY_CHANGING_REQUESTS = [
+  "company.add",
+  "company.update",
+  "membership.transferOwnership",
+  ...COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT,
+];
+
+const COMPANY_OPERATIONS_KEEPING_COMPANY_STATE = [
+  "membership.changeRole",
+  "invitation.create",
+  "invitation.revoke",
+];
+
 const REQUESTS_DELETING_OWN_ACCOUNT = [
   "account.deleteAccount",
   ...COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT,
@@ -1299,14 +1312,14 @@ const ownAccountDeletedSilently = reportedOnCall((call) =>
   isRequestDeletingOwnAccount(call) && !isInsideCall(call, isRaisedAfterCall) ? [call] : [],
 );
 
-const COMPANY_OPERATIONS_KEEPING_OWN_ACCOUNT = [
-  "company.add",
-  "company.update",
-  "membership.changeRole",
-  "membership.transferOwnership",
-  "invitation.create",
-  "invitation.revoke",
-];
+const isCompanyChangingRequest = isRequestTo(COMPANY_CHANGING_REQUESTS);
+
+const isRaisedIfPageLeftCall = (call: AstNode) =>
+  memberPathOf(call.callee).endsWith(".raisedIfPageLeft");
+
+const companyChangedSilently = reportedOnCall((call) =>
+  isCompanyChangingRequest(call) && !isInsideCall(call, isRaisedIfPageLeftCall) ? [call] : [],
+);
 
 const CHANGE_REQUESTS = [
   "mfa.enroll",
@@ -1314,7 +1327,7 @@ const CHANGE_REQUESTS = [
   "mfa.disable",
   "passkey.delete",
   "passkey.register",
-  ...COMPANY_OPERATIONS_KEEPING_OWN_ACCOUNT,
+  ...COMPANY_OPERATIONS_KEEPING_COMPANY_STATE,
 ];
 
 const isChangeRequest = isRequestTo([
@@ -1338,8 +1351,8 @@ const changeRequestInterruptible = reportedOnCall((call) =>
 );
 
 const COMPANY_OPERATIONS = [
-  ...COMPANY_OPERATIONS_KEEPING_OWN_ACCOUNT,
-  ...COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT,
+  ...COMPANY_CHANGING_REQUESTS,
+  ...COMPANY_OPERATIONS_KEEPING_COMPANY_STATE,
 ];
 
 const isCompanyOperation = isRequestTo(COMPANY_OPERATIONS);
@@ -3933,7 +3946,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・TransferredOwnership) で親に知らせる (page を離れた後の成功は届かない。その時に事業所の状態を読み直す形は #795 で決める)。Foldkit の旧い形は、その module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
+      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft で包み、application がその知らせを受けて読み直す)。Foldkit の旧い形は、その module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
   },
   {
     name: "failure-messages-not-exported",
@@ -4672,6 +4685,13 @@ const ROWS: readonly Row[] = [
     allowedIn: ["web/src/**/foldkit/**"],
     matchers: [ownAccountDeletedSilently],
     message: `本人のアカウントが消えうる要求 (${REQUESTS_DELETING_OWN_ACCOUNT.join("・")}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)`,
+  },
+  {
+    name: "company-change-raises-signal",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/foldkit/**"],
+    matchers: [companyChangedSilently],
+    message: `事業所を変える要求 (${COMPANY_CHANGING_REQUESTS.join("・")}) は、account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft の引数の中で呼び、第 2 引数で事業所の状態が変わったかを決める (ほかのメンバーを外す要求なら () => false)。effect/ui は page を離れると Command を中断して結果を捨てるので、包まないと要求が途中で切れるか、成功しても application が事業所の状態を読み直さない。中断はこの関数が止めるので、Effect.uninterruptible は足さない (#795)`,
   },
   {
     name: "change-request-uninterruptible",

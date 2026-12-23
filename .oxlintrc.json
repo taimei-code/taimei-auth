@@ -269,6 +269,7 @@
     "taimei/rel-only-in-external-link-view": "error",
     "taimei/href-only-from-route": "error",
     "taimei/own-account-deletion-raises-signal": "error",
+    "taimei/company-change-raises-signal": "error",
     "taimei/change-request-uninterruptible": "error",
     "taimei/company-operation-reads-page-operations": "error",
     "taimei/page-render-handles-events": "error",
