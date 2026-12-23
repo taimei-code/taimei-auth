@@ -14,7 +14,7 @@ import {
 import { REGISTRATION_OPTIONS } from "../../shared/__tests__/passkey-browser";
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
-import { fetchStub, spaHttpClientOver } from "../../shared/__tests__/replying-spa-http-client";
+import { routedSpaHttpClient } from "../../shared/__tests__/routed-spa-http-client";
 import { SecurityPage } from "../page-contracts";
 import { Security } from "../pages/Security";
 import { openPage } from "./open-page";
@@ -35,8 +35,6 @@ export const REGISTER = "POST /api/account/passkeys";
 export const REGISTRATION_OPTIONS_PATH = "POST /api/account/passkeys/registration-options";
 export const DELETE = `POST /api/account/passkeys/${PASSKEY_ANSWER.id}/delete`;
 
-export const refused = (status: number, tag: string) => Response.json({ _tag: tag }, { status });
-
 export const statusAnswer = (remaining: number | "disabled") =>
   Response.json(
     remaining === "disabled"
@@ -49,10 +47,8 @@ type Initial = Readonly<{
   passkeys?: ReadonlyArray<typeof PASSKEY_ANSWER>;
 }>;
 
-export const securityApi = ({ mfa = "disabled", passkeys = [] }: Initial = {}) => {
-  const sent: Array<Readonly<{ request: string; body: string }>> = [];
-  const waiting: Array<(response: Response) => void> = [];
-  const answers = new Map<string, () => Response | Promise<Response>>([
+export const securityApi = ({ mfa = "disabled", passkeys = [] }: Initial = {}) =>
+  routedSpaHttpClient([
     [STATUS, () => statusAnswer(mfa)],
     [LIST, () => Response.json({ passkeys })],
     [ENROLL, () => Response.json(ENROLLMENT_ANSWER)],
@@ -62,41 +58,6 @@ export const securityApi = ({ mfa = "disabled", passkeys = [] }: Initial = {}) =
     [REGISTER, () => Response.json({ ok: true })],
     [DELETE, () => Response.json({ ok: true })],
   ]);
-  const layer = spaHttpClientOver(
-    fetchStub(async (input, init) => {
-      const { pathname } = new URL(input instanceof Request ? input.url : input);
-      const request = `${init?.method ?? "GET"} ${pathname}`;
-      sent.push({ request, body: await new Response(init?.body).text() });
-      return answers.get(request)?.() ?? new Response(null, { status: 404 });
-    }),
-  );
-  return {
-    layer,
-    countOf: (request: string) => sent.filter((each) => each.request === request).length,
-    bodyOf: (request: string): unknown =>
-      JSON.parse(sent.find((each) => each.request === request)?.body ?? "null"),
-    answerWith: (request: string, answer: () => Response) => {
-      answers.set(request, answer);
-    },
-    hold: (request: string) => {
-      const held: Array<(response: Response) => void> = [];
-      answers.set(
-        request,
-        () =>
-          new Promise<Response>((resolve) => {
-            held.push(resolve);
-            waiting.push(resolve);
-          }),
-      );
-      return held;
-    },
-    answerWaiting: Effect.sync(() => {
-      for (const answer of waiting) {
-        answer(new Response(null, { status: 500 }));
-      }
-    }),
-  };
-};
 
 export type SecurityApi = ReturnType<typeof securityApi>;
 

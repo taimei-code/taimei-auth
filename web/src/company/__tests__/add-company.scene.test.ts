@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { PageOperations } from "../../account/page-operations";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import {
@@ -81,7 +82,7 @@ describe("事業所の追加の dialog", () => {
       s.expect(CLOSE_ADDITION).toBeDisabled();
       s.resolve(AddCompany, CompanyAdditionMessage.FailedAddCompany({ failure: "Unexpected" }));
       s.expect(HtmlLocator.role("alert")).toHaveText(ADD_FAILED);
-      s.expect(NAME_INPUT).toBeDisabled(false);
+      s.expect(NAME_INPUT).toHaveAttributes(ENABLED);
     });
   });
 });

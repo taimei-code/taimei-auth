@@ -8,3 +8,8 @@ export const asFocusTarget = <M>(builder: Html.H<M>["h1"] | Html.H<M>["h2"], id:
 
 export const focusTarget = (id: string) =>
   HtmlCommand.focus(focusTargetRef(id), () => Component.noop);
+
+export const openerRef = (name: string) => Html.ref(name, "button");
+
+export const focusOpener = (name: string) =>
+  HtmlCommand.focus(openerRef(name), () => Component.noop);

@@ -3,6 +3,7 @@ import { Effect, Redacted } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { advanceClock, runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { arrived, runHoldingSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
 import { keptWhileClosing, settledClosed } from "../../shared/__tests__/settled-dialog";
@@ -91,7 +92,7 @@ describe("MFA の有効化の dialog の表示", () => {
         yield* play
           .expect(HtmlLocator.role("alert"))
           .toHaveText("多要素認証 (MFA) はすでに有効です。ページを再読み込みしてください。");
-        yield* play.expect(CLOSE).toBeDisabled(false);
+        yield* play.expect(CLOSE).toHaveAttributes(ENABLED);
         yield* play.click(CLOSE);
         yield* play.expect(TITLE).toBeAbsent();
         expect(play.root.emitted).toEqual([]);

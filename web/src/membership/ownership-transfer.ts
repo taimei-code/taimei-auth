@@ -2,6 +2,7 @@ import { Array, Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { CompanyChangedSignal } from "../account/company-changed-signal";
 import { PageOperations } from "../account/page-operations";
 import { transportOutcomeTexts, unavailableText } from "../shared/failure-message";
 import {
@@ -15,6 +16,7 @@ import { alertTextView, maybeAlertTextView } from "../shared/ui/alert-text-view"
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { returnFocusToOpener } from "../shared/ui/focus-after-close";
+import { focusOpener } from "../shared/ui/focus-target";
 import { loadingStatusView } from "../shared/ui/icon-view";
 import { memberLabel } from "./member-label";
 
@@ -40,6 +42,7 @@ const Submitted = Schema.Struct({ userId: Schema.String });
 const RequestFailure = contractFailure(["Unauthorized"]);
 
 export const OwnershipTransferMessage = UiSchema.TaggedEnum({
+  ShowedOpener: {},
   ClickedTransferOwnership: {},
   RequestedClose: {},
   SettledClose: {},
@@ -93,11 +96,17 @@ export class TransferOwnership extends Command.Service<TransferOwnership>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const companyChanged = yield* CompanyChangedSignal;
       return ({ companyId, candidate }) =>
-        client.membership
-          .transferOwnership({ params: { companyId }, payload: { to_user_id: candidate.userId } })
+        companyChanged
+          .raisedIfPageLeft(
+            client.membership.transferOwnership({
+              params: { companyId },
+              payload: { to_user_id: candidate.userId },
+            }),
+            () => true,
+          )
           .pipe(
-            Effect.uninterruptible,
             Effect.as(
               OwnershipTransferMessage.SucceededTransferOwnership({ memberLabel: candidate.label }),
             ),
@@ -118,6 +127,8 @@ export class TransferOwnership extends Command.Service<TransferOwnership>()(
 }
 
 const TRANSFER_FAILURE_TEXTS = transportOutcomeTexts("オーナー委譲に失敗しました。");
+
+const OPENER_NAME = "ownership-transfer-opener";
 
 const CANDIDATES_UNAVAILABLE = "メンバーの取得に失敗しました。";
 
@@ -197,7 +208,10 @@ export const OwnershipTransferNoDeps = Html.component({
   },
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),
+  onPropsChange: ({ showsOpener }, previous) =>
+    showsOpener && !previous.showsOpener ? OwnershipTransferMessage.ShowedOpener() : undefined,
   update: {
+    ShowedOpener: ($) => $.run(focusOpener(OPENER_NAME)),
     ClickedTransferOwnership: ($) =>
       ConfirmationDialog.stepped(
         ConfirmationDialog.open($.model.confirmation, {
@@ -286,6 +300,7 @@ export const OwnershipTransferNoDeps = Html.component({
           look: "outlineSmall",
           submission: Submission.Idle(),
           isBlocked: false,
+          openerName: OPENER_NAME,
           onClick: OwnershipTransferMessage.ClickedTransferOwnership(),
         }),
       ConfirmationDialog.view(h, confirmation, {

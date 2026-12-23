@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "./enabled";
 import { radioFieldsetView } from "../ui/radio-fieldset-view";
 import { runScoped } from "./effect-ui-runners";
 
@@ -69,7 +70,7 @@ describe("radioFieldsetView", () => {
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(radioProbe(true), {});
         s.expect(group)
-          .toBeDisabled(false)
+          .toHaveAttributes(ENABLED)
           .expect(corporation)
           .toHaveAttributes({ disabled: "", "data-disabled": "" })
           .expect(individual)

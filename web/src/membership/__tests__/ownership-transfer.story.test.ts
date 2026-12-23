@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Effect, Option } from "effect";
 import { Locator, Story } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { PageOperations } from "../../account/page-operations";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { arrived, runHoldingSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
@@ -16,13 +17,15 @@ import {
 import {
   CLOSE_TRANSFER,
   TRANSFER_DIALOG,
-  membersOnWire,
-  OPEN_TRANSFER,
   openTransferHost,
-  SELF_USER_ID,
-  TRANSFER,
   TRANSFER_PROPS,
 } from "./ownership-transfer-play";
+import {
+  membersOnWire,
+  OPEN_TRANSFER,
+  SELF_USER_ID,
+  TRANSFER,
+} from "../../shared/__tests__/ownership-transfer-screen";
 
 const CANDIDATE = { userId: "user-mate", label: "メイト" };
 
@@ -194,7 +197,7 @@ describe("オーナーの委譲の送信", () => {
         yield* play
           .expect(Locator.inside(TRANSFER_DIALOG, Locator.text("オーナー委譲に失敗しました。")))
           .toExist();
-        yield* play.expect(TRANSFER).toBeDisabled(false);
+        yield* play.expect(TRANSFER).toHaveAttributes(ENABLED);
         expect(play.root.emitted).toEqual([]);
       }),
     );

@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 
 import { spaEndpointTable } from "@core/spa-contract-table";
 
+import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import { DeleteAccount as EffectUiDeleteAccount } from "../../account/account-deletion";
 import { DeleteAccount } from "../../account/foldkit/account-deletion";
@@ -18,6 +19,7 @@ import { RefreshCompanyState, SwitchCompany } from "../../account/foldkit/curren
 import { LoadCompanyState } from "../account/foldkit/main";
 import { AddCompany as EffectUiAddCompany } from "../../company/add-company";
 import { AddCompany } from "../../company/foldkit/add-company";
+import { LeaveCompany as EffectUiLeaveCompany } from "../../company/pages/Companies";
 import { DeleteCompany } from "../../company/foldkit/company-deletion";
 import { UpdateCompany } from "../../company/pages/foldkit/CompanySettings";
 import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/foldkit/Companies";
@@ -172,6 +174,17 @@ const effectUiLoadSecuritySettings = () =>
     EffectUiLoadSecuritySettings.layer,
   );
 
+const effectUiLeaveCompany = () =>
+  effectUiRunnable(
+    EffectUiLeaveCompany.make({
+      companyId: COMPANY_ID,
+      companyName: MEMBERSHIP.companyName,
+      selfUserId: SELF_USER_ID,
+    }),
+    EffectUiLeaveCompany.layer.pipe(
+      Layer.provide(Layer.merge(OwnAccountDeletedSignal.layer, CompanyChangedSignal.layer)),
+    ),
+  );
 const effectUiDeleteAccount = (): RunnableCommand => ({
   effect: EffectUiDeleteAccount.make().effect.pipe(
     Effect.provide(EffectUiDeleteAccount.layer.pipe(Layer.provide(OwnAccountDeletedSignal.layer))),
@@ -183,7 +196,7 @@ const addCompany = () => AddCompany({ ...REQUEST, name: "テスト株式会社",
 const effectUiAddCompany = () =>
   effectUiRunnable(
     EffectUiAddCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }),
-    EffectUiAddCompany.layer,
+    EffectUiAddCompany.layer.pipe(Layer.provide(CompanyChangedSignal.layer)),
   );
 const effectUiLoadCandidates = () =>
   effectUiRunnable(
@@ -193,7 +206,7 @@ const effectUiLoadCandidates = () =>
 const effectUiTransferOwnership = () =>
   effectUiRunnable(
     EffectUiTransferOwnership.make({ companyId: COMPANY_ID, candidate: CANDIDATE }),
-    EffectUiTransferOwnership.layer,
+    EffectUiTransferOwnership.layer.pipe(Layer.provide(CompanyChangedSignal.layer)),
   );
 const createCompany = (): RunnableCommand => ({
   effect: CreateCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }).effect.pipe(
@@ -328,6 +341,16 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
     "事業所の削除",
     deleteCompany,
     { Forbidden: "Forbidden", LastOwner: "LastOwner", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui の事業所からの退会",
+    effectUiLeaveCompany,
+    {
+      Forbidden: "Unexpected",
+      NotFound: "Unexpected",
+      LastOwner: "LastOwner",
+      Unauthorized: "Unauthorized",
+    },
   ],
   ["事業所の追加", addCompany, { Unauthorized: "Unauthorized" }],
   ["effect/ui の事業所の追加", effectUiAddCompany, { Unauthorized: "Unauthorized" }],
@@ -673,6 +696,7 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ["オーナー委譲の候補の取得", loadCandidates],
   ["オーナーの委譲", transferOwnership],
   ["事業所からの退会", leaveCompany],
+  ["effect/ui の事業所からの退会", effectUiLeaveCompany],
   ["MFA チャレンジの状態の取得", loadChallengeState],
   ["MFA チャレンジのコードの確認", verifyCode],
   ["パスキーの削除", deletePasskey],

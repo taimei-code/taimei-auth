@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { Submission } from "../../shared/submission";
@@ -80,11 +81,11 @@ describe("事業所の登録の画面", () => {
           .expect(corporateRadio)
           .toBeChecked(false)
           .expect(createButton)
-          .toBeDisabled(false)
+          .toHaveAttributes(ENABLED)
           .expect(Locator.text("URL が auth.taimei-code.com であることを確認してください"))
           .toExist()
           .expect(signOutButton)
-          .toBeDisabled(false);
+          .toHaveAttributes(ENABLED);
       }),
     );
   });
@@ -95,7 +96,7 @@ describe("事業所の登録の画面", () => {
         const s = yield* editing();
         s.type(nameInput, "株式会社サンプル")
           .expect(createButton)
-          .toBeDisabled(false)
+          .toHaveAttributes(ENABLED)
           .change(corporateRadio, "CORPORATE")
           .expect(corporateRadio)
           .toBeChecked()
@@ -128,9 +129,9 @@ describe("事業所の登録の画面", () => {
           .expect(HtmlLocator.role("alert"))
           .toHaveText("事業所登録に失敗しました")
           .expect(nameInput)
-          .toBeDisabled(false)
+          .toHaveAttributes(ENABLED)
           .expect(createButton)
-          .toBeDisabled(false);
+          .toHaveAttributes(ENABLED);
       }),
     );
   });

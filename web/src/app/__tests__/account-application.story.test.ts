@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { NOTHING_RELEASED } from "@core/feature-flag-contract";
-import { Deferred, Effect, Option } from "effect";
+import { Deferred, Effect, Exit, Option } from "effect";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import {
   CurrentCompanyMessage,
   init as initCurrentCompany,
@@ -24,19 +25,45 @@ import { AccountRoute } from "../account/route";
 import { SIGNED_IN, whileBetterAuthAnswers } from "../../account/__tests__/better-auth-answers";
 import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
 import {
+  companiesApi,
+  MANAGED_COMPANY,
+  JOINED_COMPANY,
+  leaveButtonOf,
+  leavePathOf,
+  leftCompany,
+  LEAVE,
+  MEMBERSHIPS,
+  membershipsAnswer,
+  rowOf,
+  SWITCH,
+  whileSignedIn,
+} from "../../company/__tests__/companies-play";
+import { SELF_USER_ID } from "../../shared/__tests__/ownership-transfer-screen";
+import {
   ENROLL,
   openScanStep,
-  refused,
   REGISTER_PASSKEY,
   REGISTRATION_OPTIONS_PATH,
   securityApi,
 } from "../../account/__tests__/security-play";
+import { answeringFetchWith } from "../../shared/__tests__/replying-spa-http-client";
+import { refused } from "../../shared/__tests__/routed-spa-http-client";
 import {
   installPasskeyBrowser,
   uninstallPasskeyBrowser,
 } from "../../shared/__tests__/passkey-browser";
 import { LeaveAfterAccountDeleted } from "../document-navigation";
 import {
+  COMPANY_OPERATIONS,
+  OPERATION_NAMES,
+  type OperationName,
+  refreshCountOf,
+  runCompaniesApp,
+  startHeld,
+} from "./account-companies-play";
+import {
+  type AccountAppFakes,
+  type AccountAppOpened,
   countOf,
   issuedTagsOf,
   runAccountAppAt,
@@ -208,7 +235,7 @@ describe("アカウント管理画面の知らない path", () => {
 describe("まだ移していない page", () => {
   test("後のタスクが埋めるまで、枠の中に既定のエラーの文言を出す", async () => {
     await runAccountAppAt(
-      "/account/companies",
+      "/account/members",
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.expect(logoutButton).toExist();
@@ -225,6 +252,13 @@ describe("まだ移していない page", () => {
 const ANOTHER_PAGE_PATH = "/account/security";
 
 const deletionButton = HtmlLocator.role("button", { name: "退会する" });
+
+type Deletion = Readonly<{
+  deleting: ReadonlyArray<Locator.Locator>;
+  fakes: AccountAppFakes;
+  answer: () => void;
+  whileSignedIn: <A>(run: () => Promise<A>) => Promise<A>;
+}>;
 
 const dialog = HtmlLocator.role("dialog");
 
@@ -248,36 +282,56 @@ describe("dialog を開いたまま page が替わる", () => {
   });
 });
 
+const profileDeletion = (): Deletion => {
+  const answered = Promise.withResolvers<Response>();
+  return {
+    deleting: [deletionButton, HtmlLocator.role("button", { name: "退会を確定する" })],
+    fakes: { deleteAccountAnswer: () => answered.promise },
+    answer: () => answered.resolve(Response.json({ ok: true })),
+    whileSignedIn: (run) => whileBetterAuthAnswers(SIGNED_IN, run),
+  };
+};
+
+const lastMembershipLeft = (): Deletion => {
+  const api = companiesApi();
+  const held = api.hold(leavePathOf(MANAGED_COMPANY));
+  return {
+    deleting: [leaveButtonOf(MANAGED_COMPANY)],
+    fakes: { spaHttpClient: api.layer },
+    answer: () => held[0]?.(leftCompany(true)),
+    whileSignedIn: (run) => runScoped(whileSignedIn(Effect.promise(run))),
+  };
+};
+
 describe("退会した後の遷移", () => {
   test.each([
-    {
-      label: "プロフィールで退会した",
-      path: "/account",
-      deleting: [deletionButton, HtmlLocator.role("button", { name: "退会を確定する" })],
-    },
+    { label: "プロフィールで退会した", path: "/account", arrange: profileDeletion },
+    { label: "最後の所属から抜けた", path: "/account/companies", arrange: lastMembershipLeft },
   ])("$label 後は、その画面のままでも別の画面へ移った後でも、application が退会の後のログイン画面へ document を置き換える", async ({
     path,
-    deleting,
+    arrange,
   }) => {
     for (const shownPath of [path, ANOTHER_PAGE_PATH]) {
-      const answered = Promise.withResolvers<Response>();
-      const left = await whileBetterAuthAnswers(SIGNED_IN, () =>
+      const { deleting, fakes, answer, whileSignedIn: signedIn } = arrange();
+      const left = await signedIn(() =>
         runAccountAppAt(
           path,
           ({ play, router, issued }) =>
             Effect.gen(function* () {
+              yield* arrived;
               for (const button of deleting) {
                 yield* play.click(button);
+                yield* arrived;
               }
               yield* router.navigate(shownPath);
               yield* play.expect(logoutButton).toExist();
               const before = countOf(issued, "LeaveAfterAccountDeleted");
-              answered.resolve(Response.json({ ok: true }));
+              answer();
               yield* untilIssued(issued, "LeaveAfterAccountDeleted");
               yield* play.expect(logoutButton).toExist();
               return [before, countOf(issued, "LeaveAfterAccountDeleted")];
             }),
-          { pages: ACCOUNT_PAGES, deleteAccountAnswer: () => answered.promise },
+          { ...fakes, pages: ACCOUNT_PAGES },
         ),
       );
       expect(left).toEqual([0, 1]);
@@ -300,6 +354,256 @@ describe("退会した後の遷移", () => {
   });
 });
 
+const AFTER_MOVING_FAILED =
+  "画面を移動しましたが、表示の更新に失敗しました。ページを再読み込みしてください。";
+
+const settled = ({ play }: AccountAppOpened) =>
+  arrived.pipe(
+    Effect.andThen(play.expect(logoutButton).toExist()),
+    Effect.andThen(arrived),
+    Effect.andThen(play.expect(logoutButton).toExist()),
+  );
+
+const moveToAnotherPage = ({ play, router }: AccountAppOpened) =>
+  router
+    .navigate(ANOTHER_PAGE_PATH)
+    .pipe(
+      Effect.andThen(play.expect(HtmlLocator.role("heading", { name: "所属事業所" })).toBeAbsent()),
+    );
+
+const afterAnswer = (
+  name: OperationName,
+  leftPage: boolean,
+  answer: (succeeded: () => Response) => Response,
+) => {
+  const api = companiesApi();
+  const { succeeded, doneText } = COMPANY_OPERATIONS[name];
+  return runCompaniesApp(api, (opened) =>
+    Effect.gen(function* () {
+      const { play } = opened;
+      const held = yield* startHeld(opened, api, name);
+      if (leftPage) {
+        yield* moveToAnotherPage(opened);
+      }
+      held[0]?.(answer(succeeded));
+      yield* settled(opened);
+      const noticed = yield* Effect.exit(play.expect(Locator.text(doneText)).toExist());
+      return { refreshes: refreshCountOf(api), noticed: Exit.isSuccess(noticed) };
+    }),
+  );
+};
+
+describe("事業所を変える操作の後の、事業所の状態の読み直し", () => {
+  test.each(
+    OPERATION_NAMES,
+  )("%s の成功は、page を開いたままなら 1 回読み直して完了を知らせ、離れた後なら 1 回読み直して知らせない", async (name) => {
+    const succeeded = (response: () => Response) => response();
+    expect([
+      await afterAnswer(name, false, succeeded),
+      await afterAnswer(name, true, succeeded),
+    ]).toEqual([
+      { refreshes: 1, noticed: true },
+      { refreshes: 1, noticed: false },
+    ]);
+  });
+
+  test.each(
+    OPERATION_NAMES,
+  )("%s の失敗が page を離れた後に届いても、読み直さない", async (name) => {
+    const failed = () => new Response(null, { status: 500 });
+    expect(await afterAnswer(name, true, failed)).toEqual({ refreshes: 0, noticed: false });
+  });
+
+  test("抜けると追加を続けて送ってから page を離れ、抜けるの成功の後に追加が失敗しても、読み直しを 1 つ出す", async () => {
+    const api = companiesApi();
+    await runCompaniesApp(api, (opened) =>
+      Effect.gen(function* () {
+        const leave = yield* startHeld(opened, api, "leave");
+        const addition = yield* startHeld(opened, api, "addition");
+        yield* moveToAnotherPage(opened);
+        leave[0]?.(leftCompany());
+        yield* settled(opened);
+        addition[0]?.(new Response(null, { status: 500 }));
+        yield* settled(opened);
+        expect(refreshCountOf(api)).toBe(1);
+      }),
+    );
+  });
+
+  test("page を離れた後の読み直しが失敗すると、画面を移動したが表示の更新に失敗した旨を知らせる", async () => {
+    const api = companiesApi();
+    await runCompaniesApp(api, (opened) =>
+      Effect.gen(function* () {
+        const { play } = opened;
+        const held = yield* startHeld(opened, api, "leave");
+        yield* moveToAnotherPage(opened);
+        api.answerWith(MEMBERSHIPS, () => new Response(null, { status: 500 }));
+        held[0]?.(leftCompany());
+        yield* settled(opened);
+        yield* play.expect(Locator.text(AFTER_MOVING_FAILED)).toExist();
+      }),
+    );
+  });
+
+  test.each([
+    false,
+    true,
+  ])("最後の所属から抜けた後は、事業所の状態を読み直さない (page を離れた後: %s)", async (leftPage) => {
+    const api = companiesApi();
+    await runCompaniesApp(api, (opened) =>
+      Effect.gen(function* () {
+        const held = yield* startHeld(opened, api, "leave");
+        if (leftPage) {
+          yield* moveToAnotherPage(opened);
+        }
+        held[0]?.(leftCompany(true));
+        yield* untilIssued(opened.issued, "LeaveAfterAccountDeleted");
+        yield* settled(opened);
+        expect(refreshCountOf(api)).toBe(0);
+      }),
+    );
+  });
+});
+
+describe("事業所を変える操作の応答が、page を離れた後に届く", () => {
+  test("事業所から抜けるの成功が、別の page へ URL が替わった後に届くと、事業所の状態の読み直しを 1 つ出す", async () => {
+    const api = companiesApi();
+    await runCompaniesApp(api, (opened) =>
+      Effect.gen(function* () {
+        const held = yield* startHeld(opened, api, "leave");
+        yield* moveToAnotherPage(opened);
+        expect(refreshCountOf(api)).toBe(0);
+        held[0]?.(leftCompany());
+        yield* settled(opened);
+        expect(refreshCountOf(api)).toBe(1);
+      }),
+    );
+  });
+
+  test("自分の user id の読み取りが、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない", async () => {
+    const api = companiesApi();
+    const session = Promise.withResolvers<Response>();
+    await runScoped(
+      answeringFetchWith(() => session.promise).pipe(
+        Effect.andThen(
+          Effect.promise(() =>
+            runAccountAppAt(
+              "/account/companies",
+              ({ play, router }) =>
+                Effect.gen(function* () {
+                  yield* arrived;
+                  yield* play.expect(LEAVE).toHaveCount(2);
+                  yield* router.navigate(ANOTHER_PAGE_PATH);
+                  yield* play
+                    .expect(HtmlLocator.role("heading", { name: "所属事業所" }))
+                    .toBeAbsent();
+                  session.resolve(Response.json({ user: { id: SELF_USER_ID } }));
+                  yield* arrived;
+                  yield* play.expect(logoutButton).toExist();
+                  yield* arrived;
+                  expect(refreshCountOf(api)).toBe(0);
+                }),
+              { pages: ACCOUNT_PAGES, spaHttpClient: api.layer },
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+});
+
+describe("事業所から抜けた後の読み直しまで", () => {
+  test("離脱が成功してから読み直しが済むまで「抜ける」を押せず、読み直しが失敗すると押せる", async () => {
+    const api = companiesApi();
+    await runCompaniesApp(api, ({ play }) =>
+      Effect.gen(function* () {
+        const refreshed = api.hold(MEMBERSHIPS);
+        yield* play.click(leaveButtonOf(MANAGED_COMPANY));
+        yield* arrived;
+        expect(refreshCountOf(api)).toBe(1);
+        yield* play.expect(leaveButtonOf(COMPANY_A)).toHaveAttribute("aria-disabled", "true");
+        refreshed[0]?.(new Response(null, { status: 500 }));
+        yield* arrived;
+        yield* play.expect(leaveButtonOf(COMPANY_A)).toHaveAttributes(ENABLED);
+      }),
+    );
+  });
+
+  test("読み直しで抜けた行が消えると、残った行の「抜ける」と「切替」を押せる", async () => {
+    const api = companiesApi();
+    api.answerWith(MEMBERSHIPS, () =>
+      membershipsAnswer(COMPANY_A, [MANAGED_COMPANY, COMPANY_A, JOINED_COMPANY]),
+    );
+    await runCompaniesApp(api, ({ play }) =>
+      Effect.gen(function* () {
+        api.answerWith(MEMBERSHIPS, () =>
+          membershipsAnswer(COMPANY_A, [COMPANY_A, JOINED_COMPANY]),
+        );
+        yield* play.click(leaveButtonOf(MANAGED_COMPANY));
+        yield* arrived;
+        yield* arrived;
+        yield* play.expect(rowOf(MANAGED_COMPANY)).toBeAbsent();
+        for (const remaining of [
+          leaveButtonOf(COMPANY_A),
+          leaveButtonOf(JOINED_COMPANY),
+          Locator.inside(rowOf(JOINED_COMPANY), SWITCH),
+        ]) {
+          yield* play.expect(remaining).toHaveAttributes(ENABLED);
+        }
+      }),
+    );
+  });
+});
+
+describe("page から頼まれる事業所の操作", () => {
+  test("一覧の切替を押すと、現在の事業所の切り替えを送る", async () => {
+    const api = companiesApi();
+    const switched = Deferred.makeUnsafe<CurrentCompanyMessage>();
+    const rowSpinner = Locator.inside(rowOf(MANAGED_COMPANY), Locator.className("animate-spin"));
+    await runCompaniesApp(
+      api,
+      ({ play, issued }) =>
+        Effect.gen(function* () {
+          yield* play.click(Locator.inside(rowOf(MANAGED_COMPANY), SWITCH));
+          yield* play.expect(rowSpinner).toExist();
+          yield* Deferred.succeed(switched, CurrentCompanyMessage.SucceededSwitchCompany());
+          yield* arrived;
+          expect(issued.filter(({ _tag }) => _tag === "SwitchCompany")).toEqual([
+            { _tag: "SwitchCompany", companyId: MANAGED_COMPANY.companyId },
+          ]);
+          expect(refreshCountOf(api)).toBe(1);
+        }),
+      { answers: { switchCompany: () => Deferred.await(switched) } },
+    );
+  });
+
+  test("古い読み直しの結果でも、操作の完了は通知する", async () => {
+    const api = companiesApi();
+    await runCompaniesApp(api, ({ play }) =>
+      Effect.gen(function* () {
+        const refreshes = api.hold(MEMBERSHIPS);
+        for (const doneText of ["1 回目の完了", "2 回目の完了"]) {
+          play.root.send(
+            AccountMessage.UpdatedCompanyStatePage({
+              texts: { maybeDoneText: Option.some(doneText), actionText: "事業所を作成しました" },
+            }),
+          );
+          yield* arrived;
+        }
+        const answered = () => membershipsAnswer(COMPANY_A, [COMPANY_A]);
+        refreshes[1]?.(answered());
+        yield* arrived;
+        yield* play.expect(Locator.text("2 回目の完了")).toExist();
+        yield* play.expect(Locator.text("1 回目の完了")).toBeAbsent();
+        refreshes[0]?.(membershipsAnswer(MANAGED_COMPANY, [MANAGED_COMPANY]));
+        yield* arrived;
+        yield* play.expect(Locator.text("1 回目の完了")).toExist();
+        yield* play.expect(rowOf(MANAGED_COMPANY)).toBeAbsent();
+      }),
+    );
+  });
+});
+
 describe("現在の事業所の切り替え", () => {
   test("枠で別の事業所を選ぶと切り替えを 1 回だけ送り、成功の後に事業所の状態を読み直す", async () => {
     const switched = Deferred.makeUnsafe<CurrentCompanyMessage>();
@@ -311,7 +615,7 @@ describe("現在の事業所の切り替え", () => {
           yield* play.expect(switcher).toBeDisabled();
           yield* play.change(switcher, COMPANY_B.companyId).pipe(Effect.ignore);
           yield* Deferred.succeed(switched, CurrentCompanyMessage.SucceededSwitchCompany());
-          yield* play.expect(switcher).toBeDisabled(false);
+          yield* play.expect(switcher).toHaveAttributes(ENABLED);
           return issued.filter(
             ({ _tag }) => _tag === "SwitchCompany" || _tag === "RefreshCompanyState",
           );
@@ -331,7 +635,7 @@ describe("現在の事業所の切り替え", () => {
         ({ play, issued }) =>
           Effect.gen(function* () {
             yield* play.change(switcher, COMPANY_B.companyId);
-            yield* play.expect(switcher).toBeDisabled(false);
+            yield* play.expect(switcher).toHaveAttributes(ENABLED);
             return countOf(issued, "LoadReleasedFeatures");
           }),
         {
@@ -437,7 +741,7 @@ describe("現在の事業所の session の切れた操作", () => {
         ({ play, issued }) =>
           Effect.gen(function* () {
             yield* play.change(switcher, COMPANY_B.companyId);
-            yield* play.expect(switcher).toBeDisabled(false);
+            yield* play.expect(switcher).toHaveAttributes(ENABLED);
             return countOf(issued, "LeaveToSignIn");
           }),
         answers,

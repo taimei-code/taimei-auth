@@ -4,6 +4,7 @@ import type { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { Submission } from "../../shared/submission";
 import { AccountDeletionNoDeps } from "../account-deletion";
@@ -43,7 +44,7 @@ describe("プロフィールの画面", () => {
         yield* play.expect(heading).toExist();
         yield* play.expect(HtmlLocator.label("メールアドレス")).toBeDisabled();
         yield* play.expect(nameField).toHaveValue("山田");
-        yield* play.expect(button("保存")).toBeDisabled(false);
+        yield* play.expect(button("保存")).toHaveAttributes(ENABLED);
         yield* play.expect(Locator.text("プロフィール写真")).toExist();
         yield* play.expect(button("退会する")).toExist();
       }),
@@ -141,7 +142,7 @@ describe("プロフィールの画面", () => {
           s.expect(HtmlLocator.role("alert"))
             .toHaveText("送れませんでした")
             .expect(HtmlLocator.label("画像を変更"))
-            .toBeDisabled(false);
+            .toHaveAttributes(ENABLED);
         },
       ),
     );

@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "./enabled";
 import { type Confirmation, ConfirmationDialog, revise, submit } from "../ui/confirmation-dialog";
 import { type FocusAfterClose, moveFocusTo, returnFocusToOpener } from "../ui/focus-after-close";
 import { asFocusTarget, focusTarget } from "../ui/focus-target";
@@ -462,7 +463,7 @@ describe("確認の dialog の view", () => {
         yield* play.expect(HtmlLocator.role("dialog", { name: "確認" })).toExist();
         yield* play.expect(Locator.text("確認の説明")).toExist();
         yield* play.expect(Locator.text("対象/下書き")).toExist();
-        yield* play.expect(press("閉じる")).toBeDisabled(false);
+        yield* play.expect(press("閉じる")).toHaveAttributes(ENABLED);
         yield* play.click(press("送信"));
         yield* play.expect(press("閉じる")).toBeDisabled();
         yield* play.click(Locator.attr("data-dialog-backdrop"));

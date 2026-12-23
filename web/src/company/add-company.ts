@@ -5,6 +5,7 @@ import { Plus } from "lucide";
 
 import { OrgCodeSchema } from "@core/company/company-contract";
 
+import { CompanyChangedSignal } from "../account/company-changed-signal";
 import { PageOperations } from "../account/page-operations";
 import { transportOutcomeTexts } from "../shared/failure-message";
 import { focusField } from "../shared/focus-field";
@@ -56,16 +57,21 @@ export class AddCompany extends Command.Service<AddCompany>()("company/AddCompan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const companyChanged = yield* CompanyChangedSignal;
       return ({ name, orgCode }) =>
-        client.company.add({ payload: { name, org_code: orgCode } }).pipe(
-          Effect.uninterruptible,
-          Effect.as(CompanyAdditionMessage.SucceededAddCompany({ companyName: name })),
-          messageOnFailure({
-            failure: AddCompanyFailure,
-            asUnexpected: [],
-            toMessage: (failure) => CompanyAdditionMessage.FailedAddCompany({ failure }),
-          }),
-        );
+        companyChanged
+          .raisedIfPageLeft(
+            client.company.add({ payload: { name, org_code: orgCode } }),
+            () => true,
+          )
+          .pipe(
+            Effect.as(CompanyAdditionMessage.SucceededAddCompany({ companyName: name })),
+            messageOnFailure({
+              failure: AddCompanyFailure,
+              asUnexpected: [],
+              toMessage: (failure) => CompanyAdditionMessage.FailedAddCompany({ failure }),
+            }),
+          );
     }),
   );
 }

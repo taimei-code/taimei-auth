@@ -43,7 +43,6 @@ import {
   openScanStep,
   onSecurityPage,
   PASSKEY_ANSWER,
-  refused,
   REGISTER,
   REGISTER_PASSKEY,
   remainingText,
@@ -54,6 +53,7 @@ import {
   statusAnswer,
   typeDisablingCode,
 } from "./security-play";
+import { refused } from "../../shared/__tests__/routed-spa-http-client";
 
 const RECOVERY_CODE = Locator.text("aaaaa-11111");
 

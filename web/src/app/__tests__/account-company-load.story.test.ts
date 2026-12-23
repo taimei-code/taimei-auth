@@ -3,11 +3,9 @@ import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import {
-  COMPANY_A,
-  COMPANY_B,
-  wireMembershipOf,
-} from "../../account/__tests__/company-memberships";
+import { ENABLED } from "../../shared/__tests__/enabled";
+import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
+import { wireMembershipOf } from "../../shared/__tests__/company-memberships-answer";
 import {
   answeringSpaHttpClient,
   replyingSpaHttpClient,
@@ -93,7 +91,7 @@ describe("現在の事業所が決まっていない所属の画面", () => {
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.expect(HtmlLocator.label("事業所を切り替え")).toHaveValue("");
-          yield* play.expect(HtmlLocator.label("事業所を切り替え")).toBeDisabled(false);
+          yield* play.expect(HtmlLocator.label("事業所を切り替え")).toHaveAttributes(ENABLED);
         }),
       {
         spaHttpClient: answeredWith({

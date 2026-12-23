@@ -5,6 +5,7 @@ import { HtmlCommand } from "effect/ui/html";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { advanceClock, runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import {
   arrived,
@@ -269,7 +270,7 @@ describe("MFA の有効化の確認コードの入力", () => {
         yield* submitCode(play, " - ");
         yield* play.expect(Locator.text("確認コードを入力してください。")).toExist();
         yield* play.expect(CODE_INPUT).toBeFocused();
-        yield* play.expect(CODE_INPUT).toBeDisabled(false);
+        yield* play.expect(CODE_INPUT).toHaveAttributes(ENABLED);
       }),
     );
   });

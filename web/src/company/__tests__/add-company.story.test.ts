@@ -17,6 +17,7 @@ import {
   ADD_FAILED,
   COMPANY_NAME,
   CREATE,
+  CREATED_ON_WIRE,
   ADDITION_DIALOG,
   NAME_ERROR,
   NAME_INPUT,
@@ -35,22 +36,6 @@ const failed = (
 ) => CompanyAdditionMessage.FailedAddCompany({ failure });
 
 const ADDED = CompanyAdditionEvents.AddedCompany({ companyName: COMPANY_NAME });
-
-const CREATED_ON_WIRE = {
-  company: {
-    id: "company-new",
-    name: COMPANY_NAME,
-    org_code: "CORPORATE",
-    activation_status: "ACTIVE",
-    created_at: "2026-01-01T00:00:00.000Z",
-  },
-  membership: {
-    id: "membership-new",
-    role: "OWNER",
-    company_id: "company-new",
-    joined_at: "2026-01-01T00:00:00.000Z",
-  },
-};
 
 const additionStory = Effect.map(Story.make(CompanyAdditionNoDeps, {}), (s) =>
   s.shared(PageOperations, { isCompanyChanging: false, isPageOperating: false }),

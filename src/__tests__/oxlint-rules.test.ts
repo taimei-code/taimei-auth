@@ -61,6 +61,8 @@ const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
 const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
 const CHANGE_REQUEST_INTERRUPTIBLE = "taimei(change-request-uninterruptible)";
+const ENABLED_CHECK_INCOMPLETE = "taimei(enabled-check-sees-every-way-to-disable)";
+const COMPANY_CHANGED_SILENTLY = "taimei(company-change-raises-signal)";
 const COMPANY_OPERATION_OUTSIDE_EXCLUSION = "taimei(company-operation-reads-page-operations)";
 const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
@@ -136,7 +138,7 @@ const companyOperationSource = (...lines: readonly string[]) =>
     "type Request = (options: object) => Effect.Effect<string>;",
     "export type Step = { reads: { operations: { isCompanyChanging: boolean } } };",
     "declare const client: Record<string, Record<string, Request>>;",
-    "declare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object };",
+    "declare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object; raisedIfPageLeft(request: object, isCompanyChanged: () => boolean): object };",
     ...lines,
     "export const used = [Effect, PageOperations, signal, client];",
   ].join("\n");
@@ -964,19 +966,19 @@ const CASES: readonly Case[] = [
     'membership.remove({ params: "a" })',
   ].flatMap((request) => {
     const declared =
-      "declare const client: { account: { deleteAccount(): object }; company: { delete(options: object): object }; membership: { remove(options: object): object } };\ndeclare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object };\ndeclare const PageOperations: object;\ntype Step = { reads: { operations: { isCompanyChanging: boolean } } };\n" +
+      "declare const client: { account: { deleteAccount(): object }; company: { delete(options: object): object }; membership: { remove(options: object): object } };\ndeclare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object; raisedIfPageLeft(request: object, isCompanyChanged: () => boolean): object };\ndeclare const PageOperations: object;\ntype Step = { reads: { operations: { isCompanyChanging: boolean } } };\n" +
       `${PAGE_OPERATIONS_READ}\nexport const update = { Clicked: ${guardedHandlerOf("Probe")} };`;
     return [
       {
         name: `本人のアカウントが消えうる要求を raisedAfter の外で呼ぶと、lint が止める: ${request}`,
         path: "web/src/company/deletion-probe.ts",
-        source: `${declared}\n${companyOperationCommand("Probe", `[signal, client.${request}]`)}`,
+        source: `${declared}\n${companyOperationCommand("Probe", `signal.raisedIfPageLeft([signal, client.${request}], () => true)`)}`,
         expectedRules: [OWN_ACCOUNT_DELETED_SILENTLY],
       },
       {
         name: `本人のアカウントが消えうる要求は raisedAfter の引数の中で呼べる: ${request}`,
         path: "web/src/company/raised-deletion-probe.ts",
-        source: `${declared}\n${companyOperationCommand("Probe", `signal.raisedAfter([client.${request}], () => true)`)}`,
+        source: `${declared}\n${companyOperationCommand("Probe", `signal.raisedIfPageLeft(signal.raisedAfter([client.${request}], () => true), () => true)`)}`,
         expectedRules: [],
       },
     ];
@@ -1003,14 +1005,7 @@ const CASES: readonly Case[] = [
     ),
     expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
   },
-  ...[
-    "company.add",
-    "company.update",
-    "membership.changeRole",
-    "membership.transferOwnership",
-    "invitation.create",
-    "invitation.revoke",
-  ].map((request) => ({
+  ...["membership.changeRole", "invitation.create", "invitation.revoke"].map((request) => ({
     name: `事業所を変える要求を Effect.uninterruptible で包まないと、lint が止める: ${request}`,
     path: "web/src/membership/interruptible-operation-probe.ts",
     source: companyOperationSource(
@@ -1020,6 +1015,55 @@ const CASES: readonly Case[] = [
     ),
     expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
   })),
+  ...[
+    { written: "toBeDisabled(false)", expectedRules: [ENABLED_CHECK_INCOMPLETE] },
+    {
+      written: 'toHaveAttribute("aria-disabled", false)',
+      expectedRules: [ENABLED_CHECK_INCOMPLETE],
+    },
+    { written: "toBeDisabled()", expectedRules: [] },
+    { written: 'toHaveAttribute("aria-disabled", "true")', expectedRules: [] },
+  ].map(({ written, expectedRules }) => ({
+    name: `押せることの確認は、無効にする 2 つの形の両方を見る: ${written}`,
+    path: "web/src/company/__tests__/enabled-probe.scene.test.ts",
+    source: `declare const found: { toBeDisabled(disabled?: boolean): object; toHaveAttribute(name: string, value: string | false): object };\nexport const checked = found.${written};`,
+    expectedRules,
+  })),
+  ...[
+    "company.add",
+    "company.update",
+    "company.delete",
+    "membership.remove",
+    "membership.transferOwnership",
+  ].flatMap((request) =>
+    [
+      {
+        written: "外で呼ぶと、lint が止める",
+        expression: `signal.raisedAfter(client.${request}({}).pipe(Effect.uninterruptible), () => true)`,
+        expectedRules: [COMPANY_CHANGED_SILENTLY],
+      },
+      {
+        written: "引数の中で呼べば、Effect.uninterruptible を書かずに送れる",
+        expression: `signal.raisedIfPageLeft(signal.raisedAfter(client.${request}({}), () => true), () => true)`,
+        expectedRules: [],
+      },
+    ].map(({ written, expression, expectedRules }) => ({
+      name: `事業所を変える要求は raisedIfPageLeft の${written}: ${request}`,
+      path: "web/src/membership/company-change-probe.ts",
+      source: companyOperationSource(
+        companyOperationCommand("Probe", expression),
+        PAGE_OPERATIONS_READ,
+        `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
+      ),
+      expectedRules,
+    })),
+  ),
+  {
+    name: "事業所を変える要求は、旧い形の foldkit/ の下では raisedIfPageLeft を通さずに呼べる",
+    path: "web/src/membership/foldkit/company-change-probe.ts",
+    source: companyOperationSource("export const sent = [client.membership.remove({})];"),
+    expectedRules: [],
+  },
   ...[
     "company.add",
     "company.update",
@@ -1035,7 +1079,7 @@ const CASES: readonly Case[] = [
     source: companyOperationSource(
       companyOperationCommand(
         "Probe",
-        `signal.raisedAfter(client.${request}({}).pipe(Effect.uninterruptible), () => true)`,
+        `signal.raisedIfPageLeft(signal.raisedAfter(client.${request}({}).pipe(Effect.uninterruptible), () => true), () => true)`,
       ),
       "export const update = { Clicked: () => Probe.make() };",
     ),
@@ -1078,7 +1122,7 @@ const CASES: readonly Case[] = [
     source: companyOperationSource(
       companyOperationCommand(
         "Transfer",
-        "client.membership.transferOwnership({}).pipe(Effect.uninterruptible)",
+        "signal.raisedIfPageLeft(client.membership.transferOwnership({}), () => true)",
       ),
       ...lines,
     ),
@@ -1090,7 +1134,7 @@ const CASES: readonly Case[] = [
     source: companyOperationSource(
       companyOperationCommand(
         "Transfer",
-        "client.membership.transferOwnership({}).pipe(Effect.uninterruptible)",
+        "signal.raisedIfPageLeft(client.membership.transferOwnership({}), () => true)",
       ),
       PAGE_OPERATIONS_READ,
       `export const update = { Clicked: ${guardedHandlerOf("Transfer")} };`,

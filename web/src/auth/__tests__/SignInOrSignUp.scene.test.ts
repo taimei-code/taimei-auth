@@ -6,6 +6,7 @@ import { Locator } from "effect/ui/testing";
 
 import type { SignInPurpose } from "@core/sign-in-params";
 
+import { ENABLED } from "../../shared/__tests__/enabled";
 import { PASSKEY_SIGN_IN_FAILURE_TEXTS, PasskeySignIn } from "../../passkey/passkey-sign-in";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { routeHref } from "../../shared/route-href";
@@ -450,7 +451,7 @@ describe("送信中の表示", () => {
             .expect(button(BUTTON_NAMES[route]))
             .toHaveAttributes(AVAILABLE);
         }
-        s.expect(email).toBeDisabled(false);
+        s.expect(email).toHaveAttributes(ENABLED);
       }),
     );
   });

@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "./enabled";
 import { Submission } from "../submission";
 import {
   hiddenInputView,
@@ -160,7 +161,7 @@ describe("inputView", () => {
           }),
           {},
         );
-        rejected.expect(email).toBeDisabled(false);
+        rejected.expect(email).toHaveAttributes(ENABLED);
       }),
     );
   });

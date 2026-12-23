@@ -2,7 +2,7 @@ import { Array, Predicate, Schema, SchemaTransformation } from "effect";
 import { Feature, UiSchema } from "effect/ui";
 
 import { NoticeTone } from "../shared/ui/toast-view";
-import { CompanyMemberships } from "./current-company";
+import { CompanyMemberships, RefreshTexts, Switching } from "./current-company";
 
 const LastOfRepeatedValues = Schema.optional(
   Schema.Union([Schema.String, Schema.NonEmptyArray(Schema.String)]).pipe(
@@ -26,12 +26,21 @@ const CompanyPageProps = Schema.Struct({ companyMemberships: CompanyMemberships 
 
 const NoPageProps = Schema.Struct({});
 
-export const PageEvents = UiSchema.TaggedEnum({
+const PAGE_EVENT_FIELDS = {
   Notified: { tone: NoticeTone, text: Schema.String },
   RequiredSignIn: {},
   RequiredReauthentication: {},
-});
+};
+
+export const PageEvents = UiSchema.TaggedEnum(PAGE_EVENT_FIELDS);
 export type PageEvents = typeof PageEvents.Type;
+
+export const CompaniesPageEvents = UiSchema.TaggedEnum({
+  ...PAGE_EVENT_FIELDS,
+  UpdatedCompanyState: { texts: RefreshTexts },
+  SelectedCompany: { companyId: Schema.String },
+});
+export type CompaniesPageEvents = typeof CompaniesPageEvents.Type;
 
 export class ProfilePage extends Feature.Service<ProfilePage>()("account/ProfilePage", {
   props: CompanyPageProps,
@@ -39,8 +48,8 @@ export class ProfilePage extends Feature.Service<ProfilePage>()("account/Profile
 }) {}
 
 export class CompaniesPage extends Feature.Service<CompaniesPage>()("account/CompaniesPage", {
-  props: CompanyPageProps,
-  events: PageEvents,
+  props: Schema.Struct({ companyMemberships: CompanyMemberships, switching: Switching }),
+  events: CompaniesPageEvents,
 }) {}
 
 export class CompanySettingsPage extends Feature.Service<CompanySettingsPage>()(

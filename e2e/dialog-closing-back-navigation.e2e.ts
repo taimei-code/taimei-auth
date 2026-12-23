@@ -11,8 +11,9 @@ const PROFILE_URL = `${BASE_URL}/account`;
 const DELETED_COMPANY = "e2e-co-delete-multi-current";
 const REMAINING_COMPANY = "e2e-co-delete-multi-other";
 const ADDED_COMPANY = "e2e-co-switch-added";
-const CLOSE_ANIMATION_OUTLASTS_THE_TEST =
-  "dialog [data-leave] { transition-duration: 30s !important; }";
+const CLOSING_DIALOG_PART =
+  "dialog [data-leave], [data-dialog-backdrop][data-ending-style], [role=dialog][data-ending-style]";
+const CLOSE_ANIMATION_OUTLASTS_THE_TEST = `${CLOSING_DIALOG_PART} { transition-duration: 30s !important; }`;
 
 const frame = (page: Page) => page.getByRole("complementary");
 
@@ -24,7 +25,7 @@ const enterFromProfile = async (page: Page, email: string, sidebarLink: string) 
 };
 
 const goBackToProfileWhileDialogIsClosing = async (page: Page) => {
-  await expect(page.locator("dialog [data-leave]").first()).toBeAttached();
+  await expect(page.locator(CLOSING_DIALOG_PART).first()).toBeAttached();
   await page.goBack();
   await expect(page).toHaveURL(PROFILE_URL);
 };

@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ENABLED } from "./enabled";
 import { Submission } from "../submission";
 import { fileInputView } from "../ui/file-input-view";
 import { runScoped } from "./effect-ui-runners";
@@ -115,7 +116,7 @@ describe("fileInputView", () => {
           fileInputProbe(Submission.Rejected({ message: "送れませんでした" })),
           {},
         );
-        s.expect(input).toBeDisabled(false).expect(label).toHaveText("画像を選ぶ");
+        s.expect(input).toHaveAttributes(ENABLED).expect(label).toHaveText("画像を選ぶ");
       }),
     );
   });
