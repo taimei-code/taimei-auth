@@ -1,14 +1,21 @@
 import { describe, test } from "bun:test";
 import { Option } from "effect";
 import {
+  all,
   click,
   Command,
   expect,
+  expectAll,
   expectOutMessage,
+  filter,
+  first,
   given,
+  last,
   role,
   scene,
+  selector,
   text,
+  within,
   withViewInputs,
 } from "foldkit/scene";
 
@@ -40,6 +47,13 @@ const COMPANY_B = {
   companyName: "事業所B",
   orgCode: "PERSONAL",
   role: "ADMIN",
+} as const;
+
+const COMPANY_C = {
+  companyId: "company-c",
+  companyName: "事業所C",
+  orgCode: "CORPORATE",
+  role: "MEMBER",
 } as const;
 
 const currentCompany = CurrentCompany.init(currentOf(COMPANY_A, [COMPANY_A, COMPANY_B]));
@@ -80,6 +94,69 @@ describe("事業所の一覧の画面", () => {
       },
       given(signedIn()),
       expect(role("button", { name: "切替" })).toBeDisabled(),
+    );
+  });
+
+  test("切り替えの間は、切り替え先の行の「切替」だけに spinner を出す", () => {
+    const rowOf = (companyName: string) =>
+      filter(all.selector(".rounded-md.border"), { hasText: companyName });
+    scene(
+      {
+        update,
+        view: companiesView({
+          currentCompany: {
+            ...CurrentCompany.init(currentOf(COMPANY_A, [COMPANY_A, COMPANY_B, COMPANY_C])),
+            switching: CurrentCompany.Switching.Switching({ companyId: COMPANY_B.companyId }),
+          },
+        }),
+      },
+      given(signedIn()),
+      expectAll(all.selector(".animate-spin")).toHaveCount(1),
+      expect(within(first(rowOf(COMPANY_B.companyName)), selector(".animate-spin"))).toExist(),
+      expect(first(rowOf(COMPANY_C.companyName))).toExist(),
+      expect(within(first(rowOf(COMPANY_C.companyName)), selector(".animate-spin"))).toBeAbsent(),
+    );
+  });
+
+  test("事業所の状態を読み直している間は、抜けるのボタンを押せない", () => {
+    scene(
+      {
+        update,
+        view: companiesView({
+          currentCompany: { ...currentCompany, pendingRefreshCount: 1 },
+        }),
+      },
+      given(signedIn()),
+      expectAll(all.role("button", { name: "抜ける" })).toHaveCount(2),
+      expect(first(all.role("button", { name: "抜ける" }))).toBeDisabled(),
+      expect(last(all.role("button", { name: "抜ける" }))).toBeDisabled(),
+    );
+  });
+
+  test.each([
+    { failure: "Unexpected", shown: "事業所の情報を取得できませんでした。" },
+    {
+      failure: "TimedOut",
+      shown:
+        "事業所の情報を取得できませんでした。応答が時間切れになりました。ページを再読み込みしてください。",
+    },
+  ] as const)("事業所の状態を $failure で取得できなかった時は、行を出さずに、取得できなかった旨を出す", ({
+    failure,
+    shown,
+  }) => {
+    scene(
+      {
+        update,
+        view: companiesView({
+          currentCompany: CurrentCompany.init(
+            CurrentCompany.CompanyMemberships.Unavailable({ failure }),
+          ),
+        }),
+      },
+      given(signedIn()),
+      expect(text(shown)).toExist(),
+      expect(role("button", { name: "事業所を追加" })).toExist(),
+      expect(role("button", { name: "抜ける" })).toBeAbsent(),
     );
   });
 

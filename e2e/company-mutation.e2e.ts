@@ -124,7 +124,7 @@ test("唯一のオーナーは抜けられず、委譲した後は再読み込�
 
   await dialog.getByRole("button", { name: "委譲" }).click();
   await expect(page.getByText("E2E SwitchAMate にオーナーを委譲しました。")).toBeVisible();
-  await expect(rowA.getByText(/管理者/)).toBeVisible();
+  await expect(rowA.getByText(/^管理者 ・/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "所属事業所", exact: true })).toBeFocused();
   expect(navigations.count()).toBe(0);
 
@@ -132,6 +132,27 @@ test("唯一のオーナーは抜けられず、委譲した後は再読み込�
   await expect(page.getByText("「e2e-co-switch-a」から抜けました。")).toBeVisible();
   await expect(companyRow(page, "e2e-co-switch-a")).toHaveCount(0);
   expect(navigations.count()).toBe(0);
+});
+
+test("キーボードで「抜ける」を押して拒まれると、focus は同じ場所に出た「オーナーを委譲」にあり、続けて Enter で dialog が開き、Esc で閉じるとそこへ戻る", async ({
+  page,
+}) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await page.goto("/account/companies");
+  const rowA = companyRow(page, "e2e-co-switch-a");
+  const transfer = rowA.getByRole("button", { name: "オーナーを委譲" });
+  await expect(rowA.getByRole("button", { name: "抜ける" })).toBeEnabled();
+
+  await rowA.getByRole("button", { name: "抜ける" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(transfer).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByText("E2E SwitchAMate")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(transfer).toBeFocused();
 });
 
 test("委譲の一覧の取得が失敗すると、招待を促す文言ではなく取得の失敗を出す", async ({ page }) => {

@@ -138,6 +138,43 @@ describe("事業所から抜ける", () => {
     );
   });
 
+  test("離脱の時間切れは、操作が済んだか確かめられなかった旨を通知する", () => {
+    story(
+      update,
+      given(leaving()),
+      message(
+        Message.FailedLeaveCompany({
+          visit: VISIT,
+          companyId: COMPANY.companyId,
+          failure: "TimedOut",
+        }),
+      ),
+      expectOutMessage(
+        OutMessage.Notified({
+          tone: "Error",
+          text: "応答が時間切れになったため、操作が済んだか確かめられませんでした。ページを再読み込みして確かめてください。",
+        }),
+      ),
+    );
+  });
+
+  test("次に抜ける操作を始めると、前の委譲を促す印を消す", () => {
+    const refused = update(
+      leaving(),
+      Message.FailedLeaveCompany({
+        visit: VISIT,
+        companyId: COMPANY.companyId,
+        failure: "LastOwner",
+      }),
+    ).model;
+    const retried = update(
+      refused,
+      Message.ClickedLeaveCompany({ membership: { ...COMPANY, companyId: "company-b" } }),
+    ).model;
+    expect(refused.maybeSoleOwnerCompanyId).toEqual(Option.some(COMPANY.companyId));
+    expect(retried.maybeSoleOwnerCompanyId).toEqual(Option.none());
+  });
+
   test("古い画面の離脱の結果は今の画面を変えない", () => {
     story(
       update,
