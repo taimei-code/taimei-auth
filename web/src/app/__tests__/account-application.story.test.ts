@@ -69,9 +69,11 @@ import {
   SETTINGS_NAME_INPUT,
   settleDeletionDialog,
 } from "../../company/__tests__/company-settings-play";
+import { INVITE } from "../../invitation/__tests__/member-invitations-play";
 import {
   COMPANY_OPERATIONS,
-  OPERATION_NAMES,
+  OPERATIONS_CHANGING_COMPANY,
+  OPERATIONS_KEEPING_COMPANY,
   type OperationName,
   refreshCountOf,
   runCompaniesApp,
@@ -401,6 +403,7 @@ const moveToAnotherPage = ({ play, router }: AccountAppOpened) =>
     .pipe(
       Effect.andThen(play.expect(COMPANIES_HEADING).toBeAbsent()),
       Effect.andThen(play.expect(SETTINGS_HEADING).toBeAbsent()),
+      Effect.andThen(play.expect(INVITE).toBeAbsent()),
     );
 
 const afterAnswer = (
@@ -430,7 +433,7 @@ const afterAnswer = (
 
 describe("事業所を変える操作の後の、事業所の状態の読み直し", () => {
   test.each(
-    OPERATION_NAMES,
+    OPERATIONS_CHANGING_COMPANY,
   )("%s の成功は、page を開いたままなら 1 回読み直して完了を知らせ、離れた後なら 1 回読み直して知らせない", async (name) => {
     const succeeded = (response: () => Response) => response();
     expect([
@@ -443,10 +446,23 @@ describe("事業所を変える操作の後の、事業所の状態の読み直�
   });
 
   test.each(
-    OPERATION_NAMES,
+    OPERATIONS_CHANGING_COMPANY,
   )("%s の失敗が page を離れた後に届いても、読み直さない", async (name) => {
     const failed = () => new Response(null, { status: 500 });
     expect(await afterAnswer(name, true, failed)).toEqual({ refreshes: 0, noticed: false });
+  });
+
+  test.each(
+    OPERATIONS_KEEPING_COMPANY,
+  )("%s の成功は、page を開いたままなら完了を知らせ、離れた後なら知らせず、どちらも読み直さない", async (name) => {
+    const succeeded = (response: () => Response) => response();
+    expect([
+      await afterAnswer(name, false, succeeded),
+      await afterAnswer(name, true, succeeded),
+    ]).toEqual([
+      { refreshes: 0, noticed: true },
+      { refreshes: 0, noticed: false },
+    ]);
   });
 
   test("抜けると追加を続けて送ってから page を離れ、抜けるの成功の後に追加が失敗しても、読み直しを 1 つ出す", async () => {

@@ -6,6 +6,7 @@ import { Locator } from "effect/ui/testing";
 import { ENABLED } from "../../shared/__tests__/enabled";
 import { CurrentCompanyMessage } from "../../account/current-company";
 import {
+  type CompaniesApi,
   companiesApi,
   OWNED_COMPANY,
   MEMBERSHIPS,
@@ -54,6 +55,16 @@ const refreshedOnB = (refreshNumber: number) =>
     state: stateWithCurrent(COMPANY_B),
     maybeDoneText: Option.none(),
   });
+
+describe("招待だけを描く仮のメンバーの page", () => {
+  test("本物のメンバーの page が ACCOUNT_PAGES に入るまでだけ置く (入ったら account-members-stand-in.ts を消す)", async () => {
+    await runAccountAppAt(
+      "/account/members",
+      ({ play }) => play.expect(Locator.text("エラーが発生しました")).toExist(),
+      { pages: ACCOUNT_PAGES },
+    );
+  });
+});
 
 describe("事業所の切替・再読込とページの操作の排他", () => {
   test("操作が何も動いていない時は、サイドバーの select が切替の Command を出す", async () => {
@@ -105,6 +116,19 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
         }),
       { answers: { refreshCompanyState: () => Deferred.await(refreshed) } },
     );
+  });
+
+  test("招待の送信中に取消を、取消中に送信を、今までどおり受け付ける", async () => {
+    const countWhileHeld = (name: OperationName, started: OperationName) =>
+      whileOperating(name, (opened, _held, api) =>
+        Effect.map(startHeld(opened, api, started), () =>
+          api.countOf(COMPANY_OPERATIONS[started].request),
+        ),
+      );
+    expect({
+      revokeWhileSending: await countWhileHeld("invitation", "revocation"),
+      sendWhileRevoking: await countWhileHeld("revocation", "invitation"),
+    }).toEqual({ revokeWhileSending: 1, sendWhileRevoking: 1 });
   });
 
   test("事業所の切替・再読込の最中でも、プロフィールの保存は Command を出す", async () => {
@@ -204,12 +228,13 @@ const whileOperating = <A, E>(
   body: (
     opened: AccountAppOpened,
     held: Array<(response: Response) => void>,
+    api: CompaniesApi,
   ) => Effect.Effect<A, E>,
 ) => {
   const api = companiesApi();
   return runCompaniesApp(
     api,
-    (opened) => Effect.flatMap(startHeld(opened, api, name), (held) => body(opened, held)),
+    (opened) => Effect.flatMap(startHeld(opened, api, name), (held) => body(opened, held, api)),
     {
       path: COMPANY_OPERATIONS[name].path,
       answers: {
@@ -239,6 +264,11 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
 
   test("事業所の切替の送信中は、事業所設定の「保存」を押せない", async () => {
     await blockedWhileCompanyChanging("save");
+  });
+
+  test("事業所の切替の送信中は、招待の「招待する」と「取消」を押せない", async () => {
+    await blockedWhileCompanyChanging("invitation");
+    await blockedWhileCompanyChanging("revocation");
   });
 
   test.each(
