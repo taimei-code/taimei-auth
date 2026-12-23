@@ -40,6 +40,12 @@ import {
   RevokeInvitation,
 } from "../../invitation/foldkit/member-invitations";
 import {
+  CreateInvitation as EffectUiCreateInvitation,
+  LoadInvitations as EffectUiLoadInvitations,
+  Reload as InvitationsReload,
+  RevokeInvitation as EffectUiRevokeInvitation,
+} from "../../invitation/member-invitations";
+import {
   LoadCandidates,
   Message as OwnershipTransferMessage,
   TransferOwnership,
@@ -226,6 +232,30 @@ const effectUiTransferOwnership = () =>
     EffectUiTransferOwnership.make({ companyId: COMPANY_ID, candidate: CANDIDATE }),
     EffectUiTransferOwnership.layer.pipe(Layer.provide(CompanyChangedSignal.layer)),
   );
+const effectUiLoadInvitations = () =>
+  effectUiRunnable(
+    EffectUiLoadInvitations.make({
+      companyId: COMPANY_ID,
+      listNumber: LIST_NUMBER,
+      reload: InvitationsReload.Opened(),
+    }),
+    EffectUiLoadInvitations.layer,
+  );
+const effectUiCreateInvitation = () =>
+  effectUiRunnable(
+    EffectUiCreateInvitation.make({
+      companyId: COMPANY_ID,
+      email: "invitee@example.com",
+      role: "MEMBER",
+      redirectSearch: {},
+    }),
+    EffectUiCreateInvitation.layer,
+  );
+const effectUiRevokeInvitation = () =>
+  effectUiRunnable(
+    EffectUiRevokeInvitation.make({ companyId: COMPANY_ID, invitationId: "invitation-1" }),
+    EffectUiRevokeInvitation.layer,
+  );
 const createCompany = (): RunnableCommand => ({
   effect: CreateCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }).effect.pipe(
     Effect.provide(CreateCompany.layer),
@@ -396,6 +426,25 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
       InvalidArgument: "Unexpected",
       AlreadyOwner: "Unexpected",
       LastOwner: "Unexpected",
+      Unauthorized: "Unauthorized",
+    },
+  ],
+  [
+    "effect/ui の招待の一覧の取得",
+    effectUiLoadInvitations,
+    { Forbidden: "Unexpected", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui の招待の送信",
+    effectUiCreateInvitation,
+    { Forbidden: "Forbidden", RateLimited: "RateLimited", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui の招待の取り消し",
+    effectUiRevokeInvitation,
+    {
+      Forbidden: "Forbidden",
+      NotFoundOrNotPending: "NotFoundOrNotPending",
       Unauthorized: "Unauthorized",
     },
   ],
@@ -650,6 +699,9 @@ describe("画面を持つ Command は、通信の失敗と応答の形の違反�
     ["effect/ui の事業所設定の保存", effectUiUpdateCompany],
     ["effect/ui のオーナー委譲の候補の取得", effectUiLoadCandidates],
     ["effect/ui のオーナー委譲", effectUiTransferOwnership],
+    ["effect/ui の招待の一覧の取得", effectUiLoadInvitations],
+    ["effect/ui の招待の送信", effectUiCreateInvitation],
+    ["effect/ui の招待の取り消し", effectUiRevokeInvitation],
   ] as const) {
     test(`${label}で通信が失敗すると、想定外の失敗になる`, async () => {
       failToConnect();
@@ -723,6 +775,9 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
         redirectSearch: {},
       }),
   ],
+  ["effect/ui の招待の一覧の取得", effectUiLoadInvitations],
+  ["effect/ui の招待の送信", effectUiCreateInvitation],
+  ["effect/ui の招待の取り消し", effectUiRevokeInvitation],
   ["オーナー委譲の候補の取得", loadCandidates],
   ["オーナーの委譲", transferOwnership],
   ["事業所からの退会", leaveCompany],
