@@ -11,12 +11,30 @@ import {
   whileProfileUpdateAnswers,
 } from "../../account/__tests__/better-auth-answers";
 import { securityApi } from "../../account/__tests__/security-play";
+import {
+  OWNED_COMPANY,
+  MEMBERSHIPS,
+  membershipsAnswer,
+} from "../../company/__tests__/companies-play";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
 import { ACCOUNT_PAGES } from "../account/pages";
 import { ACCOUNT_ROUTER } from "../account/route";
 import { issuedTagsOf, runAccountAppAt, untilIssued } from "./account-app-play";
 
+const securityAndCompaniesApi = () => {
+  const api = securityApi({ mfa: 7 });
+  api.answerWith(MEMBERSHIPS, () => membershipsAnswer(OWNED_COMPANY));
+  return api;
+};
+
 const MIGRATED_PAGES = [
+  {
+    name: "所属事業所",
+    from: "/account/security",
+    path: "/account/companies",
+    answered: SIGNED_IN.body,
+    shown: "オーナー ・ 法人",
+  },
   {
     name: "セキュリティ",
     from: "/account",
@@ -78,7 +96,7 @@ describe("application に組み込んだ page", () => {
             yield* play.expect(link).toBeFocused();
             return play.root.head<HtmlHead.HtmlHead>().title;
           }),
-        { pages: ACCOUNT_PAGES, spaHttpClient: securityApi({ mfa: 7 }).layer },
+        { pages: ACCOUNT_PAGES, spaHttpClient: securityAndCompaniesApi().layer },
       ),
     );
     expect(moved).toBe(`${name} | taimei-auth`);

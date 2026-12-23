@@ -3928,6 +3928,7 @@ const ROWS: readonly Row[] = [
       "web/src/company/add-company.ts",
       "web/src/company/foldkit/add-company.ts",
       "web/src/company/foldkit/company-deletion.ts",
+      "web/src/company/pages/Companies.ts",
       "web/src/company/pages/foldkit/Companies.ts",
       "web/src/company/pages/foldkit/CompanySettings.ts",
       "web/src/membership/ownership-transfer.ts",

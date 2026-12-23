@@ -6,6 +6,7 @@ import type { IconNode } from "lucide";
 import { isSubmitting, type Submission } from "../submission";
 import { cn } from "../utils";
 import { buttonVariants, smallLinkButtonClassName, subtleLinkButtonClassName } from "./class-names";
+import { openerRef } from "./focus-target";
 import { iconView, spinnerView } from "./icon-view";
 
 const CLASS_BY_LOOK = {
@@ -46,6 +47,7 @@ export type ButtonViewConfig<M> = Readonly<{
   submitValue?: SubmitValue;
   note?: string;
   submittingLabel?: string;
+  openerName?: string;
 }>;
 
 const labelContentOf = <M>(h: Html.H<M>, config: ButtonViewConfig<M>): View.Children<M, never> =>
@@ -66,6 +68,8 @@ const leadingIconOf = <M>(
 export const buttonView = <M>(h: Html.H<M>, config: ButtonViewConfig<M>): View.Element<M> =>
   View.build(
     Button(h, {
+      element:
+        config.openerName === undefined ? h.button : h.button.ref(openerRef(config.openerName)),
       props: {
         type: config.type,
         disabled: config.isBlocked || isSubmitting(config.submission),

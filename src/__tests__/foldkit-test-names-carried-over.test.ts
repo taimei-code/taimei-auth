@@ -35,6 +35,7 @@ const DESCRIBES_CARRIED_BY_PAGE_TASKS = [
   },
   { file: "account-application.story.test.ts", describeTitle: "サイドバーの nav" },
   { file: "account-application.story.test.ts", describeTitle: "セキュリティの画面の再認証" },
+  { file: "account-application.story.test.ts", describeTitle: "事業所から抜けた後の読み直しまで" },
 ];
 
 const SAME_NAME = null;
@@ -68,6 +69,22 @@ const TESTS_CARRIED_BY_PART_TASKS = [
     names: {
       "事業所の切替の送信中は、事業所の追加の「作成する」を押せない": SAME_NAME,
       "事業所の切替の送信中は、オーナーの委譲の「委譲」を押せない": SAME_NAME,
+      "所属事業所の画面の追加・抜ける・委譲が送信中の間は、一覧の「切替」の Message が届いても、切替の Command を出さない":
+        SAME_NAME,
+      "追加・抜ける・委譲が送信中の間は、サイドバーの select を押せない": SAME_NAME,
+      "追加の送信中は、所属事業所の一覧の「切替」を押せない": SAME_NAME,
+    },
+  },
+  {
+    oldFile: "web/src/app/__tests__/foldkit/account-application.story.test.ts",
+    newFile: "web/src/app/__tests__/account-application.story.test.ts",
+    names: {
+      "一覧の切替を押すと、現在の事業所の切り替えを送る": SAME_NAME,
+      "古い読み直しの結果でも、操作の完了は通知する": SAME_NAME,
+      "事業所から抜けるの成功が、別の page へ URL が替わった後に届くと、事業所の状態の読み直しを 1 つ出す":
+        SAME_NAME,
+      "自分の user id の読み取りが、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない":
+        SAME_NAME,
     },
   },
 ] as const satisfies ReadonlyArray<

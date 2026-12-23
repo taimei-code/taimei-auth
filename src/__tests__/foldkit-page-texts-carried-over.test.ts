@@ -68,6 +68,17 @@ const carriedOverPairs = repoFiles(...DOMAIN_FOLDKIT_GLOBS)
 
 const read = (file: string) => readFileSync(join(REPO_ROOT, file), "utf8");
 
+const TEXTS_CARRIED_BY_PARTS = [
+  {
+    newFile: "web/src/company/pages/Companies.ts",
+    partFile: "web/src/membership/ownership-transfer.ts",
+    text: "オーナーを委譲",
+  },
+];
+
+const isCarriedByPart = (newFile: string, text: string) =>
+  TEXTS_CARRIED_BY_PARTS.some((carried) => carried.newFile === newFile && carried.text === text);
+
 describe("旧い画面の文言の比べ方", () => {
   test("新しい file に無い文言を返し、改行しない空白が普通の空白に変わっただけでも返す", async () => {
     const missing = await missingTexts([
@@ -98,8 +109,32 @@ describe("Foldkit の画面から effect/ui の画面への文言の引き継ぎ
     );
     expect(
       carriedOverPairs.flatMap(({ newFile }, index) =>
-        (missing[index] ?? []).map((text) => `${newFile} に無い: ${JSON.stringify(text)}`),
+        (missing[index] ?? [])
+          .filter((text) => !isCarriedByPart(newFile, text))
+          .map((text) => `${newFile} に無い: ${JSON.stringify(text)}`),
       ),
     ).toEqual([]);
+  });
+
+  test("部品へ移した文言の表は、page の file に無く部品の file に在る、旧い file の文言だけを持つ", async () => {
+    const carried = TEXTS_CARRIED_BY_PARTS.map((row) => ({
+      ...row,
+      oldFile: carriedOverPairs.find(({ newFile }) => newFile === row.newFile)?.oldFile,
+    }));
+    const absent = await missingTexts(
+      carried.flatMap(({ oldFile, newFile, partFile }) => {
+        const old = oldFile === undefined ? "" : read(oldFile);
+        return [
+          { old, new: read(newFile) },
+          { old, new: read(partFile) },
+        ];
+      }),
+    );
+    expect(
+      carried.map(({ text }, index) => ({
+        missingFromPage: absent[index * 2]?.includes(text),
+        missingFromPart: absent[index * 2 + 1]?.includes(text),
+      })),
+    ).toEqual(carried.map(() => ({ missingFromPage: true, missingFromPart: false })));
   });
 });

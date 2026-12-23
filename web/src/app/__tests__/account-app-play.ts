@@ -97,11 +97,13 @@ const fakeServices = (issued: Array<Issued>, fakes: AccountAppFakes) => {
     SwitchCompany.toLayer(({ companyId }) =>
       recording({ _tag: "SwitchCompany", companyId }).pipe(Effect.andThen(answers.switchCompany)),
     ),
-    RefreshCompanyState.toLayer(({ refreshNumber }) =>
-      recording({ _tag: "RefreshCompanyState", refreshNumber }).pipe(
-        Effect.andThen(() => answers.refreshCompanyState(refreshNumber)),
-      ),
-    ),
+    fakes.spaHttpClient === undefined
+      ? RefreshCompanyState.toLayer(({ refreshNumber }) =>
+          recording({ _tag: "RefreshCompanyState", refreshNumber }).pipe(
+            Effect.andThen(() => answers.refreshCompanyState(refreshNumber)),
+          ),
+        )
+      : RefreshCompanyState.layer,
     SignOut.toLayer(() => recording({ _tag: "SignOut" }).pipe(Effect.andThen(answers.signOut))),
     recordingDocumentNavigation((left) => {
       issued.push(left);

@@ -29,7 +29,7 @@ import {
   pageMembershipKeyOf,
   refresh,
   RefreshCompanyState,
-  type RefreshTexts,
+  RefreshTexts,
   stepped,
   SwitchCompany,
   switchTo,
@@ -54,6 +54,7 @@ import {
 import { documentTitleOf, ERROR_PAGE_NAME } from "../document-title";
 import {
   CompaniesPage,
+  type CompaniesPageEvents,
   CompanySettingsPage,
   ConnectionsPage,
   MembersPage,
@@ -98,6 +99,7 @@ export const AccountMessage = UiSchema.TaggedEnum({
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
   RequiredSignInPage: {},
   RequiredReauthenticationPage: {},
+  UpdatedCompanyStatePage: { texts: RefreshTexts },
   DeletedAccount: {},
   ChangedCompanyAfterLeavingPage: {},
 });
@@ -149,6 +151,18 @@ const pageEventHandlers = {
     AccountMessage.NotifiedPage({ tone, text }),
   RequiredSignIn: () => AccountMessage.RequiredSignInPage(),
   RequiredReauthentication: () => AccountMessage.RequiredReauthenticationPage(),
+};
+
+const companiesPageEventHandlers = {
+  ...pageEventHandlers,
+  UpdatedCompanyState: ({
+    texts,
+  }: Extract<CompaniesPageEvents, { readonly _tag: "UpdatedCompanyState" }>) =>
+    AccountMessage.UpdatedCompanyStatePage({ texts }),
+  SelectedCompany: ({
+    companyId,
+  }: Extract<CompaniesPageEvents, { readonly _tag: "SelectedCompany" }>) =>
+    AccountMessage.SelectedCompany({ companyId }),
 };
 
 const signOutCommand = SignOut.make().pipe(
@@ -313,6 +327,7 @@ export const AccountAppNoDeps = Html.component({
     NotifiedPage: ($, { tone, text }) => $.run(ShowNotice.make({ tone, text })),
     RequiredSignInPage: ($) => $.run(LeaveToSignIn.make()),
     RequiredReauthenticationPage: ($) => $.run(LeaveToReauthentication.make()),
+    UpdatedCompanyStatePage: ($, { texts }) => refreshing($, texts),
     DeletedAccount: ($) => $.run(LeaveAfterAccountDeleted.make()),
     ChangedCompanyAfterLeavingPage: ($) => refreshing($, AFTER_LEAVING_PAGE),
   },
@@ -376,8 +391,8 @@ export const AccountAppNoDeps = Html.component({
             framed(
               CompaniesPage.render(h, {
                 key,
-                props: { companyMemberships },
-                onEmit: pageEventHandlers,
+                props: { companyMemberships, switching: company.switching },
+                onEmit: companiesPageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
