@@ -76,6 +76,7 @@ const openedStory = Effect.map(
   Story.make(CompaniesNoDeps, {
     companyMemberships: MEMBERSHIPS_OF_BOTH,
     switching: Switching.Idle(),
+    focusesTitle: false,
   }),
   (s) => s.shared(PageOperations, IDLE),
 );

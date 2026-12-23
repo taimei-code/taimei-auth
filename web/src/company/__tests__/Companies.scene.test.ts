@@ -45,8 +45,9 @@ const opened = ({
   switching = Switching.Idle(),
   isCompanyChanging = false,
 }: SceneState) =>
-  Effect.map(HtmlScene.make(CompaniesNoDeps, { companyMemberships, switching }), (s) =>
-    s.shared(PageOperations, { isCompanyChanging, isPageOperating: false }),
+  Effect.map(
+    HtmlScene.make(CompaniesNoDeps, { companyMemberships, switching, focusesTitle: false }),
+    (s) => s.shared(PageOperations, { isCompanyChanging, isPageOperating: false }),
   );
 
 type CompaniesScene = Effect.Success<ReturnType<typeof opened>>;

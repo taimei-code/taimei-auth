@@ -227,6 +227,7 @@ export const CompaniesNoDeps = Html.component({
   init: ($) =>
     $.set({ maybeSelfUserId: Option.none(), leaving: Leaving.Idle() }).run(
       ReadSignedInUserId.make(),
+      ...($.props.focusesTitle ? [focusPageTitle] : []),
     ),
   update: {
     CompletedReadSignedInUserId: ($, { maybeUserId }) =>

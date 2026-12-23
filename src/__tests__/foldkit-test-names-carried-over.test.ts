@@ -36,6 +36,10 @@ const DESCRIBES_CARRIED_BY_PAGE_TASKS = [
   { file: "account-application.story.test.ts", describeTitle: "サイドバーの nav" },
   { file: "account-application.story.test.ts", describeTitle: "セキュリティの画面の再認証" },
   { file: "account-application.story.test.ts", describeTitle: "事業所から抜けた後の読み直しまで" },
+  {
+    file: "account-application.story.test.ts",
+    describeTitle: "事業所の設定の送信中の切り替え",
+  },
 ];
 
 const SAME_NAME = null;
@@ -73,6 +77,9 @@ const TESTS_CARRIED_BY_PART_TASKS = [
         SAME_NAME,
       "追加・抜ける・委譲が送信中の間は、サイドバーの select を押せない": SAME_NAME,
       "追加の送信中は、所属事業所の一覧の「切替」を押せない": SAME_NAME,
+      "事業所の切替の送信中は、事業所の削除の確定の「削除する」を押せない": SAME_NAME,
+      "保存の送信中に別の事業所を選んでも、選んだ Message は切替の Command を出さず、保存の成功が届けば事業所の状態の読み直しを頼む":
+        SAME_NAME,
     },
   },
   {
@@ -84,6 +91,25 @@ const TESTS_CARRIED_BY_PART_TASKS = [
       "事業所から抜けるの成功が、別の page へ URL が替わった後に届くと、事業所の状態の読み直しを 1 つ出す":
         SAME_NAME,
       "自分の user id の読み取りが、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない":
+        SAME_NAME,
+      "事業所の削除の報告を出す前に別の画面へ URL が替わると、事業所の状態を読み直す":
+        "一覧へ移った直後に「戻る」で事業所設定へ戻ると、残った事業所の設定になる",
+      "削除の dialog を開いているだけで URL が替わっても、事業所の状態を読み直さない": SAME_NAME,
+      "読み直しで現在の事業所が変わると、事業所設定の画面を新しい事業所の値で入れ直す": SAME_NAME,
+      "読み直しで現在の事業所の名前だけが変わっても、事業所設定の page の状態をそのまま保つ。保存の後の読み直しで、開いている削除の dialog と focus を失わない":
+        SAME_NAME,
+      "所属が残る事業所の削除の後は、一覧へ移り事業所の状態を読み直す": SAME_NAME,
+      "所属が残る事業所の削除の後に URL が替わって画面が替わると、見出しへの focus を 1 回だけ出し、その後の移動では出さない":
+        SAME_NAME,
+      "所属が残る事業所の削除の後に URL が替わらなかった時は、次の別の移動でも見出しへの focus を出さない":
+        "所属が残る事業所の削除の後に一覧でない page へ URL が替わると、その後に一覧を開いても見出しへの focus を出さない",
+      "事業所の削除の後の読み直しが失敗すると、削除したが表示の更新に失敗した旨を知らせる":
+        SAME_NAME,
+      "事業所設定の保存の成功が、別の page へ URL が替わった後に届くと、事業所の状態の読み直しを 1 つ出す":
+        SAME_NAME,
+      "事業所の削除の失敗が、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない":
+        SAME_NAME,
+      "事業所設定の page で、現在の事業所が同じまま役割だけが OWNER から ADMIN になる読み直しが届くと、オーナーのみの案内が出て事業所名の入力欄が無くなる":
         SAME_NAME,
     },
   },

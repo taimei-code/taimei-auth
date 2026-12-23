@@ -22,7 +22,7 @@ export const routedSpaHttpClient = (initial: ReadonlyArray<readonly [string, Ans
     layer,
     countOf: (request: string) => sent.filter((each) => each.request === request).length,
     bodyOf: (request: string): unknown =>
-      JSON.parse(sent.find((each) => each.request === request)?.body ?? "null"),
+      JSON.parse(sent.findLast((each) => each.request === request)?.body ?? "null"),
     answerWith: (request: string, answer: Answer) => {
       answers.set(request, answer);
     },

@@ -22,6 +22,7 @@ import { AddCompany } from "../../company/foldkit/add-company";
 import { LeaveCompany as EffectUiLeaveCompany } from "../../company/pages/Companies";
 import { DeleteCompany as EffectUiDeleteCompany } from "../../company/company-deletion";
 import { DeleteCompany } from "../../company/foldkit/company-deletion";
+import { UpdateCompany as EffectUiUpdateCompany } from "../../company/pages/CompanySettings";
 import { UpdateCompany } from "../../company/pages/foldkit/CompanySettings";
 import { LeaveCompany, Message as CompaniesMessage } from "../../company/pages/foldkit/Companies";
 import { CreateCompany, LoadMemberships } from "../../company/pages/SignUpCompany";
@@ -201,6 +202,15 @@ const effectUiDeleteCompany = () =>
     EffectUiDeleteCompany.make({ companyId: COMPANY_ID, companyName: MEMBERSHIP.companyName }),
     EffectUiDeleteCompany.layer.pipe(Layer.provide(companyChangingSignals)),
   );
+const effectUiUpdateCompany = () =>
+  effectUiRunnable(
+    EffectUiUpdateCompany.make({
+      companyId: COMPANY_ID,
+      name: MEMBERSHIP.companyName,
+      orgCode: "CORPORATE",
+    }),
+    EffectUiUpdateCompany.layer.pipe(Layer.provide(CompanyChangedSignal.layer)),
+  );
 const effectUiAddCompany = () =>
   effectUiRunnable(
     EffectUiAddCompany.make({ name: "テスト株式会社", orgCode: "CORPORATE" }),
@@ -354,6 +364,11 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
     "effect/ui の事業所の削除",
     effectUiDeleteCompany,
     { Forbidden: "Forbidden", LastOwner: "LastOwner", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui の事業所設定の保存",
+    effectUiUpdateCompany,
+    { Forbidden: "Forbidden", NotFound: "NotFound", Unauthorized: "Unauthorized" },
   ],
   [
     "effect/ui の事業所からの退会",
@@ -632,6 +647,7 @@ describe("画面を持つ Command は、通信の失敗と応答の形の違反�
   for (const [label, command] of [
     ["effect/ui の事業所の追加", effectUiAddCompany],
     ["effect/ui の事業所の削除", effectUiDeleteCompany],
+    ["effect/ui の事業所設定の保存", effectUiUpdateCompany],
     ["effect/ui のオーナー委譲の候補の取得", effectUiLoadCandidates],
     ["effect/ui のオーナー委譲", effectUiTransferOwnership],
   ] as const) {
@@ -735,6 +751,7 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
   ["effect/ui のアカウントの削除", effectUiDeleteAccount],
   ["事業所の削除", deleteCompany],
   ["effect/ui の事業所の削除", effectUiDeleteCompany],
+  ["effect/ui の事業所設定の保存", effectUiUpdateCompany],
   ["事業所の追加", addCompany],
   ["effect/ui の事業所の追加", effectUiAddCompany],
   ["effect/ui のオーナー委譲の候補の取得", effectUiLoadCandidates],

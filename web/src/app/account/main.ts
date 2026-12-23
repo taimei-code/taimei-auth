@@ -56,6 +56,7 @@ import {
   CompaniesPage,
   type CompaniesPageEvents,
   CompanySettingsPage,
+  type CompanySettingsPageEvents,
   ConnectionsPage,
   MembersPage,
   type PageEvents,
@@ -85,6 +86,7 @@ const AccountModel = Schema.Struct({
   entry: Entry,
   signOut: Submission,
   releasedFeatures: ReleasedFeatures,
+  focusesCompaniesTitle: Schema.Boolean,
 });
 type AccountModel = typeof AccountModel.Type;
 
@@ -100,6 +102,7 @@ export const AccountMessage = UiSchema.TaggedEnum({
   RequiredSignInPage: {},
   RequiredReauthenticationPage: {},
   UpdatedCompanyStatePage: { texts: RefreshTexts },
+  DeletedCompanyPage: { companyName: Schema.String },
   DeletedAccount: {},
   ChangedCompanyAfterLeavingPage: {},
 });
@@ -153,12 +156,22 @@ const pageEventHandlers = {
   RequiredReauthentication: () => AccountMessage.RequiredReauthenticationPage(),
 };
 
-const companiesPageEventHandlers = {
+const companyChangeEventHandlers = {
   ...pageEventHandlers,
-  UpdatedCompanyState: ({
-    texts,
-  }: Extract<CompaniesPageEvents, { readonly _tag: "UpdatedCompanyState" }>) =>
+  UpdatedCompanyState: ({ texts }: { readonly texts: RefreshTexts }) =>
     AccountMessage.UpdatedCompanyStatePage({ texts }),
+};
+
+const companySettingsPageEventHandlers = {
+  ...companyChangeEventHandlers,
+  DeletedCompany: ({
+    companyName,
+  }: Extract<CompanySettingsPageEvents, { readonly _tag: "DeletedCompany" }>) =>
+    AccountMessage.DeletedCompanyPage({ companyName }),
+};
+
+const companiesPageEventHandlers = {
+  ...companyChangeEventHandlers,
   SelectedCompany: ({
     companyId,
   }: Extract<CompaniesPageEvents, { readonly _tag: "SelectedCompany" }>) =>
@@ -195,6 +208,8 @@ const currentCompanyConfig = ($: AccountStep) => ({
         noticeDone(maybeDoneText)(step).run(loadReleasedFeatures),
   },
 });
+
+const pushCompanies = Command.asNoop(Router.push(AccountRoute, AccountRoute.Companies()));
 
 const refreshing = ($: AccountStep, texts: RefreshTexts) =>
   Entry.guards.Ready($.model.entry)
@@ -286,9 +301,14 @@ export const AccountAppNoDeps = Html.component({
       entry: Entry.Checking(),
       signOut: Submission.Idle(),
       releasedFeatures: NOTHING_RELEASED,
+      focusesCompaniesTitle: false,
     }).run(loadReleasedFeatures, loadCompanyState),
   update: {
-    ChangedRoute: ($, { route }) => $.evolve({ route }),
+    ChangedRoute: ($, { route }) =>
+      $.evolve({
+        route,
+        focusesCompaniesTitle: (focuses) => focuses && AccountRoute.guards.Companies(route),
+      }),
     LoadedReleasedFeatures: ($, { releasedFeatures }) => $.evolve({ releasedFeatures }),
     LoadedCompanyState: ($, { outcome }) => {
       const becomeReady = (state: CompanyMemberships) =>
@@ -328,6 +348,11 @@ export const AccountAppNoDeps = Html.component({
     RequiredSignInPage: ($) => $.run(LeaveToSignIn.make()),
     RequiredReauthenticationPage: ($) => $.run(LeaveToReauthentication.make()),
     UpdatedCompanyStatePage: ($, { texts }) => refreshing($, texts),
+    DeletedCompanyPage: ($, { companyName }) =>
+      refreshing($.evolve({ focusesCompaniesTitle: true }), {
+        maybeDoneText: Option.some(`「${companyName}」を削除しました。`),
+        actionText: "事業所を削除しました",
+      }).run(pushCompanies),
     DeletedAccount: ($) => $.run(LeaveAfterAccountDeleted.make()),
     ChangedCompanyAfterLeavingPage: ($) => refreshing($, AFTER_LEAVING_PAGE),
   },
@@ -391,7 +416,11 @@ export const AccountAppNoDeps = Html.component({
             framed(
               CompaniesPage.render(h, {
                 key,
-                props: { companyMemberships, switching: company.switching },
+                props: {
+                  companyMemberships,
+                  switching: company.switching,
+                  focusesTitle: model.focusesCompaniesTitle,
+                },
                 onEmit: companiesPageEventHandlers,
                 fallback: pageFallback,
               }),
@@ -401,7 +430,7 @@ export const AccountAppNoDeps = Html.component({
               CompanySettingsPage.render(h, {
                 key,
                 props: { companyMemberships },
-                onEmit: pageEventHandlers,
+                onEmit: companySettingsPageEventHandlers,
                 fallback: pageFallback,
               }),
             ),
@@ -455,6 +484,7 @@ const ACCOUNT_COMMANDS = Layer.mergeAll(
   ShowNotice.layer,
   SwitchCompany.layer,
   RefreshCompanyState.layer,
+  Router.Push.layer,
   DocumentNavigation,
 );
 

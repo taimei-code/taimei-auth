@@ -17,6 +17,7 @@ import { Security } from "../../account/pages/Security";
 import { Sessions } from "../../account/pages/Sessions";
 import { authErrorAlertView } from "../../auth/pages/AuthError";
 import { Companies } from "../../company/pages/Companies";
+import { CompanySettings } from "../../company/pages/CompanySettings";
 
 const pageNotYetMigrated = <Self, Props, Events>(page: Feature.Service<Self, Props, Events>) =>
   page.toLayer(
@@ -36,7 +37,7 @@ const pageNotYetMigrated = <Self, Props, Events>(page: Feature.Service<Self, Pro
 export const ACCOUNT_PAGES = Layer.mergeAll(
   ProfilePage.toLayer(Profile),
   CompaniesPage.toLayer(Companies),
-  pageNotYetMigrated(CompanySettingsPage),
+  CompanySettingsPage.toLayer(CompanySettings),
   pageNotYetMigrated(MembersPage),
   SecurityPage.toLayer(Security),
   SessionsPage.toLayer(Sessions),

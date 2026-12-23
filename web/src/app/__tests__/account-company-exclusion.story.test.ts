@@ -31,7 +31,9 @@ import {
 import {
   COMPANY_OPERATIONS,
   OPERATION_NAMES,
+  OPERATIONS_ON_COMPANIES,
   type OperationName,
+  refreshCountOf,
   runCompaniesApp,
   startHeld,
 } from "./account-companies-play";
@@ -124,6 +126,24 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
     expect(sent).toEqual([JSON.stringify({ name: SIGNED_IN_USER.name })]);
   });
 
+  test("保存の送信中に別の事業所を選んでも、選んだ Message は切替の Command を出さず、保存の成功が届けば事業所の状態の読み直しを頼む", async () => {
+    const api = companiesApi();
+    await runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          const held = yield* startHeld(opened, api, "save");
+          opened.play.root.send(AccountMessage.SelectedCompany({ companyId: COMPANY_B.companyId }));
+          held[0]?.(COMPANY_OPERATIONS.save.succeeded());
+          yield* arrived;
+          yield* arrived;
+          expect(countOf(opened.issued, "SwitchCompany")).toBe(0);
+          expect(refreshCountOf(api)).toBe(1);
+        }),
+      { path: COMPANY_OPERATIONS.save.path },
+    );
+  });
+
   test("事業所の page の操作の途中は枠の select を止め、選ばれても切り替えを送らず、操作が済むと送る", async () => {
     const issued = await runAccountAppAt("/account/company-settings", ({ play, issued }) =>
       Effect.gen(function* () {
@@ -150,7 +170,7 @@ const switchRequested = AccountMessage.SelectedCompany({ companyId: COMPANY_B.co
 
 const blockedWhileCompanyChanging = (name: OperationName) => {
   const api = companiesApi();
-  const { arrange, prepare, start, request } = COMPANY_OPERATIONS[name];
+  const { path, arrange, prepare, start, request } = COMPANY_OPERATIONS[name];
   const switched = Deferred.makeUnsafe<CurrentCompanyMessage>();
   return runCompaniesApp(
     api,
@@ -173,7 +193,7 @@ const blockedWhileCompanyChanging = (name: OperationName) => {
         yield* arrived;
         expect(api.countOf(request)).toBe(1);
       }),
-    { answers: { switchCompany: () => Deferred.await(switched) } },
+    { path, answers: { switchCompany: () => Deferred.await(switched) } },
   );
 };
 
@@ -191,6 +211,7 @@ const whileOperating = <A, E>(
     api,
     (opened) => Effect.flatMap(startHeld(opened, api, name), (held) => body(opened, held)),
     {
+      path: COMPANY_OPERATIONS[name].path,
       answers: {
         switchCompany: () =>
           Effect.succeed(CurrentCompanyMessage.FailedSwitchCompany({ failure: "Forbidden" })),
@@ -212,6 +233,14 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
     await blockedWhileCompanyChanging("leave");
   });
 
+  test("事業所の切替の送信中は、事業所の削除の確定の「削除する」を押せない", async () => {
+    await blockedWhileCompanyChanging("deletion");
+  });
+
+  test("事業所の切替の送信中は、事業所設定の「保存」を押せない", async () => {
+    await blockedWhileCompanyChanging("save");
+  });
+
   test.each(
     OPERATION_NAMES,
   )("%s の送信中は枠の select を止め、選ばれても切り替えを送らず、失敗して済むと送る", async (name) => {
@@ -223,6 +252,7 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
         expect(countOf(issued, "SwitchCompany")).toBe(0);
         held[0]?.(new Response(null, { status: 500 }));
         yield* arrived;
+        yield* COMPANY_OPERATIONS[name].settleFailure(play);
         yield* play.expect(switcher).toHaveAttributes(ENABLED);
         play.root.send(switchRequested);
         yield* play.expect(switcher).toHaveAttributes(ENABLED);
@@ -232,7 +262,7 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
   });
 
   test("所属事業所の画面の追加・抜ける・委譲が送信中の間は、一覧の「切替」の Message が届いても、切替の Command を出さない", async () => {
-    for (const name of OPERATION_NAMES) {
+    for (const name of OPERATIONS_ON_COMPANIES) {
       await whileOperating(name, ({ play, issued }) =>
         Effect.gen(function* () {
           play.root.send(switchRequested);
@@ -244,7 +274,7 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
   });
 
   test("追加・抜ける・委譲が送信中の間は、サイドバーの select を押せない", async () => {
-    for (const name of OPERATION_NAMES) {
+    for (const name of OPERATIONS_ON_COMPANIES) {
       await whileOperating(name, ({ play }) => play.expect(switcher).toBeDisabled());
     }
   });

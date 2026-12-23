@@ -105,6 +105,7 @@ const fakeServices = (issued: Array<Issued>, fakes: AccountAppFakes) => {
         )
       : RefreshCompanyState.layer,
     SignOut.toLayer(() => recording({ _tag: "SignOut" }).pipe(Effect.andThen(answers.signOut))),
+    Router.Push.layer,
     recordingDocumentNavigation((left) => {
       issued.push(left);
     }),
