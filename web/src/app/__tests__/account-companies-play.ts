@@ -1,4 +1,4 @@
-import { Effect, Struct } from "effect";
+import { Effect, Layer, Struct } from "effect";
 import type { Locator, Play as UiPlay } from "effect/ui/testing";
 
 import {
@@ -13,6 +13,8 @@ import {
   type CompaniesApi,
   DELETE_OF_A,
   deletedCompany,
+  INVITATIONS_PATH_OF_A,
+  INVITED,
   OWNED_COMPANY,
   MANAGED_COMPANY,
   leaveButtonOf,
@@ -32,14 +34,22 @@ import {
   SAVE,
   settleDeletionDialog,
 } from "../../company/__tests__/company-settings-play";
+import { EMAIL_INPUT, INVITE, REVOKE } from "../../invitation/__tests__/member-invitations-play";
 import { OPEN_TRANSFER, TRANSFER } from "../../shared/__tests__/ownership-transfer-screen";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
+import { createdOnWire } from "../../shared/__tests__/invitations-answer";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
 import { ACCOUNT_PAGES } from "../account/pages";
+import { MEMBERS_PAGE_ONLY_INVITING } from "./account-members-stand-in";
 import { type AccountAppFakes, type AccountAppOpened, runAccountAppAt } from "./account-app-play";
 
 const COMPANIES_PATH = "/account/companies";
 export const SETTINGS_PATH = "/account/company-settings";
+const MEMBERS_PATH = "/account/members";
+
+const INVITEE_EMAIL = "new@example.com";
+
+const PAGES = Layer.merge(ACCOUNT_PAGES, MEMBERS_PAGE_ONLY_INVITING);
 
 export const runCompaniesApp = <A, E>(
   api: CompaniesApi,
@@ -57,7 +67,7 @@ export const runCompaniesApp = <A, E>(
               yield* arrived;
               return yield* body(opened);
             }),
-          { ...fakes, pages: ACCOUNT_PAGES, spaHttpClient: api.layer },
+          { ...fakes, pages: PAGES, spaHttpClient: api.layer },
         ),
       ),
     ),
@@ -76,11 +86,19 @@ type Operation = Readonly<{
   settleFailure: (play: Play) => Effect.Effect<unknown>;
   succeeded: () => Response;
   doneText: string;
+  refreshesCompanyState: boolean;
 }>;
 
 const nothing = () => Effect.void;
 
-export type OperationName = "addition" | "leave" | "transfer" | "save" | "deletion";
+export type OperationName =
+  | "addition"
+  | "leave"
+  | "transfer"
+  | "save"
+  | "deletion"
+  | "invitation"
+  | "revocation";
 
 export const COMPANY_OPERATIONS = {
   addition: {
@@ -93,6 +111,7 @@ export const COMPANY_OPERATIONS = {
     settleFailure: nothing,
     succeeded: addedCompany,
     doneText: "「新事業所」を作成し、現在の事業所に切り替えました。",
+    refreshesCompanyState: true,
   },
   leave: {
     path: COMPANIES_PATH,
@@ -103,6 +122,7 @@ export const COMPANY_OPERATIONS = {
     settleFailure: nothing,
     succeeded: leftCompany,
     doneText: "「事業所B」から抜けました。",
+    refreshesCompanyState: true,
   },
   transfer: {
     path: COMPANIES_PATH,
@@ -116,6 +136,7 @@ export const COMPANY_OPERATIONS = {
     settleFailure: nothing,
     succeeded: transferred,
     doneText: "メイト にオーナーを委譲しました。",
+    refreshesCompanyState: true,
   },
   save: {
     path: SETTINGS_PATH,
@@ -126,6 +147,7 @@ export const COMPANY_OPERATIONS = {
     settleFailure: nothing,
     succeeded: updatedCompany,
     doneText: "事業所情報を更新しました。",
+    refreshesCompanyState: true,
   },
   deletion: {
     path: SETTINGS_PATH,
@@ -136,10 +158,41 @@ export const COMPANY_OPERATIONS = {
     settleFailure: (play) => settleDeletionDialog(play.root),
     succeeded: deletedCompany,
     doneText: "「事業所A」を削除しました。",
+    refreshesCompanyState: true,
+  },
+  invitation: {
+    path: MEMBERS_PATH,
+    request: `POST ${INVITATIONS_PATH_OF_A}`,
+    arrange: nothing,
+    prepare: (play) => play.type(EMAIL_INPUT, INVITEE_EMAIL),
+    start: INVITE,
+    settleFailure: nothing,
+    succeeded: () => Response.json(createdOnWire(INVITEE_EMAIL)),
+    doneText: "招待を送信しました。",
+    refreshesCompanyState: false,
+  },
+  revocation: {
+    path: MEMBERS_PATH,
+    request: `POST ${INVITATIONS_PATH_OF_A}/${INVITED.id}/revoke`,
+    arrange: nothing,
+    prepare: nothing,
+    start: REVOKE,
+    settleFailure: nothing,
+    succeeded: () => Response.json({ ok: true }),
+    doneText: "招待を取り消しました。",
+    refreshesCompanyState: false,
   },
 } as const satisfies Record<OperationName, Operation>;
 
 export const OPERATION_NAMES = Struct.keys(COMPANY_OPERATIONS);
+
+export const OPERATIONS_CHANGING_COMPANY = OPERATION_NAMES.filter(
+  (name) => COMPANY_OPERATIONS[name].refreshesCompanyState,
+);
+
+export const OPERATIONS_KEEPING_COMPANY = OPERATION_NAMES.filter(
+  (name) => !COMPANY_OPERATIONS[name].refreshesCompanyState,
+);
 
 export const OPERATIONS_ON_COMPANIES = OPERATION_NAMES.filter(
   (name) => COMPANY_OPERATIONS[name].path === COMPANIES_PATH,

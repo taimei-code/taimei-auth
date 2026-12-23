@@ -9,6 +9,11 @@ import { CompanyMemberships, type Membership, Switching } from "../../account/cu
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import { CompaniesPage, CompaniesPageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
+import {
+  invitationOnWire,
+  invitationsAnswer,
+  invitationsPathOf,
+} from "../../shared/__tests__/invitations-answer";
 import { wireMembershipOf } from "../../shared/__tests__/company-memberships-answer";
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
 import { membersOnWire, SELF_USER_ID } from "../../shared/__tests__/ownership-transfer-screen";
@@ -60,6 +65,9 @@ export const TRANSFER_OF_A = `POST /api/account/companies/${OWNED_COMPANY.compan
 export const UPDATE_OF_A = `POST /api/account/companies/${OWNED_COMPANY.companyId}`;
 export const DELETE_OF_A = `POST /api/account/companies/${OWNED_COMPANY.companyId}/delete`;
 
+export const INVITATIONS_PATH_OF_A = invitationsPathOf(OWNED_COMPANY.companyId);
+export const INVITED = invitationOnWire("invitation-1", "invited@example.com");
+
 export const membershipsAnswer = (
   current: Membership,
   memberships: ReadonlyArray<Membership> = [current],
@@ -97,6 +105,7 @@ export const companiesApi = () =>
     [leavePathOf(MANAGED_COMPANY), () => leftCompany()],
     [ADD_COMPANY, addedCompany],
     [CANDIDATES_OF_A, candidatesOfA],
+    [`GET ${INVITATIONS_PATH_OF_A}`, () => Response.json(invitationsAnswer(INVITED))],
     [TRANSFER_OF_A, transferred],
     [UPDATE_OF_A, updatedCompany],
     [DELETE_OF_A, () => deletedCompany()],
