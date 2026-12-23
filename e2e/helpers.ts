@@ -125,6 +125,9 @@ export const openSecurity = async (page: Page) => {
 export const companySwitcher = (page: Page) =>
   page.getByRole("combobox", { name: "事業所を切り替え" });
 
+export const noticeText = (page: Page, text: string) =>
+  page.getByRole("paragraph").filter({ hasText: text });
+
 export const reseedFixture = (name: ConsumableFixture): void => {
   execFileSync("bun", ["run", join(__dirname, "seed.ts"), name], {
     stdio: "inherit",

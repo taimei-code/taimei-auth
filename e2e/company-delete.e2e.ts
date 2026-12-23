@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { expectSignInLanding, reseedFixture, signInWithMagicLink } from "./helpers";
+import { declaredFailure, routeEndpoint } from "./contract-mock";
+import { expectSignInLanding, noticeText, reseedFixture, signInWithMagicLink } from "./helpers";
 
 test("最後の事業所削除はアカウントごと削除され、共通ログイン画面に着地する", async ({ page }) => {
   reseedFixture("delete");
@@ -14,6 +15,38 @@ test("最後の事業所削除はアカウントごと削除され、共通ロ�
   await dialog.getByRole("button", { name: "削除する" }).click();
 
   await expectSignInLanding(page);
+});
+
+test("キーボードだけで削除の確認を開いて Esc で閉じると focus は「削除する」へ戻り、拒まれて閉じた後も同じ所にある", async ({
+  page,
+}) => {
+  reseedFixture("delete-multi");
+  await signInWithMagicLink(page, "e2e-delete-multi@example.com");
+  await expect(page).toHaveURL(/\/account/);
+  await page.goto("/account/company-settings");
+  const opener = page.getByRole("main").getByRole("button", { name: "削除する" });
+  const dialog = page.getByRole("dialog", { name: "事業所削除の確認" });
+
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  await routeEndpoint(page, "company.delete", (route) =>
+    route.fulfill(declaredFailure("company.delete", "Forbidden")),
+  );
+  await page.keyboard.press("Enter");
+  const confirm = dialog.getByRole("button", { name: "削除する" });
+  await expect(confirm).toBeVisible();
+  await confirm.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    noticeText(page, "この事業所を削除する権限がないか、既に削除されています。"),
+  ).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
 });
 
 const DELETED_COMPANY = "e2e-co-delete-multi-current";
