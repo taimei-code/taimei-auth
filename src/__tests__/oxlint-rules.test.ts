@@ -46,8 +46,8 @@ const PARSE_INT_WITHOUT_RADIX = "eslint(radix)";
 const COMMONJS = "import(no-commonjs)";
 const EFFECT_RUN_IN_WEB = "taimei(no-effect-run-in-web)";
 const BROWSER_GLOBAL_OUTSIDE_COMMAND = "taimei(no-browser-global-outside-command)";
-const TIMER_CLOCK_RANDOM_IN_FOLDKIT = "taimei(no-timer-clock-random-in-foldkit)";
-const ATOM_IMPORT_IN_FOLDKIT = "taimei(no-atom-import-in-foldkit)";
+const TIMER_CLOCK_RANDOM_IN_WEB = "taimei(no-timer-clock-random-in-web)";
+const ATOM_IMPORT_IN_EFFECT_UI = "taimei(no-atom-import-in-effect-ui)";
 const RAW_FORM_ELEMENT = "taimei(no-raw-form-element)";
 const CONFIRMATION_PHASE = "taimei(confirmation-phase-only-in-confirmation-dialog)";
 const KIT_DIALOG = "taimei(kit-dialog-only-in-dialog-view)";
@@ -75,7 +75,7 @@ const ERROR_IN_COMMAND_SERVICE = "taimei(no-error-in-effect-ui-command-service)"
 const EFFECT_UI_HANDLER_RETURNS_NON_STEP = "taimei(effect-ui-handler-returns-step)";
 const EFFECT_UI_TESTING_OUTSIDE_WEB_TESTS = "taimei(effect-ui-testing-only-in-web-tests)";
 const EFFECT_UI_TEST_BYPASSES_RUNNERS = "taimei(effect-ui-test-runs-through-runners)";
-const SCREEN_FRAMEWORK_DYNAMIC_IMPORT = "taimei(screen-framework-static-import-only)";
+const EFFECT_UI_DYNAMIC_IMPORT = "taimei(effect-ui-static-import-only)";
 const WEB_EFFECT_SUBPATH_UNLISTED = "taimei(effect-subpath-in-web-only-listed)";
 const REL_OUTSIDE_EXTERNAL_LINK_VIEW = "taimei(rel-only-in-external-link-view)";
 const HREF_NOT_FROM_ROUTE = "taimei(href-only-from-route)";
@@ -147,11 +147,11 @@ const companyOperationSource = (...lines: readonly string[]) =>
 const EVERY_SCREEN_FORM_SOURCE =
   'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nimport { mfaStatusAtom } from "./mfa-atom";\ntype Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const all = (h: Builder) => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, h.button([]), Command];';
 const EVERY_SCREEN_FORM_RULES = [
-  ATOM_IMPORT_IN_FOLDKIT,
+  ATOM_IMPORT_IN_EFFECT_UI,
   BROWSER_GLOBAL_OUTSIDE_COMMAND,
   EFFECT_RUN_IN_WEB,
   RAW_FORM_ELEMENT,
-  TIMER_CLOCK_RANDOM_IN_FOLDKIT,
+  TIMER_CLOCK_RANDOM_IN_WEB,
 ];
 
 const EFFECT_UI_MAPPED_ROW_KEYED = "taimei(effect-ui-mapped-row-keyed)";
@@ -2175,14 +2175,14 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/timer.ts",
     source:
       'import { Command } from "effect/ui"; export const later = () => [setTimeout(() => undefined, 1), Command];',
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
   },
   {
     name: "effect/ui の file は *-atom.ts を import できない",
     path: "web/src/mfa/atom-import.ts",
     source:
       'import { Command } from "effect/ui"; import { mfaStatusAtom } from "./mfa-atom"; export { Command, mfaStatusAtom };',
-    expectedRules: [ATOM_IMPORT_IN_FOLDKIT],
+    expectedRules: [ATOM_IMPORT_IN_EFFECT_UI],
   },
   {
     name: "web の画面は Effect を自分で走らせない",
@@ -2309,7 +2309,7 @@ const CASES: readonly Case[] = [
     name: `effect/ui を import しない画面の file も ${expression} を書けない`,
     path: `web/src/mfa/PlainClockProbe${index}.ts`,
     source: `export const read = () => ${expression};`,
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
   })),
   {
     name: "web の試験の helper は、今の時刻と乱数を直に読める",
@@ -2330,7 +2330,7 @@ const CASES: readonly Case[] = [
     name: "web の画面は、Date という名前の型を定義しても、new Date() で今の時刻を読めない",
     path: "web/src/mfa/DateTypeProbe.ts",
     source: "export type Date = string;\nexport const read = () => new Date();",
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
   },
   {
     name: "web の画面は、preventDefault を呼ぶ関数を名前で Stream の operator に渡せない",
@@ -2405,14 +2405,14 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/EffectUiReExportOnlyTimer.ts",
     source:
       'export { Html } from "effect/ui/html";\nexport const later = () => setTimeout(() => undefined, 1);',
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
   },
   {
     name: "effect/ui/html の export * だけが framework への参照の file も、effect/ui の file で、timer を止める",
     path: "web/src/mfa/EffectUiExportAllTimer.ts",
     source:
       'export * from "effect/ui/html";\nexport const later = () => setTimeout(() => undefined, 1);',
-    expectedRules: [BROWSER_MOUNT_OUTSIDE_ENTRY, TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [BROWSER_MOUNT_OUTSIDE_ENTRY, TIMER_CLOCK_RANDOM_IN_WEB],
   },
   {
     name: "effect/ui の file でも、Effect.gen・Effect.fn・Effect.fnUntraced の中なら window を読める",
@@ -2543,7 +2543,7 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/EffectUiTypeOnlyTimer.ts",
     source:
       'import type { View } from "effect/ui";\nexport const later = (view: View) => [setTimeout(() => undefined, 1), view];',
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
   },
   {
     name: "web の本番の file が effect/ui/testing/extra を import すると、止めるのは listed 以外の subpath の rule だけで、effect/ui/testing の rule は止めない",
@@ -3244,11 +3244,11 @@ const CASES: readonly Case[] = [
       name: `${module} を import() で読む試験は、helper に通す行が見分けられないので落ちる`,
       path: `web/src/mfa/__tests__/DynamicImportProbe${index}.test.ts`,
       source: `export const load = () => import("${module}");`,
-      expectedRules: [SCREEN_FRAMEWORK_DYNAMIC_IMPORT],
+      expectedRules: [EFFECT_UI_DYNAMIC_IMPORT],
     }),
   ),
   {
-    name: "web の画面は Foldkit・effect/ui 以外の module を import() で読める",
+    name: "web の画面は effect/ui 以外の module を import() で読める",
     path: "web/src/company/DynamicOtherProbe.ts",
     source: 'export const load = () => import("./company-view");',
     expectedRules: [],
@@ -3358,13 +3358,13 @@ const CASES: readonly Case[] = [
     name: "application の entry も Date.now を書けない",
     path: "web/src/app/account/entry.ts",
     source: DATE_NOW_SOURCE,
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
   },
   {
     name: "本番以外の shell の main.ts も Date.now を書けない",
     path: "web/non-production/main.ts",
     source: DATE_NOW_SOURCE,
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
   },
   {
     name: "本番以外の shell は型の cast を書けない",
@@ -3671,7 +3671,7 @@ const CASES: readonly Case[] = [
     name: "SpaHttpClient は effect/ui の file と application の entry だけ: web/src/shared に書くと lint が止める",
     path: "web/src/shared/Probe002.ts",
     source: 'import { SpaHttpClient } from "./spa-http-client"; export const c = SpaHttpClient;',
-    expectedRules: ["taimei(spa-http-client-only-in-foldkit-files)"],
+    expectedRules: ["taimei(spa-http-client-only-in-effect-ui-files)"],
   },
   {
     name: "SpaHttpClient は effect/ui の file と application の entry だけ: effect/ui を import する web/src/shared では lint が止めない",
@@ -3741,40 +3741,34 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "SPA を離れる遷移 (location.replace / assign、Navigation.load): web/src/shared に書くと lint が止める",
+    name: "SPA を離れる遷移 (location.replace / assign、Router.Load): web/src/shared に書くと lint が止める",
     path: "web/src/shared/Probe008.ts",
     source: "export const go = (url: string) => window.location.replace(url);",
     expectedRules: ["taimei(leave-spa-only-in-leave-spa)"],
   },
   {
-    name: "SPA を離れる遷移 (location.replace / assign、Navigation.load): web/src/shared では lint が止めない",
+    name: "SPA を離れる遷移 (location.replace / assign、Router.Load): web/src/shared では lint が止めない",
     path: "web/src/shared/leave-spa.ts",
     source: "export const go = (url: string) => window.location.replace(url);",
     expectedRules: [],
   },
   {
-    name: "SPA を離れる遷移 (location.replace / assign、Navigation.load): web/src/shared では lint が止めない",
+    name: "SPA を離れる遷移 (location.replace / assign、Router.Load): web/src/shared では lint が止めない",
     path: "web/src/shared/Probe009.ts",
     source: "export const here = window.location.href;",
     expectedRules: [],
   },
   {
-    name: "SPA を離れる遷移 (location.replace / assign、Navigation.load) (location.href への代入): web/src/shared に書くと lint が止める",
+    name: "SPA を離れる遷移 (location.replace / assign、Router.Load) (location.href への代入): web/src/shared に書くと lint が止める",
     path: "web/src/shared/Probe010.ts",
     source: "export const go = (url: string) => { window.location.href = url; };",
     expectedRules: ["taimei(leave-spa-only-in-leave-spa)"],
   },
   {
-    name: "SPA を離れる遷移 (location.replace / assign、Navigation.load) (location.href への代入): web/src/shared では lint が止めない",
+    name: "SPA を離れる遷移 (location.replace / assign、Router.Load) (location.href への代入): web/src/shared では lint が止めない",
     path: "web/src/shared/Probe011.ts",
     source: "export const same = (a: string) => window.location.href === a;",
     expectedRules: [],
-  },
-  {
-    name: "SPA を離れる遷移 (location.replace / assign、Navigation.load) (foldkit/navigation の load の import): web/src/shared に書くと lint が止める",
-    path: "web/src/shared/Probe012.ts",
-    source: 'import { load } from "foldkit/navigation"; export const go = load;',
-    expectedRules: ["taimei(leave-spa-only-in-leave-spa)"],
   },
   {
     name: "cause を捨てる onFailure: web/src/company に書くと lint が止める",
@@ -5599,13 +5593,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-hand-rolled-page-builders)"],
   },
   {
-    name: "web で表示中の印の aria-current を AriaCurrent で手書きできない",
-    path: "web/src/shared/AriaCurrentProbe.ts",
-    source:
-      'export const mark = (h: { AriaCurrent: (value: string) => unknown }) => h.AriaCurrent("page");',
-    expectedRules: ["taimei(no-hand-written-current-marker)"],
-  },
-  {
     name: "web で表示中の印の aria-current を .attr で手書きできない",
     path: "web/src/app/account/AriaCurrentAttrProbe.ts",
     source:
@@ -5631,20 +5618,6 @@ const CASES: readonly Case[] = [
     path: "web/src/shared/DataStatusProbe.ts",
     source: 'export const mark = { "data-status": "active" };',
     expectedRules: ["taimei(no-hand-written-current-marker)"],
-  },
-  {
-    name: 'web で表示中の印を DataAttribute("status") で手書きできない',
-    path: "web/src/shared/DataAttributeProbe.ts",
-    source:
-      'export const mark = (h: { DataAttribute: (name: string, value: string) => unknown }) => h.DataAttribute("status", "active");',
-    expectedRules: ["taimei(no-hand-written-current-marker)"],
-  },
-  {
-    name: "web の link は aria-current 以外の DataAttribute を書ける",
-    path: "web/src/shared/OtherDataAttributeProbe.ts",
-    source:
-      'export const mark = (h: { DataAttribute: (name: string, value: string) => unknown }) => h.DataAttribute("kind", "nav");',
-    expectedRules: [],
   },
   {
     name: "MFA の失敗の文言を mfa-failure-messages.ts の外に書けない",
@@ -7214,10 +7187,7 @@ const KIT_DIALOG_NAMES: readonly NamedImport[] = [
   ["effect/ui/kit", "AlertDialog"],
 ];
 
-const ROUTE_NAMES: readonly NamedImport[] = [
-  ["foldkit", "Route"],
-  ["effect/ui", "Route"],
-];
+const ROUTE_NAMES: readonly NamedImport[] = [["effect/ui", "Route"]];
 
 const KIT_FORM_PART_NAMES: readonly NamedImport[] = [
   ["effect/ui/kit", "Button"],
@@ -7243,7 +7213,7 @@ const WEB_STOPPED_NAMES: readonly NamedImport[] = [
 
 const WEB_STOPPED_SPECIFIERS = [
   ...BANNED_ACROSS_WEB,
-  ...withSubpaths(["foldkit/route", "zod"]),
+  ...withSubpaths(["zod"]),
   ...EFFECT_UI_TESTING_SPECIFIERS,
 ];
 
@@ -7329,7 +7299,7 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
   {
     name: "web の route (web/src/app/*/route.ts)",
     paths: ["web/src/app/account/route.ts"],
-    everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
+    everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
@@ -7381,7 +7351,6 @@ const PROBED_SPECIFIERS = [
 const CONTROL_NAMES: readonly NamedImport[] = [
   ["better-auth/cookies", "parseCookies"],
   ["effect/http-api", "HttpApiEndpoint"],
-  ["foldkit", "Command"],
   ["effect/ui", "Router"],
   ["effect/ui", "Command"],
   ["effect/ui/html", "Html"],
@@ -7455,7 +7424,7 @@ const RULES_STOPPING_IMPORTS_FOR_OTHER_REASONS = new Set([
   "taimei(no-effect-in-db)",
   "taimei(no-react-outside-web)",
   "taimei(notice-only-in-app)",
-  "taimei(screen-framework-static-import-only)",
+  "taimei(effect-ui-static-import-only)",
   "taimei(scripts-import-only-node-builtins)",
   "taimei(sdk-effect-only-in-consumer-api)",
   "taimei(sdk-import-only-peer-dependencies)",

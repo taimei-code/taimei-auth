@@ -621,14 +621,14 @@ const isTagMember = (node: AstNode | undefined): boolean => {
 const isImportFrom = (statement: AstNode, source: RegExp) =>
   statement.type === "ImportDeclaration" && source.test(stringOf(statement.source) ?? "");
 
-const SCREEN_FRAMEWORK_SOURCE = /^(foldkit(\/|$)|@foldkit\/|effect\/ui(\/|$))/;
+const EFFECT_UI_SOURCE = /^effect\/ui(\/|$)/;
 
-const SCREEN_FRAMEWORK_FILE = "Foldkit か effect/ui を import する file";
+const EFFECT_UI_FILE = "effect/ui を import する file";
 
 const importsFrom = (program: AstNode, isSource: (source: string) => boolean) =>
   (program.body ?? []).some((statement) => isSource(stringOf(statement.source) ?? ""));
 
-const isScreenFrameworkSource = (source: string) => SCREEN_FRAMEWORK_SOURCE.test(source);
+const isEffectUiSource = (source: string) => EFFECT_UI_SOURCE.test(source);
 
 const isEffectRunPath = (memberPath: string) => memberPath.startsWith("Effect.run");
 
@@ -972,9 +972,8 @@ const inFilesImporting = (
   },
 });
 
-const inScreenFrameworkFiles = (
-  create: (context: RuleContext, report: Report) => VisitorsAfterProgram,
-) => inFilesImporting(isScreenFrameworkSource, create);
+const inEffectUiFiles = (create: (context: RuleContext, report: Report) => VisitorsAfterProgram) =>
+  inFilesImporting(isEffectUiSource, create);
 
 const COMPANY_JOINS = new Set(["innerJoin", "leftJoin", "rightJoin", "fullJoin"]);
 
@@ -1652,14 +1651,6 @@ const TOAST_VIEW_MODULE = "web/src/shared/ui/toast-view";
 
 const DIALOG_VIEW_MODULE = "web/src/shared/ui/dialog-view";
 
-const EFFECT_UI_SOURCE = /^effect\/ui(\/|$)/;
-
-const isEffectUiSource = (source: string) => EFFECT_UI_SOURCE.test(source);
-
-const inEffectUiFiles = (
-  create: (context: RuleContext, report: Report) => VisitorsAfterProgram,
-): Matcher => inFilesImporting(isEffectUiSource, create);
-
 const inEffectUiFilesOnCall = (
   find: (call: AstNode) => readonly (AstNode | undefined)[],
 ): Matcher => inEffectUiFiles((_context, report) => reportingOnCall(find)(report));
@@ -1983,7 +1974,7 @@ const ROWS: readonly Row[] = [
     within: SCREEN_PATHS,
     allowedIn: APPLICATION_ENTRY_PATHS,
     matchers: [
-      inScreenFrameworkFiles((context, report) => ({
+      inEffectUiFiles((context, report) => ({
         Identifier: (node) => {
           const name = node.name ?? "";
           if (
@@ -1996,10 +1987,10 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
+    message: `${EFFECT_UI_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
   },
   {
-    name: "screen-framework-static-import-only",
+    name: "effect-ui-static-import-only",
     within: ["web/**"],
     includesTestFiles: true,
     matchers: [
@@ -2007,19 +1998,19 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           ImportExpression: importSourceCheck(
-            (source) => (isScreenFrameworkSource(source) ? source : undefined),
+            (source) => (isEffectUiSource(source) ? source : undefined),
             report,
           ),
         }),
       },
     ],
-    message: `web は Foldkit と effect/ui を import 文で読み、import() で読まない。${SCREEN_FRAMEWORK_FILE} に効く行と、effect/ui の試験を helper に通す行は、file の先頭の import 文で対象の file を見分けるので、import() で読む file には効かない`,
+    message: `web は effect/ui を import 文で読み、import() で読まない。${EFFECT_UI_FILE} に効く行と、effect/ui の試験を helper に通す行は、file の先頭の import 文で対象の file を見分けるので、import() で読む file には効かない`,
   },
   {
-    name: "no-timer-clock-random-in-foldkit",
+    name: "no-timer-clock-random-in-web",
     within: SCREEN_PATHS,
     matchers: [
-      inScreenFrameworkFiles((context, report) => ({
+      inEffectUiFiles((context, report) => ({
         Identifier: (node) => {
           const name = node.name ?? "";
           if (TIMER_GLOBALS.has(name) && isGlobalReference(context, node, name)) {
@@ -2030,13 +2021,13 @@ const ROWS: readonly Row[] = [
       { kind: "member", paths: CLOCK_AND_RANDOM_CALLS },
       CURRENT_DATE_CALL,
     ],
-    message: `web の画面は今の時刻と乱数を直に読まない (${CLOCK_AND_RANDOM_CALLS.join("・")}・引数の無い new Date・new の無い Date)。時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う。${SCREEN_FRAMEWORK_FILE} は setTimeout・setInterval・requestAnimationFrame も使わない。待つのは Effect.sleep、次の描画は Subscription で書く`,
+    message: `web の画面は今の時刻と乱数を直に読まない (${CLOCK_AND_RANDOM_CALLS.join("・")}・引数の無い new Date・new の無い Date)。時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う。${EFFECT_UI_FILE} は setTimeout・setInterval・requestAnimationFrame も使わない。待つのは Effect.sleep、次の描画は Subscription で書く`,
   },
   {
-    name: "no-atom-import-in-foldkit",
+    name: "no-atom-import-in-effect-ui",
     within: SCREEN_PATHS,
     matchers: [
-      inScreenFrameworkFiles((_context, report) => ({
+      inEffectUiFiles((_context, report) => ({
         ImportDeclaration: (node) => {
           if (/-atom(\.tsx?)?$/.test(stringOf(node.source) ?? "")) {
             report(node);
@@ -2044,7 +2035,7 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message: `${SCREEN_FRAMEWORK_FILE} は *-atom.ts を import しない。状態は Model、通信は Command に置く`,
+    message: `${EFFECT_UI_FILE} は *-atom.ts を import しない。状態は Model、通信は Command に置く`,
   },
   {
     name: "no-raw-form-element",
@@ -2119,7 +2110,7 @@ const ROWS: readonly Row[] = [
       "web は fetch を書かない。SPA の API は shared/spa-http-client.ts の SpaHttpClient で呼ぶ",
   },
   {
-    name: "spa-http-client-only-in-foldkit-files",
+    name: "spa-http-client-only-in-effect-ui-files",
     within: ["web/src/**"],
     allowedIn: WEB_SRC_ENTRY_PATHS,
     matchers: [
@@ -2127,7 +2118,7 @@ const ROWS: readonly Row[] = [
         kind: "custom",
         visitors: (report) => ({
           Program: (program) => {
-            if (!importsFrom(program, isScreenFrameworkSource)) {
+            if (!importsFrom(program, isEffectUiSource)) {
               (program.body ?? [])
                 .filter(isSpaHttpClientValueImport)
                 .forEach((node) => report(node));
@@ -2136,7 +2127,7 @@ const ROWS: readonly Row[] = [
         }),
       },
     ],
-    message: `SpaHttpClient を使うのは ${SCREEN_FRAMEWORK_FILE} (Command の中) と application の起動 (${WEB_SRC_ENTRY_PATHS.join("・")}) だけ`,
+    message: `SpaHttpClient を使うのは ${EFFECT_UI_FILE} (Command の中) と application の起動 (${WEB_SRC_ENTRY_PATHS.join("・")}) だけ`,
   },
   {
     name: "no-effect-http-value-import-in-web",
@@ -2231,7 +2222,7 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "member",
-        paths: ["location.replace", "location.assign", "Navigation.load", "Router.Load"],
+        paths: ["location.replace", "location.assign", "Router.Load"],
       },
       {
         kind: "custom",
@@ -2241,16 +2232,11 @@ const ROWS: readonly Row[] = [
               report(node);
             }
           },
-          ImportDeclaration: (node) => {
-            if (stringOf(node.source) === "foldkit/navigation") {
-              valueSpecifiersNamed(node, "load").forEach((node) => report(node));
-            }
-          },
         }),
       },
     ],
     message:
-      "SPA を離れる遷移 (window.location・foldkit の load・effect/ui の Router.Load) は shared/leave-spa.ts だけが書く",
+      "SPA を離れる遷移 (window.location・effect/ui の Router.Load) は shared/leave-spa.ts だけが書く",
   },
   {
     name: "no-ignored-cause-in-web",
@@ -3855,7 +3841,7 @@ const ROWS: readonly Row[] = [
       { kind: "member", paths: [".overflow", ".overflowX", ".overflowY"] },
     ],
     message:
-      "dialog が背景の scroll を止めているかは helpers.ts の expectPageScrollLocked で確かめる。Foldkit の dialog は <html> に、effect/ui の kit は <body> に overflow: hidden を掛けるので、片方だけを見ると、止めたままでも通る",
+      "dialog が背景の scroll を止めているかは helpers.ts の expectPageScrollLocked で確かめる。overflow: hidden を <html> と <body> のどちらに掛けるかは effect/ui の kit が決めるので、片方だけを見ると、止めたままでも通る",
   },
   {
     name: "declared-failure-only-in-contract-mock",
@@ -3871,7 +3857,7 @@ const ROWS: readonly Row[] = [
     allowedIn: ["web/src/app/**"],
     matchers: [{ kind: "valueImport", source: /(^|\/)leave-spa$/ }],
     message:
-      "document を離れるのは application (web/src/app/**) だけ。page は結果を message で返し、application が document を読み直す (退会の成功は、表示中の page に関係なく application が受ける。認証の状態が変わった後は document を読み直す。ADR-0023 Decision 2)",
+      "document を離れるのは application (web/src/app/**) だけ。page は結果を event で知らせ、application が document を読み直す (認証の状態が変わった後も読み直す。ADR-0036 Decision 2。退会の成功は、表示中の page に関係なく application が受ける。ADR-0036 の「移行で決めた形」)",
   },
   {
     name: "account-deleted-message-only-in-owning-page",
@@ -4152,7 +4138,7 @@ const ROWS: readonly Row[] = [
     within: SCREEN_PATHS,
     matchers: [{ kind: "member", paths: ["Effect.die", "Effect.orDie"] }],
     message:
-      "期待される失敗は型付きの失敗として返し、Effect.die・Effect.orDie で欠陥にしない。画面は失敗を Message に直して表示する (ADR-0023)",
+      "期待される失敗は型付きの失敗として返し、Effect.die・Effect.orDie で欠陥にしない。画面は失敗を Message に直して表示する (ADR-0036)",
   },
   {
     name: "no-hand-rolled-page-builders",
@@ -4167,25 +4153,11 @@ const ROWS: readonly Row[] = [
     name: "no-hand-written-current-marker",
     within: ["web/src/**"],
     matchers: [
-      { kind: "identifier", names: ["AriaCurrent"], callOnly: true },
       attributeWritten(({ name }) => name === "aria-current" || name === "data-active"),
       { kind: "literal", pattern: /data-status|status=active/ },
-      {
-        kind: "custom",
-        visitors: (report) => ({
-          CallExpression: (node) => {
-            if (
-              calleeNameOf(node.callee) === "DataAttribute" &&
-              stringOf(node.arguments?.[0]) === "status"
-            ) {
-              report(node);
-            }
-          },
-        }),
-      },
     ],
     message:
-      "表示中の link の印 (aria-current・data-active・data-status) を手で付けない。Foldkit の部品か、effect/ui の kit の NavigationLinks の link が付ける (ADR-0023)",
+      "表示中の link の印 (aria-current・data-active・data-status) を手で付けない。effect/ui の kit の NavigationLinks の link が付ける",
   },
   {
     name: "mfa-failure-text-only-in-mfa-failure-messages",
@@ -4335,7 +4307,7 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     matchers: [packageImport(["sonner"])],
     message:
-      "通知は web/src/shared/ui/toast-view.ts の ShowNotice で出す。sonner は React の部品なので web では使わない (docs/adr/0023-web-foldkit.md)",
+      "通知は web/src/shared/ui/toast-view.ts の ShowNotice で出す。sonner は React の部品なので web では使わない (docs/adr/0036-web-effect-ui.md)",
   },
   {
     name: "no-react-in-web",
@@ -4362,19 +4334,15 @@ const ROWS: readonly Row[] = [
       "web/src/shared/__tests__/effect-ui-runners.test.ts": ["effect/testing"],
     },
     matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
-    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (SPA の API の要求の時間切れの spa-response-limit.test.ts、Play に TestClock を渡し、時計を進める advanceClock を持つ effect-ui-runners.ts とその試験) の effect/testing だけ`,
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0036-web-effect-ui.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (SPA の API の要求の時間切れの spa-response-limit.test.ts、Play に TestClock を渡し、時計を進める advanceClock を持つ effect-ui-runners.ts とその試験) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
     allowedIn: ["web/src/app/*/route.ts", ROUTER_KEEPING_TYPED_URL],
     includesTestFiles: true,
-    matchers: [
-      packageImport(["foldkit/route"]),
-      namedImport("foldkit", ROUTE_NAMES),
-      namedImport("effect/ui", ROUTE_NAMES),
-    ],
-    message: `route は app/*/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのも、ここと、Router の option を作る ${ROUTER_KEEPING_TYPED_URL} だけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    matchers: [namedImport("effect/ui", ROUTE_NAMES)],
+    message: `route は app/*/route.ts だけが定義する。effect/ui の Route を import するのも、ここと、Router の option を作る ${ROUTER_KEEPING_TYPED_URL} だけ。${namedImportOnly("effect/ui", ROUTE_NAMES)} (docs/adr/0036-web-effect-ui.md)`,
   },
   {
     name: "browser-mount-only-in-entries",
@@ -4389,7 +4357,7 @@ const ROWS: readonly Row[] = [
     within: ["web/**"],
     includesTestFiles: true,
     matchers: [namedImport("effect/ui", QUERY_OR_ATOM_NAMES)],
-    message: `web の状態は Model に置き、取得は init か update で Command を run して、結果の message で Model に持つ。effect/ui の ${QUERY_OR_ATOM_NAMES.join("・")} は import しない。UiAtom は effect/reactivity と同じ Atom の仕組みなので、UiHttpApi・UiRpc は Query と Command 以外の通信を作るので止める。${namedImportOnly("effect/ui", QUERY_OR_ATOM_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `web の状態は Model に置き、取得は init か update で Command を run して、結果の message で Model に持つ。effect/ui の ${QUERY_OR_ATOM_NAMES.join("・")} は import しない。UiAtom は effect/reactivity と同じ Atom の仕組みなので、UiHttpApi・UiRpc は Query と Command 以外の通信を作るので止める。${namedImportOnly("effect/ui", QUERY_OR_ATOM_NAMES)} (docs/adr/0036-web-effect-ui.md)`,
   },
   {
     name: "effect-ui-update-is-handler-record",
@@ -4405,7 +4373,7 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     matchers: [noErrorInCommandService],
     message:
-      "web の Command.Service は error を書かず、body の中で失敗を message に変えて success の message で返す。Foldkit の Command.define と同じ形で、失敗の変え忘れは toLayer の型エラーになるので、options に error を書かない",
+      "web の Command.Service は error を書かず、body の中で失敗を message に変えて success の message で返す。失敗の変え忘れは toLayer の型エラーになるので、options に error を書かない",
   },
   {
     name: "effect-ui-handler-returns-step",
@@ -4531,7 +4499,7 @@ const ROWS: readonly Row[] = [
     name: "own-account-deletion-raises-signal",
     within: ["web/src/**"],
     matchers: [ownAccountDeletedSilently],
-    message: `本人のアカウントが消えうる要求 (${REQUESTS_DELETING_OWN_ACCOUNT.join("・")}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)`,
+    message: `本人のアカウントが消えうる要求 (${REQUESTS_DELETING_OWN_ACCOUNT.join("・")}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)`,
   },
   {
     name: "company-change-raises-signal",
@@ -4573,13 +4541,18 @@ const ROWS: readonly Row[] = [
       namedImport("effect/ui/kit", ["Toaster", "ToasterRelay", "ToastProvider"]),
     ],
     message:
-      "通知を出すのは application (web/src/app/**) だけ。page は契約の events の Notified を $.emit(...) で出し、application の update が ShowNotice を返す (docs/adr/0023-web-foldkit.md の Decision 6)",
+      "通知を出すのは application (web/src/app/**) だけ。page は契約の events の Notified を $.emit(...) で出し、application の update が ShowNotice を返す (docs/adr/0036-web-effect-ui.md の Decision 6)",
   },
   {
     name: "focus-only-through-focus-field",
     within: ["web/src/**", "web/non-production/**"],
     allowedIn: ["web/src/shared/focus-field.ts", "web/src/shared/ui/focus-target.ts"],
-    matchers: [{ kind: "member", paths: ["HtmlCommand.Focus", "HtmlCommand.focus"] }],
+    matchers: [
+      {
+        kind: "member",
+        paths: ["HtmlCommand.Focus", "HtmlCommand.focus"],
+      },
+    ],
     message:
       "入力欄へ focus を移すのは shared/focus-field.ts の focusField(id) だけ、dialog が閉じた後に見出しへ focus を移すのは shared/ui/focus-target.ts の focusTarget(id) だけ。update が $.run(...) で走らせる。HtmlCommand.Focus を Command.Service の body で走らせると、描画が終わる前に focus するので、送信中に disabled だった欄に focus が入らない",
   },

@@ -55,6 +55,7 @@ application ごとに移した。`web/non-production`、`/auth`、`/account` の
 - 事業所の切り替えとページの操作の排他: 事業所の画面が provider `PageOperations` (`web/src/account/page-operations.ts`) に送信中かどうかを報告し、application がそれを読んで切り替えを止める
 - dialog: 結果は dialog が閉じ終わった時でなく、閉じ始めた時に親へ返す。閉じる途中で page を離れても結果を失わず、離れた page の dialog を片付ける code も要らない
 - 遅れた応答: page は要求の番号 (`visit`) を持たない。page が作り直されると effect/ui が前の page の Command を止めるので、応答は届かない。作り直されない application が持つ現在の事業所だけは、番号で照合する
+- `effect` の subpath: 画面は effect/ui のほかに、推測されない乱数の `effect/crypto` (`SecureRandom`) と、ブラウザの保存領域の `effect/persistence` (`KeyValueStore`) を使ってよい。今の画面はどちらも使っていない (2026-12-24 追記。ADR-0023 の Decision 5 から引き継ぐ)
 - 途中で止めてはいけない要求: page を離れると Command が止まるので、認証手段か事業所を変える要求と退会は、最後まで走らせる。結果は `own-account-deleted-signal.ts` と `company-changed-signal.ts` で application に知らせる
 
 ## 測り直した値

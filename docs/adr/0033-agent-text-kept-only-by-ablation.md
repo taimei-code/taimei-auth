@@ -6,6 +6,8 @@ Accepted (2026-12-05)。判断主体は maintainer。[ADR-0023](./0023-web-foldk
 
 (2026-12-24 追記) Decision 2 (`repos/foldkit/` の subtree を残す) は [ADR-0036](./0036-web-effect-ui.md) が置き換えた。ほかの決定はそのまま有効である。
 
+(2026-12-24 追記) Decision 1 の「追跡する file が無いこと」を固定する試験は、`src/__tests__/static-check-index.test.ts` に移した (#803)。
+
 ## Context
 
 agent 向けの text は、毎回読み込まれる root の `CLAUDE.md` と、その dir の file を読むと読み込まれる scope の `CLAUDE.md` (計 7,309 B)、説明だけが毎回読み込まれる `.claude/skills/` の 4 skill (本文は約 246 KB。generate-program だけで 209 KB)、`CLAUDE.md` が指す ADR・GLOSSARY・QA-MR だった。どれが書く code を良くしているかは測っていなかった。
