@@ -6685,6 +6685,18 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(session-age-only-in-helpers)"],
   },
   {
+    name: "spec が overflow の値を直接読むと、lint が止める",
+    path: "e2e/ScrollLockProbe.e2e.ts",
+    source: 'export const property = "overflow";\nexport const vertical = "overflow-y";',
+    expectedRules: ["taimei(page-scroll-lock-only-in-helpers)"],
+  },
+  {
+    name: "spec が style の overflowY を property で読むと、lint が止める",
+    path: "e2e/ScrollLockProbe.e2e.ts",
+    source: "export const vertical = (style: CSSStyleDeclaration) => style.overflowY;",
+    expectedRules: ["taimei(page-scroll-lock-only-in-helpers)"],
+  },
+  {
     name: "spec が _tag を key に書くと、lint が止める",
     path: "e2e/TagProbe.e2e.ts",
     source: 'export const body = { _tag: "LastOwner" };',
@@ -6701,6 +6713,12 @@ const CASES: readonly Case[] = [
     path: "e2e/helpers.ts",
     source:
       'export const log = "e2e/.server.log";\nexport const path = "/testing/v1/login-links";\nexport const age = "/testing/v1/session-age";',
+    expectedRules: [],
+  },
+  {
+    name: "helpers.ts は overflow の値を読める",
+    path: "e2e/helpers.ts",
+    source: "export const vertical = (style: CSSStyleDeclaration) => style.overflowY;",
     expectedRules: [],
   },
   {

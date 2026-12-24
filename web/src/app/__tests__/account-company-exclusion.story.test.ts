@@ -14,7 +14,7 @@ import {
   SWITCH,
 } from "../../company/__tests__/companies-play";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
-import { AccountMessage } from "../account/main";
+import { dispatchToMounted, modelOf } from "../../shared/__tests__/mounted-component";
 import { ACCOUNT_PAGES } from "../account/pages";
 import {
   SIGNED_IN,
@@ -30,13 +30,17 @@ import {
   stateWithCurrent,
 } from "./account-app-play";
 import {
+  afterOlderRefreshArrivesLast,
   COMPANY_OPERATIONS,
+  NEWER_REFRESH_DONE,
+  OLDER_REFRESH_DONE,
   OPERATION_NAMES,
   OPERATIONS_ON_COMPANIES,
   type OperationName,
   refreshCountOf,
   runCompaniesApp,
   startHeld,
+  switchToB,
 } from "./account-companies-play";
 import {
   END_OPERATION_BUTTON,
@@ -56,17 +60,88 @@ const refreshedOnB = (refreshNumber: number) =>
     maybeDoneText: Option.none(),
   });
 
-describe("招待だけを描く仮のメンバーの page", () => {
-  test("本物のメンバーの page が ACCOUNT_PAGES に入るまでだけ置く (入ったら account-members-stand-in.ts を消す)", async () => {
-    await runAccountAppAt(
-      "/account/members",
-      ({ play }) => play.expect(Locator.text("エラーが発生しました")).toExist(),
-      { pages: ACCOUNT_PAGES },
-    );
-  });
-});
+const nineOperationsInTurn = async <A>(outcomeOf: (name: OperationName) => Promise<A>) => {
+  const outcomes = new Map<OperationName, A>();
+  for (const name of OPERATION_NAMES) {
+    outcomes.set(name, await outcomeOf(name));
+  }
+  return outcomes;
+};
+
+const nineTimes = <A>(outcome: A) =>
+  new Map<OperationName, A>(OPERATION_NAMES.map((name) => [name, outcome]));
+
+const startedByMessageWhile = (phase: "idle" | "switching" | "refreshing", name: OperationName) => {
+  const api = companiesApi();
+  const { path, arrange, prepare, startMessage, request } = COMPANY_OPERATIONS[name];
+  return runCompaniesApp(
+    api,
+    ({ play }) =>
+      Effect.gen(function* () {
+        yield* arrange(api, play);
+        yield* prepare(play);
+        api.hold(request);
+        if (phase === "refreshing") {
+          api.hold(MEMBERSHIPS);
+        }
+        if (phase !== "idle") {
+          play.root.send(switchToB);
+        }
+        yield* arrived;
+        expect(refreshCountOf(api)).toBe(phase === "refreshing" ? 1 : 0);
+        const before = modelOf(play.root, startMessage.component);
+        yield* dispatchToMounted(play.root, startMessage.component, startMessage.message);
+        yield* arrived;
+        const after = modelOf(play.root, startMessage.component);
+        return { requests: api.countOf(request), unchanged: Bun.deepEquals(before, after) };
+      }),
+    {
+      path,
+      answers: {
+        switchCompany: () =>
+          phase === "switching"
+            ? Effect.never
+            : Effect.succeed(CurrentCompanyMessage.SucceededSwitchCompany()),
+      },
+    },
+  );
+};
 
 describe("事業所の切替・再読込とページの操作の排他", () => {
+  test("切替も再読込も操作も無い時は、9 つの操作がそれぞれの Command を出す", async () => {
+    const outcomes = await nineOperationsInTurn((name) => startedByMessageWhile("idle", name));
+    expect(outcomes).toEqual(nineTimes({ requests: 1, unchanged: false }));
+    expect(outcomes.size).toBe(9);
+  });
+
+  test("事業所の切替の送信中に 9 つの操作を始める Message が届いても、Command を出さず、画面の状態を変えない", async () => {
+    expect(await nineOperationsInTurn((name) => startedByMessageWhile("switching", name))).toEqual(
+      nineTimes({ requests: 0, unchanged: true }),
+    );
+  });
+
+  test("現在の事業所の読み直し中に 9 つの操作を始める Message が届いても、Command を出さず、画面の状態を変えない", async () => {
+    expect(await nineOperationsInTurn((name) => startedByMessageWhile("refreshing", name))).toEqual(
+      nineTimes({ requests: 0, unchanged: true }),
+    );
+  });
+
+  test("9 つの操作は、始める前は枠の select を押せ、始めると押せない", async () => {
+    await nineOperationsInTurn((name) => {
+      const api = companiesApi();
+      return runCompaniesApp(
+        api,
+        (opened) =>
+          Effect.gen(function* () {
+            yield* opened.play.expect(switcher).toHaveAttributes(ENABLED);
+            yield* startHeld(opened, api, name);
+            yield* opened.play.expect(switcher).toBeDisabled();
+          }),
+        { path: COMPANY_OPERATIONS[name].path },
+      );
+    });
+  });
+
   test("操作が何も動いていない時は、サイドバーの select が切替の Command を出す", async () => {
     const issued = await runAccountAppAt("/account/companies", ({ play, issued }) =>
       Effect.gen(function* () {
@@ -157,7 +232,7 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
       (opened) =>
         Effect.gen(function* () {
           const held = yield* startHeld(opened, api, "save");
-          opened.play.root.send(AccountMessage.SelectedCompany({ companyId: COMPANY_B.companyId }));
+          opened.play.root.send(switchToB);
           held[0]?.(COMPANY_OPERATIONS.save.succeeded());
           yield* arrived;
           yield* arrived;
@@ -174,7 +249,7 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
         yield* play.click(startOperation);
         yield* play.expect(operating).toExist();
         yield* play.expect(switcher).toBeDisabled();
-        play.root.send(AccountMessage.SelectedCompany({ companyId: COMPANY_B.companyId }));
+        play.root.send(switchToB);
         yield* play.expect(operating).toExist();
         const whileOperating = issuedTagsOf(issued).filter((tag) => tag === "SwitchCompany");
         yield* play.click(endOperation);
@@ -190,8 +265,6 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
   });
 });
 
-const switchRequested = AccountMessage.SelectedCompany({ companyId: COMPANY_B.companyId });
-
 const blockedWhileCompanyChanging = (name: OperationName) => {
   const api = companiesApi();
   const { path, arrange, prepare, start, request } = COMPANY_OPERATIONS[name];
@@ -203,17 +276,17 @@ const blockedWhileCompanyChanging = (name: OperationName) => {
         yield* arrange(api, play);
         api.hold(request);
         const refreshed = api.hold(MEMBERSHIPS);
-        play.root.send(switchRequested);
+        play.root.send(switchToB);
         yield* prepare(play);
-        yield* play.expect(start).toHaveAttribute("aria-disabled", "true");
+        yield* play.expect(start.control).toHaveAttributes(start.whileBlocked);
         yield* Deferred.succeed(switched, CurrentCompanyMessage.SucceededSwitchCompany());
         yield* arrived;
-        yield* play.expect(start).toHaveAttribute("aria-disabled", "true");
+        yield* play.expect(start.control).toHaveAttributes(start.whileBlocked);
         refreshed[0]?.(membershipsAnswer(OWNED_COMPANY, [OWNED_COMPANY, COMPANY_B]));
         yield* arrived;
-        yield* play.expect(start).toHaveAttributes(ENABLED);
+        yield* play.expect(start.control).toHaveAttributes(ENABLED);
         expect(api.countOf(request)).toBe(0);
-        yield* play.click(start);
+        yield* start.press(play);
         yield* arrived;
         expect(api.countOf(request)).toBe(1);
       }),
@@ -244,6 +317,18 @@ const whileOperating = <A, E>(
     },
   );
 };
+
+describe("現在の事業所の読み直しの順序", () => {
+  test("新しい読み直しの成功の後に届いた古い読み直しの結果は、状態を戻さず、操作の完了は通知する", async () => {
+    await afterOlderRefreshArrivesLast(({ play }) =>
+      Effect.gen(function* () {
+        yield* play.expect(switcher).toHaveValue(COMPANY_B.companyId);
+        yield* play.expect(Locator.text(NEWER_REFRESH_DONE)).toExist();
+        yield* play.expect(Locator.text(OLDER_REFRESH_DONE)).toExist();
+      }),
+    );
+  });
+});
 
 describe("事業所の切替・再読込と操作の button の無効", () => {
   test("事業所の切替の送信中は、事業所の追加の「作成する」を押せない", async () => {
@@ -277,14 +362,14 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
     await whileOperating(name, ({ play, issued }, held) =>
       Effect.gen(function* () {
         yield* play.expect(switcher).toBeDisabled();
-        play.root.send(switchRequested);
+        play.root.send(switchToB);
         yield* play.expect(switcher).toBeDisabled();
         expect(countOf(issued, "SwitchCompany")).toBe(0);
         held[0]?.(new Response(null, { status: 500 }));
         yield* arrived;
         yield* COMPANY_OPERATIONS[name].settleFailure(play);
         yield* play.expect(switcher).toHaveAttributes(ENABLED);
-        play.root.send(switchRequested);
+        play.root.send(switchToB);
         yield* play.expect(switcher).toHaveAttributes(ENABLED);
         expect(countOf(issued, "SwitchCompany")).toBe(1);
       }),
@@ -295,7 +380,7 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
     for (const name of OPERATIONS_ON_COMPANIES) {
       await whileOperating(name, ({ play, issued }) =>
         Effect.gen(function* () {
-          play.root.send(switchRequested);
+          play.root.send(switchToB);
           yield* play.expect(switcher).toBeDisabled();
           expect(countOf(issued, "SwitchCompany")).toBe(0);
         }),

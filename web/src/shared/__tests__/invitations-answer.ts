@@ -1,3 +1,7 @@
+import { HtmlLocator } from "effect/ui/html/testing";
+
+export const INVITE_REGION = HtmlLocator.role("region", { name: "メンバーを招待" });
+
 export const invitationsPathOf = (companyId: string) =>
   `/api/account/companies/${companyId}/invitations`;
 

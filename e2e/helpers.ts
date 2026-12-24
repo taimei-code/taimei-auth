@@ -371,3 +371,14 @@ export const enableMfaViaApi = async (page: Page): Promise<EnabledMfa> => {
 export const TIMED_OUT = "時間切れ";
 
 export const LONG_ENOUGH_FOR_ANY_LIMIT = "10:00";
+
+export const expectPageScrollLocked = (page: Page, isLocked: boolean) =>
+  expect
+    .poll(() =>
+      page.evaluate(() =>
+        [document.documentElement, document.body].some(
+          (element) => getComputedStyle(element).overflowY === "hidden",
+        ),
+      ),
+    )
+    .toBe(isLocked);

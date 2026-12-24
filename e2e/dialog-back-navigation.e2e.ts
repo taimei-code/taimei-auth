@@ -1,5 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
-import { BASE_URL, reseedFixture, signInWithMagicLink, SWITCH_EMAIL } from "./helpers";
+import {
+  BASE_URL,
+  expectPageScrollLocked,
+  reseedFixture,
+  signInWithMagicLink,
+  SWITCH_EMAIL,
+} from "./helpers";
 
 const MEMBERS_URL = `${BASE_URL}/account/members`;
 const MEMBERS_URL_FROM_CONSUMER = `${MEMBERS_URL}?service_name=accounts`;
@@ -7,7 +13,7 @@ const PROFILE_URL = `${BASE_URL}/account`;
 
 const expectOpenDialogHoldsScrollLock = async (page: Page) => {
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
+  await expectPageScrollLocked(page, true);
 };
 
 const goBackToAnotherPageWithDialogOpen = async (page: Page) => {
@@ -46,12 +52,12 @@ const goBackToSameKindOfPageWithDialogOpen = async (page: Page) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 };
 
-test("dialog を開いたまま「戻る」で別の page へ移ると、<html> に overflow: hidden が残らない", async ({
+test("dialog を開いたまま「戻る」で別の page へ移ると、scroll を止める overflow: hidden が残らない", async ({
   page,
 }) => {
   await goBackToAnotherPageWithDialogOpen(page);
 
-  await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
+  await expectPageScrollLocked(page, false);
 });
 
 test("dialog を開いたまま「戻る」で別の page へ移ると、Tab で focus が次の link へ動く", async ({
@@ -64,12 +70,12 @@ test("dialog を開いたまま「戻る」で別の page へ移ると、Tab で
   await expect(page.getByRole("link", { name: "メンバー" })).toBeFocused();
 });
 
-test("dialog を開いたまま「戻る」で同じ種類の page を入れ直すと、<html> に overflow: hidden が残らない", async ({
+test("dialog を開いたまま「戻る」で同じ種類の page を入れ直すと、scroll を止める overflow: hidden が残らない", async ({
   page,
 }) => {
   await goBackToSameKindOfPageWithDialogOpen(page);
 
-  await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
+  await expectPageScrollLocked(page, false);
 });
 
 test("dialog を開いたまま「戻る」で同じ種類の page を入れ直すと、sidebar の link で別の page へ移れる", async ({

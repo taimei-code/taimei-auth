@@ -19,29 +19,6 @@ const FOLDKIT_TESTS_GLOB = ":(glob)web/**/__tests__/foldkit/*.test.ts";
 
 const FOLDKIT_TESTS_DIRECTORY = "/__tests__/foldkit/";
 
-const PAIRS_BEING_FILLED_BY_PAGE_TASKS = [
-  "account-application.story.test.ts",
-  "account-company-exclusion.story.test.ts",
-  "account-screen.story.test.ts",
-];
-
-const DESCRIBES_CARRIED_BY_PAGE_TASKS = [
-  { file: "account-application.story.test.ts", describeTitle: "アカウント管理画面の入口の確認" },
-  { file: "account-application.story.test.ts", describeTitle: "枠の遷移とログアウト" },
-  { file: "account-application.story.test.ts", describeTitle: "アカウント管理画面の知らない path" },
-  {
-    file: "account-application.story.test.ts",
-    describeTitle: "現在の事業所の session の切れた操作",
-  },
-  { file: "account-application.story.test.ts", describeTitle: "サイドバーの nav" },
-  { file: "account-application.story.test.ts", describeTitle: "セキュリティの画面の再認証" },
-  { file: "account-application.story.test.ts", describeTitle: "事業所から抜けた後の読み直しまで" },
-  {
-    file: "account-application.story.test.ts",
-    describeTitle: "事業所の設定の送信中の切り替え",
-  },
-];
-
 const SAME_NAME = null;
 
 const TESTS_CARRIED_BY_PART_TASKS = [
@@ -65,53 +42,6 @@ const TESTS_CARRIED_BY_PART_TASKS = [
       "閉じる animation の間に開き直した後に届いた、開く前の古い一覧は描かない": SAME_NAME,
       "委譲の候補を読み、委譲が失敗すると dialog の中に委譲の失敗の文言を出す": SAME_NAME,
       "委譲の候補の取得が想定外の失敗をすると、取得の失敗の状態にする": SAME_NAME,
-    },
-  },
-  {
-    oldFile: "web/src/app/__tests__/foldkit/account-company-exclusion.story.test.ts",
-    newFile: "web/src/app/__tests__/account-company-exclusion.story.test.ts",
-    names: {
-      "事業所の切替の送信中は、事業所の追加の「作成する」を押せない": SAME_NAME,
-      "事業所の切替の送信中は、オーナーの委譲の「委譲」を押せない": SAME_NAME,
-      "所属事業所の画面の追加・抜ける・委譲が送信中の間は、一覧の「切替」の Message が届いても、切替の Command を出さない":
-        SAME_NAME,
-      "追加・抜ける・委譲が送信中の間は、サイドバーの select を押せない": SAME_NAME,
-      "追加の送信中は、所属事業所の一覧の「切替」を押せない": SAME_NAME,
-      "事業所の切替の送信中は、事業所の削除の確定の「削除する」を押せない": SAME_NAME,
-      "招待の送信中に取消を、取消中に送信を、今までどおり受け付ける": SAME_NAME,
-      "保存の送信中に別の事業所を選んでも、選んだ Message は切替の Command を出さず、保存の成功が届けば事業所の状態の読み直しを頼む":
-        SAME_NAME,
-    },
-  },
-  {
-    oldFile: "web/src/app/__tests__/foldkit/account-application.story.test.ts",
-    newFile: "web/src/app/__tests__/account-application.story.test.ts",
-    names: {
-      "一覧の切替を押すと、現在の事業所の切り替えを送る": SAME_NAME,
-      "古い読み直しの結果でも、操作の完了は通知する": SAME_NAME,
-      "事業所から抜けるの成功が、別の page へ URL が替わった後に届くと、事業所の状態の読み直しを 1 つ出す":
-        SAME_NAME,
-      "自分の user id の読み取りが、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない":
-        SAME_NAME,
-      "事業所の削除の報告を出す前に別の画面へ URL が替わると、事業所の状態を読み直す":
-        "一覧へ移った直後に「戻る」で事業所設定へ戻ると、残った事業所の設定になる",
-      "削除の dialog を開いているだけで URL が替わっても、事業所の状態を読み直さない": SAME_NAME,
-      "読み直しで現在の事業所が変わると、事業所設定の画面を新しい事業所の値で入れ直す": SAME_NAME,
-      "読み直しで現在の事業所の名前だけが変わっても、事業所設定の page の状態をそのまま保つ。保存の後の読み直しで、開いている削除の dialog と focus を失わない":
-        SAME_NAME,
-      "所属が残る事業所の削除の後は、一覧へ移り事業所の状態を読み直す": SAME_NAME,
-      "所属が残る事業所の削除の後に URL が替わって画面が替わると、見出しへの focus を 1 回だけ出し、その後の移動では出さない":
-        SAME_NAME,
-      "所属が残る事業所の削除の後に URL が替わらなかった時は、次の別の移動でも見出しへの focus を出さない":
-        "所属が残る事業所の削除の後に一覧でない page へ URL が替わると、その後に一覧を開いても見出しへの focus を出さない",
-      "事業所の削除の後の読み直しが失敗すると、削除したが表示の更新に失敗した旨を知らせる":
-        SAME_NAME,
-      "事業所設定の保存の成功が、別の page へ URL が替わった後に届くと、事業所の状態の読み直しを 1 つ出す":
-        SAME_NAME,
-      "事業所の削除の失敗が、別の page へ URL が替わった後に届いても、事業所の状態を読み直さない":
-        SAME_NAME,
-      "事業所設定の page で、現在の事業所が同じまま役割だけが OWNER から ADMIN になる読み直しが届くと、オーナーのみの案内が出て事業所名の入力欄が無くなる":
-        SAME_NAME,
     },
   },
 ] as const satisfies ReadonlyArray<
@@ -145,34 +75,26 @@ const titleOf = (call: CallExpression): string | undefined => {
     : undefined;
 };
 
-const testNamesIn = (root: Node, withinDescribe?: string): string[] => {
+const testNamesIn = (root: Node): string[] => {
   const names: string[] = [];
-  const visit = (node: Node, inside: boolean): void => {
+  const visit = (node: Node): void => {
     if (isCallExpression(node)) {
-      const caller = rootIdentifierOf(node.expression) ?? "";
       const title = titleOf(node);
-      if (inside && TEST_FUNCTIONS.has(caller) && title !== undefined) {
+      if (TEST_FUNCTIONS.has(rootIdentifierOf(node.expression) ?? "") && title !== undefined) {
         names.push(title);
       }
-      if (caller === "describe" && title !== undefined && title === withinDescribe) {
-        node.forEachChild((child) => visit(child, true));
-        return;
-      }
     }
-    node.forEachChild((child) => visit(child, inside));
+    node.forEachChild(visit);
   };
-  visit(root, withinDescribe === undefined);
+  visit(root);
   return names;
 };
 
-const testNamesOfEach = (
-  sources: ReadonlyMap<string, string>,
-  describeIn: (path: string) => string | undefined = () => undefined,
-) =>
+const testNamesOfEach = (sources: ReadonlyMap<string, string>) =>
   withFixtureProject(sources, async (getSourceFile) => {
     const names = new Map<string, string[]>();
     for (const path of sources.keys()) {
-      names.set(path, testNamesIn(await getSourceFile(path), describeIn(path)));
+      names.set(path, testNamesIn(await getSourceFile(path)));
     }
     return names;
   });
@@ -214,13 +136,12 @@ const staleRenames = (
   ]);
 };
 
-const namesOfOldAndNew = (oldSource: string, newSource: string, describeTitle?: string) =>
+const namesOfOldAndNew = (oldSource: string, newSource: string) =>
   testNamesOfEach(
     new Map([
       ["old.test.ts", oldSource],
       ["new.test.ts", newSource],
     ]),
-    (path) => (path === "old.test.ts" ? describeTitle : undefined),
   ).then((names) => ({
     oldNames: names.get("old.test.ts") ?? [],
     newNames: names.get("new.test.ts") ?? [],
@@ -230,9 +151,8 @@ const testNamesMissingFrom = async (
   oldSource: string,
   newSource: string,
   renames: Renames = NO_RENAMES,
-  describeTitle?: string,
 ) => {
-  const { oldNames, newNames } = await namesOfOldAndNew(oldSource, newSource, describeTitle);
+  const { oldNames, newNames } = await namesOfOldAndNew(oldSource, newSource);
   return missingNames(oldNames, newNames, renames);
 };
 
@@ -249,6 +169,24 @@ const namesCarriedElsewhere = (oldFile: string, newFile: string): ReadonlySet<st
   );
 
 const RENAMED_IN_EFFECT_UI: Readonly<Record<string, Renames>> = {
+  "web/src/app/__tests__/account-application.story.test.ts": {
+    "dialog を開いていない画面から URL が替わっても、dialog の資源を放す Command を出さない":
+      "dialog を開いていない画面から URL が替わると、dialog も背景を押せなくする層も無いまま次の画面を出す",
+    "事業所の削除の報告を出す前に別の画面へ URL が替わると、事業所の状態を読み直す":
+      "一覧へ移った直後に「戻る」で事業所設定へ戻ると、残った事業所の設定になる",
+    "所属が残る事業所の削除の後に URL が替わらなかった時は、次の別の移動でも見出しへの focus を出さない":
+      "所属が残る事業所の削除の後に一覧でない page へ URL が替わると、その後に一覧を開いても見出しへの focus を出さない",
+  },
+  "web/src/app/__tests__/account-company-exclusion.story.test.ts": {
+    "9 つの操作のどれかが送信中の間は、サイドバーの select の Message が届いても、切替の Command を出さない":
+      "%s の送信中は枠の select を止め、選ばれても切り替えを送らず、失敗して済むと送る",
+    "9 つの操作は、始めるとそれぞれ件数が 1 になり、始める前は 0 である":
+      "9 つの操作は、始める前は枠の select を押せ、始めると押せない",
+  },
+  "web/src/app/__tests__/account-screen.story.test.ts": {
+    "準備ができた後に別の画面へ移ると、訪問の番号を進めて新しい画面の読み込みを始める":
+      "準備ができた後に別の画面へ移ると、前の画面を消して新しい画面の読み込みを始める",
+  },
   "web/src/account/__tests__/Profile.story.test.ts": {
     "唯一の OWNER の事業所があると中断し、文言を出す":
       "唯一の OWNER の事業所があると中断し、dialog を閉じて文言を退会の欄に渡す",
@@ -377,13 +315,9 @@ const effectUiTestFiles = new Set(repoFiles(":(glob)web/**/__tests__/*.test.ts")
 
 const newFileOf = (oldFile: string) => oldFile.replace(FOLDKIT_TESTS_DIRECTORY, "/__tests__/");
 
-const isBeingFilledByPageTasks = (oldFile: string) =>
-  PAIRS_BEING_FILLED_BY_PAGE_TASKS.some((name) => oldFile.endsWith(`/${name}`));
-
 const carriedOverPairs = oldTestFiles
   .map((oldFile) => ({ oldFile, newFile: newFileOf(oldFile) }))
-  .filter(({ newFile }) => effectUiTestFiles.has(newFile))
-  .filter(({ oldFile }) => !isBeingFilledByPageTasks(oldFile));
+  .filter(({ newFile }) => effectUiTestFiles.has(newFile));
 
 const readRepoFile = (file: string) => readFileSync(join(REPO_ROOT, file), "utf8");
 
@@ -420,16 +354,6 @@ describe("旧い試験の名前の比べ方", () => {
     expect(await testNamesMissingFrom(generated, generated.replaceAll("label", "kind"))).toEqual(
       [],
     );
-  });
-
-  test("describe を指すと、その describe の中の名前だけを比べる", async () => {
-    const nested = `
-      describe("外", () => {
-        test("外の名前", () => {});
-        describe("内", () => { test("内の名前", () => {}); });
-      });
-    `;
-    expect(await testNamesMissingFrom(nested, "", NO_RENAMES, "内")).toEqual(["内の名前"]);
   });
 
   test("同じ名前の test が 2 本あるうち 1 本を消しても、消えたと返す", async () => {
@@ -481,47 +405,6 @@ describe("旧い試験の名前の比べ方", () => {
 describe("Foldkit の試験から effect/ui の試験への引き継ぎ", () => {
   test("旧い試験と新しい試験が両方ある組が、1 組以上ある", () => {
     expect(carriedOverPairs.length).toBeGreaterThan(0);
-  });
-
-  test("途中の組の表は、旧い file と新しい file が両方在る行だけを持つ", () => {
-    expect(
-      PAIRS_BEING_FILLED_BY_PAGE_TASKS.filter(
-        (name) =>
-          !oldTestFiles.some(
-            (oldFile) => oldFile.endsWith(`/${name}`) && effectUiTestFiles.has(newFileOf(oldFile)),
-          ),
-      ),
-    ).toEqual([]);
-  });
-
-  test("途中の組から引き継いだ describe の表は、途中の組の行だけを持つ", () => {
-    expect(
-      DESCRIBES_CARRIED_BY_PAGE_TASKS.filter(
-        ({ file }) => !PAIRS_BEING_FILLED_BY_PAGE_TASKS.includes(file),
-      ),
-    ).toEqual([]);
-  });
-
-  test("途中の組から引き継いだ describe の test の名前は、どれも対の新しい file に在る", async () => {
-    const problems = await Promise.all(
-      DESCRIBES_CARRIED_BY_PAGE_TASKS.flatMap(({ file, describeTitle }) =>
-        oldTestFiles
-          .filter((oldFile) => oldFile.endsWith(`/${file}`))
-          .map(async (oldFile) => {
-            const newFile = newFileOf(oldFile);
-            const { oldNames, newNames } = await namesOfOldAndNew(
-              readRepoFile(oldFile),
-              readRepoFile(newFile),
-              describeTitle,
-            );
-            return [
-              ...(oldNames.length === 0 ? [`${oldFile} に describe が無い: ${describeTitle}`] : []),
-              ...missingNames(oldNames, newNames).map((name) => `${newFile} に無い: ${name}`),
-            ];
-          }),
-      ),
-    );
-    expect(problems.flat()).toEqual([]);
   });
 
   test("部品のタスクが引き継いだ test は、旧い file に在り、移した先の file に在る", async () => {

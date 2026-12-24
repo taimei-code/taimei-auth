@@ -7,7 +7,7 @@ import { alertClassNames, alertVariants } from "../../shared/ui/class-names";
 import { iconView } from "../../shared/ui/icon-view";
 import { errorPageMessage, type ErrorPageReason } from "../auth-error-reason";
 
-export const authErrorAlertView = <M>(
+const authErrorAlertView = <M>(
   h: Html.H<M>,
   maybeReason: Option.Option<ErrorPageReason>,
 ): View.Element<M> => {

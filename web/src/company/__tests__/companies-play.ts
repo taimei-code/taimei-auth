@@ -16,10 +16,14 @@ import {
 } from "../../shared/__tests__/invitations-answer";
 import { wireMembershipOf } from "../../shared/__tests__/company-memberships-answer";
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
-import { membersOnWire, SELF_USER_ID } from "../../shared/__tests__/ownership-transfer-screen";
+import {
+  membersOnWire,
+  removedMember,
+  SELF_USER_ID,
+  whileSignedIn,
+} from "../../shared/__tests__/ownership-transfer-screen";
 import { reopeningControls } from "../../shared/__tests__/reopening-controls";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
-import { answeringFetchWith } from "../../shared/__tests__/replying-spa-http-client";
 import { refused, routedSpaHttpClient } from "../../shared/__tests__/routed-spa-http-client";
 import { Companies } from "../pages/Companies";
 import { CREATED_ON_WIRE } from "./add-company-play";
@@ -77,8 +81,7 @@ export const membershipsAnswer = (
     memberships: memberships.map(wireMembershipOf),
   });
 
-export const leftCompany = (accountDeleted = false) =>
-  Response.json({ ok: true, account_deleted: accountDeleted });
+export const leftCompany = removedMember;
 
 export const addedCompany = () => Response.json(CREATED_ON_WIRE);
 
@@ -115,14 +118,6 @@ export type CompaniesApi = ReturnType<typeof companiesApi>;
 
 export const refuseLeaveOfSoleOwner = (api: CompaniesApi) =>
   api.answerWith(leavePathOf(OWNED_COMPANY), () => refused(409, "LastOwner"));
-
-export const whileSignedIn = <A, E, R>(body: Effect.Effect<A, E, R>) =>
-  answeringFetchWith(async () =>
-    Response.json({
-      session: { id: "session-1", token: "session-token" },
-      user: { id: SELF_USER_ID, name: "山田", email: "yamada@example.com", image: null },
-    }),
-  ).pipe(Effect.andThen(body));
 
 export const rowOf = ({ companyName }: Membership) =>
   Locator.make(`row of ${companyName}`, (root) =>

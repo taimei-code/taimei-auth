@@ -16,6 +16,7 @@ import {
 import { PageOperations } from "../../account/page-operations";
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
+import { INVITE_REGION } from "../../shared/__tests__/invitations-answer";
 import type { OperatedPlay } from "../../shared/__tests__/mfa-screen";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/released-features";
@@ -26,11 +27,14 @@ import { AccountRoute } from "../account/route";
 import { SIGNED_IN, whileBetterAuthAnswers } from "../../account/__tests__/better-auth-answers";
 import { COMPANY_A, COMPANY_B } from "../../account/__tests__/company-memberships";
 import {
+  CANDIDATES_OF_A,
   companiesApi,
   DELETE_OF_A,
   deletedCompany,
   MANAGED_COMPANY,
   JOINED_COMPANY,
+  OWNED_COMPANY,
+  MATE,
   leaveButtonOf,
   leavePathOf,
   leftCompany,
@@ -39,9 +43,13 @@ import {
   membershipsAnswer,
   rowOf,
   SWITCH,
-  whileSignedIn,
 } from "../../company/__tests__/companies-play";
-import { SELF_USER_ID } from "../../shared/__tests__/ownership-transfer-screen";
+import {
+  membersOnWire,
+  removedMember,
+  SELF_USER_ID,
+  whileSignedIn,
+} from "../../shared/__tests__/ownership-transfer-screen";
 import {
   ENROLL,
   openScanStep,
@@ -67,11 +75,20 @@ import {
   SAVE,
   SETTINGS_HEADING,
   SETTINGS_NAME_INPUT,
-  settleDeletionDialog,
 } from "../../company/__tests__/company-settings-play";
-import { INVITE } from "../../invitation/__tests__/member-invitations-play";
+import { EMAIL_INPUT, INVITE } from "../../invitation/__tests__/member-invitations-play";
 import {
+  memberRowOf,
+  MEMBERS_HEADING,
+  REMOVAL_DIALOG,
+  REMOVE,
+  roleSelectOf,
+} from "../../membership/__tests__/members-play";
+import {
+  afterOlderRefreshArrivesLast,
   COMPANY_OPERATIONS,
+  MEMBERS_PATH,
+  OLDER_REFRESH_DONE,
   OPERATIONS_CHANGING_COMPANY,
   OPERATIONS_KEEPING_COMPANY,
   type OperationName,
@@ -79,6 +96,7 @@ import {
   runCompaniesApp,
   SETTINGS_PATH,
   startHeld,
+  switchToB,
 } from "./account-companies-play";
 import {
   type AccountAppFakes,
@@ -251,23 +269,6 @@ describe("アカウント管理画面の知らない path", () => {
   });
 });
 
-describe("まだ移していない page", () => {
-  test("後のタスクが埋めるまで、枠の中に既定のエラーの文言を出す", async () => {
-    await runAccountAppAt(
-      "/account/members",
-      ({ play }) =>
-        Effect.gen(function* () {
-          yield* play.expect(logoutButton).toExist();
-          yield* play
-            .expect(Locator.inside(HtmlLocator.role("main"), HtmlLocator.role("alert")))
-            .toHaveText(/エラーが発生しました/);
-          yield* play.expect(HtmlLocator.role("main")).toHaveCount(1);
-        }),
-      { pages: ACCOUNT_PAGES },
-    );
-  });
-});
-
 const ANOTHER_PAGE_PATH = "/account/security";
 
 const deletionButton = HtmlLocator.role("button", { name: "退会する" });
@@ -280,6 +281,7 @@ type Deletion = Readonly<{
 }>;
 
 const dialog = HtmlLocator.role("dialog");
+const BACKDROP = Locator.attr("data-dialog-backdrop");
 
 describe("dialog を開いたまま page が替わる", () => {
   test("退会の dialog を開いたまま別の画面へ URL が替わると、その dialog の資源を放す", async () => {
@@ -292,8 +294,26 @@ describe("dialog を開いたまま page が替わる", () => {
             yield* play.expect(dialog).toExist();
             yield* router.navigate(ANOTHER_PAGE_PATH);
             yield* play.expect(dialog).toBeAbsent();
-            yield* play.expect(Locator.attr("data-dialog-backdrop")).toBeAbsent();
+            yield* play.expect(BACKDROP).toBeAbsent();
             yield* play.expect(logoutButton).toExist();
+          }),
+        { pages: ACCOUNT_PAGES },
+      ),
+    );
+  });
+
+  test("dialog を開いていない画面から URL が替わると、dialog も背景を押せなくする層も無いまま次の画面を出す", async () => {
+    await whileBetterAuthAnswers(SIGNED_IN, () =>
+      runAccountAppAt(
+        "/account",
+        ({ play, router }) =>
+          Effect.gen(function* () {
+            yield* play.expect(deletionButton).toExist();
+            yield* router.navigate(ANOTHER_PAGE_PATH);
+            yield* play.expect(deletionButton).toBeAbsent();
+            yield* play.expect(dialog).toBeAbsent();
+            yield* play.expect(BACKDROP).toBeAbsent();
+            yield* play.expect(HtmlLocator.role("heading", { name: "セキュリティ" })).toExist();
           }),
         { pages: ACCOUNT_PAGES },
       ),
@@ -517,6 +537,33 @@ describe("事業所を変える操作の後の、事業所の状態の読み直�
           expect(refreshCountOf(api)).toBe(0);
         }),
       { path: COMPANY_OPERATIONS[name].path },
+    );
+  });
+
+  test.each([
+    { accountDeleted: true, leftPage: false },
+    { accountDeleted: true, leftPage: true },
+    { accountDeleted: false, leftPage: false },
+    { accountDeleted: false, leftPage: true },
+  ])("ほかのメンバーを外した後は、外された人のアカウントの行方によらず、document を離れず事業所の状態を読み直さない ($accountDeleted, page を離れた後: $leftPage)", async ({
+    accountDeleted,
+    leftPage,
+  }) => {
+    const api = companiesApi();
+    await runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          const held = yield* startHeld(opened, api, "removal");
+          if (leftPage) {
+            yield* moveToAnotherPage(opened);
+          }
+          held[0]?.(removedMember(accountDeleted));
+          yield* settled(opened);
+          expect(countOf(opened.issued, "LeaveAfterAccountDeleted")).toBe(0);
+          expect(refreshCountOf(api)).toBe(0);
+        }),
+      { path: MEMBERS_PATH },
     );
   });
 });
@@ -752,28 +799,8 @@ describe("page から頼まれる事業所の操作", () => {
   });
 
   test("古い読み直しの結果でも、操作の完了は通知する", async () => {
-    const api = companiesApi();
-    await runCompaniesApp(api, ({ play }) =>
-      Effect.gen(function* () {
-        const refreshes = api.hold(MEMBERSHIPS);
-        for (const doneText of ["1 回目の完了", "2 回目の完了"]) {
-          play.root.send(
-            AccountMessage.UpdatedCompanyStatePage({
-              texts: { maybeDoneText: Option.some(doneText), actionText: "事業所を作成しました" },
-            }),
-          );
-          yield* arrived;
-        }
-        const answered = () => membershipsAnswer(COMPANY_A, [COMPANY_A]);
-        refreshes[1]?.(answered());
-        yield* arrived;
-        yield* play.expect(Locator.text("2 回目の完了")).toExist();
-        yield* play.expect(Locator.text("1 回目の完了")).toBeAbsent();
-        refreshes[0]?.(membershipsAnswer(MANAGED_COMPANY, [MANAGED_COMPANY]));
-        yield* arrived;
-        yield* play.expect(Locator.text("1 回目の完了")).toExist();
-        yield* play.expect(rowOf(MANAGED_COMPANY)).toBeAbsent();
-      }),
+    await afterOlderRefreshArrivesLast(({ play }) =>
+      play.expect(Locator.text(OLDER_REFRESH_DONE)).toExist(),
     );
   });
 });
@@ -898,47 +925,82 @@ describe("事業所の状態の読み直しと事業所設定の画面", () => {
   });
 });
 
+type Held = Array<(response: Response) => void>;
+
+const switchesAfter = (
+  name: OperationName,
+  steps: (opened: AccountAppOpened, held: Held) => Effect.Effect<void, Play.StepError>,
+) => {
+  const api = companiesApi();
+  return runCompaniesApp(
+    api,
+    (opened) =>
+      Effect.gen(function* () {
+        const held = yield* startHeld(opened, api, name);
+        yield* steps(opened, held);
+        opened.play.root.send(switchToB);
+        yield* settled(opened);
+        return countOf(opened.issued, "SwitchCompany");
+      }),
+    { path: COMPANY_OPERATIONS[name].path },
+  );
+};
+
+const refusedSwitchingUntilClosed =
+  (name: OperationName, isClosed: Locator.Locator) => (opened: AccountAppOpened, held: Held) =>
+    Effect.gen(function* () {
+      held[0]?.(refused(403, "Forbidden"));
+      yield* settled(opened);
+      yield* opened.play.expect(isClosed).toBeAbsent();
+      opened.play.root.send(switchToB);
+      yield* settled(opened);
+      expect(countOf(opened.issued, "SwitchCompany")).toBe(0);
+      yield* COMPANY_OPERATIONS[name].settleFailure(opened.play);
+      yield* opened.play.expect(switcher).toHaveAttributes(ENABLED);
+    });
+
+const succeededAndNotified = (name: OperationName) => (opened: AccountAppOpened, held: Held) =>
+  Effect.gen(function* () {
+    held[0]?.(COMPANY_OPERATIONS[name].succeeded());
+    yield* settled(opened);
+    yield* opened.play.expect(Locator.text(COMPANY_OPERATIONS[name].doneText)).toExist();
+  });
+
+const selectingBWhileSending = (name: OperationName) => (opened: AccountAppOpened, held: Held) => {
+  opened.play.root.send(switchToB);
+  return Effect.andThen(
+    succeededAndNotified(name)(opened, held),
+    Effect.sync(() => expect(countOf(opened.issued, "SwitchCompany")).toBe(0)),
+  );
+};
+
+const expectBlockedWhileSwitching = (
+  path: string,
+  buttons: ReadonlyArray<Locator.Locator>,
+  selects: ReadonlyArray<Locator.Locator> = [],
+) =>
+  runCompaniesApp(
+    companiesApi(),
+    ({ play }) =>
+      Effect.gen(function* () {
+        play.root.send(switchToB);
+        for (const button of buttons) {
+          yield* play.expect(button).toHaveAttribute("aria-disabled", "true");
+        }
+        for (const select of selects) {
+          yield* play.expect(select).toBeDisabled();
+        }
+      }),
+    { path, answers: { switchCompany: () => Effect.never } },
+  );
+
 describe("事業所の設定の送信中の切り替え", () => {
-  const switchToB = AccountMessage.SelectedCompany({ companyId: MANAGED_COMPANY.companyId });
-
-  const switchesAfter = (
-    name: "save" | "deletion",
-    steps: (
-      opened: AccountAppOpened,
-      held: Array<(response: Response) => void>,
-    ) => Effect.Effect<void, Play.StepError>,
-  ) => {
-    const api = companiesApi();
-    return runCompaniesApp(
-      api,
-      (opened) =>
-        Effect.gen(function* () {
-          const held = yield* startHeld(opened, api, name);
-          yield* steps(opened, held);
-          opened.play.root.send(switchToB);
-          yield* settled(opened);
-          return countOf(opened.issued, "SwitchCompany");
-        }),
-      { path: SETTINGS_PATH },
-    );
-  };
-
   test("保存の送信中は枠の select を止め、選ばれても切り替えを送らない", async () => {
     expect(await switchesAfter("save", ({ play }) => play.expect(switcher).toBeDisabled())).toBe(0);
   });
 
   test("枠の切り替えが済むまでは、保存と削除のボタンを押せない", async () => {
-    await runCompaniesApp(
-      companiesApi(),
-      ({ play }) =>
-        Effect.gen(function* () {
-          play.root.send(switchToB);
-          for (const blocked of [SAVE, OPEN_DELETION]) {
-            yield* play.expect(blocked).toHaveAttribute("aria-disabled", "true");
-          }
-        }),
-      { path: SETTINGS_PATH, answers: { switchCompany: () => Effect.never } },
-    );
+    await expectBlockedWhileSwitching(SETTINGS_PATH, [SAVE, OPEN_DELETION]);
   });
 
   test("削除の送信中は、枠で選ばれても切り替えを送らない", async () => {
@@ -947,42 +1009,150 @@ describe("事業所の設定の送信中の切り替え", () => {
 
   test("削除が拒まれて dialog が閉じる animation の間は、枠で選ばれても切り替えを送らず、閉じ切ると送る", async () => {
     expect(
-      await switchesAfter("deletion", (opened, held) =>
+      await switchesAfter("deletion", refusedSwitchingUntilClosed("deletion", DELETION_DIALOG)),
+    ).toBe(1);
+  });
+
+  test("保存の送信中に別の事業所を選んでも、保存の成功が届けば完了を通知する", async () => {
+    expect(await switchesAfter("save", selectingBWhileSending("save"))).toBe(1);
+  });
+
+  test("保存の成功が届いた後は、枠の select で別の事業所を選ぶと切り替えを送る", async () => {
+    expect(await switchesAfter("save", succeededAndNotified("save"))).toBe(1);
+  });
+});
+
+describe("メンバーの画面の送信中の切り替え", () => {
+  test("役割の変更の送信中は枠の select を止め、選ばれても切り替えを送らない", async () => {
+    expect(
+      await switchesAfter("roleChange", ({ play }) => play.expect(switcher).toBeDisabled()),
+    ).toBe(0);
+  });
+
+  test("削除・招待・招待の取り消しの送信中は、枠で選ばれても切り替えを送らない", async () => {
+    for (const name of ["removal", "invitation", "revocation"] as const) {
+      expect(await switchesAfter(name, () => Effect.void)).toBe(0);
+    }
+  });
+
+  test("メンバーの削除が失敗して dialog が閉じる animation の間は、枠で選ばれても切り替えを送らず、閉じ切ると送る", async () => {
+    expect(
+      await switchesAfter("removal", refusedSwitchingUntilClosed("removal", REMOVAL_DIALOG)),
+    ).toBe(1);
+  });
+
+  test("役割の変更の失敗が届いた後は、枠で選ぶと切り替えを送る", async () => {
+    expect(
+      await switchesAfter("roleChange", (opened, held) =>
         Effect.gen(function* () {
           held[0]?.(refused(403, "Forbidden"));
           yield* settled(opened);
-          yield* opened.play.expect(DELETION_DIALOG).toBeAbsent();
-          opened.play.root.send(switchToB);
-          yield* settled(opened);
-          expect(countOf(opened.issued, "SwitchCompany")).toBe(0);
-          yield* settleDeletionDialog(opened.play.root);
-          yield* opened.play.expect(switcher).toHaveAttributes(ENABLED);
         }),
       ),
     ).toBe(1);
   });
 
-  const saved = (opened: AccountAppOpened, held: Array<(response: Response) => void>) =>
-    Effect.gen(function* () {
-      held[0]?.(COMPANY_OPERATIONS.save.succeeded());
-      yield* settled(opened);
-      yield* opened.play.expect(Locator.text(COMPANY_OPERATIONS.save.doneText)).toExist();
-    });
-
-  test("保存の送信中に別の事業所を選んでも、保存の成功が届けば完了を通知する", async () => {
-    expect(
-      await switchesAfter("save", (opened, held) => {
-        opened.play.root.send(switchToB);
-        return Effect.andThen(
-          saved(opened, held),
-          Effect.sync(() => expect(countOf(opened.issued, "SwitchCompany")).toBe(0)),
-        );
-      }),
-    ).toBe(1);
+  test("役割の変更の送信中に別の事業所を選んでも、変更の成功と一覧の読み直しが届けば完了を通知する", async () => {
+    expect(await switchesAfter("roleChange", selectingBWhileSending("roleChange"))).toBe(1);
   });
 
-  test("保存の成功が届いた後は、枠の select で別の事業所を選ぶと切り替えを送る", async () => {
-    expect(await switchesAfter("save", saved)).toBe(1);
+  test("役割の変更の成功と一覧の読み直しが届いた後は、枠で選ぶと切り替えを送る", async () => {
+    expect(await switchesAfter("roleChange", succeededAndNotified("roleChange"))).toBe(1);
+  });
+
+  test("枠の切り替えが済むまでは、役割の select と削除と招待のボタンを押せない", async () => {
+    await expectBlockedWhileSwitching(MEMBERS_PATH, [REMOVE, INVITE], [roleSelectOf(MATE.userId)]);
+  });
+});
+
+const REDIRECT_TARGET = {
+  service_name: "taimei",
+  redirect_url: "https://app.taimei-code.com/onboarding",
+};
+
+const MEMBERS_WITH_REDIRECT = `${MEMBERS_PATH}?${new URLSearchParams(REDIRECT_TARGET)}`;
+
+describe("メンバーの画面と現在の事業所", () => {
+  test("メンバーの画面で URL の戻り先だけが変わると、画面を入れ直して新しい戻り先を招待に使う", async () => {
+    const { prepare, start, request } = COMPANY_OPERATIONS.invitation;
+    const sentAfterMovingTo = (url: string) => {
+      const api = companiesApi();
+      return runCompaniesApp(
+        api,
+        ({ play, router }) =>
+          Effect.gen(function* () {
+            yield* play.type(EMAIL_INPUT, "draft@example.com");
+            yield* router.navigate(url);
+            yield* play
+              .expect(EMAIL_INPUT)
+              .toHaveValue(url === MEMBERS_WITH_REDIRECT ? "draft@example.com" : "");
+            yield* prepare(play);
+            yield* start.press(play);
+            yield* arrived;
+            return api.bodyOf(request);
+          }),
+        { path: MEMBERS_WITH_REDIRECT },
+      );
+    };
+    expect(await sentAfterMovingTo(MEMBERS_WITH_REDIRECT)).toMatchObject({
+      redirect_target: REDIRECT_TARGET,
+    });
+    expect(await sentAfterMovingTo(MEMBERS_PATH)).not.toHaveProperty("redirect_target");
+  });
+
+  test("メンバーの画面で現在の事業所が変わると、新しい事業所の一覧を読み、前の事業所の古い一覧の結果を描かない", async () => {
+    const api = companiesApi();
+    const listOfB = `GET /api/account/companies/${MANAGED_COMPANY.companyId}/members`;
+    const listOfA = api.hold(CANDIDATES_OF_A);
+    api.answerWith(listOfB, () => Response.json(membersOnWire(["user-b", "事業所B の人"])));
+    await runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          const { play } = opened;
+          yield* play.expect(MEMBERS_HEADING).toExist();
+          yield* arrived;
+          expect(listOfA.length).toBe(1);
+          api.answerWith(MEMBERSHIPS, () =>
+            membershipsAnswer(MANAGED_COMPANY, [OWNED_COMPANY, MANAGED_COMPANY]),
+          );
+          play.root.send(switchToB);
+          yield* settled(opened);
+          yield* play.expect(memberRowOf("user-b")).toExist();
+          listOfA[0]?.(Response.json(membersOnWire(["user-a", "前の事業所の人"])));
+          yield* settled(opened);
+          yield* play.expect(memberRowOf("user-a")).toBeAbsent();
+          yield* play.expect(memberRowOf("user-b")).toExist();
+          expect(api.countOf(listOfB)).toBe(1);
+        }),
+      { path: MEMBERS_PATH },
+    );
+  });
+
+  test("メンバーの page で、現在の事業所が同じまま役割だけが ADMIN から MEMBER になる読み直しが届くと、「メンバーを招待」が無くなる", async () => {
+    const api = companiesApi();
+    const as = (role: "ADMIN" | "MEMBER") => {
+      const current = { ...OWNED_COMPANY, role };
+      return membershipsAnswer(current, [current]);
+    };
+    api.answerWith(MEMBERSHIPS, () => as("ADMIN"));
+    await runCompaniesApp(
+      api,
+      (opened) =>
+        Effect.gen(function* () {
+          yield* opened.play.expect(INVITE_REGION).toExist();
+          api.answerWith(MEMBERSHIPS, () => as("MEMBER"));
+          opened.play.root.send(
+            AccountMessage.UpdatedCompanyStatePage({
+              texts: { maybeDoneText: Option.none(), actionText: "役割を変更しました" },
+            }),
+          );
+          yield* settled(opened);
+          yield* opened.play.expect(MEMBERS_HEADING).toExist();
+          yield* opened.play.expect(INVITE_REGION).toBeAbsent();
+        }),
+      { path: MEMBERS_PATH },
+    );
   });
 });
 
@@ -1069,6 +1239,52 @@ describe("現在の事業所の切り替え", () => {
             ),
         },
       },
+    );
+  });
+
+  test("新しい読み直しの成功の後に届いた古い読み直しの成功は、状態を戻さない", async () => {
+    await afterOlderRefreshArrivesLast(({ play }) =>
+      Effect.gen(function* () {
+        yield* play.expect(switcher).toHaveValue(COMPANY_B.companyId);
+        yield* play.expect(Locator.inside(rowOf(MANAGED_COMPANY), SWITCH)).toBeAbsent();
+        yield* play.expect(Locator.inside(rowOf(OWNED_COMPANY), SWITCH)).toExist();
+      }),
+    );
+  });
+
+  const noticeAfterFailedRefresh = (failure: "Unexpected" | "TimedOut", text: string) =>
+    runAccountAppAt(
+      "/account",
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.change(switcher, COMPANY_B.companyId);
+          yield* play.expect(HtmlLocator.role("alertdialog", { name: text })).toExist();
+        }),
+      {
+        answers: {
+          refreshCompanyState: (refreshNumber) =>
+            Effect.succeed(
+              CurrentCompanyMessage.FailedRefreshCompanyState({
+                refreshNumber,
+                failure,
+                actionText: "事業所を切り替えました",
+              }),
+            ),
+        },
+      },
+    );
+
+  test("切り替えの後の読み直しが失敗すると、切り替えたが表示の更新に失敗した旨を知らせる", async () => {
+    await noticeAfterFailedRefresh(
+      "Unexpected",
+      "事業所を切り替えましたが、表示の更新に失敗しました。ページを再読み込みしてください。",
+    );
+  });
+
+  test("読み直しが時間切れで終わると、表示の更新が時間切れになった旨と再読み込みの案内を出す", async () => {
+    await noticeAfterFailedRefresh(
+      "TimedOut",
+      "事業所を切り替えましたが、表示の更新が時間切れになりました。ページを再読み込みしてください。",
     );
   });
 

@@ -61,6 +61,12 @@ import {
   RemoveMember,
 } from "../../membership/pages/foldkit/Members";
 import {
+  ChangeRole as EffectUiChangeRole,
+  LoadMembers as EffectUiLoadMembers,
+  MembersReload,
+  RemoveMember as EffectUiRemoveMember,
+} from "../../membership/pages/Members";
+import {
   LoadChallengeState,
   MfaChallengePageMessage,
   VerifyCode,
@@ -231,6 +237,21 @@ const effectUiTransferOwnership = () =>
   effectUiRunnable(
     EffectUiTransferOwnership.make({ companyId: COMPANY_ID, candidate: CANDIDATE }),
     EffectUiTransferOwnership.layer.pipe(Layer.provide(CompanyChangedSignal.layer)),
+  );
+const effectUiLoadMembers = () =>
+  effectUiRunnable(
+    EffectUiLoadMembers.make({ companyId: COMPANY_ID, reload: MembersReload.Opened() }),
+    EffectUiLoadMembers.layer,
+  );
+const effectUiChangeRole = () =>
+  effectUiRunnable(
+    EffectUiChangeRole.make({ companyId: COMPANY_ID, member: MEMBER, role: "ADMIN" }),
+    EffectUiChangeRole.layer,
+  );
+const effectUiRemoveMember = () =>
+  effectUiRunnable(
+    EffectUiRemoveMember.make({ companyId: COMPANY_ID, userId: MEMBER.userId }),
+    EffectUiRemoveMember.layer.pipe(Layer.provide(companyChangingSignals)),
   );
 const effectUiLoadInvitations = () =>
   effectUiRunnable(
@@ -426,6 +447,31 @@ const MAPPINGS_OF_OTHER_COMMANDS: ReadonlyArray<
       InvalidArgument: "Unexpected",
       AlreadyOwner: "Unexpected",
       LastOwner: "Unexpected",
+      Unauthorized: "Unauthorized",
+    },
+  ],
+  [
+    "effect/ui のメンバー一覧の取得",
+    effectUiLoadMembers,
+    { Forbidden: "Unexpected", Unauthorized: "Unauthorized" },
+  ],
+  [
+    "effect/ui の役割の変更",
+    effectUiChangeRole,
+    {
+      Forbidden: "Forbidden",
+      NotFound: "NotFound",
+      LastOwner: "LastOwner",
+      Unauthorized: "Unauthorized",
+    },
+  ],
+  [
+    "effect/ui のメンバーの削除",
+    effectUiRemoveMember,
+    {
+      Forbidden: "Forbidden",
+      NotFound: "NotFound",
+      LastOwner: "LastOwner",
       Unauthorized: "Unauthorized",
     },
   ],
@@ -699,6 +745,9 @@ describe("画面を持つ Command は、通信の失敗と応答の形の違反�
     ["effect/ui の事業所設定の保存", effectUiUpdateCompany],
     ["effect/ui のオーナー委譲の候補の取得", effectUiLoadCandidates],
     ["effect/ui のオーナー委譲", effectUiTransferOwnership],
+    ["effect/ui のメンバー一覧の取得", effectUiLoadMembers],
+    ["effect/ui の役割の変更", effectUiChangeRole],
+    ["effect/ui のメンバーの削除", effectUiRemoveMember],
     ["effect/ui の招待の一覧の取得", effectUiLoadInvitations],
     ["effect/ui の招待の送信", effectUiCreateInvitation],
     ["effect/ui の招待の取り消し", effectUiRevokeInvitation],
@@ -775,6 +824,9 @@ const TIMING_OUT_COMMANDS: ReadonlyArray<readonly [string, () => RunnableCommand
         redirectSearch: {},
       }),
   ],
+  ["effect/ui のメンバー一覧の取得", effectUiLoadMembers],
+  ["effect/ui の役割の変更", effectUiChangeRole],
+  ["effect/ui のメンバーの削除", effectUiRemoveMember],
   ["effect/ui の招待の一覧の取得", effectUiLoadInvitations],
   ["effect/ui の招待の送信", effectUiCreateInvitation],
   ["effect/ui の招待の取り消し", effectUiRevokeInvitation],

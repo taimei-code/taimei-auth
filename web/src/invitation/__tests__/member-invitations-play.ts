@@ -21,7 +21,6 @@ export const EMAIL_INPUT = HtmlLocator.label("メールアドレス");
 export const ROLE_SELECT = HtmlLocator.label("役割");
 export const INVITE = button("招待する");
 export const REVOKE = button("取消");
-export const INVITE_REGION = HtmlLocator.role("region", { name: "メンバーを招待" });
 export const PENDING_REGION = HtmlLocator.role("region", { name: "招待中" });
 
 const FIRST_OPENING = { opening: "1" };
