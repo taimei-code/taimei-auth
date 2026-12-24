@@ -8,6 +8,7 @@ import {
   HEALTH_PING_KEY,
   OWN_KEY_PREFIXES,
   ownKey,
+  REVOKED_SESSIONS_PREFIX,
   SESSION_INDEX_PREFIX,
   VERIFICATION_PREFIX,
 } from "../ttl-key";
@@ -18,6 +19,7 @@ const familyPrefixes = [
   ...OWN_KEY_PREFIXES.map((prefix) => `${prefix}:`),
   SESSION_INDEX_PREFIX,
   VERIFICATION_PREFIX,
+  REVOKED_SESSIONS_PREFIX,
 ];
 
 describe("TTL store の key の接頭辞", () => {
@@ -33,8 +35,13 @@ describe("TTL store の key の接頭辞", () => {
     expect(ownKeys.filter((key) => betterAuthKey(key) !== null)).toEqual([]);
   });
 
-  test("better-auth の key は、session token・利用者ごとの session の一覧・verification の 3 つの形だけを受ける", () => {
-    const accepted = [SESSION_TOKEN, "active-sessions-user-1", "verification:abc-_123"];
+  test("better-auth の key は、session token・利用者ごとの session の一覧・verification・利用者ごとの失効の時刻の 4 つの形だけを受ける", () => {
+    const accepted = [
+      SESSION_TOKEN,
+      "active-sessions-user-1",
+      "verification:abc-_123",
+      "revoked-sessions-before-user-1",
+    ];
     expect<(string | null)[]>(accepted.map((key) => betterAuthKey(key))).toEqual(accepted);
 
     expect(betterAuthKey(SESSION_TOKEN.slice(1))).toBeNull();
@@ -43,6 +50,7 @@ describe("TTL store の key の接頭辞", () => {
     expect(betterAuthKey("rate-limit:magic-link:ip:1.2.3.4")).toBeNull();
     expect(betterAuthKey("active-sessions-")).toBeNull();
     expect(betterAuthKey("verification:")).toBeNull();
+    expect(betterAuthKey("revoked-sessions-before-")).toBeNull();
   });
 
   test("deploy の前後で MFA チャレンジと /health の確認が続くよう、key の文字列は変えない (試行枠の key は attempt-budget.test.ts が固定する)", () => {

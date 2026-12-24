@@ -6,8 +6,11 @@ import { Check } from "lucide";
 import { orgCodeLabelJa } from "@core/company/org-code";
 import { roleLabelJa } from "@core/membership/role-label";
 
-import { pageTitleView, separatorView } from "../../account/account-page-header-view";
-import { CompanyChangedSignal } from "../../account/company-changed-signal";
+import {
+  focusPageTitle,
+  pageTitleView,
+  separatorView,
+} from "../../account/account-page-header-view";
 import {
   CompanyMemberships,
   isCurrentCompany,
@@ -17,18 +20,16 @@ import {
   Switching,
   unavailableView,
 } from "../../account/current-company";
-import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
+import { membershipRemoval } from "../../account/membership-removal";
 import { CompaniesPage, CompaniesPageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
-import { readSignedInUserId } from "../../auth/sign-in-client";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { OwnershipTransfer } from "../../membership/ownership-transfer";
 import { transportOutcomeTexts } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission, submissionWhile } from "../../shared/submission";
-import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
 import { buttonView } from "../../shared/ui/button-view";
-import { focusTarget } from "../../shared/ui/focus-target";
 import { iconView } from "../../shared/ui/icon-view";
 import { CompanyAddition } from "../add-company";
 
@@ -63,17 +64,9 @@ const LEAVE_FAILURE_TEXTS = transportOutcomeTexts("事業所から抜けられ�
 const SOLE_OWNER_CANNOT_LEAVE =
   "唯一のオーナーは事業所から抜けられません。先にオーナーを委譲してください。";
 
-export class ReadSignedInUserId extends Command.Service<ReadSignedInUserId>()(
-  "company/ReadSignedInUserId",
-  { success: CompaniesMessage },
-) {
-  static readonly layer = this.toLayer(() =>
-    readSignedInUserId.pipe(
-      Effect.catchTag("UnknownError", () => Effect.succeed(Option.none<string>())),
-      Effect.map((maybeUserId) => CompaniesMessage.CompletedReadSignedInUserId({ maybeUserId })),
-    ),
-  );
-}
+const readSignedInUserId = ReadSignedInUserId.make().pipe(
+  Command.map((maybeUserId) => CompaniesMessage.CompletedReadSignedInUserId({ maybeUserId })),
+);
 
 export class LeaveCompany extends Command.Service<LeaveCompany>()("company/LeaveCompany", {
   args: { companyId: Schema.String, companyName: Schema.String, selfUserId: Schema.String },
@@ -82,23 +75,14 @@ export class LeaveCompany extends Command.Service<LeaveCompany>()("company/Leave
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const accountDeleted = yield* OwnAccountDeletedSignal;
-      const companyChanged = yield* CompanyChangedSignal;
+      const removal = yield* membershipRemoval;
       return ({ companyId, companyName, selfUserId }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            accountDeleted.raisedAfter(
-              client.membership.remove({ params: { companyId, targetUserId: selfUserId } }),
-              ({ account_deleted }) => account_deleted,
-            ),
-            ({ account_deleted }) => !account_deleted,
+        removal
+          .ofOwn(
+            client.membership.remove({ params: { companyId, targetUserId: selfUserId } }),
+            CompaniesMessage.SucceededLeaveCompany({ companyName }),
           )
           .pipe(
-            Effect.map(({ account_deleted }) =>
-              account_deleted
-                ? Component.noop
-                : CompaniesMessage.SucceededLeaveCompany({ companyName }),
-            ),
             messageOnFailure({
               failure: LeaveCompanyFailure,
               asUnexpected: ["Forbidden", "NotFound"],
@@ -108,8 +92,6 @@ export class LeaveCompany extends Command.Service<LeaveCompany>()("company/Leave
     }),
   );
 }
-
-const focusPageTitle = focusTarget(ACCOUNT_PAGE_TITLE_ID);
 
 const updatedCompanyState = (doneText: string, actionText: string) => {
   const texts: RefreshTexts = { maybeDoneText: Option.some(doneText), actionText };
@@ -226,7 +208,7 @@ export const CompaniesNoDeps = Html.component({
 }).make({
   init: ($) =>
     $.set({ maybeSelfUserId: Option.none(), leaving: Leaving.Idle() }).run(
-      ReadSignedInUserId.make(),
+      readSignedInUserId,
       ...($.props.focusesTitle ? [focusPageTitle] : []),
     ),
   update: {

@@ -2,8 +2,7 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { CompanyChangedSignal } from "../account/company-changed-signal";
-import { OwnAccountDeletedSignal } from "../account/own-account-deleted-signal";
+import { membershipRemoval } from "../account/membership-removal";
 import { PageOperations } from "../account/page-operations";
 import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
@@ -49,23 +48,14 @@ export class DeleteCompany extends Command.Service<DeleteCompany>()("company/Del
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const accountDeleted = yield* OwnAccountDeletedSignal;
-      const companyChanged = yield* CompanyChangedSignal;
+      const removal = yield* membershipRemoval;
       return ({ companyId, companyName }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            accountDeleted.raisedAfter(
-              client.company.delete({ params: { companyId } }),
-              ({ account_deleted }) => account_deleted,
-            ),
-            ({ account_deleted }) => !account_deleted,
+        removal
+          .ofOwn(
+            client.company.delete({ params: { companyId } }),
+            CompanyDeletionMessage.SucceededDeleteCompany({ companyName }),
           )
           .pipe(
-            Effect.map(({ account_deleted }) =>
-              account_deleted
-                ? Component.noop
-                : CompanyDeletionMessage.SucceededDeleteCompany({ companyName }),
-            ),
             messageOnFailure({
               failure: DeleteCompanyFailure,
               asUnexpected: [],

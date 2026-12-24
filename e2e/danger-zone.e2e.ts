@@ -44,10 +44,10 @@ test("唯一の OWNER の退会は中断され、エラーが表示されて /ac
   await expect(page).toHaveURL(/\/account/);
 
   await page.getByRole("button", { name: "退会する" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "退会の確認" })).toBeVisible();
   await page.getByRole("button", { name: "退会を確定する" }).click();
 
-  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(page.getByRole("dialog", { name: "退会の確認" })).not.toBeVisible();
   await expect(page.getByRole("alert")).toHaveText(
     "所有者として残っている事業所があります。先に委譲または削除してください。",
   );
@@ -110,7 +110,7 @@ test("dialog は開く時と閉じる時に backdrop と panel をフェード�
 
   await page.getByRole("button", { name: "キャンセル" }).click();
   await expect.poll(() => recordedDialogTransitions(page)).toEqual(fadesAndScales("leave"));
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "退会の確認" })).toHaveCount(0);
 });
 
 test("動きを減らす設定の browser では、dialog は transition を持たずに開閉する", async ({
@@ -125,5 +125,5 @@ test("動きを減らす設定の browser では、dialog は transition を持�
   await expect(page.locator(DIALOG_PARTS.backdrop)).toHaveCSS("transition-property", "none");
 
   await page.getByRole("button", { name: "キャンセル" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "退会の確認" })).toHaveCount(0);
 });

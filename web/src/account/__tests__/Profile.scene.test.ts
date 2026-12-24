@@ -9,7 +9,7 @@ import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runne
 import { Submission } from "../../shared/submission";
 import { AccountDeletionNoDeps } from "../account-deletion";
 import type { CompanyMemberships } from "../current-company";
-import { LoadSession, ProfileNoDeps } from "../pages/Profile";
+import { LoadSession, ProfileMessage, ProfileNoDeps } from "../pages/Profile";
 import { currentOf, NO_COMPANY } from "./company-memberships";
 import { LAST_OWNER_TEXT, modelsAfterRefusal } from "./deleting-account";
 import { openProfile, succeededLoad } from "./profile-play";
@@ -153,6 +153,18 @@ describe("プロフィールの画面", () => {
       Effect.map(HtmlScene.make(ProfileNoDeps, { companyMemberships: NO_COMPANY }), (s) => {
         s.expect(heading).toBeAbsent();
         s.resolve(LoadSession, succeededLoad).expect(heading).toExist();
+      }),
+    );
+  });
+
+  test("session の読み取りに失敗したら、見出しと、取得できなかった旨を出す", async () => {
+    await runScoped(
+      Effect.map(HtmlScene.make(ProfileNoDeps, { companyMemberships: NO_COMPANY }), (s) => {
+        s.resolve(LoadSession, ProfileMessage.FailedLoadSession({ failure: "Unexpected" }))
+          .expect(heading)
+          .toExist()
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("プロフィールを取得できませんでした。");
       }),
     );
   });

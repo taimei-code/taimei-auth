@@ -42,7 +42,10 @@ test("事業所の削除が成功した直後に「戻る」で page を離れ�
   await expect(page.getByLabel("事業所名")).toHaveValue(DELETED_COMPANY);
 
   await page.getByRole("button", { name: "削除する" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "削除する" }).click();
+  await page
+    .getByRole("dialog", { name: "事業所削除の確認" })
+    .getByRole("button", { name: "削除する" })
+    .click();
   const companiesTitle = page.getByRole("heading", { name: "所属事業所", exact: true });
   await expect(page.locator(CLOSING_DIALOG_PART).or(companiesTitle).first()).toBeAttached();
   await page.goBack();
@@ -58,7 +61,7 @@ test("事業所の追加が成功して dialog が閉じる animation の間に�
   await enterFromProfile(page, SWITCH_EMAIL, "所属事業所");
 
   await page.getByRole("button", { name: "事業所を追加" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "事業所を追加" });
   await dialog.getByLabel("事業所名").fill(ADDED_COMPANY);
   await dialog.getByRole("button", { name: "作成する" }).click();
   await goBackToProfileWhileDialogIsClosing(page);
@@ -79,7 +82,7 @@ test("オーナーの委譲が成功して dialog が閉じる animation の間�
     .filter({ hasText: "e2e-co-switch-a" });
   await soleOwnerCompany.getByRole("button", { name: "抜ける" }).click();
   await soleOwnerCompany.getByRole("button", { name: "オーナーを委譲" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "オーナーを委譲" });
   await expect(dialog.getByText("E2E SwitchAMate")).toBeVisible();
   await dialog.getByRole("button", { name: "委譲" }).click();
   await goBackToProfileWhileDialogIsClosing(page);

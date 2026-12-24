@@ -30,6 +30,7 @@ export const HEALTH_PING_KEY = ownKey("health", "ping");
 
 export const SESSION_INDEX_PREFIX = "active-sessions-";
 export const VERIFICATION_PREFIX = "verification:";
+export const REVOKED_SESSIONS_PREFIX = "revoked-sessions-before-";
 
 const SESSION_TOKEN = /^[A-Za-z0-9]{32}$/;
 
@@ -42,7 +43,8 @@ export const isSessionToken = (value: unknown): value is string =>
 export const betterAuthKey = (key: string): TtlKey | null =>
   isSessionToken(key) ||
   hasSubjectAfter(key, SESSION_INDEX_PREFIX) ||
-  hasSubjectAfter(key, VERIFICATION_PREFIX)
+  hasSubjectAfter(key, VERIFICATION_PREFIX) ||
+  hasSubjectAfter(key, REVOKED_SESSIONS_PREFIX)
     ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- better-auth の key の印は形を確かめた betterAuthKey だけが付ける
       (key as TtlKey)
     : null;

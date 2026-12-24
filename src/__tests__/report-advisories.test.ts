@@ -294,7 +294,7 @@ describe("high 未満の advisory が、毎日走る workflow から issue に�
 });
 
 describe("CI の依存の audit (ADR-0009 §B)", () => {
-  test("check job の依存の audit は high 以上で落ち、--ignore は GHSA-vfj7-8cjw-p6xm と GHSA-fc5q-39xc-vjpf と GHSA-q747-mqgr-4gh7 だけ", () => {
+  test("check job の依存の audit は high 以上で落ち、--ignore は GHSA-vfj7-8cjw-p6xm と GHSA-fc5q-39xc-vjpf だけ", () => {
     const { scripts = {} } = readPackageJson();
     const resolve = (run: string) => {
       const viaScript = run.trim().match(/^bun run (\S+)$/);
@@ -309,7 +309,6 @@ describe("CI の依存の audit (ADR-0009 §B)", () => {
     expect([...(audits[0] ?? "").matchAll(/--ignore=(\S+)/g)].map(([, id]) => id)).toEqual([
       "GHSA-vfj7-8cjw-p6xm",
       "GHSA-fc5q-39xc-vjpf",
-      "GHSA-q747-mqgr-4gh7",
     ]);
   });
 });

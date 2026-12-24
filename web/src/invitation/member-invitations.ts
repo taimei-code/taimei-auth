@@ -3,6 +3,7 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { RedirectTargetSearch } from "@core/invitation/accept-path";
+import { InvitableEmail } from "@core/invitation/invitation-contract";
 import { RoleSchema } from "@core/membership/membership-contract";
 import { roleLabelJa } from "@core/membership/role-label";
 
@@ -10,12 +11,14 @@ import { separatorView } from "../account/account-page-header-view";
 import { PageOperations } from "../account/page-operations";
 import {
   type FailureMessages,
+  type ReloadTexts,
   staleNoticeOf,
+  textsWhenAlreadyGone,
   transportOutcomeTexts,
   unavailableText,
 } from "../shared/failure-message";
 import { focusField } from "../shared/focus-field";
-import { maybeFieldError, maybeFirstInvalidField } from "../shared/required-field";
+import { maybeFieldError } from "../shared/required-field";
 import {
   contractFailure,
   messageOnFailure,
@@ -57,6 +60,7 @@ export const Reload = UiSchema.TaggedEnum({
   Opened: {},
   Sent: { reused: Schema.Boolean },
   Revoked: {},
+  RevokeTargetGone: {},
 });
 type Reload = typeof Reload.Type;
 
@@ -127,9 +131,10 @@ const CREATE_FAILURE_MESSAGES = {
   ...transportOutcomeTexts(INVITE_FAILED),
 };
 
-const DECLARED_REVOKE_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"invitation", "revoke">> = {
+const DECLARED_REVOKE_FAILURE_MESSAGES: FailureMessages<
+  Exclude<DeclaredFailure<"invitation", "revoke">, Readonly<{ _tag: "NotFoundOrNotPending" }>>
+> = {
   Forbidden: "招待を取り消す権限がありません。",
-  NotFoundOrNotPending: REVOKE_FAILED,
 };
 
 const REVOKE_FAILURE_MESSAGES = {
@@ -137,17 +142,24 @@ const REVOKE_FAILURE_MESSAGES = {
   ...transportOutcomeTexts(REVOKE_FAILED),
 };
 
-type ReloadTexts = Readonly<{ doneText: string; actionText: string }>;
-
 const textsAfterSending = (reused: boolean): ReloadTexts =>
   reused
-    ? { doneText: "既存の招待を再送しました。", actionText: "既存の招待を再送しました" }
-    : { doneText: "招待を送信しました。", actionText: "招待を送信しました" };
+    ? {
+        tone: "Success",
+        doneText: "既存の招待を再送しました。",
+        actionText: "既存の招待を再送しました",
+      }
+    : { tone: "Success", doneText: "招待を送信しました。", actionText: "招待を送信しました" };
 
 const AFTER_REVOKE: ReloadTexts = {
+  tone: "Success",
   doneText: "招待を取り消しました。",
   actionText: "招待を取り消しました",
 };
+
+const AFTER_INVITATION_GONE = textsWhenAlreadyGone(
+  "この招待は既に受諾されたか、取り消されています",
+);
 
 const expiresAtFormatter = new Intl.DateTimeFormat("ja-JP", {
   year: "numeric",
@@ -217,7 +229,7 @@ export class CreateInvitation extends Command.Service<CreateInvitation>()(
   {
     args: {
       companyId: Schema.String,
-      email: Schema.String,
+      email: InvitableEmail,
       role: RoleSchema,
       redirectSearch: RedirectTargetSearch,
     },
@@ -284,10 +296,13 @@ const ROLE_SELECT_ID = "invite-role";
 
 const focusInvitationEmail = focusField(EMAIL_FIELD.id);
 
+const maybeInvitableEmail = (draft: string) =>
+  Schema.decodeOption(InvitableEmail)(String.trim(draft));
+
 const emailFieldOf = ({ emailDraft }: MemberInvitationsModel) => ({
   ...EMAIL_FIELD,
   value: emailDraft,
-  isEmail: true as const,
+  isWellFormed: (value: string) => Option.isSome(maybeInvitableEmail(value)),
 });
 
 type InvitationsStep = Component.Step<
@@ -305,17 +320,20 @@ const settledReload = (
   step: InvitationsStep,
   reload: Reload,
   noticeOf: (texts: ReloadTexts) => MemberInvitationsEvents,
-): InvitationsStep =>
-  Reload.match(reload, {
+): InvitationsStep => {
+  const settledRevoke = (texts: ReloadTexts) =>
+    step.evolve({ revoking: () => RevokeProgress.Idle() }).emit(noticeOf(texts));
+  return Reload.match(reload, {
     Opened: () => step,
     Sent: ({ reused }) =>
       step.evolve({ sending: Submission.Idle() }).emit(noticeOf(textsAfterSending(reused))),
-    Revoked: () =>
-      step.evolve({ revoking: () => RevokeProgress.Idle() }).emit(noticeOf(AFTER_REVOKE)),
+    Revoked: () => settledRevoke(AFTER_REVOKE),
+    RevokeTargetGone: () => settledRevoke(AFTER_INVITATION_GONE),
   });
+};
 
-const doneNotice = ({ doneText }: ReloadTexts) =>
-  MemberInvitationsEvents.Notified({ tone: "Success", text: doneText });
+const doneNotice = ({ tone, doneText }: ReloadTexts) =>
+  MemberInvitationsEvents.Notified({ tone, text: doneText });
 
 const showsNewerList = ({ pending }: MemberInvitationsModel, listNumber: number) =>
   Pending.guards.Loaded(pending) && pending.listNumber > listNumber;
@@ -468,19 +486,20 @@ export const MemberInvitationsNoDeps = Html.component({
       if (isSubmitting($.model.sending)) {
         return $.model;
       }
-      if (Option.isSome(maybeFirstInvalidField([emailFieldOf($.model)]))) {
-        return $.evolve({ showsRequiredErrors: true }).run(focusInvitationEmail);
-      }
-      return $.reads.operations.isCompanyChanging
-        ? $.model
-        : $.evolve({ sending: Submission.Submitting() }).run(
-            CreateInvitation.make({
-              companyId: $.props.companyId,
-              email: String.trim($.model.emailDraft),
-              role: $.model.roleDraft,
-              redirectSearch: $.props.redirectSearch,
-            }),
-          );
+      return Option.match(maybeInvitableEmail($.model.emailDraft), {
+        onNone: () => $.evolve({ showsRequiredErrors: true }).run(focusInvitationEmail),
+        onSome: (email) =>
+          $.reads.operations.isCompanyChanging
+            ? $.model
+            : $.evolve({ sending: Submission.Submitting() }).run(
+                CreateInvitation.make({
+                  companyId: $.props.companyId,
+                  email,
+                  role: $.model.roleDraft,
+                  redirectSearch: $.props.redirectSearch,
+                }),
+              ),
+      });
     },
     SucceededCreateInvitation: ($, { reused }) =>
       isSubmitting($.model.sending)
@@ -514,6 +533,9 @@ export const MemberInvitationsNoDeps = Html.component({
     FailedRevokeInvitation: ($, { failure }) => {
       if (!isRevoking($.model.revoking)) {
         return $.model;
+      }
+      if (failure === "NotFoundOrNotPending") {
+        return reloading($, $.props.companyId, Reload.RevokeTargetGone());
       }
       return failure === "Unauthorized"
         ? $.emit(MemberInvitationsEvents.RequiredSignIn())

@@ -8,6 +8,7 @@ import type { Role } from "@core/membership/policy";
 import { CompanyMemberships } from "../../account/current-company";
 import { PageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { ENABLED } from "../../shared/__tests__/enabled";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
@@ -18,7 +19,6 @@ import {
   LoadMembers,
   MembersMessage,
   MembersNoDeps,
-  ReadSelfUserId,
   MembersReload,
   RemoveMember,
 } from "../pages/Members";
@@ -58,6 +58,9 @@ const OPENED = MembersReload.Opened();
 const CHANGED_ROLE = MembersReload.ChangedRole({ label: MATE.label, role: "ADMIN" });
 const removed = (isAccountDeleted: boolean) => MembersReload.Removed({ isAccountDeleted });
 
+const ROLE_CHANGE_TARGET_GONE = MembersReload.RoleChangeTargetGone({ userId: MATE_USER_ID });
+const REMOVAL_TARGET_GONE = MembersReload.RemovalTargetGone();
+
 const loadOf = (reload: typeof MembersReload.Type) => LoadMembers.make({ companyId, reload });
 const succeededLoad = (reload: typeof MembersReload.Type, members: LoadedMembers = [ME, MATE]) =>
   MembersMessage.SucceededLoadMembers({ reload, members });
@@ -81,6 +84,12 @@ const REQUIRED_SIGN_IN = PageEvents.RequiredSignIn();
 const ROLE_CHANGED = notified("Success", "仲間 の役割を管理者に変更しました。");
 const REMOVED = notified("Success", "メンバーを削除しました。");
 
+const MEMBER_GONE = notified("Error", "このメンバーは既に事業所から外れています。");
+const MEMBER_GONE_BUT_STALE = notified(
+  "Error",
+  "このメンバーは既に事業所から外れていますが、表示の更新に失敗しました。ページを再読み込みしてください。",
+);
+
 const COMPANY_IDLE = { isCompanyChanging: false, isPageOperating: false };
 
 const openedStory = (companyMemberships: CompanyMemberships) =>
@@ -95,11 +104,7 @@ const story = (
   companyMemberships: CompanyMemberships = currentAs("OWNER"),
 ) => runScoped(Effect.map(openedStory(companyMemberships), body));
 
-const signedIn = (s: MembersStory) =>
-  s.resolve(
-    ReadSelfUserId,
-    MembersMessage.CompletedReadSelfUserId({ maybeUserId: Option.some(SELF_USER_ID) }),
-  );
+const signedIn = (s: MembersStory) => s.resolve(ReadSignedInUserId, Option.some(SELF_USER_ID));
 
 const listed = (s: MembersStory) => signedIn(s).resolve(LoadMembers, succeededLoad(OPENED));
 
@@ -117,7 +122,7 @@ const removedMate = (s: MembersStory, isAccountDeleted = false) =>
 describe("メンバーの画面を開く", () => {
   test("OWNER で開くと、利用者の id と一覧と招待中の一覧を読む", async () => {
     await story((s) => {
-      s.expectExact(ReadSelfUserId, loadOf(OPENED));
+      s.expectExact(ReadSignedInUserId, loadOf(OPENED));
       listed(s);
       expect(s.model.maybeSelfUserId).toEqual(Option.some(SELF_USER_ID));
       expect(s.model.list).toEqual({ _tag: "Loaded", members: [ME, MATE] });
@@ -168,10 +173,12 @@ describe("メンバーの画面を開く", () => {
     expect(
       await runScoped(
         answeringFetchWith(() => Promise.reject(new TypeError("network down"))).pipe(
-          Effect.andThen(ReadSelfUserId.make().effect.pipe(Effect.provide(ReadSelfUserId.layer))),
+          Effect.andThen(
+            ReadSignedInUserId.make().effect.pipe(Effect.provide(ReadSignedInUserId.layer)),
+          ),
         ),
       ),
-    ).toEqual(MembersMessage.CompletedReadSelfUserId({ maybeUserId: Option.none() }));
+    ).toEqual(Option.none());
   });
 
   test("前の訪問の古い一覧の結果は、今の画面を変えない", async () => {
@@ -253,11 +260,43 @@ describe("役割の変更", () => {
   test.each([
     ["LastOwner", "最後のオーナーを降格することはできません。"],
     ["Forbidden", "この役割変更を行う権限がありません。"],
-    ["NotFound", "役割の変更に失敗しました。"],
     ["Unexpected", "役割の変更に失敗しました。"],
   ] as const)("変更の %s の失敗はその失敗の文言を通知する", async (failure, text) => {
     await story((s) => {
       changing(s).resolve(ChangeRole, failedChange(failure)).emitted(notified("Error", text));
+      expect(s.model.roleChange._tag).toBe("Idle");
+    });
+  });
+
+  test("変えようとした人が既に外れていたら、一覧を取り直すまで処理中のままにし、行が消えた後に外れていることを伝えて focus を見出しへ移す", async () => {
+    await story((s) => {
+      changing(s)
+        .resolve(ChangeRole, failedChange("NotFound"))
+        .expectExact(loadOf(ROLE_CHANGE_TARGET_GONE))
+        .keepPending(LoadMembers)
+        .send(selected("ADMIN"))
+        .send(clickedRemove)
+        .expectExact(LoadMembers);
+      expect(s.current.emitted).toEqual([]);
+      expect(s.model.roleChange._tag).toBe("Changing");
+      expect(s.model.confirmation._tag).toBe("Closed");
+      s.resolve(LoadMembers, succeededLoad(ROLE_CHANGE_TARGET_GONE, [ME]))
+        .emitted(MEMBER_GONE)
+        .expectExact(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true });
+      expect(s.model.list).toEqual({ _tag: "Loaded", members: [ME] });
+      expect(s.model.roleChange._tag).toBe("Idle");
+    });
+  });
+
+  test("既に外れていた人の一覧の取り直しが失敗したら、古い行を残し、focus を動かさない", async () => {
+    await story((s) => {
+      changing(s)
+        .resolve(ChangeRole, failedChange("NotFound"))
+        .resolve(LoadMembers, failedLoad(ROLE_CHANGE_TARGET_GONE, "Unexpected"))
+        .emitted(MEMBER_GONE_BUT_STALE)
+        .expectExact();
+      expect(s.model.list).toEqual({ _tag: "Loaded", members: [ME, MATE] });
       expect(s.model.roleChange._tag).toBe("Idle");
     });
   });
@@ -354,7 +393,6 @@ describe("メンバーの削除", () => {
   test.each([
     ["LastOwner", "最後のオーナーは削除できません。"],
     ["Forbidden", "メンバーの削除に失敗しました。"],
-    ["NotFound", "メンバーの削除に失敗しました。"],
     ["Unexpected", "メンバーの削除に失敗しました。"],
   ] as const)("削除の %s の失敗は dialog を閉じてその失敗の文言を通知する", async (failure, text) => {
     await story((s) => {
@@ -363,6 +401,34 @@ describe("メンバーの削除", () => {
       s.send(settledClose).expectExact();
       expect(s.model.confirmation._tag).toBe("Closed");
       expect(s.current.emitted).toEqual([]);
+    });
+  });
+
+  test("外そうとした人が既に外れていたら、一覧を取り直してから dialog を閉じ、外れていることを伝えて focus を見出しへ移す", async () => {
+    await story((s) => {
+      removing(s)
+        .resolve(RemoveMember, failedRemoval("NotFound"))
+        .expectExact(loadOf(REMOVAL_TARGET_GONE))
+        .keepPending(LoadMembers);
+      expect(s.current.emitted).toEqual([]);
+      expect(s.model.confirmation._tag).toBe("Submitting");
+      s.resolve(LoadMembers, succeededLoad(REMOVAL_TARGET_GONE, [ME])).emitted(MEMBER_GONE);
+      expect(s.model.list).toEqual({ _tag: "Loaded", members: [ME] });
+      s.send(settledClose)
+        .expectExact(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true });
+      expect(s.model.confirmation._tag).toBe("Closed");
+    });
+  });
+
+  test("外そうとした人が既に外れていて、一覧の取り直しも失敗したら、古い行を残して表示の更新の失敗を伝える", async () => {
+    await story((s) => {
+      removing(s)
+        .resolve(RemoveMember, failedRemoval("NotFound"))
+        .resolve(LoadMembers, failedLoad(REMOVAL_TARGET_GONE, "Unexpected"))
+        .emitted(MEMBER_GONE_BUT_STALE);
+      expect(s.model.confirmation._tag).toBe("Closing");
+      expect(s.model.list).toEqual({ _tag: "Loaded", members: [ME, MATE] });
     });
   });
 

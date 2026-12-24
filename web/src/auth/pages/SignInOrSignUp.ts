@@ -15,6 +15,7 @@ import {
 import { isPasskeySupported } from "../../passkey/webauthn";
 import { focusField } from "../../shared/focus-field";
 import {
+  isEmailShaped,
   maybeFieldError,
   maybeFirstInvalidField,
   type RequiredField,
@@ -175,7 +176,7 @@ const EMAIL_FIELD = { id: "email", label: "メールアドレス" } as const;
 
 const requiredFieldsOf = (kind: SignKind, model: Model): ReadonlyArray<RequiredField> => [
   ...(kind === "SignUp" ? [{ ...NAME_FIELD, value: model.name }] : []),
-  { ...EMAIL_FIELD, value: model.email, isEmail: true },
+  { ...EMAIL_FIELD, value: model.email, isWellFormed: isEmailShaped },
 ];
 
 export class SendMagicLink extends Command.Service<SendMagicLink>()("auth/SendMagicLink", {
@@ -315,7 +316,7 @@ const magicLinkFormView = (
         maybeErrorMessage: maybeFieldError(model.showsRequiredErrors, {
           ...EMAIL_FIELD,
           value: model.email,
-          isEmail: true,
+          isWellFormed: isEmailShaped,
         }),
         onInput: (value) => SignInOrSignUpPageMessage.UpdatedEmail({ value }),
         submission: submissionWhile(Attempt.guards.Submitting(model.attempt)),

@@ -7,8 +7,9 @@ import { ENABLED } from "../../shared/__tests__/enabled";
 import { CompanyMemberships, Switching } from "../../account/current-company";
 import { CompaniesPageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { CompaniesMessage, CompaniesNoDeps, ReadSignedInUserId } from "../pages/Companies";
+import { CompaniesNoDeps } from "../pages/Companies";
 import { OPEN_ADDITION } from "./add-company-play";
 import {
   companiesApi,
@@ -55,11 +56,7 @@ type CompaniesScene = Effect.Success<ReturnType<typeof opened>>;
 const scene = (state: SceneState, body: (s: CompaniesScene) => void) =>
   runScoped(Effect.map(opened(state), body));
 
-const signedIn = (s: CompaniesScene) =>
-  s.resolve(
-    ReadSignedInUserId,
-    CompaniesMessage.CompletedReadSignedInUserId({ maybeUserId: Option.some(SELF_USER_ID) }),
-  );
+const signedIn = (s: CompaniesScene) => s.resolve(ReadSignedInUserId, Option.some(SELF_USER_ID));
 
 const switchingToBAmongThree = {
   switching: Switching.Switching({ companyId: MANAGED_COMPANY.companyId }),

@@ -115,7 +115,7 @@ const clicking = (button: Locator.Locator): Start => ({
 
 const choosing = (select: Locator.Locator, value: string): Start => ({
   control: select,
-  whileBlocked: { disabled: "" },
+  whileBlocked: { "aria-disabled": "true" },
   press: (play) => play.change(select, value),
 });
 

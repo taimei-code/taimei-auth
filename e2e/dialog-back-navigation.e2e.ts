@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   BASE_URL,
   expectPageScrollLocked,
@@ -11,8 +11,8 @@ const MEMBERS_URL = `${BASE_URL}/account/members`;
 const MEMBERS_URL_FROM_CONSUMER = `${MEMBERS_URL}?service_name=accounts`;
 const PROFILE_URL = `${BASE_URL}/account`;
 
-const expectOpenDialogHoldsScrollLock = async (page: Page) => {
-  await expect(page.getByRole("dialog")).toBeVisible();
+const expectOpenDialogHoldsScrollLock = async (page: Page, dialog: Locator) => {
+  await expect(dialog).toBeVisible();
   await expectPageScrollLocked(page, true);
 };
 
@@ -25,7 +25,7 @@ const goBackToAnotherPageWithDialogOpen = async (page: Page) => {
   await expect(page).toHaveURL(PROFILE_URL);
 
   await page.getByRole("button", { name: "退会する" }).click();
-  await expectOpenDialogHoldsScrollLock(page);
+  await expectOpenDialogHoldsScrollLock(page, page.getByRole("dialog", { name: "退会の確認" }));
 
   await page.goBack();
   await expect(page).toHaveURL(MEMBERS_URL);
@@ -45,11 +45,12 @@ const goBackToSameKindOfPageWithDialogOpen = async (page: Page) => {
     .getByRole("button", { name: "削除" })
     .first()
     .click();
-  await expectOpenDialogHoldsScrollLock(page);
+  const removal = page.getByRole("dialog", { name: "メンバーの削除" });
+  await expectOpenDialogHoldsScrollLock(page, removal);
 
   await page.goBack();
   await expect(page).toHaveURL(MEMBERS_URL_FROM_CONSUMER);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(removal).toHaveCount(0);
 };
 
 test("dialog を開いたまま「戻る」で別の page へ移ると、scroll を止める overflow: hidden が残らない", async ({

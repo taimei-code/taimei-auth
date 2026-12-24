@@ -20,6 +20,12 @@ import {
 const challengePending = (page: Page) =>
   routeEndpoint(page, "mfaChallenge.state", (route) => route.fulfill({ json: { pending: true } }));
 
+const enablingDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "多要素認証 (MFA) を有効にする" });
+
+const disablingDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "多要素認証 (MFA) を無効にする" });
+
 test.describe.configure({ timeout: 90_000 });
 
 test.beforeEach(() => {
@@ -60,7 +66,7 @@ test("無効化ダイアログは error を表示し、閉じると入力状態�
 
   const row = mfaRow(page);
   await row.getByRole("button", { name: "無効にする" }).click();
-  let dialog = page.getByRole("dialog");
+  let dialog = disablingDialog(page);
   await dialog.locator("#mfa-disable-code").fill(await wrongTotpCode(secret));
   await dialog.getByRole("button", { name: "無効にする" }).click();
   await expect(dialog.locator("#mfa-disable-code")).toBeFocused();
@@ -71,7 +77,7 @@ test("無効化ダイアログは error を表示し、閉じると入力状態�
   await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(dialog).toHaveCount(0);
   await row.getByRole("button", { name: "無効にする" }).click();
-  dialog = page.getByRole("dialog");
+  dialog = disablingDialog(page);
   await expect(dialog.locator("#mfa-disable-code")).toHaveValue("");
   await expect(dialog.getByText("入力されたコードが正しくありません。")).toHaveCount(0);
 
@@ -88,7 +94,7 @@ const enrollUntilRecoveryCodes = async (page: Page) => {
   await expect(mfaRow(page).getByRole("button", { name: "有効にする" })).toBeVisible();
   await mfaRow(page).getByRole("button", { name: "有効にする" }).click();
 
-  const dialog = page.getByRole("dialog");
+  const dialog = enablingDialog(page);
   await expect(dialog.getByRole("img", { name: "認証アプリで読み取る QR コード" })).toBeVisible();
   const secret = decodeTotpSecret((await dialog.locator('p[translate="no"]').innerText()).trim());
   await dialog.getByRole("button", { name: "次へ" }).click();
@@ -107,7 +113,7 @@ test("有効化ダイアログは QR・確認コード・リカバリーコー�
   const navigations = watchMainFrameNavigations(page);
   await mfaRow(page).getByRole("button", { name: "有効にする" }).click();
 
-  const dialog = page.getByRole("dialog");
+  const dialog = enablingDialog(page);
   await expect(dialog.getByRole("img", { name: "認証アプリで読み取る QR コード" })).toBeVisible();
   const secret = decodeTotpSecret((await dialog.locator('p[translate="no"]').innerText()).trim());
   await expect(dialog.getByRole("button", { name: "secret をコピー" })).toBeVisible();
@@ -140,7 +146,7 @@ test("リカバリーコードの表示中に Esc で閉じても MFA 行の見�
 
   await page.keyboard.press("Escape");
 
-  await expect(page.getByRole("dialog", { name: "多要素認証 (MFA) を有効にする" })).toHaveCount(0);
+  await expect(enablingDialog(page)).toHaveCount(0);
   await expect(mfaRow(page).getByText("有効", { exact: true })).toBeVisible();
   await expect(
     mfaRow(page).getByRole("heading", { name: "多要素認証 (MFA)", exact: true }),
@@ -158,7 +164,7 @@ test("有効化ダイアログを閉じて開き直しても同じ secret のま
   await page.goto("/account/security");
   await mfaRow(page).getByRole("button", { name: "有効にする" }).click();
 
-  const dialog = page.getByRole("dialog");
+  const dialog = enablingDialog(page);
   const firstSecret = (await dialog.locator('p[translate="no"]').innerText()).trim();
   expect(firstSecret.length).toBeGreaterThan(1);
   expect(firstSecret).not.toBe("—");
@@ -460,7 +466,7 @@ test("有効化が EnrollmentChanged で失敗した後に開き直すと、登�
   await page.goto("/account/security");
 
   await mfaRow(page).getByRole("button", { name: "有効にする" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = enablingDialog(page);
   await dialog.getByRole("button", { name: "次へ" }).click();
   await dialog.locator("#mfa-enroll-code").fill("123456");
   await dialog.getByRole("button", { name: "有効にする" }).click();
@@ -471,7 +477,7 @@ test("有効化が EnrollmentChanged で失敗した後に開き直すと、登�
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await mfaRow(page).getByRole("button", { name: "有効にする" }).click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "次へ" })).toBeVisible();
+  await expect(enablingDialog(page).getByRole("button", { name: "次へ" })).toBeVisible();
   expect(enrollRequests).toBe(2);
 });
 
@@ -481,7 +487,7 @@ test("有効化で再認証が要ると入口へ移り、ログインし直す�
   await signInWithMagicLink(page, MFA_EMAIL);
   await page.goto("/account/security");
 
-  const dialog = page.getByRole("dialog");
+  const dialog = enablingDialog(page);
   const showSecret = async (): Promise<string> => {
     await mfaRow(page).getByRole("button", { name: "有効にする" }).click();
     const secret = (await dialog.locator('p[translate="no"]').innerText()).trim();

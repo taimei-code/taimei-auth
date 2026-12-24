@@ -111,6 +111,9 @@ describe("招待の form と招待中の一覧の画面", () => {
   test.each([
     ["", "メールアドレスを入力してください。"],
     ["mail", "メールアドレスの形式が正しくありません。"],
+    ["taro@example", "メールアドレスの形式が正しくありません。"],
+    ["山田@example.co.jp", "メールアドレスの形式が正しくありません。"],
+    [`${"a".repeat(309)}@example.com`, "メールアドレスの形式が正しくありません。"],
   ])("メールアドレスが「%s」のまま送ると、送らずに欄の下に誤りを出す", async (email, shown) => {
     await scene((s) => {
       listed(s, []);
@@ -129,7 +132,7 @@ describe("招待の送信中と取り消し中の画面", () => {
       listed(s, [FIRST]);
       s.type(EMAIL_INPUT, "new@example.com").click(INVITE).keepPending(CreateInvitation);
       s.expect(EMAIL_INPUT).toBeDisabled();
-      s.expect(ROLE_SELECT).toBeDisabled();
+      s.expect(ROLE_SELECT).toHaveAttribute(BLOCKED, "true");
       s.expect(INVITE).toHaveAttribute(BLOCKED, "true");
       s.expect(REVOKE).toHaveAttributes(ENABLED);
       s.resolve(

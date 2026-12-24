@@ -1,20 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { Deferred, Effect, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
 import { advanceClock, runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
+import { answeringFetchWith } from "../../shared/__tests__/replying-spa-http-client";
 import { SPA_RESPONSE_LIMIT } from "../../shared/spa-http-client";
-import { PageEvents } from "../page-contracts";
 import {
-  LoadSession,
-  ProfileMessage,
-  ProfileNoDeps,
-  SaveProfile,
+  AvatarUploadOutcome,
+  AwaitAvatarUpload,
+  LatestAvatarUpload,
   UploadAvatar,
-} from "../pages/Profile";
+} from "../avatar-upload";
+import { PageEvents } from "../page-contracts";
+import { LoadSession, ProfileMessage, ProfileNoDeps, SaveProfile } from "../pages/Profile";
 import {
+  pngOf,
   UPLOADED_IMAGE_URL,
   uploadTokenAnswer,
   whileAvatarUploadAnswers,
@@ -32,6 +34,9 @@ import { openProfile, succeededLoad, USER } from "./profile-play";
 
 const notified = (tone: "Success" | "Error", text: string) => PageEvents.Notified({ tone, text });
 
+const SESSION_MISSING = ProfileMessage.FailedLoadSession({ failure: "Unauthorized" });
+const LOAD_FAILED = ProfileMessage.FailedLoadSession({ failure: "Unexpected" });
+
 const openedStory = Story.make(ProfileNoDeps, { companyMemberships: NO_COMPANY });
 
 type ProfileStory = Effect.Success<typeof openedStory>;
@@ -42,8 +47,6 @@ const withLoaded = (body: (s: ProfileStory) => void) =>
 const presentOf = ({ model: { profile } }: ProfileStory) =>
   profile._tag === "Present" ? profile : undefined;
 
-const pngOf = (name: string) => new File(["x"], name, { type: "image/png" });
-
 const heading = HtmlLocator.role("heading", { name: "プロフィール" });
 
 const nameField = HtmlLocator.label("名前");
@@ -53,13 +56,12 @@ const button = (name: string) => HtmlLocator.role("button", { name });
 const dialog = HtmlLocator.role("dialog");
 
 describe("プロフィールを開く", () => {
-  test("開くと session の user を読みに行き、user が無ければ何も出さない", async () => {
+  test("開くと session の user を読みに行き、session が無ければログイン画面への移動を頼む", async () => {
     await runScoped(
       Effect.map(openedStory, (s) => {
         s.expectExact(LoadSession);
         expect(s.model.profile._tag).toBe("Loading");
-        s.resolve(LoadSession, ProfileMessage.SucceededLoadSession({ maybeUser: Option.none() }));
-        expect(s.model.profile._tag).toBe("Absent");
+        s.resolve(LoadSession, SESSION_MISSING).emitted(PageEvents.RequiredSignIn());
       }),
     );
   });
@@ -88,11 +90,11 @@ describe("プロフィールを開く", () => {
     );
   });
 
-  test("session の読み取りに失敗したら、何も出さない", async () => {
+  test("session の読み取りに失敗したら、取得できなかったことにする", async () => {
     await runScoped(
       Effect.map(openedStory, (s) => {
-        s.resolve(LoadSession, ProfileMessage.FailedLoadSession());
-        expect(s.model.profile._tag).toBe("Absent");
+        s.resolve(LoadSession, LOAD_FAILED);
+        expect(s.model.profile._tag).toBe("Unavailable");
       }),
     );
   });
@@ -100,20 +102,25 @@ describe("プロフィールを開く", () => {
   test("session の結果が二重に届いても、最初の結果を保つ", async () => {
     await runScoped(
       Effect.map(openedStory, (s) => {
-        s.resolve(LoadSession, ProfileMessage.FailedLoadSession()).send(succeededLoad);
-        expect(s.model.profile._tag).toBe("Absent");
+        s.resolve(LoadSession, LOAD_FAILED).send(succeededLoad);
+        expect(s.model.profile._tag).toBe("Unavailable");
       }),
     );
     await withLoaded((s) => {
       const loaded = s.model;
-      s.send(ProfileMessage.FailedLoadSession());
+      s.send(LOAD_FAILED);
       expect(s.model).toEqual(loaded);
     });
   });
 });
 
 describe("session の要求", () => {
-  const load = () => runScoped(LoadSession.make().effect.pipe(Effect.provide(LoadSession.layer)));
+  const load = () =>
+    runScoped(
+      LoadSession.make().effect.pipe(
+        Effect.provide(LoadSession.layer.pipe(Layer.provide(LatestAvatarUpload.layer))),
+      ),
+    );
 
   test("user の名前とメールアドレスと写真を渡し、null と空の写真は写真なしにする", async () => {
     for (const [image, maybeImageUrl] of [
@@ -122,21 +129,25 @@ describe("session の要求", () => {
       [null, Option.none()],
     ] as const) {
       expect(await whileBetterAuthAnswers(signedInWith(image), load)).toEqual(
-        ProfileMessage.SucceededLoadSession({ maybeUser: Option.some({ ...USER, maybeImageUrl }) }),
+        ProfileMessage.SucceededLoadSession({
+          user: { ...USER, maybeImageUrl },
+          isUploadingAvatar: false,
+        }),
       );
     }
   });
 
-  test("session が無い時と better-auth の失敗の応答は user なしに、通信の失敗は読み取りの失敗にする", async () => {
-    const withoutUser = ProfileMessage.SucceededLoadSession({ maybeUser: Option.none() });
-    expect(await whileBetterAuthAnswers({ status: 200, body: null }, load)).toEqual(withoutUser);
-    expect(await whileBetterAuthAnswers(BETTER_AUTH_FAILURE, load)).toEqual(withoutUser);
-    expect(await whileNetworkIsDown(load)).toEqual(ProfileMessage.FailedLoadSession());
+  test("session が無い時はログインを求める失敗に、better-auth の失敗の応答と通信の失敗は読み取りの失敗にする", async () => {
+    expect(await whileBetterAuthAnswers({ status: 200, body: null }, load)).toEqual(
+      SESSION_MISSING,
+    );
+    expect(await whileBetterAuthAnswers(BETTER_AUTH_FAILURE, load)).toEqual(LOAD_FAILED);
+    expect(await whileNetworkIsDown(load)).toEqual(LOAD_FAILED);
   });
 });
 
 describe("名前の保存", () => {
-  const failedSave = ProfileMessage.FailedSaveProfile({ message: "保存に失敗しました。" });
+  const failedSave = ProfileMessage.FailedSaveProfile({ failure: "UserNotUpdated" });
 
   test("保存すると名前を送り、成功で「保存しました。」を通知する", async () => {
     await withLoaded((s) => {
@@ -159,11 +170,19 @@ describe("名前の保存", () => {
     });
   });
 
-  test("better-auth が error を返したら、その文言を失敗として通知する", async () => {
+  test("保存に失敗したら、決まった文言を通知する", async () => {
     await withLoaded((s) => {
       s.send(ProfileMessage.SubmittedProfileForm())
         .resolve(SaveProfile, failedSave)
         .emitted(notified("Error", "保存に失敗しました。"));
+    });
+  });
+
+  test("保存が Unauthorized を受けたら、文言を出さずログイン画面への移動を頼む", async () => {
+    await withLoaded((s) => {
+      s.send(ProfileMessage.SubmittedProfileForm())
+        .resolve(SaveProfile, ProfileMessage.FailedSaveProfile({ failure: "Unauthorized" }))
+        .emitted(PageEvents.RequiredSignIn());
     });
   });
 
@@ -277,28 +296,29 @@ describe("名前の保存の要求", () => {
     expect(sent).toEqual([JSON.stringify({ name: "山田太郎" })]);
   });
 
-  test("better-auth の error の文言を失敗に載せ、文言が無い時と通信の失敗は既定の文言にする", async () => {
-    const failedWith = (message: string) => ProfileMessage.FailedSaveProfile({ message });
+  test("401 はログインを求める失敗に、ほかの失敗の応答と通信の失敗は、better-auth の文言を載せずに保存の失敗にする", async () => {
+    const failedWith = (failure: "Unauthorized" | "UserNotUpdated") =>
+      ProfileMessage.FailedSaveProfile({ failure });
+    expect(
+      await whileBetterAuthAnswers({ status: 401, body: { message: "Unauthorized" } }, save),
+    ).toEqual(failedWith("Unauthorized"));
     expect(
       await whileBetterAuthAnswers({ status: 400, body: { message: "長すぎます" } }, save),
-    ).toEqual(failedWith("長すぎます"));
-    expect(await whileBetterAuthAnswers({ status: 500, body: {} }, save)).toEqual(
-      failedWith("保存に失敗しました。"),
-    );
-    expect(await whileNetworkIsDown(save)).toEqual(failedWith("保存に失敗しました。"));
+    ).toEqual(failedWith("UserNotUpdated"));
+    expect(await whileNetworkIsDown(save)).toEqual(failedWith("UserNotUpdated"));
   });
 });
 
 describe("プロフィール写真", () => {
-  const failedUpload = (maybeImageUrl: Option.Option<string>) =>
-    ProfileMessage.FailedUploadAvatar({ maybeImageUrl, message: "アップロードに失敗しました" });
+  const NOT_SENT = AvatarUploadOutcome.NotSent({ failure: "Unexpected" });
+  const savedAs = (imageUrl: string) => AvatarUploadOutcome.Saved({ imageUrl });
 
   test("選んだ file を送り、失敗したら文言を残す", async () => {
     const file = pngOf("me.png");
     await withLoaded((s) => {
       s.send(ProfileMessage.SelectedAvatarFiles({ files: [file, pngOf("second.png")] }))
         .expectExact(UploadAvatar.make({ file }))
-        .resolve(UploadAvatar, failedUpload(Option.none()));
+        .resolve(UploadAvatar, NOT_SENT);
       expect(presentOf(s)?.avatar).toEqual({
         _tag: "Rejected",
         message: "アップロードに失敗しました",
@@ -313,7 +333,7 @@ describe("プロフィール写真", () => {
         .keepPending(UploadAvatar)
         .send(ProfileMessage.SelectedAvatarFiles({ files: [pngOf("again.png")] }))
         .expectExact(UploadAvatar.make({ file }))
-        .resolve(UploadAvatar, failedUpload(Option.none()));
+        .resolve(UploadAvatar, NOT_SENT);
     });
   });
 
@@ -330,14 +350,17 @@ describe("プロフィール写真", () => {
     const maybeImageUrl = Option.some(imageUrl);
     const select = ProfileMessage.SelectedAvatarFiles({ files: [pngOf("me.png")] });
     await withLoaded((s) => {
-      s.send(select).resolve(UploadAvatar, ProfileMessage.SucceededUploadAvatar({ imageUrl }));
+      s.send(select).resolve(UploadAvatar, savedAs(imageUrl));
       expect(presentOf(s)).toMatchObject({ maybeImageUrl, avatar: { _tag: "Idle" } });
-      s.send(select).resolve(UploadAvatar, failedUpload(Option.none()));
+      s.send(select).resolve(UploadAvatar, NOT_SENT);
       expect(presentOf(s)?.maybeImageUrl).toEqual(maybeImageUrl);
     });
     await withLoaded((s) => {
-      s.send(select).resolve(UploadAvatar, failedUpload(maybeImageUrl));
-      expect(presentOf(s)?.maybeImageUrl).toEqual(maybeImageUrl);
+      s.send(select).resolve(UploadAvatar, AvatarUploadOutcome.SentButNotSaved({ imageUrl }));
+      expect(presentOf(s)).toMatchObject({
+        maybeImageUrl,
+        avatar: { _tag: "Rejected", message: "画像の保存に失敗しました" },
+      });
     });
   });
 
@@ -345,17 +368,73 @@ describe("プロフィール写真", () => {
     await withLoaded((s) => {
       s.send(ProfileMessage.SelectedAvatarFiles({ files: [pngOf("me.png")] })).resolve(
         UploadAvatar,
-        ProfileMessage.SucceededUploadAvatar({ imageUrl: "a" }),
+        savedAs("a"),
       );
       const sent = s.model;
-      s.send(ProfileMessage.SucceededUploadAvatar({ imageUrl: "b" })).send(
-        failedUpload(Option.none()),
+      s.send(ProfileMessage.SettledUploadAvatar({ outcome: savedAs("b") })).send(
+        ProfileMessage.SettledUploadAvatar({ outcome: NOT_SENT }),
       );
       expect(s.model).toEqual(sent);
     });
   });
 
-  test("写真の送信の途中で画面を離れても、送り終えて user に保存する", async () => {
+  test("写真の送信が Unauthorized を受けたら、文言を出さずログイン画面への移動を頼む", async () => {
+    await withLoaded((s) => {
+      s.send(ProfileMessage.SelectedAvatarFiles({ files: [pngOf("me.png")] }))
+        .resolve(UploadAvatar, AvatarUploadOutcome.NotSent({ failure: "Unauthorized" }))
+        .emitted(PageEvents.RequiredSignIn());
+      expect(presentOf(s)?.avatar._tag).toBe("Submitting");
+    });
+  });
+
+  test("前に開いた画面の送信がまだ走っていれば、送信中として開き、2 枚目を送らず、その結果を待って出す", async () => {
+    await runScoped(
+      Effect.map(openedStory, (s) => {
+        s.resolve(
+          LoadSession,
+          ProfileMessage.SucceededLoadSession({
+            user: USER,
+            isUploadingAvatar: true,
+          }),
+        )
+          .expectExact(AwaitAvatarUpload)
+          .keepPending(AwaitAvatarUpload)
+          .send(ProfileMessage.SelectedAvatarFiles({ files: [pngOf("second.png")] }))
+          .expectExact(AwaitAvatarUpload);
+        expect(presentOf(s)?.avatar._tag).toBe("Submitting");
+        s.resolve(AwaitAvatarUpload, savedAs("https://blob.example/first.png"));
+        expect(presentOf(s)).toMatchObject({
+          maybeImageUrl: Option.some("https://blob.example/first.png"),
+          avatar: { _tag: "Idle" },
+        });
+      }),
+    );
+  });
+
+  test("session を読む間に前の画面の送信が済んでも、読み始めた時に走っていれば、その結果を待つ", async () => {
+    const sessionRead = Promise.withResolvers<Response>();
+    const loaded = await runScoped(
+      Effect.gen(function* () {
+        const latest = yield* LatestAvatarUpload;
+        const uploaded = yield* Deferred.make<AvatarUploadOutcome>();
+        const upload = yield* Effect.forkChild(latest.run(Deferred.await(uploaded)), {
+          startImmediately: true,
+        });
+        yield* answeringFetchWith(() => sessionRead.promise);
+        const load = yield* Effect.forkChild(
+          LoadSession.make().effect.pipe(Effect.provide(LoadSession.layer)),
+          { startImmediately: true },
+        );
+        yield* Deferred.succeed(uploaded, savedAs("https://blob.example/first.png"));
+        yield* Fiber.join(upload);
+        sessionRead.resolve(Response.json(signedInWith(null).body));
+        return yield* Fiber.join(load);
+      }).pipe(Effect.provide(LatestAvatarUpload.layer)),
+    );
+    expect(loaded).toMatchObject({ _tag: "SucceededLoadSession", isUploadingAvatar: true });
+  });
+
+  test("写真の送信の途中で画面を離れて戻っても、送り終えて user に保存し、戻った画面にその写真を出す", async () => {
     const left = Promise.withResolvers<void>();
     const saved = Promise.withResolvers<void>();
     const sent = await whileAvatarUploadAnswers(
@@ -369,13 +448,18 @@ describe("プロフィール写真", () => {
       (requests) =>
         runOnTestHost(
           Effect.gen(function* () {
-            const { play, reopen } = yield* openProfile();
+            const { play, reopen } = yield* openProfile({
+              loadSession: LoadSession.layer,
+            });
             yield* play.change(HtmlLocator.label("画像を変更"), { files: [pngOf("me.png")] });
             yield* play.expect(HtmlLocator.label("アップロード中…")).toExist();
             reopen();
-            yield* play.expect(HtmlLocator.label("画像を変更")).toExist();
+            yield* play.expect(HtmlLocator.label("アップロード中…")).toExist();
             left.resolve();
             yield* Effect.promise(() => saved.promise);
+            yield* play
+              .expect(HtmlLocator.role("img", { name: USER.name }))
+              .toHaveAttribute("src", UPLOADED_IMAGE_URL);
             return requests;
           }),
         ),
@@ -383,60 +467,6 @@ describe("プロフィール写真", () => {
     expect(sent.at(-1)).toBe(
       `/api/auth/update-user ${JSON.stringify({ image: UPLOADED_IMAGE_URL })}`,
     );
-  });
-});
-
-describe("プロフィール写真の要求", () => {
-  const upload = () =>
-    runScoped(
-      UploadAvatar.make({ file: pngOf("me.png") }).effect.pipe(Effect.provide(UploadAvatar.layer)),
-    );
-
-  test("契約の path で token を取り、写真を送り、その URL を user に保存する", async () => {
-    const { uploaded, sent } = await whileAvatarUploadAnswers({}, async (requests) => ({
-      uploaded: await upload(),
-      sent: requests,
-    }));
-    expect(uploaded).toEqual(
-      ProfileMessage.SucceededUploadAvatar({ imageUrl: UPLOADED_IMAGE_URL }),
-    );
-    expect(sent).toEqual([
-      "POST /api/account/avatar/upload-token",
-      "PUT /blob/",
-      `/api/auth/update-user ${JSON.stringify({ image: UPLOADED_IMAGE_URL })}`,
-    ]);
-  });
-
-  test("token を取れなければ写真を送らず、送った後の保存に失敗したら、送れた写真の URL と文言を失敗に載せる", async () => {
-    const failedWith = (maybeImageUrl: Option.Option<string>, message: string) =>
-      ProfileMessage.FailedUploadAvatar({ maybeImageUrl, message });
-    expect(
-      await whileAvatarUploadAnswers(
-        { uploadToken: async () => new Response(null, { status: 400 }) },
-        async (requests) => ({ uploaded: await upload(), sent: requests }),
-      ),
-    ).toEqual({
-      uploaded: failedWith(Option.none(), "Vercel Blob: Failed to  retrieve the client token"),
-      sent: ["POST /api/account/avatar/upload-token"],
-    });
-    const refusingWith = (body: object) => ({
-      updateUser: async () => Response.json(body, { status: 400 }),
-    });
-    expect(await whileAvatarUploadAnswers(refusingWith({ message: "だめ" }), upload)).toEqual(
-      failedWith(Option.some(UPLOADED_IMAGE_URL), "だめ"),
-    );
-    expect(await whileAvatarUploadAnswers(refusingWith({}), upload)).toEqual(
-      failedWith(Option.some(UPLOADED_IMAGE_URL), "画像の保存に失敗しました"),
-    );
-    expect(
-      await whileAvatarUploadAnswers(
-        { updateUser: () => Promise.reject(new TypeError("network down")) },
-        upload,
-      ),
-    ).toMatchObject({ maybeImageUrl: Option.some(UPLOADED_IMAGE_URL) });
-    expect(
-      await whileAvatarUploadAnswers({ updateUser: () => Promise.reject("network down") }, upload),
-    ).toEqual(failedWith(Option.some(UPLOADED_IMAGE_URL), "アップロードに失敗しました"));
   });
 });
 

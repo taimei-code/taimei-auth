@@ -8,24 +8,26 @@ import { roleLabelJa } from "@core/membership/role-label";
 
 import {
   accountPageHeaderView,
+  focusPageTitle,
   listEmptyView,
   separatorView,
 } from "../../account/account-page-header-view";
-import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import {
   CompanyMemberships,
   maybeCurrentMembership,
   unavailableView,
   unselectedView,
 } from "../../account/current-company";
-import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
+import { membershipRemoval } from "../../account/membership-removal";
 import { MembersPage, PageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
-import { readSignedInUserId } from "../../auth/sign-in-client";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { MemberInvitations } from "../../invitation/member-invitations";
 import {
   type FailureMessages,
+  type ReloadTexts,
   staleNoticeOf,
+  textsWhenAlreadyGone,
   transportOutcomeTexts,
   unavailableText,
 } from "../../shared/failure-message";
@@ -41,7 +43,11 @@ import { alertTextView } from "../../shared/ui/alert-text-view";
 import { buttonView } from "../../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../../shared/ui/confirmation-dialog";
 import { dialogFooterView } from "../../shared/ui/dialog-view";
-import { moveFocusTo, returnFocusToOpener } from "../../shared/ui/focus-after-close";
+import {
+  type FocusAfterClose,
+  moveFocusTo,
+  returnFocusToOpener,
+} from "../../shared/ui/focus-after-close";
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView, SelectLabel } from "../../shared/ui/select-view";
 import { NoticeTone } from "../../shared/ui/toast-view";
@@ -72,6 +78,8 @@ export const MembersReload = UiSchema.TaggedEnum({
   Opened: {},
   ChangedRole: { label: Schema.String, role: RoleSchema },
   Removed: { isAccountDeleted: Schema.Boolean },
+  RoleChangeTargetGone: { userId: Schema.String },
+  RemovalTargetGone: {},
 });
 type MembersReload = typeof MembersReload.Type;
 
@@ -110,12 +118,13 @@ const MEMBERS_UNAVAILABLE = "メンバーの一覧を取得できませんでし
 const ROLE_CHANGE_FAILED = "役割の変更に失敗しました。";
 const REMOVAL_FAILED = "メンバーの削除に失敗しました。";
 
+type ReloadedFailure = Readonly<{ _tag: "NotFound" }>;
+
 const DECLARED_ROLE_CHANGE_FAILURE_MESSAGES: FailureMessages<
-  DeclaredFailure<"membership", "changeRole">
+  Exclude<DeclaredFailure<"membership", "changeRole">, ReloadedFailure>
 > = {
   LastOwner: "最後のオーナーを降格することはできません。",
   Forbidden: "この役割変更を行う権限がありません。",
-  NotFound: ROLE_CHANGE_FAILED,
 };
 
 const ROLE_CHANGE_FAILURE_MESSAGES = {
@@ -123,21 +132,20 @@ const ROLE_CHANGE_FAILURE_MESSAGES = {
   ...transportOutcomeTexts(ROLE_CHANGE_FAILED),
 };
 
-const DECLARED_REMOVAL_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"membership", "remove">> =
-  {
-    LastOwner: "最後のオーナーは削除できません。",
-    Forbidden: REMOVAL_FAILED,
-    NotFound: REMOVAL_FAILED,
-  };
+const DECLARED_REMOVAL_FAILURE_MESSAGES: FailureMessages<
+  Exclude<DeclaredFailure<"membership", "remove">, ReloadedFailure>
+> = {
+  LastOwner: "最後のオーナーは削除できません。",
+  Forbidden: REMOVAL_FAILED,
+};
 
 const REMOVAL_FAILURE_MESSAGES = {
   ...DECLARED_REMOVAL_FAILURE_MESSAGES,
   ...transportOutcomeTexts(REMOVAL_FAILED),
 };
 
-type ReloadTexts = Readonly<{ doneText: string; actionText: string }>;
-
 const textsAfterRoleChange = (label: string, role: Role): ReloadTexts => ({
+  tone: "Success",
   doneText: `${label} の役割を${roleLabelJa(role)}に変更しました。`,
   actionText: "役割を変更しました",
 });
@@ -145,21 +153,21 @@ const textsAfterRoleChange = (label: string, role: Role): ReloadTexts => ({
 const textsAfterRemoval = (isAccountDeleted: boolean): ReloadTexts =>
   isAccountDeleted
     ? {
+        tone: "Success",
         doneText: "メンバーを削除しました。他に所属が無いためアカウントも削除されました。",
         actionText: "メンバーとアカウントを削除しました",
       }
-    : { doneText: "メンバーを削除しました。", actionText: "メンバーを削除しました" };
+    : {
+        tone: "Success",
+        doneText: "メンバーを削除しました。",
+        actionText: "メンバーを削除しました",
+      };
 
-export class ReadSelfUserId extends Command.Service<ReadSelfUserId>()("membership/ReadSelfUserId", {
-  success: MembersMessage,
-}) {
-  static readonly layer = this.toLayer(() =>
-    readSignedInUserId.pipe(
-      Effect.catchTag("UnknownError", () => Effect.succeed(Option.none<string>())),
-      Effect.map((maybeUserId) => MembersMessage.CompletedReadSelfUserId({ maybeUserId })),
-    ),
-  );
-}
+const AFTER_MEMBER_GONE = textsWhenAlreadyGone("このメンバーは既に事業所から外れています");
+
+const readSelfUserId = ReadSignedInUserId.make().pipe(
+  Command.map((maybeUserId) => MembersMessage.CompletedReadSelfUserId({ maybeUserId })),
+);
 
 export class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers", {
   args: { companyId: Schema.String, reload: MembersReload },
@@ -224,21 +232,14 @@ export class RemoveMember extends Command.Service<RemoveMember>()("membership/Re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const ownAccountDeleted = yield* OwnAccountDeletedSignal;
-      const companyChanged = yield* CompanyChangedSignal;
+      const removal = yield* membershipRemoval;
       return ({ companyId, userId }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            ownAccountDeleted.raisedAfter(
-              client.membership.remove({ params: { companyId, targetUserId: userId } }),
-              () => false,
-            ),
-            () => false,
+        removal
+          .ofOtherMember(
+            client.membership.remove({ params: { companyId, targetUserId: userId } }),
+            (isAccountDeleted) => MembersMessage.SucceededRemoveMember({ isAccountDeleted }),
           )
           .pipe(
-            Effect.map(({ account_deleted }) =>
-              MembersMessage.SucceededRemoveMember({ isAccountDeleted: account_deleted }),
-            ),
             messageOnFailure({
               failure: MemberChangeFailure,
               asUnexpected: [],
@@ -261,6 +262,23 @@ const isOperating = ({ roleChange, confirmation }: MembersModel) =>
 
 type MembersStep = Component.Step<MembersModel, MembersMessage, PageEvents>;
 
+const closedRemoval = (
+  step: MembersStep,
+  notice: PageEvents,
+  focusAfterClose: FocusAfterClose = moveFocusTo(ACCOUNT_PAGE_TITLE_ID),
+) =>
+  ConfirmationDialog.stepped(
+    ConfirmationDialog.closeThen(step.model.confirmation, notice, focusAfterClose),
+    (confirmation) => step.evolve({ confirmation }),
+    (event) => event,
+  );
+
+const settledRoleChange = (step: MembersStep, notice: PageEvents) =>
+  step.evolve({ roleChange: () => RoleChange.Idle() }).emit(notice);
+
+const isListed = ({ list }: MembersModel, userId: string) =>
+  MemberList.guards.Loaded(list) && list.members.some((member) => member.userId === userId);
+
 const settledReload = (
   step: MembersStep,
   reload: MembersReload,
@@ -269,19 +287,14 @@ const settledReload = (
   MembersReload.match(reload, {
     Opened: () => step,
     ChangedRole: ({ label, role }) =>
-      step
-        .evolve({ roleChange: () => RoleChange.Idle() })
-        .emit(noticeOf(textsAfterRoleChange(label, role))),
+      settledRoleChange(step, noticeOf(textsAfterRoleChange(label, role))),
     Removed: ({ isAccountDeleted }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen(
-          step.model.confirmation,
-          noticeOf(textsAfterRemoval(isAccountDeleted)),
-          moveFocusTo(ACCOUNT_PAGE_TITLE_ID),
-        ),
-        (confirmation) => step.evolve({ confirmation }),
-        (event) => event,
-      ),
+      closedRemoval(step, noticeOf(textsAfterRemoval(isAccountDeleted))),
+    RoleChangeTargetGone: ({ userId }) => {
+      const settled = settledRoleChange(step, noticeOf(AFTER_MEMBER_GONE));
+      return isListed(step.model, userId) ? settled : settled.run(focusPageTitle);
+    },
+    RemovalTargetGone: () => closedRemoval(step, noticeOf(AFTER_MEMBER_GONE)),
   });
 
 const reloading = ($: MembersStep, companyMemberships: CompanyMemberships, reload: MembersReload) =>
@@ -456,10 +469,7 @@ export const MembersNoDeps = Html.component({
     return Option.match(maybeCurrentMembership($.props.companyMemberships), {
       onNone: () => opened,
       onSome: ({ companyId }) =>
-        opened.run(
-          ReadSelfUserId.make(),
-          LoadMembers.make({ companyId, reload: MembersReload.Opened() }),
-        ),
+        opened.run(readSelfUserId, LoadMembers.make({ companyId, reload: MembersReload.Opened() })),
     });
   },
   update: {
@@ -469,7 +479,7 @@ export const MembersNoDeps = Html.component({
       settledReload(
         $.evolve({ list: () => MemberList.Loaded({ members }) }),
         reload,
-        ({ doneText }) => PageEvents.Notified({ tone: "Success", text: doneText }),
+        ({ tone, doneText }) => PageEvents.Notified({ tone, text: doneText }),
       ),
     FailedLoadMembers: ($, { reload, failure }) =>
       failure === "Unauthorized"
@@ -503,12 +513,21 @@ export const MembersNoDeps = Html.component({
         ? reloading($, $.props.companyMemberships, MembersReload.ChangedRole({ label, role }))
         : $.model,
     FailedChangeRole: ($, { failure }) => {
-      if (!isChangingRole($.model.roleChange)) {
+      const { roleChange } = $.model;
+      if (!isChangingRole(roleChange)) {
         return $.model;
+      }
+      if (failure === "NotFound") {
+        return reloading(
+          $,
+          $.props.companyMemberships,
+          MembersReload.RoleChangeTargetGone({ userId: roleChange.userId }),
+        );
       }
       return failure === "Unauthorized"
         ? $.emit(PageEvents.RequiredSignIn())
-        : $.evolve({ roleChange: () => RoleChange.Idle() }).emit(
+        : settledRoleChange(
+            $,
             PageEvents.Notified({ tone: "Error", text: ROLE_CHANGE_FAILURE_MESSAGES[failure] }),
           );
     },
@@ -553,19 +572,18 @@ export const MembersNoDeps = Html.component({
       ),
     FailedRemoveMember: ($, { failure }) =>
       Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () =>
-          failure === "Unauthorized"
+        ConfirmationDialog.whileSubmitting($.model.confirmation, () => {
+          if (failure === "NotFound") {
+            return reloading($, $.props.companyMemberships, MembersReload.RemovalTargetGone());
+          }
+          return failure === "Unauthorized"
             ? $.emit(PageEvents.RequiredSignIn())
-            : ConfirmationDialog.stepped(
-                ConfirmationDialog.closeThen(
-                  $.model.confirmation,
-                  PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[failure] }),
-                  returnFocusToOpener,
-                ),
-                (confirmation) => $.evolve({ confirmation }),
-                (event) => event,
-              ),
-        ),
+            : closedRemoval(
+                $,
+                PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[failure] }),
+                returnFocusToOpener,
+              );
+        }),
         () => $.model,
       ),
     NotifiedInvitations: ($, { tone, text }) => $.emit(PageEvents.Notified({ tone, text })),
@@ -603,6 +621,11 @@ export const MembersNoDeps = Html.component({
 
 export const Members = MembersNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(ReadSelfUserId.layer, LoadMembers.layer, ChangeRole.layer, RemoveMember.layer),
+    Layer.mergeAll(
+      ReadSignedInUserId.layer,
+      LoadMembers.layer,
+      ChangeRole.layer,
+      RemoveMember.layer,
+    ),
   ),
 );

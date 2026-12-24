@@ -7,6 +7,7 @@ import { Locator } from "effect/ui/testing";
 
 import { compactSelectView, fieldSelectView, SelectLabel } from "../ui/select-view";
 import { runScoped } from "./effect-ui-runners";
+import { ENABLED } from "./enabled";
 
 const ProbeMessage = UiSchema.TaggedEnum({ Chose: { value: Schema.String } });
 type ProbeMessage = typeof ProbeMessage.Type;
@@ -52,12 +53,12 @@ const compactProbe = (isDisabled: boolean) =>
   );
 
 const COMPACT_CLASS_TOKENS = [
+  "aria-disabled:cursor-not-allowed",
+  "aria-disabled:opacity-50",
   "block",
   "border",
   "border-input",
   "bg-transparent",
-  "disabled:cursor-not-allowed",
-  "disabled:opacity-50",
   "font-medium",
   "h-8",
   "md:text-sm",
@@ -72,12 +73,12 @@ const COMPACT_CLASS_TOKENS = [
 ];
 
 const BASE_CLASS_TOKENS = [
+  "aria-disabled:cursor-not-allowed",
+  "aria-disabled:opacity-50",
   "block",
   "border",
   "border-input",
   "bg-transparent",
-  "disabled:cursor-not-allowed",
-  "disabled:opacity-50",
   "md:text-sm",
   "pl-3",
   "pr-8",
@@ -115,8 +116,7 @@ describe("compactSelectView", () => {
             name: "locale",
             title: "言語を選ぶ",
             "aria-label": "言語",
-            "data-disabled": false,
-            disabled: false,
+            ...ENABLED,
           })
           .expect(select)
           .toHaveValue("ja")
@@ -159,14 +159,20 @@ describe("compactSelectView", () => {
     );
   });
 
-  test("isDisabled の select は disabled と data-disabled を持つ", async () => {
+  test("isDisabled の select は、focus を保てるよう aria-disabled で無効にし、選んでいる値のほかは選べない", async () => {
     await runScoped(
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(compactProbe(true), {});
         s.expect(HtmlLocator.role("combobox", { name: "言語" })).toHaveAttributes({
-          disabled: "",
-          "data-disabled": "",
+          disabled: false,
+          "aria-disabled": "true",
         });
+        s.expect(Locator.attr("value", "ja"))
+          .toHaveAttribute("disabled", false)
+          .expect(Locator.attr("value", "en"))
+          .toHaveAttribute("disabled", "")
+          .expect(Locator.attr("value", "fr"))
+          .toHaveAttribute("disabled", "");
       }),
     );
   });
@@ -225,14 +231,17 @@ describe("fieldSelectView", () => {
     );
   });
 
-  test("isDisabled の field の select は disabled と data-disabled を持つ", async () => {
+  test("isDisabled の field の select も aria-disabled で無効にする", async () => {
     await runScoped(
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(
           fieldProbe(SelectLabel.Visible({ text: "言語" }), "InForm", true),
           {},
         );
-        s.expect(HtmlLocator.label("言語")).toHaveAttributes({ disabled: "", "data-disabled": "" });
+        s.expect(HtmlLocator.label("言語")).toHaveAttributes({
+          disabled: false,
+          "aria-disabled": "true",
+        });
       }),
     );
   });

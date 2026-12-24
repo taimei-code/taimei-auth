@@ -1,9 +1,17 @@
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { answeringFetchWith } from "../../shared/__tests__/replying-spa-http-client";
+import {
+  answeringFetchWith,
+  fetchStub,
+  spaHttpClientOver,
+} from "../../shared/__tests__/replying-spa-http-client";
+import { UploadAvatar } from "../avatar-upload";
+import { SIGNED_IN } from "./better-auth-answers";
 
 export const UPLOADED_IMAGE_URL = "https://blob.example/me.png";
+
+export const UPLOAD_TOKEN_PATH = "/api/account/avatar/upload-token";
 
 const CLIENT_TOKEN = `vercel_blob_client_store_${btoa(`signature.${btoa(JSON.stringify({ pathname: "me.png" }))}`)}`;
 
@@ -16,36 +24,39 @@ const UPLOADED_BLOB = {
   etag: "etag",
 };
 
+export const pngOf = (name: string) => new File(["x"], name, { type: "image/png" });
+
 type AvatarUploadAnswers = Readonly<{
   uploadToken?: () => Promise<Response>;
+  sendBlob?: () => Response | Promise<Response>;
   updateUser?: () => Promise<Response>;
 }>;
 
 export const uploadTokenAnswer = async () =>
   Response.json({ type: "blob.generate-client-token", clientToken: CLIENT_TOKEN });
 
-const blobServer = (requests: Array<string>, uploadToken: () => Promise<Response>) =>
+export const uploadAvatarOverGlobalFetch = UploadAvatar.layer.pipe(
+  Layer.provide(
+    Layer.fresh(spaHttpClientOver(fetchStub((input, init) => globalThis.fetch(input, init)))),
+  ),
+);
+
+const blobServer = (requests: Array<string>, sendBlob: () => Response | Promise<Response>) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const server = Bun.serve({
         port: 0,
         fetch: ({ method, url }) => {
-          const { pathname } = new URL(url);
-          requests.push(`${method} ${pathname}`);
-          return method === "PUT" ? Response.json(UPLOADED_BLOB) : uploadToken();
+          requests.push(`${method} ${new URL(url).pathname}`);
+          return sendBlob();
         },
       });
       const originalApiUrl = process.env["VERCEL_BLOB_API_URL"];
       process.env["VERCEL_BLOB_API_URL"] = `${server.url.origin}/blob`;
-      Object.defineProperty(globalThis, "location", {
-        configurable: true,
-        value: { href: `${server.url.origin}/account` },
-      });
       return { server, originalApiUrl };
     }),
     ({ server, originalApiUrl }) =>
       Effect.promise(async () => {
-        Reflect.deleteProperty(globalThis, "location");
         if (originalApiUrl === undefined) {
           delete process.env["VERCEL_BLOB_API_URL"];
         } else {
@@ -61,11 +72,17 @@ export const whileAvatarUploadAnswers = <A>(
 ): Promise<A> => {
   const requests: Array<string> = [];
   return runScoped(
-    blobServer(requests, answers.uploadToken ?? uploadTokenAnswer).pipe(
+    blobServer(requests, answers.sendBlob ?? (() => Response.json(UPLOADED_BLOB))).pipe(
       Effect.andThen(
         answeringFetchWith(({ url, body }) => {
-          requests.push(`${url} ${body}`);
-          return answers.updateUser?.() ?? Promise.resolve(Response.json({ status: true }));
+          if (url.endsWith("/get-session")) {
+            return Promise.resolve(Response.json(SIGNED_IN.body));
+          }
+          const isTokenRequest = url.endsWith(UPLOAD_TOKEN_PATH);
+          requests.push(isTokenRequest ? UPLOAD_TOKEN_PATH : `${url} ${body}`);
+          return isTokenRequest
+            ? (answers.uploadToken ?? uploadTokenAnswer)()
+            : (answers.updateUser?.() ?? Promise.resolve(Response.json({ status: true })));
         }),
       ),
       Effect.andThen(Effect.promise(() => run(requests))),

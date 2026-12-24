@@ -2,7 +2,7 @@ import { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { ACCOUNT_PAGE_TITLE_ID } from "../shared/ui/account-page-title-id";
-import { asFocusTarget } from "../shared/ui/focus-target";
+import { asFocusTarget, focusTarget } from "../shared/ui/focus-target";
 
 export const separatorView = <M>(
   h: Html.H<M>,
@@ -32,3 +32,5 @@ export const listEmptyView = <M>(h: Html.H<M>, text: string): View.Element<M> =>
 
 export const listFootnoteView = <M>(h: Html.H<M>, text: string): View.Element<M> =>
   View.build(h.p.class("mt-6 text-xs text-muted-foreground"), [text]);
+
+export const focusPageTitle = focusTarget(ACCOUNT_PAGE_TITLE_ID);

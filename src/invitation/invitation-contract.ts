@@ -19,6 +19,13 @@ const PendingInvitation = Schema.Struct({
 const INVITABLE_EMAIL =
   /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
 
+const InvitableEmailText = Schema.String.check(
+  Schema.isMaxLength(320),
+  Schema.isPattern(INVITABLE_EMAIL),
+);
+
+export const InvitableEmail = InvitableEmailText.pipe(Schema.brand("InvitableEmail"));
+
 export class InvitationGroup extends HttpApiGroup.make("invitation")
   .add(
     HttpApiEndpoint.get("pending", "/api/account/companies/:companyId/invitations", {
@@ -29,8 +36,8 @@ export class InvitationGroup extends HttpApiGroup.make("invitation")
     HttpApiEndpoint.post("create", "/api/account/companies/:companyId/invitations", {
       params: CompanyParams,
       payload: Schema.Struct({
-        email: Schema.String.check(Schema.isMaxLength(320), Schema.isPattern(INVITABLE_EMAIL)).pipe(
-          Schema.decode(SchemaTransformation.toLowerCase()),
+        email: InvitableEmailText.pipe(
+          Schema.decodeTo(InvitableEmail, SchemaTransformation.toLowerCase()),
         ),
         role: RoleSchema,
         redirect_target: Schema.optional(RedirectTarget),

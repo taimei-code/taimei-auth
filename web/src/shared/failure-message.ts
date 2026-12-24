@@ -55,3 +55,15 @@ export const unavailableText = (text: string, failure: TransportOutcome): string
 
 export const staleNoticeOf = (actionText: string, failure: TransportOutcome): string =>
   `${actionText}が、表示の更新${TRANSPORT_OUTCOME_WORDING[failure].staleReason}。ページを再読み込みしてください。`;
+
+export type ReloadTexts = Readonly<{
+  tone: "Success" | "Error";
+  doneText: string;
+  actionText: string;
+}>;
+
+export const textsWhenAlreadyGone = (actionText: string): ReloadTexts => ({
+  tone: "Error",
+  doneText: `${actionText}。`,
+  actionText,
+});

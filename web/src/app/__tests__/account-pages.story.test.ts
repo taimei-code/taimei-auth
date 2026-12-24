@@ -129,7 +129,7 @@ describe("application に組み込んだ page", () => {
   test("プロフィールの保存の成功と失敗を、application が通知する", async () => {
     for (const [answer, text] of [
       [SIGNED_IN, "保存しました。"],
-      [BETTER_AUTH_FAILURE, "Internal Server Error"],
+      [BETTER_AUTH_FAILURE, "保存に失敗しました。"],
     ] as const) {
       await whileProfileUpdateAnswers(answer, () =>
         runAccountAppAt(

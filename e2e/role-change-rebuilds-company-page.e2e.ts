@@ -19,7 +19,7 @@ test("オーナーの委譲の応答を待つ間に「戻る」で事業所設�
     .filter({ hasText: "e2e-co-switch-a" });
   await soleOwnerCompany.getByRole("button", { name: "抜ける" }).click();
   await soleOwnerCompany.getByRole("button", { name: "オーナーを委譲" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "オーナーを委譲" });
   await expect(dialog.getByText("E2E SwitchAMate")).toBeVisible();
 
   let release = () => {};

@@ -25,7 +25,7 @@ test("事業所を追加すると、再読み込みなしで事業所一覧に�
   const navigations = watchMainFrameNavigations(page);
 
   await page.getByRole("button", { name: "事業所を追加" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "事業所を追加" });
   await dialog.getByLabel("事業所名").fill("e2e-co-switch-added");
   await dialog.getByRole("button", { name: "作成する" }).click();
 
@@ -120,7 +120,7 @@ test("唯一のオーナーは抜けられず、委譲した後は再読み込�
   );
 
   await rowA.getByRole("button", { name: "オーナーを委譲" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "オーナーを委譲" });
   await expect(dialog.getByText("E2E SwitchAMate")).toBeVisible();
   await expect(dialog.getByText("E2E Switch", { exact: true })).toHaveCount(0);
 
@@ -151,9 +151,11 @@ test("キーボードで「抜ける」を押して拒まれると、focus は�
   await expect(transfer).toBeFocused();
 
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog").getByText("E2E SwitchAMate")).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "オーナーを委譲" }).getByText("E2E SwitchAMate"),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "オーナーを委譲" })).toHaveCount(0);
   await expect(transfer).toBeFocused();
 });
 
@@ -168,7 +170,7 @@ test("委譲の一覧の取得が失敗すると、招待を促す文言では�
 
   await rowA.getByRole("button", { name: "オーナーを委譲" }).click();
 
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "オーナーを委譲" });
   await expect(dialog.getByText("メンバーの取得に失敗しました。")).toBeVisible();
   await expect(dialog.getByText("委譲できるメンバーがいません", { exact: false })).toHaveCount(0);
 });

@@ -4,10 +4,12 @@ export type RequiredField = Readonly<{
   id: string;
   label: string;
   value: string;
-  isEmail?: true;
+  isWellFormed?: (value: string) => boolean;
 }>;
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+$/;
+
+export const isEmailShaped = (value: string): boolean => EMAIL_SHAPE.test(String.trim(value));
 
 export const isBlank = (value: string): boolean => String.isEmpty(String.trim(value));
 
@@ -17,7 +19,7 @@ const fieldErrorOf = (field: Omit<RequiredField, "id">): Option.Option<string> =
   if (isBlank(field.value)) {
     return Option.some(requiredErrorText(field.label));
   }
-  return field.isEmail === true && !EMAIL_SHAPE.test(String.trim(field.value))
+  return field.isWellFormed?.(field.value) === false
     ? Option.some(`${field.label}の形式が正しくありません。`)
     : Option.none();
 };
