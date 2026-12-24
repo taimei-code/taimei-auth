@@ -12,11 +12,14 @@ import {
 } from "../../account/__tests__/better-auth-answers";
 import { securityApi } from "../../account/__tests__/security-play";
 import {
+  CANDIDATES_OF_A,
+  MATE,
   OWNED_COMPANY,
   MEMBERSHIPS,
   membershipsAnswer,
 } from "../../company/__tests__/companies-play";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
+import { membersOnWire } from "../../shared/__tests__/ownership-transfer-screen";
 import { ACCOUNT_PAGES } from "../account/pages";
 import { ACCOUNT_ROUTER } from "../account/route";
 import { issuedTagsOf, runAccountAppAt, untilIssued } from "./account-app-play";
@@ -24,6 +27,7 @@ import { issuedTagsOf, runAccountAppAt, untilIssued } from "./account-app-play";
 const securityAndCompaniesApi = () => {
   const api = securityApi({ mfa: 7 });
   api.answerWith(MEMBERSHIPS, () => membershipsAnswer(OWNED_COMPANY));
+  api.answerWith(CANDIDATES_OF_A, () => Response.json(membersOnWire([MATE.userId, MATE.label])));
   return api;
 };
 
@@ -34,6 +38,13 @@ const MIGRATED_PAGES = [
     path: "/account/companies",
     answered: SIGNED_IN.body,
     shown: "オーナー ・ 法人",
+  },
+  {
+    name: "メンバー",
+    from: "/account/security",
+    path: "/account/members",
+    answered: SIGNED_IN.body,
+    shown: "user-mate@example.com",
   },
   {
     name: "事業所設定",
