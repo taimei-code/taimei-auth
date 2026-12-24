@@ -34,15 +34,21 @@ type NativeSelectConfig<M> = Readonly<{
   title?: string;
 }>;
 
-const optionView = <M>(h: Html.H<M>, option: SelectOption, value: string): View.Element<M> =>
-  View.build(
+const optionView = <M>(
+  h: Html.H<M>,
+  option: SelectOption,
+  select: Readonly<{ value: string; isDisabled: boolean }>,
+): View.Element<M> => {
+  const isChosen = option.value === select.value;
+  return View.build(
     h.option
       .key(option.value)
       .attr("value", option.value)
-      .selected(option.value === value)
-      .disabled(option.isDisabled === true),
+      .selected(isChosen)
+      .disabled(option.isDisabled === true || (select.isDisabled && !isChosen)),
     [option.label],
   );
+};
 
 const nativeSelectView = <M>(h: Html.H<M>, config: NativeSelectConfig<M>): View.Element<M> => {
   const select = View.build(
@@ -50,13 +56,12 @@ const nativeSelectView = <M>(h: Html.H<M>, config: NativeSelectConfig<M>): View.
       .id(config.id)
       .attr("name", config.id)
       .value(config.value)
-      .disabled(config.isDisabled)
-      .attr("data-disabled", config.isDisabled ? "" : undefined)
+      .attr("aria-disabled", config.isDisabled ? "true" : undefined)
       .attr("title", config.title)
       .attr("aria-label", SelectLabel.is("AriaOnly")(config.label) ? config.label.text : undefined)
       .class(config.className)
       .on("change", ({ value }) => config.onChange(value)),
-    config.options.map((option) => optionView(h, option, config.value)),
+    config.options.map((option) => optionView(h, option, config)),
   );
   return SelectLabel.match(config.label, {
     Visible: ({ text }) =>

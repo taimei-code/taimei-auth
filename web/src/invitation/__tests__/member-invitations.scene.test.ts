@@ -129,7 +129,7 @@ describe("招待の送信中と取り消し中の画面", () => {
       listed(s, [FIRST]);
       s.type(EMAIL_INPUT, "new@example.com").click(INVITE).keepPending(CreateInvitation);
       s.expect(EMAIL_INPUT).toBeDisabled();
-      s.expect(ROLE_SELECT).toBeDisabled();
+      s.expect(ROLE_SELECT).toHaveAttribute(BLOCKED, "true");
       s.expect(INVITE).toHaveAttribute(BLOCKED, "true");
       s.expect(REVOKE).toHaveAttributes(ENABLED);
       s.resolve(

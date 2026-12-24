@@ -1008,7 +1008,7 @@ const expectBlockedWhileSwitching = (
           yield* play.expect(button).toHaveAttribute("aria-disabled", "true");
         }
         for (const select of selects) {
-          yield* play.expect(select).toBeDisabled();
+          yield* play.expect(select).toHaveAttribute("aria-disabled", "true");
         }
       }),
     { path, answers: { switchCompany: () => Effect.never } },
@@ -1016,7 +1016,11 @@ const expectBlockedWhileSwitching = (
 
 describe("事業所の設定の送信中の切り替え", () => {
   test("保存の送信中は枠の select を止め、選ばれても切り替えを送らない", async () => {
-    expect(await switchesAfter("save", ({ play }) => play.expect(switcher).toBeDisabled())).toBe(0);
+    expect(
+      await switchesAfter("save", ({ play }) =>
+        play.expect(switcher).toHaveAttribute("aria-disabled", "true"),
+      ),
+    ).toBe(0);
   });
 
   test("枠の切り替えが済むまでは、保存と削除のボタンを押せない", async () => {
@@ -1045,7 +1049,9 @@ describe("事業所の設定の送信中の切り替え", () => {
 describe("メンバーの画面の送信中の切り替え", () => {
   test("役割の変更の送信中は枠の select を止め、選ばれても切り替えを送らない", async () => {
     expect(
-      await switchesAfter("roleChange", ({ play }) => play.expect(switcher).toBeDisabled()),
+      await switchesAfter("roleChange", ({ play }) =>
+        play.expect(switcher).toHaveAttribute("aria-disabled", "true"),
+      ),
     ).toBe(0);
   });
 
@@ -1184,7 +1190,7 @@ describe("現在の事業所の切り替え", () => {
       ({ play, issued }) =>
         Effect.gen(function* () {
           yield* play.change(switcher, COMPANY_B.companyId);
-          yield* play.expect(switcher).toBeDisabled();
+          yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
           yield* play.change(switcher, COMPANY_B.companyId).pipe(Effect.ignore);
           yield* Deferred.succeed(switched, CurrentCompanyMessage.SucceededSwitchCompany());
           yield* play.expect(switcher).toHaveAttributes(ENABLED);

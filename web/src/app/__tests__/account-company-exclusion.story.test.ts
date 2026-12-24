@@ -135,7 +135,7 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
           Effect.gen(function* () {
             yield* opened.play.expect(switcher).toHaveAttributes(ENABLED);
             yield* startHeld(opened, api, name);
-            yield* opened.play.expect(switcher).toBeDisabled();
+            yield* opened.play.expect(switcher).toHaveAttribute("aria-disabled", "true");
           }),
         { path: COMPANY_OPERATIONS[name].path },
       );
@@ -213,10 +213,10 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
         ({ play }) =>
           Effect.gen(function* () {
             yield* play.change(switcher, COMPANY_B.companyId);
-            yield* play.expect(switcher).toBeDisabled();
+            yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
             yield* play.click(HtmlLocator.role("button", { name: "保存" }));
             yield* play.expect(Locator.text("保存しました。")).toExist();
-            yield* play.expect(switcher).toBeDisabled();
+            yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
             return bodies;
           }),
         { pages: ACCOUNT_PAGES, answers: { switchCompany: () => Effect.never } },
@@ -248,7 +248,7 @@ describe("事業所の切替・再読込とページの操作の排他", () => {
       Effect.gen(function* () {
         yield* play.click(startOperation);
         yield* play.expect(operating).toExist();
-        yield* play.expect(switcher).toBeDisabled();
+        yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
         play.root.send(switchToB);
         yield* play.expect(operating).toExist();
         const whileOperating = issuedTagsOf(issued).filter((tag) => tag === "SwitchCompany");
@@ -361,9 +361,9 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
   )("%s の送信中は枠の select を止め、選ばれても切り替えを送らず、失敗して済むと送る", async (name) => {
     await whileOperating(name, ({ play, issued }, held) =>
       Effect.gen(function* () {
-        yield* play.expect(switcher).toBeDisabled();
+        yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
         play.root.send(switchToB);
-        yield* play.expect(switcher).toBeDisabled();
+        yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
         expect(countOf(issued, "SwitchCompany")).toBe(0);
         held[0]?.(new Response(null, { status: 500 }));
         yield* arrived;
@@ -381,7 +381,7 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
       await whileOperating(name, ({ play, issued }) =>
         Effect.gen(function* () {
           play.root.send(switchToB);
-          yield* play.expect(switcher).toBeDisabled();
+          yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
           expect(countOf(issued, "SwitchCompany")).toBe(0);
         }),
       );
@@ -390,7 +390,9 @@ describe("事業所の切替・再読込と操作の button の無効", () => {
 
   test("追加・抜ける・委譲が送信中の間は、サイドバーの select を押せない", async () => {
     for (const name of OPERATIONS_ON_COMPANIES) {
-      await whileOperating(name, ({ play }) => play.expect(switcher).toBeDisabled());
+      await whileOperating(name, ({ play }) =>
+        play.expect(switcher).toHaveAttribute("aria-disabled", "true"),
+      );
     }
   });
 

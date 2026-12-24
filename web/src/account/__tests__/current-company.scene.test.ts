@@ -54,7 +54,7 @@ const switchedAndRefreshed = ({
 }: Effect.Success<ReturnType<typeof selectingFlow>>) =>
   Effect.gen(function* () {
     yield* play.change(switcher, COMPANY_B.companyId);
-    yield* play.expect(switcher).toBeDisabled();
+    yield* play.expect(switcher).toHaveAttribute("aria-disabled", "true");
     yield* Deferred.succeed(switchResult, CurrentCompanyMessage.SucceededSwitchCompany());
     yield* Deferred.succeed(
       refreshResult,
@@ -133,7 +133,9 @@ describe("現在の事業所の欄の操作", () => {
     await runScoped(
       Effect.gen(function* () {
         const s = yield* viewOf(init(currentOf(COMPANY_A, [COMPANY_A, COMPANY_B])), true);
-        s.expect(switcher).toBeDisabled().change(switcher, COMPANY_B.companyId);
+        s.expect(switcher)
+          .toHaveAttribute("aria-disabled", "true")
+          .change(switcher, COMPANY_B.companyId);
       }),
     );
   });
@@ -146,7 +148,7 @@ describe("現在の事業所の欄の操作", () => {
           switching: Switching.Switching({ companyId: COMPANY_B.companyId }),
         });
         s.expect(switcher)
-          .toBeDisabled()
+          .toHaveAttribute("aria-disabled", "true")
           .expect(Locator.tag("svg"))
           .toHaveCount(2)
           .change(switcher, COMPANY_A.companyId);

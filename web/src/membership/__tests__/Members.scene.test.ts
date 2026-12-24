@@ -163,7 +163,7 @@ describe("メンバーの画面", () => {
     await listedScene("OWNER", (s) => {
       s.change(mateSelect, "ADMIN")
         .expect(mateSelect)
-        .toBeDisabled()
+        .toHaveAttribute(BLOCKED, "true")
         .expect(removeButtonOf(MATE_USER_ID))
         .toHaveAttribute(BLOCKED, "true")
         .resolve(
@@ -171,7 +171,7 @@ describe("メンバーの画面", () => {
           MembersMessage.SucceededChangeRole({ label: MATE.label, role: "ADMIN" }),
         )
         .expect(mateSelect)
-        .toBeDisabled()
+        .toHaveAttribute(BLOCKED, "true")
         .resolve(
           LoadMembers,
           MembersMessage.SucceededLoadMembers({
@@ -316,7 +316,7 @@ describe("メンバーの削除の確認の画面", () => {
         yield* play.expect(CANCEL_REMOVAL).toHaveAttribute(BLOCKED, "true");
         yield* play.expect(CONFIRM_REMOVAL).toHaveAttribute(BLOCKED, "true");
         yield* play.expect(Locator.inside(memberRowOf(MATE_USER_ID), SPINNER)).toExist();
-        yield* play.expect(mateSelect).toBeDisabled();
+        yield* play.expect(mateSelect).toHaveAttribute(BLOCKED, "true");
       }),
     );
   });

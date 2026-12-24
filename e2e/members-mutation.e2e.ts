@@ -1,6 +1,12 @@
-import { expect, test } from "@playwright/test";
-import { noticeText, reseedFixture, signInWithMagicLink, SWITCH_EMAIL } from "./helpers";
-import { declaredFailure, routeEndpoint } from "./contract-mock";
+import { expect, type Page, test } from "@playwright/test";
+import {
+  companySwitcher,
+  noticeText,
+  reseedFixture,
+  signInWithMagicLink,
+  SWITCH_EMAIL,
+} from "./helpers";
+import { declaredFailure, holdRequest, routeEndpoint } from "./contract-mock";
 
 test.beforeEach(() => reseedFixture("switch"));
 
@@ -35,7 +41,7 @@ test("役割の変更が拒まれると、文言を出し、select は元の役�
   await routeEndpoint(page, "membership.changeRole", async (route) => {
     await route.fulfill(declaredFailure("membership.changeRole", "Forbidden"));
   });
-  const mateRole = page.getByRole("combobox", { name: "e2e-switch-a-mate@example.com の役割" });
+  const mateRole = mateRoleSelect(page);
   await expect(mateRole).toHaveValue("MEMBER");
 
   await mateRole.selectOption("ADMIN");
@@ -43,6 +49,84 @@ test("役割の変更が拒まれると、文言を出し、select は元の役�
   await expect(noticeText(page, "この役割変更を行う権限がありません。")).toBeVisible();
   await expect(mateRole).toHaveValue("MEMBER");
   await expect(mateRole).toBeEnabled();
+});
+
+const mateRoleSelect = (page: Page) =>
+  page.getByRole("combobox", { name: "e2e-switch-a-mate@example.com の役割" });
+
+const REFUSED_ROLE_CHANGE = declaredFailure("membership.changeRole", "Forbidden");
+
+for (const { outcome, answer, shownAfter } of [
+  { outcome: "成功した", answer: undefined, shownAfter: "ADMIN" },
+  {
+    outcome: "拒まれた",
+    answer: (route: Parameters<Parameters<typeof routeEndpoint>[2]>[0]) =>
+      route.fulfill(REFUSED_ROLE_CHANGE),
+    shownAfter: "MEMBER",
+  },
+]) {
+  test(`focus のある select で役割を変えると、送信中も、${outcome}後も、focus はその select にあり、送信中は別の役割を選べない`, async ({
+    page,
+  }) => {
+    await signInWithMagicLink(page, SWITCH_EMAIL);
+    await page.goto("/account/members");
+    const role = mateRoleSelect(page);
+    await expect(role).toHaveValue("MEMBER");
+    const held = await holdRequest(page, "membership.changeRole", answer);
+
+    await role.focus();
+    await role.selectOption("ADMIN");
+    await expect.poll(held.sentCount).toBe(1);
+    await expect(role).toBeDisabled();
+    await expect(role).toBeFocused();
+    expect(
+      await role
+        .locator("option:not(:checked)")
+        .evaluateAll((options) => options.map((option) => option.matches(":disabled"))),
+    ).toEqual([true, true]);
+
+    held.release();
+    await expect(role).toBeEnabled();
+    await expect(role).toHaveValue(shownAfter);
+    await expect(role).toBeFocused();
+  });
+}
+
+test("キーボードで事業所を切り替えると、切り替え中も、切り替わった後も、focus は切り替えの select にある", async ({
+  page,
+}) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await page.goto("/account/members");
+  const switcher = companySwitcher(page);
+  await expect(switcher.locator("option:checked")).toHaveText("e2e-co-switch-a");
+  const held = await holdRequest(page, "account.switchCompany");
+
+  await switcher.focus();
+  await page.keyboard.type("e2e-co-switch-b");
+  await expect.poll(held.sentCount).toBe(1);
+  await expect(switcher).toBeDisabled();
+  await expect(switcher).toBeFocused();
+
+  held.release();
+  await expect(switcher.locator("option:checked")).toHaveText("e2e-co-switch-b");
+  await expect(switcher).toBeEnabled();
+  await expect(switcher).toBeFocused();
+});
+
+test("招待を送る間、focus を招待の役割の select へ移していても失わない", async ({ page }) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await page.goto("/account/members");
+  const role = page.getByRole("combobox", { name: "役割", exact: true });
+  const held = await holdRequest(page, "invitation.create");
+  await page.getByLabel("メールアドレス").fill("e2e-switch-invitee@example.com");
+  await role.focus();
+  await page.evaluate(() => document.querySelector("form")?.requestSubmit());
+
+  await expect.poll(held.sentCount).toBe(1);
+  await expect(role).toBeDisabled();
+  await expect(role).toBeFocused();
+  held.release();
+  await expect(noticeText(page, "招待を送信しました。")).toBeVisible();
 });
 
 test("キーボードだけで削除の確認を開いて Esc で閉じると focus は「削除」へ戻り、拒まれて閉じた後も同じ所にある", async ({

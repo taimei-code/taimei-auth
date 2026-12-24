@@ -61,3 +61,18 @@ export const routeEndpoint = (
     options,
   );
 };
+
+export const holdRequest = async (
+  page: Page,
+  endpoint: string,
+  answer: (route: Route) => unknown = (route) => route.continue(),
+) => {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  let sent = 0;
+  await routeEndpoint(page, endpoint, async (route) => {
+    sent += 1;
+    await released;
+    await answer(route);
+  });
+  return { release, sentCount: () => sent };
+};
