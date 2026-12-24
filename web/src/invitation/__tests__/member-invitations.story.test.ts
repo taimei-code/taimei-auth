@@ -4,6 +4,8 @@ import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { InvitableEmail } from "@core/invitation/invitation-contract";
+
 import { PageOperations } from "../../account/page-operations";
 import { runOnTestHost, runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { arrived, runHoldingSpaHttpClient } from "../../shared/__tests__/held-spa-http-client";
@@ -161,7 +163,7 @@ describe("招待の送信", () => {
         .expectExact(
           CreateInvitation.make({
             companyId,
-            email: "new@example.com",
+            email: InvitableEmail.make("new@example.com"),
             role: "MEMBER",
             redirectSearch: INVITATIONS_PROPS.redirectSearch,
           }),
@@ -169,6 +171,26 @@ describe("招待の送信", () => {
         .keepPending(CreateInvitation)
         .send(submitted)
         .expectExact(CreateInvitation)
+        .resolve(
+          CreateInvitation,
+          MemberInvitationsMessage.FailedCreateInvitation({ failure: "Unauthorized" }),
+        )
+        .emitted(REQUIRED_SIGN_IN);
+    });
+  });
+
+  test("前後の空白と大文字を含むメールアドレスは、空白だけを除いて送る", async () => {
+    await story((s) => {
+      typed(s, " New.Member@Example.COM ").send(submitted).keepPending(CreateInvitation);
+      expect(s.model.sending._tag).toBe("Submitting");
+      s.expectExact(
+        CreateInvitation.make({
+          companyId,
+          email: InvitableEmail.make("New.Member@Example.COM"),
+          role: "MEMBER",
+          redirectSearch: INVITATIONS_PROPS.redirectSearch,
+        }),
+      )
         .resolve(
           CreateInvitation,
           MemberInvitationsMessage.FailedCreateInvitation({ failure: "Unauthorized" }),

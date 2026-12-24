@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NOTHING_RELEASED } from "@core/feature-flag-contract";
+import { InvitableEmail } from "@core/invitation/invitation-contract";
 import { spaEndpointTable } from "@core/spa-contract-table";
 import { Effect, Fiber, Layer, Option } from "effect";
 
@@ -149,7 +150,7 @@ const COMMANDS: Readonly<Record<string, CommandCase>> = {
       runnable(
         CreateInvitation.make({
           companyId: COMPANY_ID,
-          email: "invitee@example.com",
+          email: InvitableEmail.make("invitee@example.com"),
           role: "MEMBER",
           redirectSearch: {},
         }),

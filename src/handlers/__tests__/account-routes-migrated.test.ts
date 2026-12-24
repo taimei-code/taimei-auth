@@ -468,7 +468,10 @@ describe("account routes migration snapshot", () => {
         }),
       ));
 
-    test("POST invitations with invalid email → 400 (decode 失敗、body 無し)", () =>
+    test.each([
+      ["形が違う", "not-an-email"],
+      ["小文字にすると ASCII になる文字 (U+212A) を含む", "\u212Aate@example.com"],
+    ])("POST invitations with invalid email → 400 (decode 失敗、body 無し): %s", (_, email) =>
       run(
         Effect.gen(function* () {
           const db = yield* TestDb;
@@ -477,7 +480,7 @@ describe("account routes migration snapshot", () => {
           yield* db.seedMembership(owner.id, co, "OWNER");
           const app = buildAppAs(owner);
           const actual = yield* invoke(app, "POST", `/api/account/companies/${co}/invitations`, {
-            email: "not-an-email",
+            email,
             role: "MEMBER",
           });
           assertMatchesFixture(actual, "error-invitations-invalid");

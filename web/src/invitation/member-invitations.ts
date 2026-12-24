@@ -3,6 +3,7 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { RedirectTargetSearch } from "@core/invitation/accept-path";
+import { InvitableEmail } from "@core/invitation/invitation-contract";
 import { RoleSchema } from "@core/membership/membership-contract";
 import { roleLabelJa } from "@core/membership/role-label";
 
@@ -17,7 +18,7 @@ import {
   unavailableText,
 } from "../shared/failure-message";
 import { focusField } from "../shared/focus-field";
-import { maybeFieldError, maybeFirstInvalidField } from "../shared/required-field";
+import { maybeFieldError } from "../shared/required-field";
 import {
   contractFailure,
   messageOnFailure,
@@ -228,7 +229,7 @@ export class CreateInvitation extends Command.Service<CreateInvitation>()(
   {
     args: {
       companyId: Schema.String,
-      email: Schema.String,
+      email: InvitableEmail,
       role: RoleSchema,
       redirectSearch: RedirectTargetSearch,
     },
@@ -295,10 +296,13 @@ const ROLE_SELECT_ID = "invite-role";
 
 const focusInvitationEmail = focusField(EMAIL_FIELD.id);
 
+const maybeInvitableEmail = (draft: string) =>
+  Schema.decodeOption(InvitableEmail)(String.trim(draft));
+
 const emailFieldOf = ({ emailDraft }: MemberInvitationsModel) => ({
   ...EMAIL_FIELD,
   value: emailDraft,
-  isEmail: true as const,
+  isWellFormed: (value: string) => Option.isSome(maybeInvitableEmail(value)),
 });
 
 type InvitationsStep = Component.Step<
@@ -482,19 +486,20 @@ export const MemberInvitationsNoDeps = Html.component({
       if (isSubmitting($.model.sending)) {
         return $.model;
       }
-      if (Option.isSome(maybeFirstInvalidField([emailFieldOf($.model)]))) {
-        return $.evolve({ showsRequiredErrors: true }).run(focusInvitationEmail);
-      }
-      return $.reads.operations.isCompanyChanging
-        ? $.model
-        : $.evolve({ sending: Submission.Submitting() }).run(
-            CreateInvitation.make({
-              companyId: $.props.companyId,
-              email: String.trim($.model.emailDraft),
-              role: $.model.roleDraft,
-              redirectSearch: $.props.redirectSearch,
-            }),
-          );
+      return Option.match(maybeInvitableEmail($.model.emailDraft), {
+        onNone: () => $.evolve({ showsRequiredErrors: true }).run(focusInvitationEmail),
+        onSome: (email) =>
+          $.reads.operations.isCompanyChanging
+            ? $.model
+            : $.evolve({ sending: Submission.Submitting() }).run(
+                CreateInvitation.make({
+                  companyId: $.props.companyId,
+                  email,
+                  role: $.model.roleDraft,
+                  redirectSearch: $.props.redirectSearch,
+                }),
+              ),
+      });
     },
     SucceededCreateInvitation: ($, { reused }) =>
       isSubmitting($.model.sending)
