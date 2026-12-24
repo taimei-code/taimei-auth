@@ -6,7 +6,11 @@ import { Check } from "lucide";
 import { orgCodeLabelJa } from "@core/company/org-code";
 import { roleLabelJa } from "@core/membership/role-label";
 
-import { pageTitleView, separatorView } from "../../account/account-page-header-view";
+import {
+  focusPageTitle,
+  pageTitleView,
+  separatorView,
+} from "../../account/account-page-header-view";
 import {
   CompanyMemberships,
   isCurrentCompany,
@@ -25,9 +29,7 @@ import { transportOutcomeTexts } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission, submissionWhile } from "../../shared/submission";
-import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
 import { buttonView } from "../../shared/ui/button-view";
-import { focusTarget } from "../../shared/ui/focus-target";
 import { iconView } from "../../shared/ui/icon-view";
 import { CompanyAddition } from "../add-company";
 
@@ -90,8 +92,6 @@ export class LeaveCompany extends Command.Service<LeaveCompany>()("company/Leave
     }),
   );
 }
-
-const focusPageTitle = focusTarget(ACCOUNT_PAGE_TITLE_ID);
 
 const updatedCompanyState = (doneText: string, actionText: string) => {
   const texts: RefreshTexts = { maybeDoneText: Option.some(doneText), actionText };

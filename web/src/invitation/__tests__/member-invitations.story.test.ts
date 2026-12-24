@@ -68,6 +68,10 @@ const clickedRevoke = MemberInvitationsMessage.ClickedRevoke({ invitationId: PEN
 const succeededCreate = (reused = false) =>
   MemberInvitationsMessage.SucceededCreateInvitation({ reused });
 const succeededRevoke = MemberInvitationsMessage.SucceededRevokeInvitation();
+const targetGone = MemberInvitationsMessage.FailedRevokeInvitation({
+  failure: "NotFoundOrNotPending",
+});
+const REVOKE_TARGET_GONE = Reload.RevokeTargetGone();
 
 const notified = (tone: "Success" | "Error", text: string) =>
   MemberInvitationsEvents.Notified({ tone, text });
@@ -341,7 +345,6 @@ describe("招待の取り消し", () => {
 
   test.each([
     ["Forbidden", "招待を取り消す権限がありません。"],
-    ["NotFoundOrNotPending", "招待の取り消しに失敗しました。"],
     ["Unexpected", "招待の取り消しに失敗しました。"],
     ["TimedOut", TIMED_OUT],
   ] as const)("取り消しの %s の失敗はその失敗の文言を通知する", async (failure, text) => {
@@ -349,6 +352,38 @@ describe("招待の取り消し", () => {
       revoking(s)
         .resolve(RevokeInvitation, MemberInvitationsMessage.FailedRevokeInvitation({ failure }))
         .emitted(notified("Error", text));
+      expect(s.model.revoking._tag).toBe("Idle");
+    });
+  });
+
+  test("取り消そうとした招待がもう招待中でなければ、一覧を取り直し、取り直せたら済んでいることを伝える", async () => {
+    await story((s) => {
+      revoking(s)
+        .resolve(RevokeInvitation, targetGone)
+        .expectExact(loadOf(1, REVOKE_TARGET_GONE))
+        .keepPending(LoadInvitations);
+      expect(s.model.revoking._tag).toBe("Revoking");
+      expect(s.current.emitted).toEqual([]);
+      s.resolve(LoadInvitations, succeededLoad(1, REVOKE_TARGET_GONE, [])).emitted(
+        notified("Error", "この招待は既に受諾されたか、取り消されています。"),
+      );
+      expect(s.model.pending).toMatchObject({ _tag: "Loaded", invitations: [] });
+      expect(s.model.revoking._tag).toBe("Idle");
+    });
+  });
+
+  test("もう招待中でない招待の後の取り直しが失敗したら、古い一覧を残し、表示の更新の失敗を伝える", async () => {
+    await story((s) => {
+      revoking(s)
+        .resolve(RevokeInvitation, targetGone)
+        .resolve(LoadInvitations, failedLoad(1, REVOKE_TARGET_GONE, "Unexpected"))
+        .emitted(
+          notified(
+            "Error",
+            "この招待は既に受諾されたか、取り消されていますが、表示の更新に失敗しました。ページを再読み込みしてください。",
+          ),
+        );
+      expect(s.model.pending).toMatchObject({ _tag: "Loaded", invitations: [PENDING] });
       expect(s.model.revoking._tag).toBe("Idle");
     });
   });

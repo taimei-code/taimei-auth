@@ -1,9 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  BASE_URL,
   companySwitcher,
+  fieldOf,
   noticeText,
   reseedFixture,
   signInWithMagicLink,
+  stringFieldOf,
   SWITCH_EMAIL,
 } from "./helpers";
 import { declaredFailure, holdRequest, routeEndpoint } from "./contract-mock";
@@ -155,6 +158,86 @@ test("キーボードだけで削除の確認を開いて Esc で閉じると fo
   await expect(noticeText(page, "最後のオーナーは削除できません。")).toBeVisible();
   await expect(confirmation).toBeHidden();
   await expect(remove).toBeFocused();
+});
+
+const jsonOf = async (page: Page, path: string): Promise<unknown> => {
+  const response = await page.request.get(path);
+  expect(response.status()).toBe(200);
+  return response.json();
+};
+
+const currentCompanyPath = async (page: Page) =>
+  `/api/account/companies/${stringFieldOf(await jsonOf(page, "/api/account/memberships"), "current_company_id")}`;
+
+const idWhere = (rows: unknown, id: string, key: string, value: string): string => {
+  const found: unknown = Array.isArray(rows)
+    ? rows.find((row) => fieldOf(row, key) === value)
+    : undefined;
+  return stringFieldOf(found, id);
+};
+
+const postBehindThePage = async (page: Page, path: string) =>
+  expect((await page.request.post(path, { headers: { origin: BASE_URL } })).status()).toBe(200);
+
+const removeMateBehindThePage = async (page: Page) => {
+  const company = await currentCompanyPath(page);
+  const members = fieldOf(await jsonOf(page, `${company}/members`), "members");
+  const mateId = idWhere(members, "user_id", "user_email", "e2e-switch-a-mate@example.com");
+  await postBehindThePage(page, `${company}/members/${mateId}/remove`);
+};
+
+const MEMBER_GONE = "このメンバーは既に事業所から外れています。";
+
+test("先に外されたメンバーを削除すると、外れていることを伝えて行を消し、focus を見出しへ移す", async ({
+  page,
+}) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await page.goto("/account/members");
+  await expect(mateRoleSelect(page)).toBeVisible();
+  await removeMateBehindThePage(page);
+
+  const list = page.getByRole("region", { name: "メンバー一覧" });
+  await list.getByRole("button", { name: "削除" }).click();
+  await page.getByRole("button", { name: "削除する" }).click();
+
+  await expect(noticeText(page, MEMBER_GONE)).toBeVisible();
+  await expect(list.getByText("E2E SwitchAMate")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "メンバー", exact: true })).toBeFocused();
+});
+
+test("先に外されたメンバーの役割を変えると、外れていることを伝えて行を消し、focus を見出しへ移す", async ({
+  page,
+}) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await page.goto("/account/members");
+  await expect(mateRoleSelect(page)).toBeVisible();
+  await removeMateBehindThePage(page);
+
+  await mateRoleSelect(page).focus();
+  await mateRoleSelect(page).selectOption("ADMIN");
+
+  await expect(noticeText(page, MEMBER_GONE)).toBeVisible();
+  await expect(mateRoleSelect(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "メンバー", exact: true })).toBeFocused();
+});
+
+test("先に取り消された招待を取り消すと、済んでいることを伝えて行を消す", async ({ page }) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await page.goto("/account/members");
+  const inviteeEmail = "e2e-switch-invitee@example.com";
+  await page.getByLabel("メールアドレス").fill(inviteeEmail);
+  await page.getByRole("button", { name: "招待する" }).click();
+  const pending = page.getByRole("region", { name: "招待中" });
+  await expect(pending.getByText(inviteeEmail)).toBeVisible();
+  const company = await currentCompanyPath(page);
+  const invitations = fieldOf(await jsonOf(page, `${company}/invitations`), "invitations");
+  const invitationId = idWhere(invitations, "id", "email", inviteeEmail);
+  await postBehindThePage(page, `${company}/invitations/${invitationId}/revoke`);
+
+  await pending.getByRole("button", { name: "取消" }).click();
+
+  await expect(noticeText(page, "この招待は既に受諾されたか、取り消されています。")).toBeVisible();
+  await expect(pending.getByText(inviteeEmail)).toHaveCount(0);
 });
 
 test("招待を作ると招待中に出て、取り消すと消える", async ({ page }) => {

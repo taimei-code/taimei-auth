@@ -10,7 +10,9 @@ import { separatorView } from "../account/account-page-header-view";
 import { PageOperations } from "../account/page-operations";
 import {
   type FailureMessages,
+  type ReloadTexts,
   staleNoticeOf,
+  textsWhenAlreadyGone,
   transportOutcomeTexts,
   unavailableText,
 } from "../shared/failure-message";
@@ -57,6 +59,7 @@ export const Reload = UiSchema.TaggedEnum({
   Opened: {},
   Sent: { reused: Schema.Boolean },
   Revoked: {},
+  RevokeTargetGone: {},
 });
 type Reload = typeof Reload.Type;
 
@@ -127,9 +130,10 @@ const CREATE_FAILURE_MESSAGES = {
   ...transportOutcomeTexts(INVITE_FAILED),
 };
 
-const DECLARED_REVOKE_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"invitation", "revoke">> = {
+const DECLARED_REVOKE_FAILURE_MESSAGES: FailureMessages<
+  Exclude<DeclaredFailure<"invitation", "revoke">, Readonly<{ _tag: "NotFoundOrNotPending" }>>
+> = {
   Forbidden: "招待を取り消す権限がありません。",
-  NotFoundOrNotPending: REVOKE_FAILED,
 };
 
 const REVOKE_FAILURE_MESSAGES = {
@@ -137,17 +141,24 @@ const REVOKE_FAILURE_MESSAGES = {
   ...transportOutcomeTexts(REVOKE_FAILED),
 };
 
-type ReloadTexts = Readonly<{ doneText: string; actionText: string }>;
-
 const textsAfterSending = (reused: boolean): ReloadTexts =>
   reused
-    ? { doneText: "既存の招待を再送しました。", actionText: "既存の招待を再送しました" }
-    : { doneText: "招待を送信しました。", actionText: "招待を送信しました" };
+    ? {
+        tone: "Success",
+        doneText: "既存の招待を再送しました。",
+        actionText: "既存の招待を再送しました",
+      }
+    : { tone: "Success", doneText: "招待を送信しました。", actionText: "招待を送信しました" };
 
 const AFTER_REVOKE: ReloadTexts = {
+  tone: "Success",
   doneText: "招待を取り消しました。",
   actionText: "招待を取り消しました",
 };
+
+const AFTER_INVITATION_GONE = textsWhenAlreadyGone(
+  "この招待は既に受諾されたか、取り消されています",
+);
 
 const expiresAtFormatter = new Intl.DateTimeFormat("ja-JP", {
   year: "numeric",
@@ -305,17 +316,20 @@ const settledReload = (
   step: InvitationsStep,
   reload: Reload,
   noticeOf: (texts: ReloadTexts) => MemberInvitationsEvents,
-): InvitationsStep =>
-  Reload.match(reload, {
+): InvitationsStep => {
+  const settledRevoke = (texts: ReloadTexts) =>
+    step.evolve({ revoking: () => RevokeProgress.Idle() }).emit(noticeOf(texts));
+  return Reload.match(reload, {
     Opened: () => step,
     Sent: ({ reused }) =>
       step.evolve({ sending: Submission.Idle() }).emit(noticeOf(textsAfterSending(reused))),
-    Revoked: () =>
-      step.evolve({ revoking: () => RevokeProgress.Idle() }).emit(noticeOf(AFTER_REVOKE)),
+    Revoked: () => settledRevoke(AFTER_REVOKE),
+    RevokeTargetGone: () => settledRevoke(AFTER_INVITATION_GONE),
   });
+};
 
-const doneNotice = ({ doneText }: ReloadTexts) =>
-  MemberInvitationsEvents.Notified({ tone: "Success", text: doneText });
+const doneNotice = ({ tone, doneText }: ReloadTexts) =>
+  MemberInvitationsEvents.Notified({ tone, text: doneText });
 
 const showsNewerList = ({ pending }: MemberInvitationsModel, listNumber: number) =>
   Pending.guards.Loaded(pending) && pending.listNumber > listNumber;
@@ -514,6 +528,9 @@ export const MemberInvitationsNoDeps = Html.component({
     FailedRevokeInvitation: ($, { failure }) => {
       if (!isRevoking($.model.revoking)) {
         return $.model;
+      }
+      if (failure === "NotFoundOrNotPending") {
+        return reloading($, $.props.companyId, Reload.RevokeTargetGone());
       }
       return failure === "Unauthorized"
         ? $.emit(MemberInvitationsEvents.RequiredSignIn())
