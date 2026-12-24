@@ -737,13 +737,12 @@ const TIMER_GLOBALS = new Set(["setTimeout", "setInterval", "requestAnimationFra
 
 const CLOCK_AND_RANDOM_CALLS = new Set(["Date.now", "Math.random", "crypto.randomUUID"]);
 
+const RAW_HTML_PROPERTY = /^(innerHTML|outerHTML|srcdoc)$/i;
+
 const FORM_ELEMENTS = new Set(["button", "input", "textarea", "select"]);
 
 const isFormElementKey = (key: AstNode | undefined, computed: boolean | undefined) =>
   FORM_ELEMENTS.has((computed === true ? stringOf(key) : (key?.name ?? stringOf(key))) ?? "");
-
-const isExecuteProperty = (node: AstNode) =>
-  node.type === "Property" && node.key?.name === "execute";
 
 const isFunctionNode = (node: AstNode) =>
   node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
@@ -778,11 +777,10 @@ const isObjectFormEffectProperty = (node: AstNode) =>
   );
 
 const isDeferredByRuntime = (node: AstNode) =>
-  isExecuteProperty(node) ||
-  (isFunctionNode(node) &&
-    (isDirectArgument(node, isEffectCallee) ||
-      isDirectArgument(node, isCommandBodyCallee) ||
-      isObjectFormEffectProperty(node)));
+  isFunctionNode(node) &&
+  (isDirectArgument(node, isEffectCallee) ||
+    isDirectArgument(node, isCommandBodyCallee) ||
+    isObjectFormEffectProperty(node));
 
 const isDeclaredIn = (scope: Scope | null, name: string): boolean =>
   scope !== null && (scope.set.has(name) || isDeclaredIn(scope.upper, name));
@@ -1959,7 +1957,7 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Foldkit の Command の execute、effect/ui の Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
+    message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
   },
   {
     name: "screen-framework-static-import-only",
@@ -2304,12 +2302,24 @@ const ROWS: readonly Row[] = [
     within: SCREEN_PATHS,
     includesTestFiles: true,
     matchers: [
-      { kind: "member", paths: [".InnerHTML"] },
+      { kind: "literal", pattern: RAW_HTML_PROPERTY },
+      {
+        kind: "member",
+        paths: [
+          ".innerHTML",
+          ".outerHTML",
+          ".srcdoc",
+          ".insertAdjacentHTML",
+          ".setHTMLUnsafe",
+          ".createContextualFragment",
+          "document.write",
+        ],
+      },
       {
         kind: "custom",
         visitors: (report) => ({
           Property: (node) => {
-            if (node.parent?.type === "ObjectPattern" && node.key?.name === "InnerHTML") {
+            if (RAW_HTML_PROPERTY.test(node.key?.name ?? "")) {
               report(node);
             }
           },
@@ -2317,7 +2327,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "web の画面は生の HTML を挿入しない (h.InnerHTML を使わない)。文字列は text の子として描く",
+      "web の画面は生の HTML を挿入しない (innerHTML・outerHTML・srcdoc を prop・attr・代入のどれでも書かず、insertAdjacentHTML・setHTMLUnsafe・createContextualFragment・document.write を呼ばない)。文字列は text の子として描く",
   },
   {
     name: "app-env-only-in-sentry-options",
@@ -4095,7 +4105,7 @@ const ROWS: readonly Row[] = [
       { kind: "identifier", names: ["definePage", "defineElement", "startRoutingApplication"] },
     ],
     message:
-      "page や application を作る独自の関数を書かない。page は Model・Message・init・update・view を直接 export し、起動は startApplication だけが行う (ADR-0023)",
+      "page や application を作る独自の関数を書かない。page は Html.component({ ... }).make({ ... }) で作った component を直接 export し、application は app/*/entry.ts が BrowserHost.mount で起こす (ADR-0036)",
   },
   {
     name: "no-hand-written-current-marker",

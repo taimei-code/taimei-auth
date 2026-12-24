@@ -523,19 +523,28 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
 
 const CASES: readonly Case[] = [
   {
-    name: "web/src に h.InnerHTML: web/src/shared に書くと lint が止める",
-    path: "web/src/shared/Probe146.ts",
+    name: "effect/ui の画面は、execute という名前の property の中でも window を読めない",
+    path: "web/src/mfa/execute-property.ts",
     source:
-      'type Builder = { readonly InnerHTML: (html: string) => unknown };\nexport const raw = (h: Builder) => h.InnerHTML("<b>x</b>");',
-    expectedRules: ["taimei(no-inner-html-in-web)"],
+      'import { Command } from "effect/ui"; export const handlers = [{ execute: () => window.location.href }, Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
   },
-  {
-    name: "web/non-production に h.InnerHTML: web/non-production に書くと lint が止める",
-    path: "web/non-production/Probe147.ts",
-    source:
-      'type Builder = { readonly InnerHTML: (html: string) => unknown };\nexport const raw = (h: Builder) => h.InnerHTML("<b>x</b>");',
-    expectedRules: ["taimei(no-inner-html-in-web)"],
-  },
+  ...[
+    ["prop で innerHTML を書く", 'h.div.prop("innerHTML", "<b>x</b>")'],
+    ["props で innerHTML を書く", 'h.div.props({ innerHTML: "<b>x</b>" })'],
+    ["attr で srcdoc を書く", 'h.iframe.attr("srcdoc", "<b>x</b>")'],
+    ["attrs で srcDoc を書く", 'h.iframe.attrs({ srcDoc: "<b>x</b>" })'],
+    ["要素の setHTMLUnsafe を呼ぶ", 'element.setHTMLUnsafe("<b>x</b>")'],
+    ["要素の innerHTML に代入する", '(element.innerHTML = "<b>x</b>")'],
+    ["要素の insertAdjacentHTML を呼ぶ", 'element.insertAdjacentHTML("beforeend", "<b>x</b>")'],
+  ].flatMap(([form = "", expression = ""], index) =>
+    ["web/src/shared", "web/non-production"].map((dir) => ({
+      name: `${form}: ${dir} に書くと lint が止める`,
+      path: `${dir}/InnerHtmlProbe${index}.ts`,
+      source: `declare const h: any;\ndeclare const element: HTMLElement;\nexport const raw = () => [${expression}, h, element];`,
+      expectedRules: ["taimei(no-inner-html-in-web)"],
+    })),
+  ),
   {
     name: "route は app/*/route.ts の外で effect/ui から import できない",
     path: "web/src/mfa/route-in-domain.ts",
