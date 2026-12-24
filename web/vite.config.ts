@@ -1,13 +1,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
-import { foldkit } from "@foldkit/vite-plugin";
 import { WEB_BASE_PATH } from "./web-base-path";
 
 const webDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  plugins: [foldkit({ devToolsMcpPort: false })],
   base: WEB_BASE_PATH,
   root: webDir,
   resolve: {

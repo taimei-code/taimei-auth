@@ -64,12 +64,10 @@ const EXTERNAL_FONT = "taimei(no-external-font-host)";
 const STAGE_NAME_BRANCH = "taimei(stage-name-only-in-stages-table)";
 const WEB_BUILD_CONFIG_PATH = "taimei(web-build-config-path-from-own-dir)";
 const FORM_VIEW = "taimei(form-only-in-form-view)";
-const NO_FOLDKIT_IN_WEB = "taimei(no-foldkit-in-web)";
 const SUBMISSION_PREDICATES = "taimei(submission-predicates-only-in-submission)";
 const ACCEPT_INVITATION_URL = "taimei(accept-invitation-url-only-in-accept-path)";
 const BRACES_REQUIRED = "eslint(curly)";
 const TYPE_ASSERTION = "typescript(consistent-type-assertions)";
-const FOLDKIT_IMPURE_CALL = "foldkit(no-impure-call-at-decision-time)";
 const BROWSER_MOUNT_OUTSIDE_ENTRY = "taimei(browser-mount-only-in-entries)";
 const QUERY_OR_ATOM_IN_WEB = "taimei(no-query-or-atom-in-web)";
 const EFFECT_UI_UPDATE_NOT_RECORD = "taimei(effect-ui-update-is-handler-record)";
@@ -102,6 +100,22 @@ const WINDOW_IN_VIEW_SOURCE =
   'import { Command } from "effect/ui";\nexport const view = () => [window.location.href, Command];';
 const DATE_NOW_SOURCE =
   'import { Command } from "effect/ui";\nexport const read = () => [Date.now(), Command];';
+const CLOCK_AND_RANDOM_READS = [
+  "Date.now()",
+  "globalThis.Date.now()",
+  "new Date()",
+  "new globalThis.Date()",
+  "new window.Date()",
+  "Date()",
+  "Date(0)",
+  "self.Date()",
+  "performance.now()",
+  "Math.random()",
+  'Math["random"]()',
+  "crypto.randomUUID()",
+  'crypto["randomUUID"]()',
+  "crypto.getRandomValues(new Uint8Array(1))",
+];
 const securityChangeSource = (expression: string) =>
   [
     'import { Effect } from "effect";',
@@ -142,23 +156,18 @@ const EVERY_SCREEN_FORM_RULES = [
 
 const EFFECT_UI_MAPPED_ROW_KEYED = "taimei(effect-ui-mapped-row-keyed)";
 const ARRAY_INDEX_KEY_IN_EFFECT_UI = "taimei(no-array-index-key-in-effect-ui)";
-const MODULE_LEVEL_MUTABLE_STATE_IN_EFFECT_UI =
-  "taimei(no-module-level-mutable-state-in-effect-ui)";
+const MODULE_LEVEL_MUTABLE_STATE = "taimei(no-module-level-mutable-state-in-web)";
 const NOOP_MESSAGE_IN_EFFECT_UI = "taimei(no-noop-message-in-effect-ui)";
 const EFFECT_UI_MESSAGE_FROM_LITERAL = "taimei(effect-ui-message-built-by-constructor)";
 const HARDCODED_ROUTE_IN_NAVIGATE = "taimei(no-hardcoded-route-in-router-navigate)";
 const CONSTRUCTOR_DEFAULT_IN_ROUTE_SEARCH = "taimei(no-constructor-default-in-route-search)";
 const TARGET_BLANK_WITHOUT_REL = "taimei(effect-ui-target-blank-with-protective-rel)";
 const RAW_DOM_EVENT_ATTRIBUTE = "taimei(no-raw-dom-event-attribute-in-effect-ui)";
-const PREVENT_DEFAULT_IN_STREAM_OPERATOR =
-  "taimei(no-prevent-default-in-stream-operator-in-effect-ui)";
-const EAGER_ACQUIRE_RELEASE = "taimei(acquire-release-constructs-in-acquire-body-in-effect-ui)";
-const ALIASED_EFFECT_MODULE = "taimei(effect-module-names-without-alias-in-effect-ui)";
+const PREVENT_DEFAULT_IN_STREAM_OPERATOR = "taimei(no-prevent-default-in-stream-operator-in-web)";
+const EAGER_ACQUIRE_RELEASE = "taimei(acquire-release-constructs-in-acquire-body-in-web)";
+const ALIASED_EFFECT_MODULE = "taimei(effect-module-names-without-alias-in-web)";
 const TAG_COMPARISON_IN_WEB = "taimei(no-tag-comparison-in-web)";
-const FOLDKIT_SWITCH_ON_MESSAGE_TAG = "foldkit(no-switch-on-message-tag)";
-const FOLDKIT_PREVENT_DEFAULT_IN_STREAM_OPERATOR = "foldkit(no-prevent-default-in-stream-operator)";
-const FOLDKIT_ACQUIRE_RELEASE = "foldkit(acquire-release-constructs-in-acquire-body)";
-const FOLDKIT_MODULE_NAMES = "foldkit(prefer-effect-module-names)";
+const TAG_SWITCH_IN_WEB = "taimei(no-tag-switch-in-web)";
 
 const EFFECT_UI_IMPORT = 'import "effect/ui/html";';
 
@@ -169,7 +178,6 @@ type EffectUiRowSpec = {
   readonly violating: string;
   readonly passing: string;
   readonly passingPath?: string;
-  readonly alsoStoppedByFoldkit?: readonly string[];
 };
 
 const effectUiRowCases = ({
@@ -179,13 +187,12 @@ const effectUiRowCases = ({
   violating,
   passing,
   passingPath,
-  alsoStoppedByFoldkit = [],
 }: EffectUiRowSpec): readonly Case[] => [
   {
     name: `${subject}: effect/ui を import する file に書くと lint が止める`,
     path: `web/src/mfa/${file}Violating.ts`,
     source: [EFFECT_UI_IMPORT, violating].join("\n"),
-    expectedRules: [row, ...alsoStoppedByFoldkit],
+    expectedRules: [row],
   },
   {
     name: `${subject}: 止める形でない書き方は effect/ui を import する file でも通る`,
@@ -385,12 +392,11 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
     ].join("\n"),
   },
   {
-    row: MODULE_LEVEL_MUTABLE_STATE_IN_EFFECT_UI,
+    row: MODULE_LEVEL_MUTABLE_STATE,
     subject: "最上位の let",
     file: "ModuleLet",
     violating: "export let attempts = 0;",
     passing: "export const LIMIT = 3;",
-    alsoStoppedByFoldkit: ["foldkit(no-module-level-mutable-state)"],
   },
   {
     row: NOOP_MESSAGE_IN_EFFECT_UI,
@@ -491,7 +497,6 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
       "export const keys = (source: Stream.Stream<KeyboardEvent>) =>",
       "  source.pipe(Stream.map((event) => event.key));",
     ].join("\n"),
-    alsoStoppedByFoldkit: [FOLDKIT_PREVENT_DEFAULT_IN_STREAM_OPERATOR],
   },
   {
     row: EAGER_ACQUIRE_RELEASE,
@@ -507,7 +512,6 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
       "declare class Handle { close(): void }",
       "export const held = Effect.acquireRelease(Effect.sync(() => new Handle()), (opened) => Effect.sync(() => opened.close()));",
     ].join("\n"),
-    alsoStoppedByFoldkit: [FOLDKIT_ACQUIRE_RELEASE],
   },
   {
     row: ALIASED_EFFECT_MODULE,
@@ -517,7 +521,6 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
       "\n",
     ),
     passing: ['import { Array } from "effect";', "export const first = Array.head;"].join("\n"),
-    alsoStoppedByFoldkit: [FOLDKIT_MODULE_NAMES],
   },
 ];
 
@@ -550,45 +553,6 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/route-in-domain.ts",
     source: 'import { Route } from "effect/ui"; export { Route };',
     expectedRules: ["taimei(route-only-in-route-files)"],
-  },
-  ...[
-    ["foldkit を値で import する", 'import { Runtime } from "foldkit"; export { Runtime };'],
-    [
-      "foldkit の subpath を型で import する",
-      'import type { Html } from "foldkit/html"; export type H = Html;',
-    ],
-    [
-      "@foldkit の package を import する",
-      'import { Button } from "@foldkit/ui"; export { Button };',
-    ],
-    ["foldkit/ の dir の file を import する", 'import { x } from "./foldkit/x"; export { x };'],
-    [
-      "foldkit/ の dir の file を import() で読む",
-      'export const load = () => import("./foldkit/x");',
-    ],
-  ].flatMap(([form = "", source = ""], index) =>
-    ["web/src/company/pages", "web/src/company/__tests__", "web/non-production"].map((dir) => ({
-      name: `${form}: ${dir} の file では lint が止める`,
-      path: `${dir}/FoldkitImportProbe${index}.ts`,
-      source,
-      expectedRules: [NO_FOLDKIT_IN_WEB],
-    })),
-  ),
-  ...[
-    "web/src/company/foldkit",
-    "web/src/company/__tests__/foldkit",
-    "web/non-production/foldkit",
-  ].map((dir) => ({
-    name: `${dir} に置いた file は、Foldkit を import しなくても lint が止める`,
-    path: `${dir}/PlainProbe.ts`,
-    source: "export const count = 1;",
-    expectedRules: [NO_FOLDKIT_IN_WEB],
-  })),
-  {
-    name: "名前に foldkit を含むだけの file は、web に置ける",
-    path: "web/src/company/foldkit-free.ts",
-    source: 'import { extra } from "foldkit-extra"; export { extra };',
-    expectedRules: [],
   },
   {
     name: "Flagship の binding の評価を src/feature-flags.ts の外から呼べない",
@@ -1738,13 +1702,13 @@ const CASES: readonly Case[] = [
   {
     name: "server は web 専用の依存を import できない",
     path: "src/handlers/web-only.ts",
-    source: 'import "foldkit";',
+    source: 'import "clsx";',
     expectedRules: ["taimei(no-web-only-dependency-in-server)"],
   },
   {
     name: "db は web 専用の依存を import できない",
     path: "db/web-only.ts",
-    source: 'import "@foldkit/ui";',
+    source: 'import "lucide";',
     expectedRules: ["taimei(no-web-only-dependency-in-server)"],
   },
   {
@@ -2214,12 +2178,6 @@ const CASES: readonly Case[] = [
     expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
   {
-    name: "effect/ui の file は Date.now を使えない",
-    path: "web/src/mfa/date-now.ts",
-    source: 'import { Command } from "effect/ui"; export const read = () => [Date.now(), Command];',
-    expectedRules: ["foldkit(no-impure-call-at-decision-time)", TIMER_CLOCK_RANDOM_IN_FOLDKIT],
-  },
-  {
     name: "effect/ui の file は *-atom.ts を import できない",
     path: "web/src/mfa/atom-import.ts",
     source:
@@ -2347,12 +2305,87 @@ const CASES: readonly Case[] = [
       'import { mfaStatusAtom } from "./mfa-atom";\nexport const all = () => [window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom];',
     expectedRules: [],
   },
+  ...CLOCK_AND_RANDOM_READS.map((expression, index) => ({
+    name: `effect/ui を import しない画面の file も ${expression} を書けない`,
+    path: `web/src/mfa/PlainClockProbe${index}.ts`,
+    source: `export const read = () => ${expression};`,
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  })),
   {
-    name: "effect/ui を import しない file の Date.now と Math.random を止めるのは Foldkit の rule だけで、taimei の rule は止めない",
-    path: "web/src/mfa/PlainClockUse.ts",
-    source: "export const all = () => [Date.now(), Math.random()];",
-    expectedRules: [FOLDKIT_IMPURE_CALL],
+    name: "web の試験の helper は、今の時刻と乱数を直に読める",
+    path: "web/src/mfa/__tests__/ClockProbe.ts",
+    source: `export const read = () => [${CLOCK_AND_RANDOM_READS.join(", ")}];`,
+    expectedRules: [],
   },
+  {
+    name: "web の画面は、値から作る Date と、自分で定義した Date を書ける",
+    path: "web/src/mfa/DateFromValue.ts",
+    source: [
+      "export const at = (millis: number) => new Date(millis);",
+      "export const format = (Date: () => string) => Date();",
+    ].join("\n"),
+    expectedRules: [],
+  },
+  {
+    name: "web の画面は、Date という名前の型を定義しても、new Date() で今の時刻を読めない",
+    path: "web/src/mfa/DateTypeProbe.ts",
+    source: "export type Date = string;\nexport const read = () => new Date();",
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
+  },
+  {
+    name: "web の画面は、preventDefault を呼ぶ関数を名前で Stream の operator に渡せない",
+    path: "web/src/mfa/NamedPreventDefaultProbe.ts",
+    source: [
+      'import { Stream } from "effect";',
+      "const stop = (event: KeyboardEvent) => { event.preventDefault(); return 1; };",
+      "export const keys = (source: Stream.Stream<KeyboardEvent>) => source.pipe(Stream.map(stop));",
+    ].join("\n"),
+    expectedRules: [PREVENT_DEFAULT_IN_STREAM_OPERATOR],
+  },
+  {
+    name: "web の画面は、effect/ui を import しなくても、_tag を文字列で書いた message を作れない",
+    path: "web/src/mfa/PlainMessageProbe.ts",
+    source:
+      'import type { Message } from "./message";\nexport const clicked: Message = { _tag: "Clicked" };',
+    expectedRules: [EFFECT_UI_MESSAGE_FROM_LITERAL],
+  },
+  ...[
+    { dir: "web/src/mfa", isScreen: true },
+    { dir: "web/src/mfa/__tests__", isScreen: false },
+  ].flatMap(({ dir, isScreen }): Case[] => [
+    {
+      name: `${dir} の file は、effect/ui を import しなくても effect の module を別名で import できない`,
+      path: `${dir}/PlainAliasProbe.ts`,
+      source: 'import { Array as Arr } from "effect";\nexport const first = Arr.head;',
+      expectedRules: [ALIASED_EFFECT_MODULE],
+    },
+    {
+      name: `${dir} の file は、effect/ui を import しなくても acquireRelease に作り済みの handle を渡せない`,
+      path: `${dir}/PlainAcquireProbe.ts`,
+      source: [
+        'import { Effect } from "effect";',
+        "declare const handle: { readonly close: () => void };",
+        "export const held = Effect.acquireRelease(Effect.succeed(handle), (opened) => Effect.sync(() => opened.close()));",
+      ].join("\n"),
+      expectedRules: [EAGER_ACQUIRE_RELEASE],
+    },
+    {
+      name: `${dir} の file は、effect/ui を import しない時、最上位の let を${isScreen ? "書けない" : "書ける"}`,
+      path: `${dir}/PlainLetProbe.ts`,
+      source: "export let attempts = 0;",
+      expectedRules: isScreen ? [MODULE_LEVEL_MUTABLE_STATE] : [],
+    },
+    {
+      name: `${dir} の file は、effect/ui を import しない時、Stream の callback の中で preventDefault を${isScreen ? "呼べない" : "呼べる"}`,
+      path: `${dir}/PlainPreventDefaultProbe.ts`,
+      source: [
+        'import { Stream } from "effect";',
+        "export const keys = (source: Stream.Stream<KeyboardEvent>) =>",
+        "  source.pipe(Stream.map((event) => { event.preventDefault(); return 1; }));",
+      ].join("\n"),
+      expectedRules: isScreen ? [PREVENT_DEFAULT_IN_STREAM_OPERATOR] : [],
+    },
+  ]),
   {
     name: "effect/ui を import する file は SpaHttpClient を import できる",
     path: "web/src/shared/EffectUiSpaHttpClient.ts",
@@ -2366,13 +2399,6 @@ const CASES: readonly Case[] = [
     source:
       'import "effect/uix";\nimport "effect/UI";\nimport "./effect/ui";\nexport const later = () => setTimeout(() => undefined, 1);',
     expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
-  },
-  {
-    name: "foldkit-extra・@foldkit-extra/x のような名前が似ているだけの import では、Foldkit の file にならず timer を止めない",
-    path: "web/src/mfa/FoldkitExtraLookAlike.ts",
-    source:
-      'import { extra } from "foldkit-extra";\nimport { scoped } from "@foldkit-extra/x";\nexport const later = () => [setTimeout(() => undefined, 1), extra, scoped];',
-    expectedRules: [],
   },
   {
     name: "effect/ui/html からの再 export だけが framework への参照の file も、effect/ui の file で、timer を止める",
@@ -3329,13 +3355,13 @@ const CASES: readonly Case[] = [
     expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
   },
   {
-    name: "application の entry の Date.now を止めるのは taimei の rule だけで、Foldkit の rule は止めない",
+    name: "application の entry も Date.now を書けない",
     path: "web/src/app/account/entry.ts",
     source: DATE_NOW_SOURCE,
     expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
   {
-    name: "本番以外の shell の main.ts の Date.now を止めるのは taimei の rule だけで、Foldkit の rule は止めない",
+    name: "本番以外の shell の main.ts も Date.now を書けない",
     path: "web/non-production/main.ts",
     source: DATE_NOW_SOURCE,
     expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
@@ -3748,7 +3774,7 @@ const CASES: readonly Case[] = [
     name: "SPA を離れる遷移 (location.replace / assign、Navigation.load) (foldkit/navigation の load の import): web/src/shared に書くと lint が止める",
     path: "web/src/shared/Probe012.ts",
     source: 'import { load } from "foldkit/navigation"; export const go = load;',
-    expectedRules: ["taimei(leave-spa-only-in-leave-spa)", NO_FOLDKIT_IN_WEB],
+    expectedRules: ["taimei(leave-spa-only-in-leave-spa)"],
   },
   {
     name: "cause を捨てる onFailure: web/src/company に書くと lint が止める",
@@ -5410,16 +5436,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-raw-form-element)"],
   },
   {
-    name: "effect/ui の file は Math.random を使えない",
-    path: "web/src/mfa/RandomProbe.ts",
-    source:
-      'import { Command } from "effect/ui";\nexport const pick = () => [Math.random(), Command];',
-    expectedRules: [
-      "foldkit(no-impure-call-at-decision-time)",
-      "taimei(no-timer-clock-random-in-foldkit)",
-    ],
-  },
-  {
     name: "web の画面は Effect を実行せずに組み立てられる",
     path: "web/src/mfa/EffectBuildProbe.ts",
     source: 'import { Effect } from "effect";\nexport const run = () => Effect.void;',
@@ -5529,14 +5545,14 @@ const CASES: readonly Case[] = [
     path: "web/src/mfa/__tests__/SwitchProbe.test.ts",
     source:
       'type Message = { readonly _tag: "A" } | { readonly _tag: "B" };\nexport const probe = (message: Message) => {\n  switch (message._tag) {\n    case "A":\n      return 1;\n    case "B":\n      return 2;\n  }\n};',
-    expectedRules: ["foldkit(no-switch-on-message-tag)"],
+    expectedRules: [TAG_SWITCH_IN_WEB],
   },
   {
     name: "web の画面の file は Message の _tag で switch できない",
     path: "web/src/mfa/SwitchProbe.ts",
     source:
       'type Message = { readonly _tag: "A" } | { readonly _tag: "B" };\nexport const probe = (message: Message) => {\n  switch (message._tag) {\n    case "A":\n      return 1;\n    case "B":\n      return 2;\n  }\n};',
-    expectedRules: ["foldkit(no-switch-on-message-tag)", "taimei(no-tag-comparison-in-web)"],
+    expectedRules: [TAG_SWITCH_IN_WEB],
   },
   {
     name: "web の画面は Effect.die で期待される失敗を欠陥にできない",
@@ -6581,7 +6597,22 @@ const CASES: readonly Case[] = [
     path: "web/non-production/SwitchProbe.ts",
     source:
       'type Message = { readonly _tag: "A" } | { readonly _tag: "B" };\nexport const probe = (message: Message) => {\n  switch (message._tag) {\n    case "A":\n      return 1;\n    case "B":\n      return 2;\n  }\n};',
-    expectedRules: [FOLDKIT_SWITCH_ON_MESSAGE_TAG, TAG_COMPARISON_IN_WEB],
+    expectedRules: [TAG_SWITCH_IN_WEB],
+  },
+  ...['message["_tag"]', "message?._tag", "message!._tag", "(message?._tag as string)"].map(
+    (discriminant, index) => ({
+      name: `web の試験は、${discriminant} と書いても _tag で switch できない`,
+      path: `web/src/mfa/__tests__/TagSwitchProbe${index}.ts`,
+      source: `export const probe = (message?: { readonly _tag: "A" | "B" }) => {\n  switch (${discriminant}) {\n    case "A":\n      return 1;\n    default:\n      return 2;\n  }\n};`,
+      expectedRules: [TAG_SWITCH_IN_WEB],
+    }),
+  ),
+  {
+    name: "web の試験は、_tag を === で比べられる",
+    path: "web/src/mfa/__tests__/TagComparisonProbe.ts",
+    source:
+      'export const isSignedIn = (viewer: { readonly _tag: string }) => viewer._tag === "SignedIn";',
+    expectedRules: [],
   },
   {
     name: "web/non-production の file も、_tag を === で比べられない",
@@ -7157,10 +7188,7 @@ const BANNED_ACROSS_SERVER = [
   ...withSubpaths(
     packagesBannedOnEvery([...SERVER_IMPLEMENTATION_PATHS, ...SERVER_TEST_AND_TOOL_PATHS]),
   ),
-  "foldkit/html",
-  ...withSubpaths(["foldkit/route"]),
   "lucide/icons",
-  "@foldkit/ui/dialog",
 ];
 
 const BANNED_ACROSS_WEB = [...WEB_EFFECT_SUBPATHS, ...WEB_FORBIDDEN_SPECIFIERS];
@@ -7207,17 +7235,10 @@ const WEB_STOPPED_NAMES: readonly NamedImport[] = [
   ...KIT_FORM_PART_NAMES,
 ];
 
-const WEB_STOPPED_SPECIFIERS_OUTSIDE_SCREENS = [
+const WEB_STOPPED_SPECIFIERS = [
   ...BANNED_ACROSS_WEB,
   ...withSubpaths(["foldkit/route", "zod"]),
   ...EFFECT_UI_TESTING_SPECIFIERS,
-];
-
-const WEB_STOPPED_SPECIFIERS = [
-  ...WEB_STOPPED_SPECIFIERS_OUTSIDE_SCREENS,
-  ...withSubpaths(["foldkit", "@foldkit/ui"]),
-  "@foldkit/ui/dialog",
-  "foldkit/html",
 ];
 
 const keyOf = (item: string | NamedImport): string => JSON.stringify(item);
@@ -7271,19 +7292,14 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: [],
   },
   {
-    name: "web の画面と shared (試験の file 以外)",
+    name: "web の画面と shared と build の設定 (試験の file 以外)",
     paths: [
       "web/src/company/probe.ts",
       "web/src/app/account/main.ts",
       "web/non-production/probe.ts",
+      "web/vite.config.ts",
     ],
     everyForm: WEB_STOPPED_SPECIFIERS,
-    named: WEB_STOPPED_NAMES,
-  },
-  {
-    name: "web の build の設定 (画面の外なので、Foldkit の Vite の plugin を import できる)",
-    paths: ["web/vite.config.ts"],
-    everyForm: WEB_STOPPED_SPECIFIERS_OUTSIDE_SCREENS,
     named: WEB_STOPPED_NAMES,
   },
   {
@@ -7307,7 +7323,7 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
   {
     name: "web の route (web/src/app/*/route.ts)",
     paths: ["web/src/app/account/route.ts"],
-    everyForm: WEB_STOPPED_SPECIFIERS,
+    everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
     named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
@@ -7345,13 +7361,10 @@ const PROBED_SPECIFIERS = [
       ...zone.named.map(([specifier]) => specifier),
     ]),
     "effect/http-api",
-    "@foldkit/ui/dialog",
-    "foldkit/html",
     "effect",
     "better-auth",
     "@core/x",
     "zod",
-    "foldkit-extra",
     "lucide-react",
     "react-dom-extra",
     "sonner-extra",
@@ -7363,8 +7376,6 @@ const CONTROL_NAMES: readonly NamedImport[] = [
   ["better-auth/cookies", "parseCookies"],
   ["effect/http-api", "HttpApiEndpoint"],
   ["foldkit", "Command"],
-  ["@foldkit/ui", "Button"],
-  ["@foldkit/ui/dialog", "Dialog"],
   ["effect/ui", "Router"],
   ["effect/ui", "Command"],
   ["effect/ui/html", "Html"],

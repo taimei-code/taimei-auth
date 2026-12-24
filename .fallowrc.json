@@ -28,12 +28,7 @@
     "web/tailwind.config.ts"
   ],
   "ignorePatterns": ["packages/*/api/**"],
-  "ignoreDependencies": [
-    "@effect/tsgo",
-    "@effect/platform-bun",
-    "@effect/platform-node",
-    "@foldkit/ui"
-  ],
+  "ignoreDependencies": ["@effect/tsgo", "@effect/platform-bun", "@effect/platform-node"],
   "usedClassMembers": [
     {
       "extends": "DurableObject",

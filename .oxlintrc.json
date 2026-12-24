@@ -5,10 +5,6 @@
     {
       "name": "taimei",
       "specifier": "./lint/oxlint-plugin.mts"
-    },
-    {
-      "name": "foldkit",
-      "specifier": "@foldkit/oxlint-plugin"
     }
   ],
   "categories": {
@@ -67,6 +63,7 @@
     "taimei/sign-out-only-in-sign-out": "error",
     "taimei/cause-lookup-only-in-failure-message": "error",
     "taimei/no-tag-comparison-in-web": "error",
+    "taimei/no-tag-switch-in-web": "error",
     "taimei/no-inner-html-in-web": "error",
     "taimei/app-env-only-in-sentry-options": "error",
     "taimei/no-build-mode-in-web": "error",
@@ -238,7 +235,6 @@
     "taimei/no-server-implementation-in-contract": "error",
     "taimei/no-effect-in-e2e": "error",
     "taimei/no-sonner-in-web": "error",
-    "taimei/no-foldkit-in-web": "error",
     "taimei/no-react-in-web": "error",
     "taimei/no-root-alias-in-web": "error",
     "taimei/effect-subpath-in-web-only-listed": "error",
@@ -275,16 +271,16 @@
     "taimei/page-contract-filled-by-same-named-page": "error",
     "taimei/effect-ui-mapped-row-keyed": "error",
     "taimei/no-array-index-key-in-effect-ui": "error",
-    "taimei/no-module-level-mutable-state-in-effect-ui": "error",
+    "taimei/no-module-level-mutable-state-in-web": "error",
     "taimei/no-noop-message-in-effect-ui": "error",
     "taimei/effect-ui-message-built-by-constructor": "error",
     "taimei/no-hardcoded-route-in-router-navigate": "error",
     "taimei/no-constructor-default-in-route-search": "error",
     "taimei/effect-ui-target-blank-with-protective-rel": "error",
     "taimei/no-raw-dom-event-attribute-in-effect-ui": "error",
-    "taimei/no-prevent-default-in-stream-operator-in-effect-ui": "error",
-    "taimei/acquire-release-constructs-in-acquire-body-in-effect-ui": "error",
-    "taimei/effect-module-names-without-alias-in-effect-ui": "error",
+    "taimei/no-prevent-default-in-stream-operator-in-web": "error",
+    "taimei/acquire-release-constructs-in-acquire-body-in-web": "error",
+    "taimei/effect-module-names-without-alias-in-web": "error",
     "taimei/kit-dialog-only-in-dialog-view": "error",
     "taimei/no-effect-run-in-web": "error",
     "taimei/no-browser-global-outside-command": "error",
@@ -321,94 +317,7 @@
     {
       "files": ["web/src/**", "web/non-production/**"],
       "rules": {
-        "foldkit/acquire-release-constructs-in-acquire-body": "error",
-        "foldkit/command-binding-matches-name": "error",
-        "foldkit/command-define-pascal-const": "error",
-        "foldkit/got-prefix-requires-submodel-payload": "error",
-        "foldkit/got-submodel-message-name": "error",
-        "foldkit/got-wrapper-carries-only-routing": "error",
-        "foldkit/keyed-required-for-mapped-rows": "error",
-        "foldkit/lazy-view-stable-references": "error",
-        "foldkit/mount-factory-must-use-element": "error",
-        "foldkit/no-array-index-view-keys": "error",
-        "foldkit/no-child-message-construction-in-root": "error",
-        "foldkit/no-direct-submodel-state-update": "error",
-        "foldkit/no-disabling-dev-guardrails": "error",
-        "foldkit/no-duplicate-onmount-per-element": "error",
-        "foldkit/no-empty-children-array": "error",
-        "foldkit/no-empty-commands-array": "error",
-        "foldkit/no-empty-to-parent-out-message": "error",
-        "foldkit/no-empty-object-tagged-call": "error",
-        "foldkit/no-hand-rolled-command-struct": "error",
-        "foldkit/no-hardcoded-route-strings": "error",
-        "foldkit/no-impure-call-at-decision-time": "error",
-        "foldkit/no-module-level-mutable-state": "error",
-        "foldkit/no-nonportable-server-globals": "off",
-        "foldkit/no-noop-message": "error",
-        "foldkit/no-prevent-default-in-stream-operator": "error",
-        "foldkit/no-raw-dom-event-attributes": "error",
-        "foldkit/no-route-query-constructor-default": "error",
-        "foldkit/no-spread-in-modify-fields": "error",
-        "foldkit/no-switch-on-message-tag": "error",
-        "foldkit/prefer-callable-message-constructor": "error",
-        "foldkit/prefer-command-mapmessage": "error",
-        "foldkit/prefer-effect-module-names": "error",
-        "foldkit/prefer-option-over-nullable-in-model": "error",
-        "foldkit/require-fold-for-child-update-result": "error",
-        "foldkit/require-rel-for-external-link": "error",
-        "foldkit/selection-submodel-factory-at-module-scope": "error",
-        "foldkit/wrap-child-output-in-got-message": "error"
-      }
-    },
-    {
-      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
-      "rules": {
-        "foldkit/command-binding-matches-name": "off",
-        "foldkit/command-define-pascal-const": "off",
-        "foldkit/got-prefix-requires-submodel-payload": "off",
-        "foldkit/got-submodel-message-name": "off",
-        "foldkit/got-wrapper-carries-only-routing": "off",
-        "foldkit/keyed-required-for-mapped-rows": "off",
-        "foldkit/lazy-view-stable-references": "off",
-        "foldkit/mount-factory-must-use-element": "off",
-        "foldkit/no-array-index-view-keys": "off",
-        "foldkit/no-child-message-construction-in-root": "off",
-        "foldkit/no-direct-submodel-state-update": "off",
-        "foldkit/no-disabling-dev-guardrails": "off",
-        "foldkit/no-duplicate-onmount-per-element": "off",
-        "foldkit/no-empty-children-array": "off",
-        "foldkit/no-empty-commands-array": "off",
-        "foldkit/no-empty-to-parent-out-message": "off",
-        "foldkit/no-empty-object-tagged-call": "off",
-        "foldkit/no-hand-rolled-command-struct": "off",
-        "foldkit/no-hardcoded-route-strings": "off",
-        "foldkit/no-impure-call-at-decision-time": "off",
-        "foldkit/no-module-level-mutable-state": "off",
-        "foldkit/no-nonportable-server-globals": "off",
-        "foldkit/no-noop-message": "off",
-        "foldkit/no-prevent-default-in-stream-operator": "off",
-        "foldkit/no-raw-dom-event-attributes": "off",
-        "foldkit/no-route-query-constructor-default": "off",
-        "foldkit/no-spread-in-modify-fields": "off",
-        "foldkit/prefer-callable-message-constructor": "off",
-        "foldkit/prefer-command-mapmessage": "off",
-        "foldkit/prefer-option-over-nullable-in-model": "off",
-        "foldkit/require-fold-for-child-update-result": "off",
-        "foldkit/require-rel-for-external-link": "off",
-        "foldkit/selection-submodel-factory-at-module-scope": "off",
-        "foldkit/wrap-child-output-in-got-message": "off"
-      }
-    },
-    {
-      "files": ["web/src/**", "web/non-production/**"],
-      "rules": {
         "curly": ["error", "all"]
-      }
-    },
-    {
-      "files": ["web/src/app/*/entry.ts", "web/non-production/main.ts"],
-      "rules": {
-        "foldkit/no-impure-call-at-decision-time": "off"
       }
     },
     {
