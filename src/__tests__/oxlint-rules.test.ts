@@ -5874,11 +5874,17 @@ const CASES: readonly Case[] = [
       "export const run = (runtime: { runPromise: (effect: unknown) => unknown }, effect: unknown) => runtime.runPromise(effect);",
     expectedRules: ["taimei(effect-run-only-in-listed-files)"],
   },
-  {
-    name: "Date.now() を呼ぶと、lint が止める",
-    path: "src/company/ClockProbe.ts",
-    source: "export const now = () => Date.now();",
+  ...["Date.now()", "new Date()", "Date()", "performance.now()"].map((expression, index) => ({
+    name: `${expression} を呼ぶと、lint が止める`,
+    path: `src/company/ClockProbe${index}.ts`,
+    source: `export const now = () => ${expression};`,
     expectedRules: ["taimei(clock-and-id-only-in-services)"],
+  })),
+  {
+    name: "server は、値から作る Date を書ける",
+    path: "src/company/DateFromValue.ts",
+    source: "export const at = (millis: number) => new Date(millis);",
+    expectedRules: [],
   },
   {
     name: "crypto.randomUUID() を呼ぶと、lint が止める",

@@ -3754,9 +3754,15 @@ const ROWS: readonly Row[] = [
     name: "clock-and-id-only-in-services",
     within: ["src/**"],
     allowedIn: ["src/kv-store.do.ts", "src/kv-store.memory.ts", "src/id-generator.ts"],
-    matchers: [{ kind: "member", paths: ["Date.now", "crypto.randomUUID", "Math.random"] }],
+    matchers: [
+      {
+        kind: "member",
+        paths: ["Date.now", "performance.now", "crypto.randomUUID", "Math.random"],
+      },
+      CURRENT_DATE_CALL,
+    ],
     message:
-      "時刻は Clock.currentTimeMillis、ID は IdGenerator から取る (test が Layer で差し替える)。Date.now・crypto.randomUUID・Math.random を書けるのは、Effect の外で動く TTL store の driver と id-generator.ts だけ",
+      "時刻は Clock.currentTimeMillis、ID は IdGenerator から取る (test が Layer で差し替える)。Date.now・引数の無い new Date・new の無い Date・performance.now・crypto.randomUUID・Math.random を書けるのは、Effect の外で動く TTL store の driver と id-generator.ts だけ",
   },
   {
     name: "ttl-store-driver-import-only-in-entry-files",
