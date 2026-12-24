@@ -85,5 +85,8 @@
     "undici": "6.29.1",
     "ws": "8.23.2",
     "sharp": "0.35.5"
+  },
+  "patchedDependencies": {
+    "effect@4.2.1": "patches/effect@4.2.1.patch"
   }
 }

@@ -168,7 +168,7 @@ function copyInstructions(stage: string): CopyInstruction[] {
   });
 }
 
-const MANIFEST_SOURCE = /^(package\.json|bun\.lock|packages\/[^/]+\/package\.json)$/;
+const MANIFEST_SOURCE = /^(package\.json|bun\.lock|patches|packages\/[^/]+\/package\.json)$/;
 
 export function dockerfileViolations(dockerfile: string, workspacePackages: string[]): string[] {
   const violations: string[] = [];
@@ -181,7 +181,7 @@ export function dockerfileViolations(dockerfile: string, workspacePackages: stri
     const offending = copiedSources.filter((source) => !MANIFEST_SOURCE.test(source));
     if (offending.length > 0) {
       violations.push(
-        `manifests stage が manifest 以外を COPY している (${offending.join(", ")})。install layer が source 編集で無効化されるので、manifest (package.json / bun.lock / packages/*/package.json) だけに絞る`,
+        `manifests stage が manifest 以外を COPY している (${offending.join(", ")})。install layer が source 編集で無効化されるので、manifest (package.json / bun.lock / patches / packages/*/package.json) だけに絞る`,
       );
     }
 
@@ -363,6 +363,7 @@ const PackageDependencies = Schema.Struct({
   scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  patchedDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 
 export function readPackageJson(): typeof PackageDependencies.Type {
