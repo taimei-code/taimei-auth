@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { db } from "../client";
+import { withDatabaseName } from "../testing/local-database";
 
 const repoRoot = join(import.meta.dir, "..", "..");
 
@@ -39,9 +40,9 @@ describe("bun run db:migrate", () => {
   });
 
   test("DB が無い時は、0 以外で終わり Postgres の error code を出す", () => {
-    const missingDatabase = new URL(localDatabaseUrl);
-    missingDatabase.pathname = "/migrate_test_no_such_database";
-    const { exitCode, output } = runMigrate(missingDatabase.toString());
+    const { exitCode, output } = runMigrate(
+      withDatabaseName(localDatabaseUrl, "migrate_test_no_such_database"),
+    );
     expect(exitCode).not.toBe(0);
     expect(output).toContain("3D000");
   });

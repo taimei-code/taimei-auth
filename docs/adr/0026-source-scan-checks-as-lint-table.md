@@ -54,3 +54,17 @@ server・契約・e2e・web に共通の import の禁止は、`.oxlintrc.json` 
 - source の `oxlint-disable-next-line no-restricted-imports` (2 か所) は、行の `allowedMatches` に移した。例外の file と理由は行だけが持つ
 - web 専用の依存の一覧は plugin の `WEB_ONLY_DEPENDENCIES` に置く。行も、`package.json` の依存の分類を突き合わせる test も、この一覧を読む
 - 名前付きの import の禁止 (`getSessionCookie`、`Route`、`Dialog` など) は、移す前の `importNames` と同じく、specifier と名前の組で比べる
+
+## 参照の解決の追記 (2026-12-24、#855)
+
+matcher は名前と member の path を source の綴りで比べていた。`const { now } = Date; now()` と `const { runFork } = Effect; runFork(p)` は、`Date.now()` と `Effect.runFork(p)` を止める行を通った。
+
+- plugin (`lint/oxlint-plugin.mts`) は oxlint の scope の情報を使い、member の path を、その名前が指す import か global の名前 (以下、参照先) に直す。辿る形と辿らない形は、`src/__tests__/oxlint-rules.test.ts` の「lint は参照先を辿り」と「lint は…止めず、通る」の test 名が持つ
+- 書かれた綴りと参照先の両方で比べ、どちらかが当たれば止める。参照先だけで比べると、変数の名前で対象を見分ける行 (`h.form`、`page.route` など) が外れる。手元で宣言した global と同じ名前も、書かれた綴りが当たれば止まる
+- 分割代入の key は member の読み出しとして行に渡す。呼び出しだけを止める member の行 (`callOnly`) は、呼ばずに変数へ取り出す形も止める
+- 呼び出しだけを止める名前の行 (`identifier` の `callOnly`) は、行が持つ名前を、書かれた呼び出し先の名前と、参照先の最後の名前の両方と比べる。別名と名前を変えた import の呼び出しを止め、呼ばずに渡す形は通す
+- `_tag` の直接の比較と switch を止める行と、`route-href-brand-only-in-route-href` も、同じ参照の解決で比べる
+- 止めない条件の判定 (Command の body の中にいるか、事業所の切り替え中かを読んだか、など) は、書かれた綴りだけで比べる。参照の解決は止める範囲だけを広げる
+- 呼び出しだけに限らない名前の行 (`identifier`) は参照を解決しない
+- browser の global と timer を止める行 (`no-browser-global-outside-command`、`no-timer-clock-random-in-web`) は、`globalThis.setTimeout` のように global の member として書いた読み出しも止める
+- 子の component、page の module、現在の事業所の import を追っていた手書きの名前の集合は、同じ参照の解決に置き換えた

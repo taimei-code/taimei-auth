@@ -41,14 +41,38 @@ type AstNode = {
   readonly kind?: string;
   readonly declare?: boolean;
   readonly parent?: AstNode;
+  readonly range?: readonly [number, number];
+  readonly start?: number;
+  readonly end?: number;
+  readonly loc?: object;
+  readonly extracted?: true;
+  readonly shorthand?: boolean;
 };
 
 type Comment = { readonly type: "Line" | "Block" | "Shebang"; readonly value: string };
 
-type ScopeDefinition = { readonly type: string; readonly node: AstNode };
+type ScopeDefinition = {
+  readonly type:
+    | "CatchClause"
+    | "ClassName"
+    | "FunctionName"
+    | "ImplicitGlobalVariable"
+    | "ImportBinding"
+    | "Parameter"
+    | "Type"
+    | "Variable";
+  readonly name: AstNode;
+  readonly node: AstNode;
+  readonly parent: AstNode | null;
+};
+
+type ScopeVariable = {
+  readonly defs: readonly ScopeDefinition[];
+  readonly references: readonly { readonly init: boolean; isWrite(): boolean }[];
+};
 
 type Scope = {
-  readonly set: ReadonlyMap<string, { readonly defs: readonly ScopeDefinition[] }>;
+  readonly set: ReadonlyMap<string, ScopeVariable>;
   readonly upper: Scope | null;
 };
 
@@ -167,14 +191,14 @@ const PATH_OF: Readonly<Record<string, (node: AstNode) => string>> = {
   MetaProperty: (node) => `${node.meta?.name}.${node.property?.name}`,
   MemberExpression: (node) => {
     const name = memberNameOf(node);
-    return name === undefined ? UNKNOWN_OBJECT : `${memberPathOf(node.object)}.${name}`;
+    return name === undefined ? UNKNOWN_OBJECT : `${spelledPathOf(node.object)}.${name}`;
   },
 };
 
 const memberNameOf = (member: AstNode): string | undefined =>
   member.computed === true ? stringOf(member.property) : member.property?.name;
 
-const memberPathOf = (node: AstNode | undefined): string =>
+const spelledPathOf = (node: AstNode | undefined): string =>
   node === undefined ? UNKNOWN_OBJECT : (PATH_OF[node.type]?.(node) ?? UNKNOWN_OBJECT);
 
 const ASSERTION_NODES = new Set([
@@ -182,6 +206,12 @@ const ASSERTION_NODES = new Set([
   "TSAsExpression",
   "TSSatisfiesExpression",
   "TSTypeAssertion",
+]);
+
+const TRANSPARENT_NODES = new Set([
+  ...ASSERTION_NODES,
+  "TSInstantiationExpression",
+  "ChainExpression",
 ]);
 
 const withoutAssertion = (node: AstNode | undefined): AstNode | undefined =>
@@ -298,6 +328,236 @@ const importTargetVisitors = (
 const importedNameOf = (specifier: AstNode): string | undefined => {
   const imported = specifier.type === "ExportSpecifier" ? specifier.local : specifier.imported;
   return imported?.name ?? stringOf(imported);
+};
+
+const isValueDefinition = ({ type }: ScopeDefinition) => type !== "Type";
+
+const variableNamed = (scope: Scope | null, name: string): ScopeVariable | undefined => {
+  if (scope === null) {
+    return undefined;
+  }
+  const variable = scope.set.get(name);
+  return variable !== undefined &&
+    (variable.defs.length === 0 || variable.defs.some(isValueDefinition))
+    ? variable
+    : variableNamed(scope.upper, name);
+};
+
+type Referent = {
+  readonly isGlobal: boolean;
+  readonly segments: readonly string[];
+  readonly importedFrom?: { readonly source: string; readonly name: string };
+};
+
+const localReferent = (segments: readonly string[]): Referent => ({ isGlobal: false, segments });
+
+const memberOf = (base: Referent, keys: readonly string[]): Referent =>
+  keys.length === 0 ? base : { isGlobal: base.isGlobal, segments: [...base.segments, ...keys] };
+
+const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self"]);
+
+const EFFECT_SOURCE = /^effect(?:\/([A-Z]\w*))?$/;
+
+const referentOfModule = (source: string, localName: string | undefined): Referent => {
+  const effect = EFFECT_SOURCE.exec(source);
+  const name = effect === null ? localName : effect[1];
+  return localReferent(name === undefined ? [] : [name]);
+};
+
+const referentOfImport = (definition: ScopeDefinition): Referent | undefined => {
+  const source = stringOf(definition.parent?.source);
+  if (definition.parent?.type !== "ImportDeclaration" || source === undefined) {
+    return undefined;
+  }
+  const localName = definition.name.name ?? UNKNOWN_OBJECT;
+  if (definition.node.type !== "ImportSpecifier") {
+    return definition.node.type === "ImportDefaultSpecifier"
+      ? localReferent([localName])
+      : referentOfModule(source, localName);
+  }
+  const name = importedNameOf(definition.node) ?? localName;
+  return {
+    ...memberOf(referentOfModule(source, undefined), [name]),
+    importedFrom: { source, name },
+  };
+};
+
+const keyNameOf = (property: AstNode): string | undefined =>
+  property.computed === true
+    ? stringOf(property.key)
+    : (property.key?.name ?? stringOf(property.key));
+
+const patternPropertiesOf = (pattern: AstNode | undefined): readonly AstNode[] =>
+  pattern?.type === "ObjectPattern" ? (pattern.properties ?? []) : [];
+
+const keysThrough = (property: AstNode, binding: AstNode): readonly string[] | undefined => {
+  const below = keysTo(nodeOrUndefined(property.value), binding);
+  const key = keyNameOf(property);
+  return below === undefined || key === undefined ? undefined : [key, ...below];
+};
+
+const keysTo = (pattern: AstNode | undefined, binding: AstNode): readonly string[] | undefined => {
+  if (pattern === binding) {
+    return [];
+  }
+  if (pattern?.type === "AssignmentPattern") {
+    return keysTo(pattern.left, binding);
+  }
+  return patternPropertiesOf(pattern)
+    .map((property) => keysThrough(property, binding))
+    .find((keys) => keys !== undefined);
+};
+
+type Binding = { readonly variable: ScopeVariable; readonly definition: ScopeDefinition };
+
+const bindingOf = (context: RuleContext, identifier: AstNode): Binding | undefined => {
+  const variable = variableNamed(
+    context.sourceCode.getScope(identifier),
+    identifier.name ?? UNKNOWN_OBJECT,
+  );
+  const definition = variable?.defs.find(isValueDefinition);
+  return variable === undefined ||
+    definition === undefined ||
+    definition.type === "ImplicitGlobalVariable"
+    ? undefined
+    : { variable, definition };
+};
+
+const referentOfVariable = (
+  context: RuleContext,
+  { variable, definition }: Binding,
+  visited: ReadonlySet<AstNode>,
+): Referent | undefined => {
+  const isRebound =
+    variable.defs.filter(isValueDefinition).length > 1 ||
+    variable.references.some((reference) => reference.isWrite() && !reference.init);
+  const init = definition.node.init;
+  if (isRebound || init === null || init === undefined || visited.has(definition.name)) {
+    return undefined;
+  }
+  const keys = keysTo(definition.node.id, definition.name);
+  if (keys === undefined) {
+    return undefined;
+  }
+  const base = referentOf(context, init, new Set([...visited, definition.name]));
+  return base === undefined ? undefined : memberOf(base, keys);
+};
+
+const referentOfBinding = (
+  context: RuleContext,
+  binding: Binding,
+  visited: ReadonlySet<AstNode>,
+): Referent | undefined => {
+  if (binding.definition.type === "ImportBinding") {
+    return referentOfImport(binding.definition);
+  }
+  return binding.definition.type === "Variable"
+    ? referentOfVariable(context, binding, visited)
+    : undefined;
+};
+
+const referentOfIdentifier = (
+  context: RuleContext,
+  node: AstNode,
+  visited: ReadonlySet<AstNode>,
+): Referent => {
+  const name = node.name ?? UNKNOWN_OBJECT;
+  const binding = bindingOf(context, node);
+  if (binding === undefined) {
+    return { isGlobal: true, segments: GLOBAL_OBJECTS.has(name) ? [] : [name] };
+  }
+  return referentOfBinding(context, binding, visited) ?? localReferent([name]);
+};
+
+const directImportOf = (context: RuleContext, node: AstNode | undefined) => {
+  const binding = node?.type === "Identifier" ? bindingOf(context, node) : undefined;
+  return binding?.definition.type === "ImportBinding"
+    ? referentOfImport(binding.definition)?.importedFrom
+    : undefined;
+};
+
+const REFERENT_OF: Readonly<
+  Record<
+    string,
+    (context: RuleContext, node: AstNode, visited: ReadonlySet<AstNode>) => Referent | undefined
+  >
+> = {
+  Identifier: referentOfIdentifier,
+  MetaProperty: (_context, node) => localReferent([spelledPathOf(node)]),
+  MemberExpression: (context, node, visited) => {
+    const name = memberNameOf(node);
+    return name === undefined
+      ? undefined
+      : memberOf(referentOf(context, node.object, visited) ?? localReferent([UNKNOWN_OBJECT]), [
+          name,
+        ]);
+  },
+  AwaitExpression: (_context, node) => {
+    const imported = node.argument?.type === "ImportExpression" ? node.argument : undefined;
+    const source = stringOf(imported?.source);
+    return source === undefined ? undefined : referentOfModule(source, undefined);
+  },
+};
+
+const referentOf = (
+  context: RuleContext,
+  node: AstNode | null | undefined,
+  visited: ReadonlySet<AstNode> = new Set(),
+): Referent | undefined => {
+  if (node === null || node === undefined) {
+    return undefined;
+  }
+  return TRANSPARENT_NODES.has(node.type)
+    ? referentOf(context, node.expression, visited)
+    : REFERENT_OF[node.type]?.(context, node, visited);
+};
+
+const pathsOf = (context: RuleContext, node: AstNode | undefined): readonly string[] => [
+  spelledPathOf(node),
+  referentOf(context, node)?.segments.join(".") ?? UNKNOWN_OBJECT,
+];
+
+const hasPathEndingWith = (context: RuleContext, node: AstNode | undefined, path: string) =>
+  pathsOf(context, node).some((each) => endsWithPath(each, path));
+
+const refersToGlobal = (context: RuleContext, node: AstNode | undefined, path: string) => {
+  const referent = referentOf(context, node);
+  return referent?.isGlobal === true && referent.segments.join(".") === path;
+};
+
+const destructuredMembersOf = (pattern: AstNode | undefined, object: AstNode): AstNode[] => {
+  if (pattern?.type === "AssignmentPattern") {
+    return destructuredMembersOf(pattern.left, object);
+  }
+  return patternPropertiesOf(pattern).flatMap((property) => {
+    const key = property.type === "Property" ? keyNameOf(property) : undefined;
+    if (key === undefined) {
+      return [];
+    }
+    const { range, start, end, loc } = property;
+    const member: AstNode = {
+      type: "MemberExpression",
+      object,
+      property: { type: "Identifier", name: key },
+      computed: false,
+      parent: property,
+      extracted: true,
+      range,
+      start,
+      end,
+      loc,
+    };
+    return [member, ...destructuredMembersOf(nodeOrUndefined(property.value), member)];
+  });
+};
+
+const isExtraction = (node: AstNode): boolean => {
+  const parent = node.parent;
+  return (
+    node.extracted === true ||
+    (parent?.type === "VariableDeclarator" && parent.init === node) ||
+    (parent !== undefined && TRANSPARENT_NODES.has(parent.type) && isExtraction(parent))
+  );
 };
 
 type EffectUiModules = {
@@ -483,7 +743,11 @@ const visitorsOf = (
   switch (matcher.kind) {
     case "identifier": {
       const reportNamedCallee = (node: AstNode) => {
-        if (matcher.names.includes(calleeNameOf(node.callee) ?? "")) {
+        const names = [
+          calleeNameOf(node.callee),
+          referentOf(context, node.callee)?.segments.at(-1),
+        ];
+        if (names.some((name) => matcher.names.includes(name ?? ""))) {
           report(node);
         }
       };
@@ -500,10 +764,10 @@ const visitorsOf = (
     case "member":
       return {
         MemberExpression: (node) => {
-          const fullPath = memberPathOf(node);
+          const paths = pathsOf(context, node);
           if (
-            matcher.paths.some((each) => endsWithPath(fullPath, each)) &&
-            (matcher.callOnly !== true || isCallee(node))
+            matcher.paths.some((each) => paths.some((path) => endsWithPath(path, each))) &&
+            (matcher.callOnly !== true || isCallee(node) || isExtraction(node))
           ) {
             report(node);
           }
@@ -545,6 +809,22 @@ const mergeVisitors = (all: readonly Visitors[]): Visitors =>
     ]),
   );
 
+const seeingDestructuredMembers = (visitors: Visitors): Visitors => {
+  const onMember = visitors.MemberExpression;
+  return onMember === undefined
+    ? visitors
+    : mergeVisitors([
+        visitors,
+        {
+          VariableDeclarator: (node) => {
+            if (node.init !== null && node.init !== undefined) {
+              destructuredMembersOf(node.id, node.init).forEach(onMember);
+            }
+          },
+        },
+      ]);
+};
+
 const ruleOf = (row: Row) => ({
   create: (context: RuleContext): Visitors => {
     const path = pathFromConfigRoot(context.filename);
@@ -557,7 +837,9 @@ const ruleOf = (row: Row) => ({
         context.report({ node, message: row.message });
       }
     };
-    return mergeVisitors(row.matchers.map((matcher) => visitorsOf(matcher, report, path, context)));
+    return seeingDestructuredMembers(
+      mergeVisitors(row.matchers.map((matcher) => visitorsOf(matcher, report, path, context))),
+    );
   },
 });
 
@@ -624,19 +906,13 @@ const nodeOrUndefined = (value: unknown): AstNode | undefined =>
   isAstNode(value) ? value : undefined;
 
 const propertyKeyNameOf = (property: AstNode): string | undefined =>
-  property.type === "Property" && property.computed !== true
-    ? (property.key?.name ?? stringOf(property.key))
-    : undefined;
+  property.type === "Property" && property.computed !== true ? keyNameOf(property) : undefined;
 
 const propertyNamed = (object: AstNode, name: string): AstNode | undefined =>
   (object.properties ?? []).find((property) => propertyKeyNameOf(property) === name);
 
-const isTagMember = (node: AstNode | undefined): boolean => {
-  const member = withoutAssertion(node);
-  return member?.type === "ChainExpression"
-    ? isTagMember(member.expression)
-    : member?.type === "MemberExpression" && memberNameOf(member) === "_tag";
-};
+const isTagRead = (context: RuleContext, node: AstNode | undefined) =>
+  referentOf(context, node)?.segments.at(-1) === "_tag";
 
 const isImportFrom = (statement: AstNode, source: RegExp) =>
   statement.type === "ImportDeclaration" && source.test(stringOf(statement.source) ?? "");
@@ -676,7 +952,7 @@ const isFirstArgumentOf = (node: AstNode, calleeName: string) => {
 
 const isAppEnvPassedToOutsideProductionCheck = (read: AstNode | undefined) =>
   read !== undefined &&
-  memberPathOf(read) === "process.env.APP_ENV" &&
+  spelledPathOf(read) === "process.env.APP_ENV" &&
   isOnlyArgumentOf(read, "isOutsideProduction");
 
 const NEVER_FAILING_LAYERS = new Set(["succeed", "mergeAll", "provide"]);
@@ -799,12 +1075,8 @@ const CLOCK_AND_RANDOM_CALLS = [
   "crypto.getRandomValues",
 ];
 
-const GLOBAL_DATE_MEMBERS = new Set(["globalThis.Date", "self.Date", "window.Date"]);
-
 const callsGlobalDate = (context: RuleContext, { callee }: AstNode) =>
-  callee?.type === "Identifier"
-    ? callee.name === "Date" && isGlobalReference(context, callee, "Date")
-    : GLOBAL_DATE_MEMBERS.has(memberPathOf(callee));
+  refersToGlobal(context, callee, "Date");
 
 const CURRENT_DATE_CALL: Matcher = {
   kind: "custom",
@@ -824,10 +1096,7 @@ const CURRENT_DATE_CALL: Matcher = {
 
 const RAW_HTML_PROPERTY = /^(innerHTML|outerHTML|srcdoc)$/i;
 
-const FORM_ELEMENTS = new Set(["button", "input", "textarea", "select"]);
-
-const isFormElementKey = (key: AstNode | undefined, computed: boolean | undefined) =>
-  FORM_ELEMENTS.has((computed === true ? stringOf(key) : (key?.name ?? stringOf(key))) ?? "");
+const RAW_FORM_ELEMENT_PATH = /^h\.(button|input|textarea|select)$/;
 
 const isFunctionNode = (node: AstNode) =>
   node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
@@ -839,11 +1108,11 @@ const DEFERRING_EFFECT_FUNCTION = /^Effect\.(?!\w*Eager$)\w+$/;
 const CURRIED_EFFECT_FUNCTIONS = new Set(["Effect.fn", "Effect.fnUntraced"]);
 
 const isEffectCallee = (callee: AstNode | undefined): boolean =>
-  DEFERRING_EFFECT_FUNCTION.test(memberPathOf(callee)) ||
-  (callee?.type === "CallExpression" && CURRIED_EFFECT_FUNCTIONS.has(memberPathOf(callee.callee)));
+  DEFERRING_EFFECT_FUNCTION.test(spelledPathOf(callee)) ||
+  (callee?.type === "CallExpression" && CURRIED_EFFECT_FUNCTIONS.has(spelledPathOf(callee.callee)));
 
 const isCommandBodyCallee = (callee: AstNode | undefined) =>
-  memberPathOf(callee) === ("Command.make" satisfies EffectUiMember<"effect/ui", "Command">) ||
+  spelledPathOf(callee) === ("Command.make" satisfies EffectUiMember<"effect/ui", "Command">) ||
   (callee?.type === "MemberExpression" &&
     callee.computed !== true &&
     callee.property?.name === "toLayer");
@@ -858,7 +1127,7 @@ const isObjectFormEffectProperty = (node: AstNode) =>
   node.parent.value === node &&
   node.parent.parent?.type === "ObjectExpression" &&
   isDirectArgument(node.parent.parent, (callee) =>
-    EFFECT_OBJECT_FORM_CONSTRUCTORS.has(memberPathOf(callee)),
+    EFFECT_OBJECT_FORM_CONSTRUCTORS.has(spelledPathOf(callee)),
   );
 
 const isDeferredByRuntime = (node: AstNode) =>
@@ -867,19 +1136,17 @@ const isDeferredByRuntime = (node: AstNode) =>
     isDirectArgument(node, isCommandBodyCallee) ||
     isObjectFormEffectProperty(node));
 
-const isDeclaredIn = (scope: Scope | null, name: string): boolean =>
-  scope !== null &&
-  (scope.set.get(name)?.defs.some(({ type }) => type !== "Type") === true ||
-    isDeclaredIn(scope.upper, name));
-
 const namedNode = (parent: AstNode | undefined) =>
   parent?.type === "MemberExpression" ? parent.property : parent?.key;
 
 const isPropertyName = (node: AstNode) =>
   node.parent?.computed !== true && namedNode(node.parent) === node;
 
-const isGlobalReference = (context: RuleContext, node: AstNode, name: string) =>
-  !isPropertyName(node) && !isDeclaredIn(context.sourceCode.getScope(node), name);
+const isGlobalReference = (context: RuleContext, node: AstNode) =>
+  isPropertyName(node)
+    ? node.parent?.type === "MemberExpression" &&
+      refersToGlobal(context, node.parent, node.name ?? UNKNOWN_OBJECT)
+    : bindingOf(context, node) === undefined;
 
 const COMPONENT_DEFINERS = new Set(["make", "logic"]);
 
@@ -945,19 +1212,21 @@ const returnedExpressionsOf = (fn: AstNode): AstNode[] => {
   return expandedReturnsOf(body);
 };
 
-const isModelBuiltOutsideStep = (expression: AstNode) =>
+const isModelBuiltOutsideStep = (context: RuleContext, expression: AstNode) =>
   expression.type === "ObjectExpression" ||
   (expression.type === "CallExpression" &&
-    endsWithPath(
-      memberPathOf(expression.callee),
+    hasPathEndingWith(
+      context,
+      expression.callee,
       "UiStruct.evolve" satisfies EffectUiMember<"effect/ui", "UiStruct">,
     ));
 
-const commandServiceOptionsOf = (call: AstNode): AstNode | undefined => {
+const commandServiceOptionsOf = (context: RuleContext, call: AstNode): AstNode | undefined => {
   const options = withoutAssertion(call.arguments?.[1]);
   return call.callee?.type === "CallExpression" &&
-    endsWithPath(
-      memberPathOf(call.callee.callee),
+    hasPathEndingWith(
+      context,
+      call.callee.callee,
       "Command.Service" satisfies EffectUiMember<"effect/ui", "Command">,
     ) &&
     options?.type === "ObjectExpression"
@@ -965,20 +1234,21 @@ const commandServiceOptionsOf = (call: AstNode): AstNode | undefined => {
     : undefined;
 };
 
-const reportingOnCall =
-  (find: (call: AstNode) => readonly (AstNode | undefined)[]) => (report: Report) => ({
-    CallExpression: (node: AstNode) => {
-      for (const found of find(node)) {
-        if (found !== undefined) {
-          report(found);
-        }
-      }
-    },
-  });
+type FoundInCall = (call: AstNode, context: RuleContext) => readonly (AstNode | undefined)[];
 
-const reportedOnCall = (find: (call: AstNode) => readonly (AstNode | undefined)[]): Matcher => ({
+const reportingOnCall = (find: FoundInCall) => (report: Report, context: RuleContext) => ({
+  CallExpression: (node: AstNode) => {
+    for (const found of find(node, context)) {
+      if (found !== undefined) {
+        report(found);
+      }
+    }
+  },
+});
+
+const reportedOnCall = (find: FoundInCall): Matcher => ({
   kind: "custom",
-  visitors: reportingOnCall(find),
+  visitors: (report, _path, context) => reportingOnCall(find)(report, context),
 });
 
 const effectUiUpdateIsHandlerRecord = reportedOnCall((call) => {
@@ -986,15 +1256,15 @@ const effectUiUpdateIsHandlerRecord = reportedOnCall((call) => {
   return update?.type === "ObjectExpression" ? [] : [update];
 });
 
-const noErrorInCommandService = reportedOnCall((call) => {
-  const options = commandServiceOptionsOf(call);
+const noErrorInCommandService = reportedOnCall((call, context) => {
+  const options = commandServiceOptionsOf(context, call);
   return [options === undefined ? undefined : propertyNamed(options, "error")];
 });
 
-const effectUiHandlerReturnsStep = reportedOnCall((call) =>
+const effectUiHandlerReturnsStep = reportedOnCall((call, context) =>
   updateHandlersOf(componentUpdateOf(call))
     .flatMap(returnedExpressionsOf)
-    .filter(isModelBuiltOutsideStep),
+    .filter((expression) => isModelBuiltOutsideStep(context, expression)),
 );
 
 type VisitorsAfterProgram = Visitors & { readonly Program?: never };
@@ -1106,9 +1376,6 @@ const QUERY_OR_ATOM_NAMES = ["Query", "QueryPersistence", "UiAtom", "UiHttpApi",
 
 const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"] as const;
 
-const isIdentifierIn = (node: AstNode | null | undefined, names: ReadonlySet<string>) =>
-  node?.type === "Identifier" && names.has(node.name ?? "");
-
 const KIT_FORM_PART_NAMES = ["Button", "Input", "Select", "Checkbox", "Switch"] as const;
 
 const SUBMISSION_MODULE = "web/src/shared/submission";
@@ -1127,10 +1394,9 @@ const submissionPredicateOutsideSubmission: Matcher = {
         );
       },
       MemberExpression: (node) => {
-        const path = memberPathOf(node);
         if (
           importsSubmission &&
-          SUBMISSION_PREDICATE_PATHS.some((each) => endsWithPath(path, each))
+          SUBMISSION_PREDICATE_PATHS.some((each) => hasPathEndingWith(context, node, each))
         ) {
           report(node);
         }
@@ -1206,10 +1472,10 @@ const announcesNavigation = (call: AstNode) => {
   return !(value?.type === "Literal" && value.value === false);
 };
 
-const browserRouterThatAnnounces = reportedOnCall((call) =>
-  memberPathOf(call.callee) ===
-    ("BrowserRouter.layer" satisfies EffectUiMember<"effect/ui/html", "BrowserRouter">) &&
-  announcesNavigation(call)
+const browserRouterThatAnnounces = reportedOnCall((call, context) =>
+  pathsOf(context, call.callee).includes(
+    "BrowserRouter.layer" satisfies EffectUiMember<"effect/ui/html", "BrowserRouter">,
+  ) && announcesNavigation(call)
     ? [call]
     : [],
 );
@@ -1232,16 +1498,14 @@ const PAGE_COMPONENT_NAME = /Page$/;
 
 const KEYED_BY_PROPS_MODULE = "web/src/app/keyed-by-props";
 
-const pageContractFilledByOtherName = reportedOnCall((call) => {
-  const contract = memberPathOf(call.callee).match(/(?:^|\.)(\w+)Page\.toLayer$/)?.[1];
+const pageContractFilledByOtherName = reportedOnCall((call, context) => {
   const [page] = call.arguments ?? [];
-  return contract === undefined || (page?.type === "Identifier" && page.name === contract)
-    ? []
-    : [call];
+  const isFilledByOtherName = pathsOf(context, call.callee).some((path) => {
+    const contract = path.match(/(?:^|\.)(\w+)Page\.toLayer$/)?.[1];
+    return contract !== undefined && !(page?.type === "Identifier" && page.name === contract);
+  });
+  return isFilledByOtherName ? [call] : [];
 });
-
-const isRequestTo = (endpoints: readonly string[]) => (call: AstNode) =>
-  endpoints.some((endpoint) => endsWithPath(memberPathOf(call.callee), endpoint));
 
 const ANNOUNCED_CHANGES = "web/src/account/announced-changes.ts";
 
@@ -1259,12 +1523,13 @@ const COMPANY_OPERATIONS = [
   "invitation.revoke",
 ];
 
-const isCompanyOperation = isRequestTo(COMPANY_OPERATIONS);
+const isCompanyOperation = (context: RuleContext, call: AstNode) =>
+  COMPANY_OPERATIONS.some((endpoint) => hasPathEndingWith(context, call.callee, endpoint));
 
 const COMPANY_CHANGING_READ_IN_UPDATE = /^\$\.reads\.\w+\.isCompanyChanging$/;
 
 const isReportingPageOperations = (read: AstNode) =>
-  memberPathOf(nodeOrUndefined(propertyNamed(read, "provider")?.value)) === "PageOperations" &&
+  spelledPathOf(nodeOrUndefined(propertyNamed(read, "provider")?.value)) === "PageOperations" &&
   propertyNamed(read, "report") !== undefined;
 
 const enclosing = (node: AstNode, accepts: (outer: AstNode) => boolean): AstNode | undefined => {
@@ -1280,7 +1545,7 @@ const enclosingClassName = (node: AstNode) =>
 
 const companyOperationOutsideExclusion: Matcher = {
   kind: "custom",
-  visitors: (report) => {
+  visitors: (report, _path, context) => {
     const requests: AstNode[] = [];
     const issues: AstNode[] = [];
     const handlersReadingCompanyChanging = new Set<AstNode | undefined>();
@@ -1291,10 +1556,10 @@ const companyOperationOutsideExclusion: Matcher = {
     };
     return {
       CallExpression: (node) => {
-        if (isCompanyOperation(node)) {
+        if (isCompanyOperation(context, node)) {
           requests.push(node);
         }
-        if (memberPathOf(node.callee).endsWith(".make")) {
+        if (spelledPathOf(node.callee).endsWith(".make")) {
           issues.push(node);
         }
       },
@@ -1302,7 +1567,7 @@ const companyOperationOutsideExclusion: Matcher = {
         reportsOperating ||= isReportingPageOperations(node);
       },
       MemberExpression: (node) => {
-        if (COMPANY_CHANGING_READ_IN_UPDATE.test(memberPathOf(node))) {
+        if (node.extracted !== true && COMPANY_CHANGING_READ_IN_UPDATE.test(spelledPathOf(node))) {
           handlersReadingCompanyChanging.add(enclosingUpdateHandler(node));
         }
       },
@@ -1310,7 +1575,7 @@ const companyOperationOutsideExclusion: Matcher = {
         for (const request of requests) {
           const command = enclosingClassName(request);
           const issuesOfCommand = issues.filter(
-            ({ callee }) => command !== undefined && memberPathOf(callee) === `${command}.make`,
+            ({ callee }) => command !== undefined && spelledPathOf(callee) === `${command}.make`,
           );
           if (!reportsOperating || issuesOfCommand.length === 0) {
             report(request);
@@ -1328,8 +1593,11 @@ const writesOnEmit = (call: AstNode) =>
     (property) => propertyKeyNameOf(property) === "onEmit",
   );
 
-const pageRenderedWithoutOnEmit = reportedOnCall((call) =>
-  /(?:^|\.)\w+Page\.render$/.test(memberPathOf(call.callee)) && !writesOnEmit(call) ? [call] : [],
+const pageRenderedWithoutOnEmit = reportedOnCall((call, context) =>
+  pathsOf(context, call.callee).some((path) => /(?:^|\.)\w+Page\.render$/.test(path)) &&
+  !writesOnEmit(call)
+    ? [call]
+    : [],
 );
 
 const CHILDREN_WITHOUT_EVENTS = ["CopyResult"];
@@ -1337,34 +1605,14 @@ const CHILDREN_WITHOUT_EVENTS = ["CopyResult"];
 const isChildComponentName = (name: string) =>
   /^[A-Z]/.test(name) && !CHILDREN_WITHOUT_EVENTS.includes(name);
 
-const childPlacedWithoutOnEmit: Matcher = {
-  kind: "custom",
-  visitors: (report) => {
-    const children = new Set<string>();
-    return {
-      ImportDeclaration: (node) => {
-        if (!stringOf(node.source)?.startsWith(".")) {
-          return;
-        }
-        for (const specifier of node.specifiers ?? []) {
-          if (isChildComponentName(importedNameOf(specifier) ?? "")) {
-            children.add(specifier.local?.name ?? "");
-          }
-        }
-      },
-      CallExpression: (node) => {
-        if (isCallOf(node, children) && !writesOnEmit(node)) {
-          report(node);
-        }
-      },
-    };
-  },
-};
-
-const isCallOf = (node: AstNode | undefined, names: ReadonlySet<string>) =>
-  node?.type === "CallExpression" &&
-  node.callee?.type === "Identifier" &&
-  names.has(node.callee.name ?? "");
+const childPlacedWithoutOnEmit = reportedOnCall((call, context) => {
+  const imported = referentOf(context, call.callee)?.importedFrom;
+  return imported?.source.startsWith(".") === true &&
+    isChildComponentName(imported.name) &&
+    !writesOnEmit(call)
+    ? [call]
+    : [];
+});
 
 const isOnEmitObject = (property: AstNode | undefined) =>
   property !== undefined &&
@@ -1377,124 +1625,88 @@ const objectPropertiesOf = (node: AstNode | undefined): readonly AstNode[] =>
 const spreadFirst = ([first, second]: readonly AstNode[]) =>
   first?.type === "SpreadElement" ? [first, second] : [second, first];
 
-const isKeyedByPropsSpread = (node: AstNode | undefined, keyedByPropsNames: ReadonlySet<string>) =>
-  node?.type === "SpreadElement" && isCallOf(nodeOrUndefined(node.argument), keyedByPropsNames);
+const importTargetedBy = (context: RuleContext, imported: Referent["importedFrom"]) =>
+  imported && {
+    name: imported.name,
+    target: importTargetOf(context.filename, imported.source),
+  };
 
-const isKeyedPageChildOptions = (
-  options: AstNode | undefined,
-  keyedByPropsNames: ReadonlySet<string>,
-) => {
+const isKeyedByPropsSpread = (context: RuleContext, node: AstNode | undefined) => {
+  const spread = node?.type === "SpreadElement" ? nodeOrUndefined(node.argument) : undefined;
+  const imported =
+    spread?.type === "CallExpression"
+      ? importTargetedBy(context, referentOf(context, spread.callee)?.importedFrom)
+      : undefined;
+  return imported?.name === "keyedByProps" && imported.target === KEYED_BY_PROPS_MODULE;
+};
+
+const isKeyedPageChildOptions = (context: RuleContext, options: AstNode | undefined) => {
   const properties = objectPropertiesOf(options);
   const [spread, onEmit] = spreadFirst(properties);
-  return (
-    properties.length === 2 &&
-    isKeyedByPropsSpread(spread, keyedByPropsNames) &&
-    isOnEmitObject(onEmit)
-  );
+  return properties.length === 2 && isKeyedByPropsSpread(context, spread) && isOnEmitObject(onEmit);
 };
 
-type PageChildImports = Readonly<{
-  pageComponents: Set<string>;
-  keyedByPropsNames: Set<string>;
-}>;
-
-type PageChildImportKind = "keyedByProps" | "pageNamespace" | "pageComponent" | "other";
-
-const pageModuleImportKind = (specifier: AstNode, imported: string): PageChildImportKind => {
-  if (specifier.type === "ImportNamespaceSpecifier") {
-    return "pageNamespace";
-  }
-  return PAGE_COMPONENT_NAME.test(imported) ? "pageComponent" : "other";
-};
-
-const pageChildImportKind = (
-  target: string,
-  specifier: AstNode,
-  imported: string,
-): PageChildImportKind => {
-  if (target === KEYED_BY_PROPS_MODULE && imported === "keyedByProps") {
-    return "keyedByProps";
-  }
-  return PAGE_MODULE.test(target) ? pageModuleImportKind(specifier, imported) : "other";
-};
-
-const recordPageChildImport = (
-  target: string,
-  specifier: AstNode,
-  imports: PageChildImports,
-  report: Report,
-) => {
-  const local = specifier.local?.name ?? "";
-  const kind = pageChildImportKind(target, specifier, importedNameOf(specifier) ?? "");
-  const record: Record<PageChildImportKind, () => void> = {
-    keyedByProps: () => imports.keyedByPropsNames.add(local),
-    pageNamespace: () => report(specifier),
-    pageComponent: () => imports.pageComponents.add(local),
-    other: () => undefined,
-  };
-  record[kind]();
+const isPageComponent = (context: RuleContext, callee: AstNode | undefined) => {
+  const imported = importTargetedBy(context, referentOf(context, callee)?.importedFrom);
+  return PAGE_COMPONENT_NAME.test(imported?.name ?? "") && PAGE_MODULE.test(imported?.target ?? "");
 };
 
 const pageChildNotKeyedByProps: Matcher = {
   kind: "custom",
-  visitors: (report, _path, context) => {
-    const imports: PageChildImports = { pageComponents: new Set(), keyedByPropsNames: new Set() };
-    return {
-      ImportDeclaration: (node) => {
-        const written = stringOf(node.source);
-        const target = written === undefined ? "" : importTargetOf(context.filename, written);
-        for (const specifier of node.specifiers ?? []) {
-          recordPageChildImport(target, specifier, imports, report);
-        }
-      },
-      CallExpression: (node) => {
-        const [, options] = node.arguments ?? [];
-        if (
-          isCallOf(node, imports.pageComponents) &&
-          !isKeyedPageChildOptions(options, imports.keyedByPropsNames)
-        ) {
-          report(node);
-        }
-      },
-    };
-  },
+  visitors: (report, _path, context) => ({
+    ImportDeclaration: (node) => {
+      if (PAGE_MODULE.test(importTargetOf(context.filename, stringOf(node.source) ?? ""))) {
+        (node.specifiers ?? [])
+          .filter((specifier) => specifier.type === "ImportNamespaceSpecifier")
+          .forEach((specifier) => report(specifier));
+      }
+    },
+    CallExpression: (node) => {
+      const [, options] = node.arguments ?? [];
+      if (isPageComponent(context, node.callee) && !isKeyedPageChildOptions(context, options)) {
+        report(node);
+      }
+    },
+  }),
 };
 
 const CURRENT_COMPANY_MODULE = "web/src/account/current-company";
 
 const CURRENT_COMPANY_TRANSITION_NAMES = new Set(["switchTo", "refresh", "update"]);
 
-type CurrentCompanyImports = Readonly<{ transitions: Set<string>; stepped: Set<string> }>;
-
-const recordCurrentCompanyImport = (
-  declaration: AstNode,
-  specifier: AstNode,
-  imports: CurrentCompanyImports,
-  report: Report,
-) => {
-  const local = specifier.local?.name ?? "";
-  const imported = importedNameOf(specifier) ?? "";
-  if (specifier.type === "ImportNamespaceSpecifier" && declaration.importKind !== "type") {
-    report(specifier);
-  } else if (CURRENT_COMPANY_TRANSITION_NAMES.has(imported)) {
-    imports.transitions.add(local);
-  } else if (imported === "stepped") {
-    imports.stepped.add(local);
-  }
-};
-
-const isFirstArgumentOfCall = (node: AstNode, names: ReadonlySet<string>) =>
-  isCallOf(node.parent, names) && node.parent?.arguments?.[0] === node;
-
 const isCurrentCompanySource = (filename: string, node: AstNode) => {
   const written = stringOf(node.source);
   return written !== undefined && importTargetOf(filename, written) === CURRENT_COMPANY_MODULE;
 };
 
+const currentCompanyImportOf = (context: RuleContext, node: AstNode | undefined) => {
+  const imported = importTargetedBy(context, directImportOf(context, node));
+  return imported?.target === CURRENT_COMPANY_MODULE ? imported.name : undefined;
+};
+
+const isCurrentCompanyTransition = (context: RuleContext, node: AstNode | undefined) =>
+  CURRENT_COMPANY_TRANSITION_NAMES.has(currentCompanyImportOf(context, node) ?? "");
+
+const isSteppedArgument = (context: RuleContext, node: AstNode) =>
+  node.parent?.type === "CallExpression" &&
+  node.parent.arguments?.[0] === node &&
+  currentCompanyImportOf(context, node.parent.callee) === "stepped";
+
+const isKeyThatNamesNoValue = (node: AstNode) =>
+  isPropertyName(node) && node.parent?.shorthand !== true;
+
+const isValueHandedWithoutCall = (node: AstNode) => {
+  const parent = node.parent;
+  return (
+    parent?.type !== "ImportSpecifier" &&
+    !(parent?.type === "CallExpression" && parent.callee === node) &&
+    !isKeyThatNamesNoValue(node)
+  );
+};
+
 const currentCompanyTransitionOutsideStepped: Matcher = {
   kind: "custom",
   visitors: (report, _path, context) => {
-    const imports: CurrentCompanyImports = { transitions: new Set(), stepped: new Set() };
     const reportReexport = (node: AstNode) => {
       if (isCurrentCompanySource(context.filename, node)) {
         report(node);
@@ -1502,26 +1714,21 @@ const currentCompanyTransitionOutsideStepped: Matcher = {
     };
     return {
       ImportDeclaration: (node) => {
-        if (isCurrentCompanySource(context.filename, node)) {
-          for (const specifier of node.specifiers ?? []) {
-            recordCurrentCompanyImport(node, specifier, imports, report);
-          }
+        if (isCurrentCompanySource(context.filename, node) && node.importKind !== "type") {
+          (node.specifiers ?? [])
+            .filter((specifier) => specifier.type === "ImportNamespaceSpecifier")
+            .forEach((specifier) => report(specifier));
         }
       },
       ExportNamedDeclaration: reportReexport,
       ExportAllDeclaration: reportReexport,
       CallExpression: (node) => {
-        if (isCallOf(node, imports.transitions) && !isFirstArgumentOfCall(node, imports.stepped)) {
+        if (isCurrentCompanyTransition(context, node.callee) && !isSteppedArgument(context, node)) {
           report(node);
         }
       },
       Identifier: (node) => {
-        const parent = node.parent;
-        if (
-          isIdentifierIn(node, imports.transitions) &&
-          parent?.type !== "ImportSpecifier" &&
-          !(parent?.type === "CallExpression" && parent.callee === node)
-        ) {
+        if (isValueHandedWithoutCall(node) && isCurrentCompanyTransition(context, node)) {
           report(node);
         }
       },
@@ -1531,24 +1738,29 @@ const currentCompanyTransitionOutsideStepped: Matcher = {
 
 const ROUTE_HREF_MODULE = "web/src/shared/route-href";
 
-const isRouteHrefSchema = (node: AstNode | undefined) =>
-  node?.type === "Identifier" && node.name === "RouteHref";
+const isRouteHrefSchema = (context: RuleContext, node: AstNode | undefined) =>
+  hasPathEndingWith(context, node, "RouteHref");
 
 const routeHrefMintedOutsideRouteHref: Matcher = {
   kind: "custom",
-  visitors: (report) => ({
+  visitors: (report, _path, context) => ({
     MemberExpression: (node) => {
-      if (isRouteHrefSchema(nodeOrUndefined(node.object))) {
+      if (isRouteHrefSchema(context, node.object)) {
         report(node);
       }
     },
     CallExpression: (node) => {
-      if ((node.arguments ?? []).some(isRouteHrefSchema)) {
+      if ((node.arguments ?? []).some((argument) => isRouteHrefSchema(context, argument))) {
         report(node);
       }
     },
     VariableDeclarator: (node) => {
-      if (isRouteHrefSchema(nodeOrUndefined(node.init))) {
+      const init = nodeOrUndefined(node.init);
+      if (
+        init !== undefined &&
+        destructuredMembersOf(node.id, init).length === 0 &&
+        isRouteHrefSchema(context, init)
+      ) {
         report(node);
       }
     },
@@ -1561,9 +1773,8 @@ const TOAST_VIEW_MODULE = "web/src/shared/ui/toast-view";
 
 const DIALOG_VIEW_MODULE = "web/src/shared/ui/dialog-view";
 
-const inEffectUiFilesOnCall = (
-  find: (call: AstNode) => readonly (AstNode | undefined)[],
-): Matcher => inEffectUiFiles((_context, report) => reportingOnCall(find)(report));
+const inEffectUiFilesOnCall = (find: FoundInCall): Matcher =>
+  inEffectUiFiles((context, report) => reportingOnCall(find)(report, context));
 
 const SINGLE_VALUE_MAP_NAMESPACES = new Set([
   "Command",
@@ -1600,18 +1811,15 @@ const chainSegmentsOf = (node: AstNode | undefined): readonly string[] =>
 
 const ROW_ELEMENT_TAGS = new Set(["article", "div", "li", "section", "tr"]);
 
-const elementBuiltBy = (expression: AstNode): AstNode =>
-  expression.type === "CallExpression" && memberPathOf(expression.callee) === "View.build"
+const elementBuiltBy = (context: RuleContext, expression: AstNode): AstNode =>
+  expression.type === "CallExpression" && pathsOf(context, expression.callee).includes("View.build")
     ? (expression.arguments?.[0] ?? expression)
     : expression;
 
-const isUnkeyedRowElement = (expression: AstNode) => {
-  const [root, tag, ...rest] = chainSegmentsOf(elementBuiltBy(expression));
+const isUnkeyedRowElement = (context: RuleContext, expression: AstNode) => {
+  const [root, tag, ...rest] = chainSegmentsOf(elementBuiltBy(context, expression));
   return root === "h" && ROW_ELEMENT_TAGS.has(tag ?? "") && !rest.includes("key");
 };
-
-const definitionNamed = (scope: Scope | null, name: string): ScopeDefinition | undefined =>
-  scope === null ? undefined : (scope.set.get(name)?.defs[0] ?? definitionNamed(scope.upper, name));
 
 const DEFINED_VALUE: Readonly<Record<string, (node: AstNode) => AstNode | undefined>> = {
   Variable: (node) => nodeOrUndefined(node.init),
@@ -1622,7 +1830,7 @@ const valueReferredBy = (context: RuleContext, node: AstNode | undefined): AstNo
   if (node?.type !== "Identifier") {
     return node;
   }
-  const definition = definitionNamed(context.sourceCode.getScope(node), node.name ?? "");
+  const definition = bindingOf(context, node)?.definition;
   return definition === undefined ? undefined : DEFINED_VALUE[definition.type]?.(definition.node);
 };
 
@@ -1649,8 +1857,8 @@ const unkeyedMappedRow: Matcher = inEffectUiFiles((context, report) =>
     listMapArgumentsOf(call)
       .slice(0, 1)
       .flatMap((callback) => elementsDrawnBy(context, callback))
-      .filter(isUnkeyedRowElement),
-  )(report),
+      .filter((expression) => isUnkeyedRowElement(context, expression)),
+  )(report, context),
 );
 
 const keyArgumentsIn = (node: AstNode): readonly AstNode[] =>
@@ -1682,8 +1890,8 @@ const isModuleLevelMutableDeclaration = (node: AstNode) =>
 
 const NOOP_MESSAGE_NAMES = new Set(["NoOp", "Noop", "NoOperation"]);
 
-const noopMessagesDeclaredBy = (call: AstNode): readonly AstNode[] =>
-  endsWithPath(memberPathOf(call.callee), "UiSchema.TaggedEnum")
+const noopMessagesDeclaredBy = (call: AstNode, context: RuleContext): readonly AstNode[] =>
+  hasPathEndingWith(context, call.callee, "UiSchema.TaggedEnum")
     ? objectPropertiesOf(withoutAssertion(call.arguments?.[0])).filter((property) =>
         NOOP_MESSAGE_NAMES.has(propertyKeyNameOf(property) ?? ""),
       )
@@ -1723,24 +1931,28 @@ const navigationsToWrittenRoute = (call: AstNode): readonly AstNode[] =>
     ? [call]
     : [];
 
-const withConstructorDefaultCallsIn = (node: AstNode): readonly AstNode[] =>
+const withConstructorDefaultCallsIn = (context: RuleContext, node: AstNode): readonly AstNode[] =>
   nodesWithin(
     node,
     (candidate) =>
       candidate.type === "CallExpression" &&
-      endsWithPath(memberPathOf(candidate.callee), "Schema.withConstructorDefault"),
+      hasPathEndingWith(context, candidate.callee, "Schema.withConstructorDefault"),
   );
 
-const constructorDefaultsInRouteSearch = (call: AstNode): readonly AstNode[] => {
+const constructorDefaultsInRouteSearch = (
+  call: AstNode,
+  context: RuleContext,
+): readonly AstNode[] => {
   const options = withoutAssertion(call.arguments?.[1]);
   const search =
-    endsWithPath(
-      memberPathOf(call.callee),
+    hasPathEndingWith(
+      context,
+      call.callee,
       "Route.make" satisfies EffectUiMember<"effect/ui", "Route">,
     ) && options?.type === "ObjectExpression"
       ? nodeOrUndefined(propertyNamed(options, "search")?.value)
       : undefined;
-  return search === undefined ? [] : withConstructorDefaultCallsIn(search);
+  return search === undefined ? [] : withConstructorDefaultCallsIn(context, search);
 };
 
 const PROTECTIVE_REL = /noopener|noreferrer/;
@@ -1805,7 +2017,7 @@ const preventDefaultCallsIn = (node: AstNode): readonly AstNode[] =>
   );
 
 const preventDefaultInStreamOperator = (context: RuleContext, call: AstNode): readonly AstNode[] =>
-  STREAM_OPERATOR_PATHS.has(memberPathOf(call.callee))
+  pathsOf(context, call.callee).some((path) => STREAM_OPERATOR_PATHS.has(path))
     ? (call.arguments ?? [])
         .map((argument) => valueReferredBy(context, argument))
         .filter((value) => value !== undefined)
@@ -1813,8 +2025,8 @@ const preventDefaultInStreamOperator = (context: RuleContext, call: AstNode): re
         .flatMap(preventDefaultCallsIn)
     : [];
 
-const isEffectCall = (call: AstNode, name: string) =>
-  call.type === "CallExpression" && endsWithPath(memberPathOf(call.callee), `Effect.${name}`);
+const isEffectCall = (context: RuleContext, call: AstNode, name: string) =>
+  call.type === "CallExpression" && hasPathEndingWith(context, call.callee, `Effect.${name}`);
 
 const returnedOnlyOf = (body: AstNode | undefined): AstNode | undefined => {
   if (body?.type !== "BlockStatement") {
@@ -1834,13 +2046,14 @@ const isThunkOfIdentifier = (call: AstNode) => {
   );
 };
 
-const isEagerAcquire = (acquire: AstNode | undefined) =>
+const isEagerAcquire = (context: RuleContext, acquire: AstNode | undefined) =>
   acquire !== undefined &&
-  (isEffectCall(acquire, "succeed") ||
-    (isEffectCall(acquire, "sync") && isThunkOfIdentifier(acquire)));
+  (isEffectCall(context, acquire, "succeed") ||
+    (isEffectCall(context, acquire, "sync") && isThunkOfIdentifier(acquire)));
 
-const eagerAcquireReleases = (call: AstNode): readonly AstNode[] =>
-  isEffectCall(call, "acquireRelease") && isEagerAcquire(withoutAssertion(call.arguments?.[0]))
+const eagerAcquireReleases = (call: AstNode, context: RuleContext): readonly AstNode[] =>
+  isEffectCall(context, call, "acquireRelease") &&
+  isEagerAcquire(context, withoutAssertion(call.arguments?.[0]))
     ? [call]
     : [];
 
@@ -1871,9 +2084,9 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           MemberExpression: (node) => {
-            if (isEffectRunPath(memberPathOf(node))) {
+            if (pathsOf(context, node).some(isEffectRunPath)) {
               report(node);
             }
           },
@@ -1892,7 +2105,7 @@ const ROWS: readonly Row[] = [
           const name = node.name ?? "";
           if (
             BROWSER_GLOBALS.has(name) &&
-            isGlobalReference(context, node, name) &&
+            isGlobalReference(context, node) &&
             !context.sourceCode.getAncestors(node).some(isDeferredByRuntime)
           ) {
             report(node);
@@ -1926,7 +2139,7 @@ const ROWS: readonly Row[] = [
       inEffectUiFiles((context, report) => ({
         Identifier: (node) => {
           const name = node.name ?? "";
-          if (TIMER_GLOBALS.has(name) && isGlobalReference(context, node, name)) {
+          if (TIMER_GLOBALS.has(name) && isGlobalReference(context, node)) {
             report(node);
           }
         },
@@ -1957,19 +2170,9 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           MemberExpression: (node) => {
-            if (node.object?.name === "h" && isFormElementKey(node.property, node.computed)) {
-              report(node);
-            }
-          },
-          Property: (node) => {
-            if (
-              node.parent?.type === "ObjectPattern" &&
-              node.parent.parent?.type === "VariableDeclarator" &&
-              node.parent.parent.init?.name === "h" &&
-              isFormElementKey(node.key, node.computed)
-            ) {
+            if (pathsOf(context, node).some((path) => RAW_FORM_ELEMENT_PATH.test(path))) {
               report(node);
             }
           },
@@ -2151,9 +2354,9 @@ const ROWS: readonly Row[] = [
       },
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           AssignmentExpression: (node) => {
-            if (node.operator === "=" && endsWithPath(memberPathOf(node.left), "location.href")) {
+            if (node.operator === "=" && hasPathEndingWith(context, node.left, "location.href")) {
               report(node);
             }
           },
@@ -2169,7 +2372,7 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           Property: (node) => {
             if (
               node.key?.name === "onFailure" &&
@@ -2181,7 +2384,7 @@ const ROWS: readonly Row[] = [
           },
           CallExpression: (node) => {
             if (
-              memberPathOf(node.callee) === "Effect.catch" &&
+              pathsOf(context, node.callee).includes("Effect.catch") &&
               isArrowIgnoringArgument(node.arguments?.[0])
             ) {
               report(node);
@@ -2219,17 +2422,17 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           BinaryExpression: (node) => {
             if (
               COMPARISONS.has(node.operator ?? "") &&
-              (isTagMember(node.left) || isTagMember(node.right))
+              (isTagRead(context, node.left) || isTagRead(context, node.right))
             ) {
               report(node);
             }
           },
           MemberExpression: (node) => {
-            if (memberPathOf(node) === "Predicate.isTagged") {
+            if (pathsOf(context, node).includes("Predicate.isTagged")) {
               report(node);
             }
           },
@@ -2246,9 +2449,9 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           SwitchStatement: (node) => {
-            if (isTagMember(node.discriminant)) {
+            if (isTagRead(context, node.discriminant)) {
               report(node);
             }
           },
@@ -2813,7 +3016,9 @@ const ROWS: readonly Row[] = [
         visitors: (report, _path, context) => ({
           CallExpression: (node) => {
             const [, constructor] =
-              /^Layer\.([a-z][A-Za-z]*)$/.exec(memberPathOf(node.callee)) ?? [];
+              pathsOf(context, node.callee)
+                .map((path) => /^Layer\.([a-z][A-Za-z]*)$/.exec(path))
+                .find((match) => match !== null) ?? [];
             if (constructor !== undefined && !NEVER_FAILING_LAYERS.has(constructor)) {
               const [service] = node.arguments ?? [];
               report(
@@ -2955,12 +3160,12 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           CallExpression: (node) => {
             const [body] = node.arguments ?? [];
             const [first] = body?.type === "ObjectExpression" ? (body.properties ?? []) : [];
             if (
-              memberPathOf(node.callee) === "c.json" &&
+              pathsOf(context, node.callee).includes("c.json") &&
               (first?.key?.name ?? "").startsWith("error")
             ) {
               report(node);
@@ -3344,9 +3549,12 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           AssignmentExpression: (node) => {
-            if (memberPathOf(node.left) === "globalThis.fetch") {
+            if (
+              node.left?.type === "MemberExpression" &&
+              refersToGlobal(context, node.left, "fetch")
+            ) {
               report(node);
             }
           },
@@ -3389,10 +3597,10 @@ const ROWS: readonly Row[] = [
       { kind: "literal", pattern: /^\.\/(health\/ports|ttl-store-service)$/ },
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           CallExpression: (node) => {
             if (
-              memberPathOf(node.callee) === "app.get" &&
+              pathsOf(context, node.callee).includes("app.get") &&
               stringOf(node.arguments?.[0]) === "/health"
             ) {
               report(node);
@@ -3422,11 +3630,13 @@ const ROWS: readonly Row[] = [
       { kind: "member", paths: ["LOCAL_DATABASE_HOSTNAMES.has"], callOnly: true },
       {
         kind: "custom",
-        visitors: (report) => ({
+        visitors: (report, _path, context) => ({
           NewExpression: (node) => {
             if (
               node.callee?.name === "URL" &&
-              memberPathOf(withoutAssertion(node.arguments?.[0])) === "process.env.DATABASE_URL"
+              pathsOf(context, withoutAssertion(node.arguments?.[0])).includes(
+                "process.env.DATABASE_URL",
+              )
             ) {
               report(node);
             }
@@ -4348,9 +4558,9 @@ const ROWS: readonly Row[] = [
     allowedIn: [EFFECT_UI_TEST_RUNNERS],
     includesTestFiles: true,
     matchers: [
-      inFilesImporting(isEffectUiTestingSource, (_context, report) => ({
+      inFilesImporting(isEffectUiTestingSource, (context, report) => ({
         MemberExpression: (node) => {
-          if (bypassesRunners(memberPathOf(node))) {
+          if (pathsOf(context, node).some(bypassesRunners)) {
             report(node);
           }
         },
@@ -4652,7 +4862,7 @@ const ROWS: readonly Row[] = [
       {
         kind: "custom",
         visitors: (report, _path, context) =>
-          reportingOnCall((call) => preventDefaultInStreamOperator(context, call))(report),
+          reportingOnCall((call) => preventDefaultInStreamOperator(context, call))(report, context),
       },
     ],
     message:

@@ -22,6 +22,12 @@ export const databaseTarget = (url: string | undefined): DatabaseTarget => {
     : { _tag: "Remote", hostname };
 };
 
+export const withDatabaseName = (url: string, databaseName: string): string => {
+  const renamed = new URL(url);
+  renamed.pathname = `/${databaseName}`;
+  return renamed.toString();
+};
+
 export type LocalDatabase = Extract<DatabaseTarget, { readonly _tag: "Local" }>;
 
 export const requireLocalDatabase = (url: string | undefined): LocalDatabase => {

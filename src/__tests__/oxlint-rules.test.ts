@@ -110,9 +110,7 @@ const CLOCK_AND_RANDOM_READS = [
   "self.Date()",
   "performance.now()",
   "Math.random()",
-  'Math["random"]()',
   "crypto.randomUUID()",
-  'crypto["randomUUID"]()',
   "crypto.getRandomValues(new Uint8Array(1))",
 ];
 const PAGE_OPERATIONS_READ =
@@ -523,7 +521,338 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
   },
 ];
 
+const SCREEN_REFERENCE_PROBE = "web/src/mfa/reference-probe.ts";
+const SERVER_REFERENCE_PROBE = "src/reference-probe.ts";
+const NO_EFFECT_IGNORE = "taimei(no-effect-ignore)";
+const AUDIT_APPEND = "taimei(audit-append-only-in-append)";
+const AUDIT_REPOSITORY = "declare const repo: { appendAuditLog: (entry: string) => void };";
+
+const reportedByReference = (
+  written: string,
+  path: string,
+  expectedRules: readonly string[],
+  ...lines: readonly string[]
+): Case => ({
+  name: `lint は参照先を辿り、${written}を止める`,
+  path,
+  source: lines.join("\n"),
+  expectedRules,
+});
+
+const passingByReference = (written: string, path: string, ...lines: readonly string[]): Case => ({
+  name: `lint は${written}を止めず、通る`,
+  path,
+  source: lines.join("\n"),
+  expectedRules: [],
+});
+
+const REFERENCE_RESOLUTION_CASES: readonly Case[] = [
+  reportedByReference(
+    "分割代入した Date の now",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const { now } = Date;",
+    "export const at = now();",
+  ),
+  reportedByReference(
+    "分割代入した Effect の runFork",
+    SCREEN_REFERENCE_PROBE,
+    [EFFECT_RUN_IN_WEB],
+    'import { Effect } from "effect";',
+    "const { runFork } = Effect;",
+    "export const run = () => runFork(Effect.void);",
+  ),
+  reportedByReference(
+    "名前を変えた import",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect as E } from "effect";',
+    "export const ignored = E.ignore;",
+  ),
+  reportedByReference(
+    "module の namespace import",
+    SERVER_REFERENCE_PROBE,
+    ["taimei(no-effect-subpath-in-server)", NO_EFFECT_IGNORE],
+    'import * as Fx from "effect/Effect";',
+    "export const ignored = Fx.ignore;",
+  ),
+  reportedByReference(
+    "namespace からの入れ子の分割代入",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import * as Fx from "effect";',
+    "const { Effect: { ignore: swallow } } = Fx;",
+    "export const ignored = swallow;",
+  ),
+  reportedByReference(
+    "const と再代入しない let を重ねた別名",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect } from "effect";',
+    "const First = Effect;",
+    "let Second = First;",
+    "export const ignored = Second.ignore;",
+  ),
+  reportedByReference(
+    "同じ名前の型を持つ別名",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect } from "effect";',
+    "const Silent = Effect;",
+    "type Silent = typeof Silent;",
+    "export const ignored = Silent.ignore;",
+  ),
+  reportedByReference(
+    "await import() で読んだ module の別名",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'const { Effect: Loaded } = await import("effect");',
+    "const Silent = Loaded;",
+    "export const ignored = Silent.ignore;",
+  ),
+  reportedByReference(
+    "別名への computed な literal の key",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect } from "effect";',
+    "const Silent = Effect;",
+    'export const ignored = Silent["ignore"];',
+  ),
+  reportedByReference(
+    "computed な literal の key の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    'const { ["now"]: read } = Date;',
+    "export const at = read();",
+  ),
+  reportedByReference(
+    "window. を付けた別名",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const clock = window.Date;",
+    "export const at = clock.now();",
+  ),
+  reportedByReference(
+    "globalThis からの分割代入で得た Date の new",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const { Date: Clock } = globalThis;",
+    "export const at = new Clock();",
+  ),
+  reportedByReference(
+    "globalThis の別名への代入",
+    "web/src/shared/__tests__/reference-probe.ts",
+    ["taimei(global-fetch-swap-only-in-shared-fake)"],
+    "const host = globalThis;",
+    "export const replace = (fake: typeof fetch) => { host.fetch = fake; };",
+  ),
+  reportedByReference(
+    "呼ぶと止まる member の取り出し",
+    SERVER_REFERENCE_PROBE,
+    [AUDIT_APPEND],
+    AUDIT_REPOSITORY,
+    "export const write = repo.appendAuditLog;",
+  ),
+  reportedByReference(
+    "呼ぶと止まる member の分割代入",
+    SERVER_REFERENCE_PROBE,
+    [AUDIT_APPEND],
+    AUDIT_REPOSITORY,
+    "const { appendAuditLog } = repo;",
+    'export const written = appendAuditLog("entry");',
+  ),
+  reportedByReference(
+    "呼ぶと止まる member の型を付け直した取り出し",
+    SERVER_REFERENCE_PROBE,
+    [AUDIT_APPEND],
+    AUDIT_REPOSITORY,
+    "export const write = repo.appendAuditLog satisfies (entry: string) => void;",
+  ),
+  reportedByReference(
+    "呼び出し先を見る行への、分割代入した関数の呼び出し",
+    SERVER_REFERENCE_PROBE,
+    ["taimei(no-hand-written-error-body)"],
+    "declare const c: { json: (body: object) => unknown };",
+    "const { json } = c;",
+    'export const failed = json({ error: "x" });',
+  ),
+  reportedByReference(
+    "画面の部品の名前の約束の別名",
+    SCREEN_REFERENCE_PROBE,
+    [RAW_FORM_ELEMENT],
+    "declare const h: Record<string, (attributes: unknown[]) => unknown>;",
+    "const view = h;",
+    'export const field = view["input"]([]);',
+  ),
+  reportedByReference(
+    "画面の部品の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    [RAW_FORM_ELEMENT],
+    "declare const h: Record<string, (attributes: unknown[]) => unknown>;",
+    "const { button } = h;",
+    "export const field = button([]);",
+  ),
+  reportedByReference(
+    "参照先が別の名前でも、書かれた綴りが当たる呼び出し",
+    "e2e/reference-probe.ts",
+    ["taimei(page-route-only-in-contract-mock)"],
+    "declare const browser: { current: { route: (path: string) => void } };",
+    "const page = browser.current;",
+    'page.route("/api");',
+    "export const used = page;",
+  ),
+  reportedByReference(
+    "呼び出しだけを止める名前の、別名の呼び出し",
+    "web/src/mfa/reference-probe.ts",
+    ["taimei(no-fetch-in-web)"],
+    "const request = fetch;",
+    'export const load = () => request("/api");',
+  ),
+  reportedByReference(
+    "呼び出しだけを止める名前の、名前を変えた import の呼び出し",
+    SERVER_REFERENCE_PROBE,
+    ["taimei(run-background-only-in-background)"],
+    'import { runBackground as later } from "./background";',
+    "export const sent = () => later(Promise.resolve());",
+  ),
+  reportedByReference(
+    "名前を変えた import の RouteHref の make",
+    SCREEN_REFERENCE_PROBE,
+    [ROUTE_HREF_BRAND],
+    'import { RouteHref as Brand } from "../shared/route-href";',
+    'export const href = Brand.make("/auth");',
+  ),
+  reportedByReference(
+    "名前を変えた import の RouteHref を引数に渡す形",
+    "web/src/mfa/reference-probe.ts",
+    [ROUTE_HREF_BRAND],
+    'import { Schema } from "effect";',
+    'import { RouteHref as Brand } from "../shared/route-href";',
+    "export const decode = Schema.decodeUnknownSync(Brand);",
+  ),
+  reportedByReference(
+    "呼び出しの結果から分割代入した _tag の比較",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_COMPARISON_IN_WEB],
+    "declare const read: () => { _tag: string };",
+    "const { _tag } = read();",
+    'export const failed = _tag === "Failed";',
+  ),
+  reportedByReference(
+    "名前を変えて分割代入した _tag の比較",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_COMPARISON_IN_WEB],
+    "declare const message: { _tag: string };",
+    "const { _tag: kind } = message;",
+    'export const failed = kind === "Failed";',
+  ),
+  reportedByReference(
+    "_tag の member の別名の比較",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_COMPARISON_IN_WEB],
+    "declare const message: { _tag: string };",
+    "const kind = message._tag;",
+    'export const failed = kind === "Failed";',
+  ),
+  reportedByReference(
+    "名前を変えて分割代入した _tag の switch",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_SWITCH_IN_WEB],
+    "declare const message: { _tag: string };",
+    "const { _tag: kind } = message;",
+    "export const run = () => {",
+    "  switch (kind) {",
+    "    default:",
+    "      return 1;",
+    "  }",
+    "};",
+  ),
+  reportedByReference(
+    "手元で宣言した global と同じ名前 (書かれた綴りが当たる)",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const Date = { now: () => 0 };",
+    "export const at = Date.now();",
+  ),
+  passingByReference(
+    "引数で宣言し直した Date の new",
+    SCREEN_REFERENCE_PROBE,
+    "export const at = (Date: new () => object) => new Date();",
+  ),
+  passingByReference(
+    "内側で宣言し直した別名",
+    SCREEN_REFERENCE_PROBE,
+    "const clock = Date;",
+    "export const at = (clock: { now: () => number }) => clock.now();",
+    "export const kept = clock;",
+  ),
+  passingByReference(
+    "引数で受けた値",
+    SCREEN_REFERENCE_PROBE,
+    "const read = (clock: DateConstructor) => clock.now();",
+    "export const at = read(Date);",
+  ),
+  passingByReference(
+    "引数の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    "const read = ({ now }: DateConstructor) => now();",
+    "export const at = read(Date);",
+  ),
+  passingByReference(
+    "再代入した let",
+    SCREEN_REFERENCE_PROBE,
+    "declare const fake: DateConstructor;",
+    "export const at = () => { let clock = Date; clock = fake; return clock.now(); };",
+  ),
+  passingByReference(
+    "配列の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    "const [clock] = [Date];",
+    "export const at = clock.now();",
+  ),
+  passingByReference(
+    "object に入れた値",
+    SCREEN_REFERENCE_PROBE,
+    "const sources = { clock: Date };",
+    "export const at = sources.clock.now();",
+  ),
+  passingByReference(
+    "動的な key",
+    SCREEN_REFERENCE_PROBE,
+    'declare const key: "now";',
+    "export const at = Date[key]();",
+  ),
+  passingByReference(
+    "呼び出しだけを止める名前の別名を、呼ばずに渡す形",
+    SCREEN_REFERENCE_PROBE,
+    "declare const use: (request: typeof fetch) => void;",
+    "const request = fetch;",
+    "use(request);",
+  ),
+  passingByReference(
+    "呼び出しの結果から名前を変えて分割代入した _tag の比較",
+    "web/src/mfa/reference-probe.ts",
+    "declare const read: () => { _tag: string };",
+    "const { _tag: kind } = read();",
+    'export const failed = kind === "Failed";',
+  ),
+  passingByReference(
+    "ほかの file の re-export",
+    SCREEN_REFERENCE_PROBE,
+    'import { clock } from "./barrel";',
+    "export const at = clock.now();",
+  ),
+  passingByReference(
+    "呼ぶと止まる member を呼ばずに引数へ渡す形",
+    SERVER_REFERENCE_PROBE,
+    AUDIT_REPOSITORY,
+    "declare const use: (write: (entry: string) => void) => void;",
+    "use(repo.appendAuditLog);",
+  ),
+];
+
 const CASES: readonly Case[] = [
+  ...REFERENCE_RESOLUTION_CASES,
   {
     name: "effect/ui の画面は、execute という名前の property の中でも window を読めない",
     path: "web/src/mfa/execute-property.ts",
@@ -1017,6 +1346,13 @@ const CASES: readonly Case[] = [
     expectedRules: [CHILD_PLACED_WITHOUT_ON_EMIT],
   })),
   {
+    name: "子の component は const の別名にしても onEmit 無しで置けない",
+    path: "web/src/account/pages/AliasedChildProbe.ts",
+    source:
+      'import { MfaDisabling } from "../../mfa/mfa-disabling";\nconst Placed = MfaDisabling;\nexport const view = Placed({}, { props: {} });',
+    expectedRules: [CHILD_PLACED_WITHOUT_ON_EMIT],
+  },
+  {
     name: "子の component は onEmit を付ければ置け、event を出さない子と package の component は onEmit 無しで置ける",
     path: "web/src/account/pages/ChildProbe.ts",
     source: [
@@ -1105,6 +1441,13 @@ const CASES: readonly Case[] = [
     path: "web/src/account/__tests__/reading-fetch.test.ts",
     source: "export const current = globalThis.fetch;",
     expectedRules: [],
+  },
+  {
+    name: "application は page の子を別名にしても keyedByProps の無い props で置けない",
+    path: "web/src/app/auth/AliasedPageChildProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nconst Placed = AcceptInvitationPage;\nexport const view = (h: unknown) => Placed(h, { onEmit: { AcceptedInvitation: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
   },
   {
     name: "application は keyedByProps に重ねて page の子の props を書けない",
@@ -1456,6 +1799,20 @@ const CASES: readonly Case[] = [
     source:
       "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
     expectedRules: [],
+  },
+  {
+    name: "現在の事業所の変換と同じ名前の object の key と member の名前は、変換の参照として止めない",
+    path: "web/src/app/account/current-company-transition-probe-keys.ts",
+    source:
+      'import { refresh, stepped } from "../../account/current-company";\nexport const keys = (c: never, texts: never, config: never, o: { update: number }) => ({ refresh: 1, update: o.update, step: stepped(refresh(c, texts), config) });',
+    expectedRules: [],
+  },
+  {
+    name: "application は現在の事業所の変換を shorthand の property で外へ渡せない",
+    path: "web/src/app/account/current-company-transition-probe-shorthand.ts",
+    source:
+      'import { refresh } from "../../account/current-company";\nexport const handed = { refresh };',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
   },
   {
     name: "application は現在の事業所の変換の結果から company だけを読めない (Command と結果が落ちる)",
@@ -2081,6 +2438,27 @@ const CASES: readonly Case[] = [
     source:
       'import { Command } from "effect/ui"; export const later = () => [setTimeout(() => undefined, 1), Command];',
     expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
+  },
+  {
+    name: "effect/ui の file は globalThis の member として書いても timer を使えない",
+    path: "web/src/mfa/timer.ts",
+    source:
+      'import { Command } from "effect/ui"; export const later = () => [globalThis.setTimeout(() => undefined, 1), Command];',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
+  },
+  {
+    name: "effect/ui の file は globalThis の member として書いても、update の外の browser の global に触れない",
+    path: "web/src/mfa/global-member.ts",
+    source:
+      'import { Command } from "effect/ui"; export const here = () => [globalThis.location, Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file は、手元の object が持つ setTimeout という名前の member を呼べる",
+    path: "web/src/mfa/timer.ts",
+    source:
+      'import { Command } from "effect/ui"; export const later = (clock: { setTimeout(run: () => void): void }) => [clock.setTimeout(() => undefined), Command];',
+    expectedRules: [],
   },
   {
     name: "effect/ui の file は *-atom.ts を import できない",
@@ -5401,20 +5779,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-raw-form-element)"],
   },
   {
-    name: "画面は h を分割代入して h.button の禁止を迂回できない",
-    path: "web/src/mfa/DestructuredButtonProbe.ts",
-    source:
-      "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown };\nexport const view = (h: Builder) => {\n  const { button: make } = h;\n  return make([], []);\n};",
-    expectedRules: ["taimei(no-raw-form-element)"],
-  },
-  {
-    name: '画面は h["input"] と書いて h.input の禁止を迂回できない',
-    path: "web/src/mfa/BracketInputProbe.ts",
-    source:
-      'type Builder = { readonly input: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h["input"]([]);',
-    expectedRules: ["taimei(no-raw-form-element)"],
-  },
-  {
     name: "web は相対 import で書ける",
     path: "web/src/shared/RelativeImportProbe.ts",
     source: 'import { cn } from "./utils";\nexport { cn };',
@@ -6893,6 +7257,23 @@ describe("lint の rule は、oxlint で決めた path に効く", () => {
         .toSorted()
         .filter((rule) => !expected.has(`taimei(${rule})`)),
     ).toEqual([]);
+  });
+});
+
+describe("RouteHref の印を付ける形は、1 つの書き方につき指摘が 1 件だけになる", () => {
+  test.each([
+    { written: "RouteHref.make の呼び出し", line: 'export const href = RouteHref.make("/auth");' },
+    { written: "別名の変数の宣言", line: "export const Brand = RouteHref;" },
+    { written: "make の分割代入", line: "export const { make } = RouteHref;" },
+    { written: "残りの要素の分割代入", line: "export const { ...Brand } = RouteHref;" },
+  ])("$written", ({ line }) => {
+    const path = "web/src/mfa/route-href-count-probe.ts";
+    const diagnostics = lintFixtureFiles([
+      { path, source: ['import { RouteHref } from "../shared/route-href";', line].join("\n") },
+    ]);
+    expect(diagnostics.filter(({ filename }) => filename === path).map(({ code }) => code)).toEqual(
+      [ROUTE_HREF_BRAND],
+    );
   });
 });
 
