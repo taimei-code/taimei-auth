@@ -14,9 +14,7 @@ import { SyntaxKind, type Node, type SourceFile } from "typescript/unstable/ast"
 import {
   isCallExpression,
   isExportDeclaration,
-  isIdentifier,
   isImportDeclaration,
-  isPropertyAssignment,
   isStringLiteral,
 } from "typescript/unstable/ast/is";
 
@@ -356,33 +354,6 @@ export async function foldkitImportsReachableFrom(
     }
   }
   return violations.sort();
-}
-
-export async function dynamicImportTargetsUnderKey(
-  input: Record<string, string>,
-  importer: string,
-  key: string,
-): Promise<string[]> {
-  const sources = sourcesByPosixPath(input);
-  const source = sources.get(importer);
-  if (source === undefined) return [];
-  const specifiers = await withFixtureProject(
-    new Map([[importer, source]]),
-    async (getSourceFile) => {
-      const found: string[] = [];
-      const visit = (node: Node): void => {
-        if (isPropertyAssignment(node) && isIdentifier(node.name) && node.name.text === key) {
-          found.push(...collectSpecifiers(node.initializer));
-        }
-        node.forEachChild(visit);
-      };
-      visit(await getSourceFile(importer));
-      return found;
-    },
-  );
-  return specifiers.map(
-    (specifier) => resolveWebSpecifier(importer, specifier, sources) ?? specifier,
-  );
 }
 
 export function readActualWebSources(): Record<string, string> {

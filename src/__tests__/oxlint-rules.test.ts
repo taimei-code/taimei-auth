@@ -1667,7 +1667,7 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "main.ts は /account の旧い entry の外の Foldkit を import できない",
+    name: "main.ts は Foldkit を import できない",
     path: "web/src/main.ts",
     source: 'import { Runtime } from "foldkit"; export { Runtime };',
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
@@ -1710,10 +1710,10 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "main.ts は foldkit/ に移した /account の entry を import() で読める",
+    name: "main.ts は foldkit/ に移した /account の旧い entry を import() でも読めない",
     path: "web/src/main.ts",
     source: 'export const start = () => import("./app/account/foldkit/entry");',
-    expectedRules: [],
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
   {
     name: "invitation の page の直下の file は @foldkit の package を import できない",

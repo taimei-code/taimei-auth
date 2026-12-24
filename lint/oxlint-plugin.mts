@@ -4455,10 +4455,9 @@ const ROWS: readonly Row[] = [
     name: "no-foldkit-outside-foldkit-dirs",
     within: ["web/src/**"],
     allowedIn: ["web/src/**/foldkit/**", "web/src/app/start-application.ts"],
-    allowedMatches: { "web/src/main.ts": ["./app/account/foldkit/entry"] },
     matchers: [FOLDKIT_IMPORT],
     message:
-      "web/src の file (試験を除く) は Foldkit を import せず、effect/ui で書く。旧い形は元の dir の隣の foldkit/ の下に置き、元の path を effect/ui の形のために空ける。例外は、旧い形の application を起こす app/start-application.ts と、/account の旧い entry (./app/account/foldkit/entry) だけを読む main.ts で、書き直したら許す所から外す",
+      "web/src の file (試験を除く) は Foldkit を import せず、effect/ui で書く。旧い形は元の dir の隣の foldkit/ の下に置き、元の path を effect/ui の形のために空ける。例外は、旧い形の application を起こす app/start-application.ts だけで、旧い形を消す時に許す所から外す",
   },
   {
     name: "no-foldkit-in-auth-screens",

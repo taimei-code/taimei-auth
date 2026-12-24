@@ -9,7 +9,6 @@ import { decodeJson, effectTsgo, TYPECHECK_TIMEOUT_MS } from "./config-invariant
 import { REPO_ROOT, repoFiles } from "./source-scan";
 import {
   analyzeWebStructure,
-  dynamicImportTargetsUnderKey,
   extractModuleSpecifiers,
   foldkitImportsReachableFrom,
   readActualWebSources,
@@ -82,41 +81,36 @@ describe("actual web/src structure", () => {
   });
 });
 
-describe("/auth の application の起動から届く file", () => {
+describe("web/src/main.ts から届く file", () => {
   const MAIN = "web/src/main.ts";
-  const AUTH_ENTRY = "web/src/app/auth/entry.ts";
 
-  test("main.ts の Auth の key は、effect/ui の entry だけを import する", async () => {
-    expect(await dynamicImportTargetsUnderKey(readActualWebSources(), MAIN, "Auth")).toEqual([
-      AUTH_ENTRY,
-    ]);
+  test("main.ts は、/auth と /account を、それぞれの effect/ui の entry から起動する", () => {
+    const entryByRuntime = Object.fromEntries(
+      [...read(MAIN).matchAll(/(\w+): \(\) => import\("([^"]+)"\)/g)].map(([, runtime, entry]) => [
+        runtime,
+        entry,
+      ]),
+    );
+    expect(entryByRuntime).toEqual({
+      Auth: "./app/auth/entry",
+      Account: "./app/account/entry",
+    });
   });
 
-  test("main.ts の Auth の key から届く file は、Foldkit を import しない", async () => {
-    const sources = readActualWebSources();
-    const entries = await dynamicImportTargetsUnderKey(sources, MAIN, "Auth");
-
-    expect(entries.length).toBeGreaterThan(0);
-    expect(
-      (
-        await Promise.all(entries.map((entry) => foldkitImportsReachableFrom(sources, entry)))
-      ).flat(),
-    ).toEqual([]);
+  test("main.ts から import() も辿って届く file は、Foldkit を import しない", async () => {
+    expect(await foldkitImportsReachableFrom(readActualWebSources(), MAIN)).toEqual([]);
   });
 
-  test("同じ key の下の import は、すべて返す", async () => {
+  test("import() で読む entry の先の Foldkit も、違反として返す", async () => {
     expect(
-      await dynamicImportTargetsUnderKey(
+      await foldkitImportsReachableFrom(
         {
-          "web/src/main.ts":
-            'const start = { Auth: () => Promise.all([import("./app/auth/entry"), import("./app/account/entry")]) };',
-          "web/src/app/auth/entry.ts": "export {};",
-          "web/src/app/account/entry.ts": "export {};",
+          "web/src/main.ts": 'const start = { Account: () => import("./app/account/entry") };',
+          "web/src/app/account/entry.ts": 'import "foldkit";',
         },
-        "web/src/main.ts",
-        "Auth",
+        MAIN,
       ),
-    ).toEqual(["web/src/app/auth/entry.ts", "web/src/app/account/entry.ts"]);
+    ).toEqual(["main.ts -> app/account/entry.ts -> foldkit"]);
   });
 
   test("file に解けない相対の import は、辿れないので違反として返す", async () => {

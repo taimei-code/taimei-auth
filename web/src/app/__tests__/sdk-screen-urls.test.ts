@@ -42,7 +42,6 @@ describe("auth-client が組むアカウント管理画面の URL は、Foldkit 
       AccountRoute.Profile()._tag,
     ],
   ] as const)("%s", (_, url, routeTag) => {
-    expect(runtimeForPath(new URL(url).pathname)).toBe("FoldkitAccount");
     expect(accountRouteTagOf(url)).toBe(routeTag);
   });
 });
@@ -60,6 +59,7 @@ describe("auth-client が組むアカウント管理画面の URL は、effect/u
     ["メンバー画面", buildMembersUrl(fromTaimei), "Members"],
     ["アカウント管理画面 (/account の下の最初の画面)", buildAccountUrl({ authBaseUrl }), "Profile"],
   ] as const)("%s", (_, url, routeTag) => {
+    expect(runtimeForPath(new URL(url).pathname)).toBe("Account");
     expect(effectUiAccountRouteOf(url)._tag).toBe(routeTag);
   });
 
