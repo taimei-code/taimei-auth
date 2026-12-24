@@ -165,9 +165,14 @@ const UNKNOWN_OBJECT = "";
 const PATH_OF: Readonly<Record<string, (node: AstNode) => string>> = {
   Identifier: (node) => node.name ?? UNKNOWN_OBJECT,
   MetaProperty: (node) => `${node.meta?.name}.${node.property?.name}`,
-  MemberExpression: (node) =>
-    node.computed === true ? UNKNOWN_OBJECT : `${memberPathOf(node.object)}.${node.property?.name}`,
+  MemberExpression: (node) => {
+    const name = memberNameOf(node);
+    return name === undefined ? UNKNOWN_OBJECT : `${memberPathOf(node.object)}.${name}`;
+  },
 };
+
+const memberNameOf = (member: AstNode): string | undefined =>
+  member.computed === true ? stringOf(member.property) : member.property?.name;
 
 const memberPathOf = (node: AstNode | undefined): string =>
   node === undefined ? UNKNOWN_OBJECT : (PATH_OF[node.type]?.(node) ?? UNKNOWN_OBJECT);
@@ -606,8 +611,12 @@ const propertyKeyNameOf = (property: AstNode): string | undefined =>
 const propertyNamed = (object: AstNode, name: string): AstNode | undefined =>
   (object.properties ?? []).find((property) => propertyKeyNameOf(property) === name);
 
-const isTagMember = (node: AstNode | undefined) =>
-  node?.type === "MemberExpression" && node.computed !== true && node.property?.name === "_tag";
+const isTagMember = (node: AstNode | undefined): boolean => {
+  const member = withoutAssertion(node);
+  return member?.type === "ChainExpression"
+    ? isTagMember(member.expression)
+    : member?.type === "MemberExpression" && memberNameOf(member) === "_tag";
+};
 
 const isImportFrom = (statement: AstNode, source: RegExp) =>
   statement.type === "ImportDeclaration" && source.test(stringOf(statement.source) ?? "");
@@ -690,9 +699,6 @@ export const packageNameOf = (specifier: string): string =>
 export const WEB_ONLY_DEPENDENCIES = [
   "class-variance-authority",
   "clsx",
-  "@effect/platform-browser",
-  "@foldkit/ui",
-  "foldkit",
   "lucide",
   "qrcode",
   "tailwind-merge",
@@ -735,7 +741,36 @@ const BROWSER_GLOBALS = new Set([
 
 const TIMER_GLOBALS = new Set(["setTimeout", "setInterval", "requestAnimationFrame"]);
 
-const CLOCK_AND_RANDOM_CALLS = new Set(["Date.now", "Math.random", "crypto.randomUUID"]);
+const CLOCK_AND_RANDOM_CALLS = [
+  "Date.now",
+  "performance.now",
+  "Math.random",
+  "crypto.randomUUID",
+  "crypto.getRandomValues",
+];
+
+const GLOBAL_DATE_MEMBERS = new Set(["globalThis.Date", "self.Date", "window.Date"]);
+
+const callsGlobalDate = (context: RuleContext, { callee }: AstNode) =>
+  callee?.type === "Identifier"
+    ? callee.name === "Date" && isGlobalReference(context, callee, "Date")
+    : GLOBAL_DATE_MEMBERS.has(memberPathOf(callee));
+
+const CURRENT_DATE_CALL: Matcher = {
+  kind: "custom",
+  visitors: (report, _path, context) => ({
+    NewExpression: (node) => {
+      if (node.arguments?.length === 0 && callsGlobalDate(context, node)) {
+        report(node);
+      }
+    },
+    CallExpression: (node) => {
+      if (callsGlobalDate(context, node)) {
+        report(node);
+      }
+    },
+  }),
+};
 
 const RAW_HTML_PROPERTY = /^(innerHTML|outerHTML|srcdoc)$/i;
 
@@ -783,7 +818,9 @@ const isDeferredByRuntime = (node: AstNode) =>
     isObjectFormEffectProperty(node));
 
 const isDeclaredIn = (scope: Scope | null, name: string): boolean =>
-  scope !== null && (scope.set.has(name) || isDeclaredIn(scope.upper, name));
+  scope !== null &&
+  (scope.set.get(name)?.defs.some(({ type }) => type !== "Type") === true ||
+    isDeclaredIn(scope.upper, name));
 
 const namedNode = (parent: AstNode | undefined) =>
   parent?.type === "MemberExpression" ? parent.property : parent?.key;
@@ -961,13 +998,11 @@ const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
 const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
 
-const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
-
 const ROUTER_KEEPING_TYPED_URL = "web/src/app/router-keeping-typed-url.ts";
 
 const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts"];
 
-export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
+const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
 
 const WEB_EFFECT_SUBPATHS_FOR_SCREENS = [
   "effect/http",
@@ -1865,9 +1900,13 @@ const preventDefaultCallsIn = (node: AstNode): readonly AstNode[] =>
     (candidate) => candidate.type === "CallExpression" && isMethodCall(candidate, "preventDefault"),
   );
 
-const preventDefaultInStreamOperator = (call: AstNode): readonly AstNode[] =>
+const preventDefaultInStreamOperator = (context: RuleContext, call: AstNode): readonly AstNode[] =>
   STREAM_OPERATOR_PATHS.has(memberPathOf(call.callee))
-    ? (call.arguments ?? []).filter(isFunctionNode).flatMap(preventDefaultCallsIn)
+    ? (call.arguments ?? [])
+        .map((argument) => valueReferredBy(context, argument))
+        .filter((value) => value !== undefined)
+        .filter(isNestedFunction)
+        .flatMap(preventDefaultCallsIn)
     : [];
 
 const isEffectCall = (call: AstNode, name: string) =>
@@ -1987,14 +2026,11 @@ const ROWS: readonly Row[] = [
             report(node);
           }
         },
-        MemberExpression: (node) => {
-          if (CLOCK_AND_RANDOM_CALLS.has(memberPathOf(node))) {
-            report(node);
-          }
-        },
       })),
+      { kind: "member", paths: CLOCK_AND_RANDOM_CALLS },
+      CURRENT_DATE_CALL,
     ],
-    message: `${SCREEN_FRAMEWORK_FILE} は setTimeout・setInterval・requestAnimationFrame・Date.now・Math.random・crypto.randomUUID を使わない。待つのは Effect.sleep、次の描画は Subscription で書き、時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う`,
+    message: `web の画面は今の時刻と乱数を直に読まない (${CLOCK_AND_RANDOM_CALLS.join("・")}・引数の無い new Date・new の無い Date)。時刻は Clock、乱数と ID は Random か SecureRandom を Command の中で使う。${SCREEN_FRAMEWORK_FILE} は setTimeout・setInterval・requestAnimationFrame も使わない。待つのは Effect.sleep、次の描画は Subscription で書く`,
   },
   {
     name: "no-atom-import-in-foldkit",
@@ -2281,11 +2317,6 @@ const ROWS: readonly Row[] = [
               report(node);
             }
           },
-          SwitchStatement: (node) => {
-            if (isTagMember(node.discriminant)) {
-              report(node);
-            }
-          },
           MemberExpression: (node) => {
             if (memberPathOf(node) === "Predicate.isTagged") {
               report(node);
@@ -2296,6 +2327,25 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "web は _tag を直接比べない。union の guards・match、Schema.is で分ける。Command の失敗は、SPA の API の呼び出しなら shared/spa-contract-failure.ts の messageOnFailure、ほかは Effect.catchTag で分ける",
+  },
+  {
+    name: "no-tag-switch-in-web",
+    within: SCREEN_PATHS,
+    includesTestFiles: true,
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          SwitchStatement: (node) => {
+            if (isTagMember(node.discriminant)) {
+              report(node);
+            }
+          },
+        }),
+      },
+    ],
+    message:
+      "web の画面と試験は _tag で switch しない。union の match か Match で分ける。case を書き忘れた variant が、型エラーにならずに通り抜けるのを防ぐ",
   },
   {
     name: "no-inner-html-in-web",
@@ -3704,9 +3754,15 @@ const ROWS: readonly Row[] = [
     name: "clock-and-id-only-in-services",
     within: ["src/**"],
     allowedIn: ["src/kv-store.do.ts", "src/kv-store.memory.ts", "src/id-generator.ts"],
-    matchers: [{ kind: "member", paths: ["Date.now", "crypto.randomUUID", "Math.random"] }],
+    matchers: [
+      {
+        kind: "member",
+        paths: ["Date.now", "performance.now", "crypto.randomUUID", "Math.random"],
+      },
+      CURRENT_DATE_CALL,
+    ],
     message:
-      "時刻は Clock.currentTimeMillis、ID は IdGenerator から取る (test が Layer で差し替える)。Date.now・crypto.randomUUID・Math.random を書けるのは、Effect の外で動く TTL store の driver と id-generator.ts だけ",
+      "時刻は Clock.currentTimeMillis、ID は IdGenerator から取る (test が Layer で差し替える)。Date.now・引数の無い new Date・new の無い Date・performance.now・crypto.randomUUID・Math.random を書けるのは、Effect の外で動く TTL store の driver と id-generator.ts だけ",
   },
   {
     name: "ttl-store-driver-import-only-in-entry-files",
@@ -4289,31 +4345,6 @@ const ROWS: readonly Row[] = [
     message: "web は React を使わない。画面は effect/ui で書く",
   },
   {
-    name: "no-foldkit-in-web",
-    within: SCREEN_PATHS,
-    includesTestFiles: true,
-    matchers: [
-      FOLDKIT_IMPORT,
-      {
-        kind: "custom",
-        visitors: (report, path) => ({
-          Program: (program) => {
-            if (/\/foldkit\//.test(path)) {
-              report(program);
-            }
-          },
-        }),
-      },
-    ],
-    message:
-      "web の画面と試験は effect/ui で書く。Foldkit を import せず、foldkit/ の dir も作らない (docs/adr/0036-web-effect-ui.md)",
-    retireWhen: {
-      issue: 802,
-      kind: "rootDependenciesRemoved",
-      names: ["foldkit", "@foldkit/ui"],
-    },
-  },
-  {
     name: "no-root-alias-in-web",
     within: ["web/**"],
     includesTestFiles: true,
@@ -4602,19 +4633,22 @@ const ROWS: readonly Row[] = [
       "effect/ui の view の key (.key(...)) に、map の callback の index を使わない (String(index)・テンプレート文字列でも同じ)。並びが変わると index が指す row が変わり、状態と event の handler が別の row に付く。Model の安定した id を使う",
   },
   {
-    name: "no-module-level-mutable-state-in-effect-ui",
+    name: "no-module-level-mutable-state-in-web",
     within: SCREEN_PATHS,
     matchers: [
-      inEffectUiFiles((_context, report) => ({
-        VariableDeclaration: (node) => {
-          if (isModuleLevelMutableDeclaration(node)) {
-            report(node);
-          }
-        },
-      })),
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          VariableDeclaration: (node) => {
+            if (isModuleLevelMutableDeclaration(node)) {
+              report(node);
+            }
+          },
+        }),
+      },
     ],
     message:
-      "effect/ui を import する file の最上位に let・var を置かない。変わる値は component の Model に置く。runtime が持つ handle は Mount・Subscription・Command の中で作って閉じる",
+      "web の画面の file の最上位に let・var を置かない。変わる値は component の Model に置く。runtime が持つ handle は Mount・Subscription・Command の中で作って閉じる",
   },
   {
     name: "no-noop-message-in-effect-ui",
@@ -4627,16 +4661,19 @@ const ROWS: readonly Row[] = [
     name: "effect-ui-message-built-by-constructor",
     within: SCREEN_PATHS,
     matchers: [
-      inEffectUiFiles((_context, report) => ({
-        ObjectExpression: (node) => {
-          if (isObjectWithLiteralTag(node)) {
-            report(node);
-          }
-        },
-      })),
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          ObjectExpression: (node) => {
+            if (isObjectWithLiteralTag(node)) {
+              report(node);
+            }
+          },
+        }),
+      },
     ],
     message:
-      "effect/ui を import する file で、_tag を文字列で書いた object literal を作らない。message・event・Phase は UiSchema.TaggedEnum が返す constructor で作る (Message.Foo({ ... }))。object literal は constructor の検査を通らず、型を付けても cast しても tag の綴りを写すことになる",
+      "web の画面で、_tag を文字列で書いた object literal を作らない。message・event・Phase は UiSchema.TaggedEnum が返す constructor で作る (Message.Foo({ ... }))。object literal は constructor の検査を通らず、型を付けても cast しても tag の綴りを写すことになる",
   },
   {
     name: "no-hardcoded-route-in-router-navigate",
@@ -4667,30 +4704,41 @@ const ROWS: readonly Row[] = [
       'effect/ui の view で、onclick・oninput などの DOM の event の属性を .attr・.attrs で書かない。event は h.button.on("click", message) のように .on で message に変える。属性の文字列は update を通らず、型の検査も受けない',
   },
   {
-    name: "no-prevent-default-in-stream-operator-in-effect-ui",
+    name: "no-prevent-default-in-stream-operator-in-web",
     within: SCREEN_PATHS,
-    matchers: [inEffectUiFilesOnCall(preventDefaultInStreamOperator)],
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report, _path, context) =>
+          reportingOnCall((call) => preventDefaultInStreamOperator(context, call))(report),
+      },
+    ],
     message:
       "Stream.map・mapEffect・filter・filterMap・tap などの callback の中で preventDefault() を呼ばない。callback はブラウザの event の dispatch の中では走らないので、既定の動作が先に起きていることがある。要素の event は .on(..., { preventDefault: true })、document と window の event は HtmlSubscription の onDocument・onWindow の preventDefault の option で止める",
   },
   {
-    name: "acquire-release-constructs-in-acquire-body-in-effect-ui",
+    name: "acquire-release-constructs-in-acquire-body-in-web",
     within: SCREEN_PATHS,
-    matchers: [inEffectUiFilesOnCall(eagerAcquireReleases)],
+    includesTestFiles: true,
+    matchers: [reportedOnCall(eagerAcquireReleases)],
     message:
       "Effect.acquireRelease の acquire に、先に作った handle を返す Effect (Effect.succeed(handle)・Effect.sync(() => handle)) を渡さない。作ってから acquire するまでの間に interrupt されると handle が漏れる。Effect.sync(() => new Handle()) のように、acquire の中で作る",
   },
   {
-    name: "effect-module-names-without-alias-in-effect-ui",
+    name: "effect-module-names-without-alias-in-web",
     within: SCREEN_PATHS,
+    includesTestFiles: true,
     matchers: [
-      inEffectUiFiles((_context, report) => ({
-        ImportDeclaration: (node) => {
-          for (const specifier of aliasedEffectModulesOf(node)) {
-            report(specifier);
-          }
-        },
-      })),
+      {
+        kind: "custom",
+        visitors: (report) => ({
+          ImportDeclaration: (node) => {
+            for (const specifier of aliasedEffectModulesOf(node)) {
+              report(specifier);
+            }
+          },
+        }),
+      },
     ],
     message:
       "effect の module (Array・Option・Schema など) は、別名を付けずに import する (import { Array as Arr } としない)。別名は file ごとに綴りが変わり、読む人と agent が同じ module を別物と見る。同じ名前の global と重なる時は globalThis.Array のように global の方を書く",

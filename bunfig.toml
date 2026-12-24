@@ -4,7 +4,6 @@ preload = [
   "./testing/redirect-hosts-plugin.ts",
   "./testing/__tests__/preload.ts",
 ]
-pathIgnorePatterns = ["repos/**"]
 
 [install]
 minimumReleaseAge = 604800

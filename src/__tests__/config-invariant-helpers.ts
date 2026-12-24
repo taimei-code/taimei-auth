@@ -383,8 +383,6 @@ export function workspacePackageNames(): string[] {
 
 export const NON_PRODUCTION_DIRS = ["db/testing", "testing", "web/non-production"];
 
-export const DEVELOPMENT_REFERENCE_DIRS = ["repos"];
-
 export const readWorkflow = <S extends Decoder>(name: string, schema: S): S["Type"] =>
   decodeYaml(schema, readFileSync(join(REPO_ROOT, ".github/workflows", name), "utf8"));
 

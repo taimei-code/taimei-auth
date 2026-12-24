@@ -37,7 +37,7 @@ const missingHeadings = (texts: readonly RepoText[]): string[] =>
       .map(([reference]) => `${path}: ${reference}`),
   );
 
-const ruleDocuments = (): RepoText[] => repoTexts(":(glob)**/CLAUDE.md", ":(exclude)repos/**");
+const ruleDocuments = (): RepoText[] => repoTexts(":(glob)**/CLAUDE.md");
 
 const resolvesTo = (document: RepoText, mentioned: string): string[] => [
   normalize(mentioned),
@@ -94,7 +94,7 @@ describe("規則の正本は違反した時の message と test 名で、CLAUDE.
   });
 
   test("CLAUDE.md と同じ dir に、CLAUDE.md を指す相対 symlink の AGENTS.md がある", () => {
-    const withoutAgents = repoFiles(":(glob)**/CLAUDE.md", ":(exclude)repos/**").filter((path) => {
+    const withoutAgents = repoFiles(":(glob)**/CLAUDE.md").filter((path) => {
       const agents = join(REPO_ROOT, dirname(path), "AGENTS.md");
       return !(
         lstatSync(agents, { throwIfNoEntry: false })?.isSymbolicLink() &&
@@ -106,11 +106,15 @@ describe("規則の正本は違反した時の message と test 名で、CLAUDE.
 
   test("追跡している AGENTS.md は、どれも symlink である (CLAUDE.md の無い dir に実 file の AGENTS.md を置かない)", () => {
     expect(
-      repoFiles(":(glob)**/AGENTS.md", ":(exclude)repos/**").filter(
+      repoFiles(":(glob)**/AGENTS.md").filter(
         (path) => !lstatSync(join(REPO_ROOT, path)).isSymbolicLink(),
       ),
     ).toEqual([]);
   });
+});
+
+test("repo は agent の skill を持たない (事前登録したアブレーションで、4 つの skill は書いた code の得点を上げなかった。ADR-0033)", () => {
+  expect(repoFiles(":(glob).claude/skills/**")).toEqual([]);
 });
 
 describe("import の禁止は lint の表の行が持ち、.oxlintrc.json に写しを書かない (ADR-0026)", () => {

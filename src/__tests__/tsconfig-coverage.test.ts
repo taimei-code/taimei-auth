@@ -13,7 +13,7 @@ import {
 import { repoFiles } from "./source-scan";
 
 const tsconfigProjects = () =>
-  repoFiles(":(glob)**/tsconfig.json", ":(exclude)repos/**", ":(exclude)web/domain-projects/**");
+  repoFiles(":(glob)**/tsconfig.json", ":(exclude)web/domain-projects/**");
 
 const filesOf = (project: string) =>
   spawnSync(effectTsgo(), ["--listFilesOnly", "-p", project], {

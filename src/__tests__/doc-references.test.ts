@@ -8,7 +8,7 @@ const MARKDOWN_LINK = /\]\(([^)\s]+)\)/g;
 const EXTERNAL_OR_ANCHOR = /^(?:[a-z][a-z+.-]*:|#)/;
 const DOCS_PATH_IN_CODE_SPAN = /`(docs\/[\w./-]+)`/g;
 
-const documents = (): string[] => repoFiles(":(glob)**/*.md", ":(exclude)repos/**");
+const documents = (): string[] => repoFiles(":(glob)**/*.md");
 
 const proseOf = (file: string): string =>
   readFileSync(join(REPO_ROOT, file), "utf8").replace(CODE_FENCE, "");

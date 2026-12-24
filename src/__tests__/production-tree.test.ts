@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
 import {
-  DEVELOPMENT_REFERENCE_DIRS,
   NON_PRODUCTION_DIRS,
   REPO_ROOT,
   readWorkflow as readWorkflowAs,
@@ -133,11 +132,11 @@ const full = readWorkflow("deploy-production-full.yml");
 const drift = readWorkflow("iac-drift.yml");
 
 describe("本番は本番以外の code が無い tree からだけ build する", () => {
-  test("除外する dir の一覧は 1 つの script にだけあり、本番以外の dir 3 つと、開発で読むだけの写しの dir を含む", () => {
+  test("除外する dir の一覧は 1 つの script にだけあり、本番以外の dir 3 つだけを持つ", () => {
     expect(
       grepFiles(EXCLUSION_LIST_DECLARATION, ["scripts", ".github"], { include: ["*.sh", "*.yml"] }),
     ).toEqual([PRODUCTION_TREE_SCRIPT]);
-    expect(exclusionList()).toEqual([...NON_PRODUCTION_DIRS, ...DEVELOPMENT_REFERENCE_DIRS].sort());
+    expect(exclusionList()).toEqual(NON_PRODUCTION_DIRS.toSorted());
   });
 
   test("workflow は作業ツリーから tree を作る --worktree を渡さない (CI と deploy は commit から build する)", () => {
