@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 
 import { checkSession } from "../../auth/sign-in-client";
 import { type FailureMessages, transportOutcomeTexts } from "../../shared/failure-message";
-import { ACCOUNT_HOME_PATH } from "../../shared/landing-paths";
+import { ACCOUNT_HOME_PATH } from "@core/account-paths";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { cardClassNames } from "../../shared/ui/class-names";

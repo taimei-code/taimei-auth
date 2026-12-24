@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 
 import { fetchStub } from "../../__tests__/live-runner";
+import { ACCOUNT_HOME_PATH } from "../../account-paths";
 import { EmailSender } from "../ports";
 import { toDisplayText } from "../sanitize";
 import { EmailSenderLive } from "../wiring";
@@ -180,6 +181,18 @@ describe("各メールは、期待の file と同じ件名・宛先・HTML・tex
       withoutBoundaryComments(readFileSync(join(EXPECTED_DIR, `${fixture}.html`), "utf8")),
     );
     expect(payload.text).toBe(readFileSync(join(EXPECTED_DIR, `${fixture}.txt`), "utf8"));
+  });
+});
+
+describe("本文の link は auth ホストに在る画面を指す", () => {
+  test("welcome のボタンは、auth ホストに在るアカウント管理画面の入口を指す", async () => {
+    const payload = await send((sender) =>
+      sender.sendWelcome("user@example.com", toDisplayText("")),
+    );
+
+    expect(payload.text).toContain(
+      `アカウント管理画面へ ${ENV.AUTH_SERVICE_URL}${ACCOUNT_HOME_PATH}\n`,
+    );
   });
 });
 

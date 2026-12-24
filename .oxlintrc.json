@@ -201,6 +201,7 @@
     "taimei/current-company-transition-only-through-stepped": "error",
     "taimei/confirmation-transition-result-model-not-read": "error",
     "taimei/low-level-dialog-view-only-in-enrollment": "error",
+    "taimei/mail-link-only-through-account-page-url": "error",
     "taimei/mfa-failure-messages-import-only-in-mfa": "error",
     "taimei/mfa-disable-attempt-budget-only-in-disable": "error",
     "taimei/mfa-disable-budget-only-via-disable-attempt-budget": "error",

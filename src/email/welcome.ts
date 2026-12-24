@@ -4,7 +4,7 @@ import type { DisplayText } from "./sanitize";
 export const welcomeEmail = (props: {
   appName: string;
   userName: DisplayText;
-  dashboardUrl: string;
+  accountHomeUrl: string;
 }): EmailBody => ({
   appName: props.appName,
   preview: `${props.appName} へようこそ！アカウント作成が完了しました`,
@@ -15,7 +15,7 @@ export const welcomeEmail = (props: {
     br,
     "アカウントの作成が完了しました。",
   ],
-  main: [button(props.dashboardUrl, "ダッシュボードへ")],
+  main: [button(props.accountHomeUrl, "アカウント管理画面へ")],
   footer: [
     section(
       "unstyled",

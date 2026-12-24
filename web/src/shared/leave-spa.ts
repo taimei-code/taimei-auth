@@ -1,4 +1,4 @@
-import { ACCOUNT_HOME_PATH } from "./landing-paths";
+import { ACCOUNT_HOME_PATH } from "@core/account-paths";
 
 const documentsBeingLeft = new WeakSet<Location>();
 

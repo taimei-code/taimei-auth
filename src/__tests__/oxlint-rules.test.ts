@@ -56,6 +56,7 @@ const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
 const CONFIRMATION_TRANSITION_RESULT_MODEL_READ =
   "taimei(confirmation-transition-result-model-not-read)";
+const MAIL_LINK_OUTSIDE_ACCOUNT_PAGE_URL = "taimei(mail-link-only-through-account-page-url)";
 const UNINTERRUPTIBLE_OUTSIDE_REQUEST_MODULES = "taimei(uninterruptible-only-in-request-modules)";
 const ENABLED_CHECK_INCOMPLETE = "taimei(enabled-check-sees-every-way-to-disable)";
 const COMPANY_OPERATION_OUTSIDE_EXCLUSION = "taimei(company-operation-reads-page-operations)";
@@ -1278,6 +1279,27 @@ const CASES: readonly Case[] = [
     source: companyOperationSource(
       "export const sent = [client.company.create({}), client.invitation.accept({})];",
     ),
+    expectedRules: [],
+  },
+  {
+    name: "メールを送る file は getAppUrl に path を継いで、route に無い行き先を書けない",
+    path: "src/email/send-welcome.ts",
+    source:
+      'import { getAppUrl } from "./client";\nexport const dashboardUrl = getAppUrl() + "/dashboard";',
+    expectedRules: [MAIL_LINK_OUTSIDE_ACCOUNT_PAGE_URL],
+  },
+  {
+    name: "メールを送る file は accountPageUrl に path の定数を渡して行き先を作れる",
+    path: "src/email/send-welcome.ts",
+    source:
+      'import { ACCOUNT_HOME_PATH } from "../account-paths";\nimport { accountPageUrl } from "./client";\nexport const accountHomeUrl = accountPageUrl(ACCOUNT_HOME_PATH);',
+    expectedRules: [],
+  },
+  {
+    name: "招待の link は email の外で、path を作る関数の結果を getAppUrl に継げる",
+    path: "src/invitation/create.ts",
+    source:
+      'import { getAppUrl } from "../email/client";\nexport const callbackUrl = (path: string) => getAppUrl() + path;',
     expectedRules: [],
   },
   {

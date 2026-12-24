@@ -1,6 +1,7 @@
 import { Array, Effect, Option, Predicate, Record, Schema } from "effect";
 import { Route } from "effect/ui";
 
+import { ACCOUNT_HOME_PATH } from "@core/account-paths";
 import { AcceptInvitationSearch } from "@core/invitation/accept-path";
 import { ReauthenticationSearch, RedirectTarget, SignInParams } from "@core/sign-in-params";
 
@@ -16,7 +17,7 @@ const CHECKED_BY_REDIRECT = {
 
 const COMPANY_SIGNUP_FALLBACK: RedirectTarget = {
   service_name: "accounts",
-  redirect_url: "/account",
+  redirect_url: ACCOUNT_HOME_PATH,
 };
 
 const authRoutes = {

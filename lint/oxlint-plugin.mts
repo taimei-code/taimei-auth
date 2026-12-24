@@ -4126,6 +4126,14 @@ const ROWS: readonly Row[] = [
       "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/ui/confirmation-dialog.ts の関数で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
   },
   {
+    name: "mail-link-only-through-account-page-url",
+    within: ["src/email/**"],
+    allowedIn: ["src/email/client.ts", "src/email/__tests__/**"],
+    matchers: [namedImport("src/email/client", ["getAppUrl"])],
+    message:
+      "メールの本文に載せる auth ホストの URL は、email/client.ts の accountPageUrl に src/account-paths.ts の定数を渡して作る。getAppUrl に path の文字列を継ぐと、route に無い行き先を書いても型が通る (#857)",
+  },
+  {
     name: "confirmation-transition-result-model-not-read",
     within: ["web/src/**"],
     allowedIn: ["web/src/**/__tests__/**"],

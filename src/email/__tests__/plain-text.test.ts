@@ -29,7 +29,7 @@ describe("メールの plain text", () => {
       welcomeEmail({
         appName: "taimei",
         userName: toDisplayText("Alice   Bob"),
-        dashboardUrl: "https://auth.example.com/dashboard",
+        accountHomeUrl: "https://auth.example.com/account",
       }),
       2026,
     );

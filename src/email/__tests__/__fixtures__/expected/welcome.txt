@@ -3,7 +3,7 @@
 taimei へのご登録ありがとうございます。
 アカウントの作成が完了しました。
 
-ダッシュボードへ https://auth.example.com/dashboard
+アカウント管理画面へ https://auth.example.com/account
 
 ----------------------------------------
 

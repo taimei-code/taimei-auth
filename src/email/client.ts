@@ -1,5 +1,6 @@
 import { Clock, Effect } from "effect";
 import { Resend } from "resend";
+import type { AccountPagePath } from "../account-paths";
 import { tryEmail } from "../errors";
 import { type EmailBody, renderEmail } from "./layout";
 
@@ -68,3 +69,4 @@ export const getAbuseInfoUrl = () =>
   envOr("AUTH_ABUSE_INFO_URL", "https://taimei-code.com/security");
 export const getAppName = () => envOr("APP_NAME", "taimei");
 export const getAppUrl = () => envOr("AUTH_SERVICE_URL", "http://localhost:3100");
+export const accountPageUrl = (path: AccountPagePath) => `${getAppUrl()}${path}`;

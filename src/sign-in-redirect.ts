@@ -1,8 +1,9 @@
 import { Effect } from "effect";
+import { ACCOUNT_HOME_PATH } from "./account-paths";
 import { getTrustedOrigins } from "./env";
 import { SentryService } from "./sentry";
 
-export const FALLBACK_REDIRECT = "/account";
+export const FALLBACK_REDIRECT = ACCOUNT_HOME_PATH;
 
 type RejectionReason = "not_a_same_origin_path" | "origin_not_trusted";
 
