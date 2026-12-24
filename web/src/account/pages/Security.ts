@@ -4,7 +4,6 @@ import { Html } from "effect/ui/html";
 
 import { MfaDisabling } from "../../mfa/mfa-disabling";
 import { MfaEnrollment } from "../../mfa/mfa-enrollment";
-import { MFA_TITLE_ID } from "../../mfa/mfa-title-id";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
 import { staleNoticeOf, unavailableText } from "../../shared/failure-message";
 import {
@@ -120,6 +119,8 @@ export class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>(
 
 const reloadAfter = (texts: ReloadTexts) =>
   LoadSecuritySettings.make({ maybeTexts: Option.some(texts) });
+
+export const MFA_TITLE_ID = "mfa-title";
 
 const focusMfaTitle = focusTarget(MFA_TITLE_ID);
 

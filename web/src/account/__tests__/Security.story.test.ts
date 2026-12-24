@@ -20,7 +20,6 @@ import {
   submitCode,
   TITLE,
 } from "../../shared/__tests__/mfa-screen";
-import { MFA_TITLE_ID } from "../../mfa/mfa-title-id";
 import {
   CREATED_CREDENTIAL,
   installPasskeyBrowser,
@@ -30,7 +29,12 @@ import { PasskeyList } from "../../passkey/passkey-settings";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
 import { PageEvents } from "../page-contracts";
-import { LoadSecuritySettings, SecurityMessage, SecurityNoDeps } from "../pages/Security";
+import {
+  LoadSecuritySettings,
+  MFA_TITLE_ID,
+  SecurityMessage,
+  SecurityNoDeps,
+} from "../pages/Security";
 import {
   ACTIVATE,
   activate,

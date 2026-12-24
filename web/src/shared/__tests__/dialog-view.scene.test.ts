@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { kitDialogClassNames } from "../ui/class-names";
+import { dialogClassNames } from "../ui/class-names";
 import { dialogFooterView, dialogView } from "../ui/dialog-view";
 import { asFocusTarget } from "../ui/focus-target";
 import { runScoped } from "./effect-ui-runners";
@@ -43,16 +43,16 @@ describe("dialogView", () => {
           .toHaveAttributes({
             role: "dialog",
             "aria-modal": "true",
-            class: kitDialogClassNames.content,
+            class: dialogClassNames.content,
             "aria-labelledby": /.+/,
             "aria-describedby": /.+/,
           })
           .expect(Locator.tag("h2"))
-          .toHaveAttribute("class", kitDialogClassNames.title)
+          .toHaveAttribute("class", dialogClassNames.title)
           .expect(Locator.tag("h2"))
           .toHaveText("削除の確認")
           .expect(Locator.text("この操作は戻せません"))
-          .toHaveAttribute("class", kitDialogClassNames.description);
+          .toHaveAttribute("class", dialogClassNames.description);
       }),
     );
   });
@@ -71,7 +71,7 @@ describe("dialogView", () => {
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(probe({ open: true, isClosingBlocked: false }), {});
         s.expect(Locator.attr("data-dialog-backdrop")).toHaveAttributes({
-          class: kitDialogClassNames.overlay,
+          class: dialogClassNames.overlay,
           role: "presentation",
         });
         s.expect(Locator.attr("data-dialog-backdrop")).toHaveAttribute(
@@ -88,7 +88,7 @@ describe("dialogView", () => {
         const free = yield* HtmlScene.make(probe({ open: true, isClosingBlocked: false }), {});
         free
           .expect(HtmlLocator.role("button", { name: "閉じる" }))
-          .toHaveAttributes({ type: "button", class: kitDialogClassNames.close, disabled: false })
+          .toHaveAttributes({ type: "button", class: dialogClassNames.close, disabled: false })
           .expect(
             Locator.inside(HtmlLocator.role("button", { name: "閉じる" }), Locator.tag("svg")),
           )
@@ -107,7 +107,7 @@ describe("dialogView", () => {
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(probe({ open: true, isClosingBlocked: false }), {});
         s.expect(
-          Locator.inside(Locator.attr("class", kitDialogClassNames.footer), Locator.text("削除")),
+          Locator.inside(Locator.attr("class", dialogClassNames.footer), Locator.text("削除")),
         ).toExist();
       }),
     );
@@ -117,7 +117,7 @@ describe("dialogView", () => {
     await runScoped(
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(probe({ open: true, isClosingBlocked: false }), {});
-        const header = Locator.attr("class", kitDialogClassNames.header);
+        const header = Locator.attr("class", dialogClassNames.header);
         s.expect(Locator.inside(header, Locator.tag("h2")))
           .toExist()
           .expect(Locator.inside(header, Locator.text("この操作は戻せません")))

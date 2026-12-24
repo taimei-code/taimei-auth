@@ -199,18 +199,13 @@
     "taimei/account-deleted-message-only-in-owning-page": "error",
     "taimei/company-change-message-only-in-owning-module": "error",
     "taimei/failure-messages-not-exported": "error",
-    "taimei/dialog-held-report-only-in-dialog-view": "error",
     "taimei/confirmation-phase-only-in-confirmation-dialog": "error",
     "taimei/confirmation-transition-only-through-stepped": "error",
     "taimei/current-company-transition-only-through-stepped": "error",
-    "taimei/low-level-dialog-folds-only-in-enrollment": "error",
     "taimei/low-level-dialog-view-only-in-enrollment": "error",
-    "taimei/dialog-transition-state-only-in-dialog-view": "error",
-    "taimei/dialog-visible-only-by-is-dialog-visible": "error",
     "taimei/mfa-failure-messages-import-only-in-mfa": "error",
     "taimei/mfa-disable-attempt-budget-only-in-disable": "error",
     "taimei/mfa-disable-budget-only-via-disable-attempt-budget": "error",
-    "taimei/page-request-only-in-page-request": "error",
     "taimei/refresh-pending-count-only-in-current-company": "error",
     "taimei/form-only-in-form-view": "error",
     "taimei/no-external-font-host": "error",
@@ -245,10 +240,8 @@
     "taimei/no-server-implementation-in-contract": "error",
     "taimei/no-effect-in-e2e": "error",
     "taimei/no-sonner-in-web": "error",
-    "taimei/no-foldkit-outside-foldkit-dirs": "error",
-    "taimei/no-foldkit-in-auth-screens": "error",
+    "taimei/no-foldkit-in-web": "error",
     "taimei/no-react-in-web": "error",
-    "taimei/foldkit-story-scene-tests-in-foldkit-dirs": "error",
     "taimei/no-root-alias-in-web": "error",
     "taimei/effect-subpath-in-web-only-listed": "error",
     "taimei/route-only-in-route-files": "error",
@@ -294,14 +287,12 @@
     "taimei/no-prevent-default-in-stream-operator-in-effect-ui": "error",
     "taimei/acquire-release-constructs-in-acquire-body-in-effect-ui": "error",
     "taimei/effect-module-names-without-alias-in-effect-ui": "error",
-    "taimei/foldkit-dialog-only-in-dialog-view": "error",
     "taimei/kit-dialog-only-in-dialog-view": "error",
     "taimei/no-effect-run-in-web": "error",
     "taimei/no-browser-global-outside-command": "error",
     "taimei/no-timer-clock-random-in-foldkit": "error",
     "taimei/no-atom-import-in-foldkit": "error",
-    "taimei/no-raw-form-element": "error",
-    "taimei/no-direct-application-start": "error"
+    "taimei/no-raw-form-element": "error"
   },
   "overrides": [
     {
@@ -312,7 +303,7 @@
           "error",
           {
             "name": "URLSearchParams",
-            "message": "search は app/*/route.ts か app/*/foldkit/route.ts の route の parser で読む (docs/adr/0023-web-foldkit.md)"
+            "message": "search は app/*/route.ts の route の parser で読む (docs/adr/0023-web-foldkit.md)"
           }
         ]
       }
@@ -417,19 +408,9 @@
       }
     },
     {
-      "files": [
-        "web/src/app/*/entry.ts",
-        "web/src/app/*/foldkit/entry.ts",
-        "web/non-production/main.ts"
-      ],
+      "files": ["web/src/app/*/entry.ts", "web/non-production/main.ts"],
       "rules": {
         "foldkit/no-impure-call-at-decision-time": "off"
-      }
-    },
-    {
-      "files": ["web/src/shared/__tests__/foldkit/dialog-resolvers.ts"],
-      "rules": {
-        "foldkit/no-child-message-construction-in-root": "off"
       }
     },
     {

@@ -17,8 +17,9 @@ const exportedNamesOf = async (module: string): Promise<string[]> => {
 const isRetirable = async (retireWhen: RetireWhen): Promise<boolean> => {
   switch (retireWhen.kind) {
     case "rootDependenciesRemoved": {
-      const dependencies = Object.keys(readPackageJson().dependencies ?? {});
-      return retireWhen.names.every((name) => !dependencies.includes(name));
+      const { dependencies, devDependencies } = readPackageJson();
+      const installed = Object.keys({ ...dependencies, ...devDependencies });
+      return retireWhen.names.every((name) => !installed.includes(name));
     }
     case "exportsRemoved": {
       const exported = await exportedNamesOf(retireWhen.module);

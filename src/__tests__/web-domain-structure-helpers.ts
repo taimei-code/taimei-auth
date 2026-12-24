@@ -10,7 +10,7 @@ import {
 import { dirname, extname, join, posix, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { API } from "typescript/unstable/async";
-import { SyntaxKind, type Node, type SourceFile } from "typescript/unstable/ast";
+import { SyntaxKind, type Node } from "typescript/unstable/ast";
 import {
   isCallExpression,
   isExportDeclaration,
@@ -76,18 +76,20 @@ const collectSpecifiers = (root: Node): string[] => {
   return specifiers;
 };
 
-export const withFixtureProject = async <T>(
+const sourcesByPosixPath = (input: Record<string, string>): Map<string, string> =>
+  new Map(Object.entries(input).map(([path, source]) => [path.replaceAll("\\", "/"), source]));
+
+const parseSources = async (
   sources: ReadonlyMap<string, string>,
-  run: (getSourceFile: (path: string) => Promise<SourceFile>) => Promise<T>,
-): Promise<T> => {
+): Promise<Map<string, string[]>> => {
   const fixtureRoot = mkdtempSync(join(tmpdir(), "taimei-web-domain-"));
   const api = new API({ cwd: fixtureRoot });
   try {
-    for (const [path, source] of sources) {
-      if (!path.endsWith(".ts") && !path.endsWith(".tsx")) continue;
+    const scripts = [...sources.keys()].filter((path) => /\.tsx?$/.test(path));
+    for (const path of scripts) {
       const full = join(fixtureRoot, path);
       mkdirSync(dirname(full), { recursive: true });
-      writeFileSync(full, source);
+      writeFileSync(full, sources.get(path) ?? "");
     }
     const configPath = join(fixtureRoot, "tsconfig.json");
     writeFileSync(
@@ -101,11 +103,13 @@ export const withFixtureProject = async <T>(
     try {
       const project = snapshot.getProjects()[0];
       if (!project) throw new Error("TypeScript fixture project not found");
-      return await run(async (path) => {
+      const specifiers = new Map<string, string[]>();
+      for (const path of scripts) {
         const sourceFile = await project.program.getSourceFile(join(fixtureRoot, path));
         if (!sourceFile) throw new Error(`TypeScript source file not found: ${path}`);
-        return sourceFile;
-      });
+        specifiers.set(path, collectSpecifiers(sourceFile));
+      }
+      return specifiers;
     } finally {
       await snapshot.dispose();
     }
@@ -114,23 +118,6 @@ export const withFixtureProject = async <T>(
     rmSync(fixtureRoot, { recursive: true, force: true });
   }
 };
-
-const sourcesByPosixPath = (input: Record<string, string>): Map<string, string> =>
-  new Map(Object.entries(input).map(([path, source]) => [path.replaceAll("\\", "/"), source]));
-
-const parseSources = (input: ReadonlyMap<string, string>): Promise<Map<string, string[]>> =>
-  withFixtureProject(input, async (getSourceFile) => {
-    const result = new Map<string, string[]>();
-    for (const path of input.keys()) {
-      result.set(
-        path,
-        path.endsWith(".ts") || path.endsWith(".tsx")
-          ? collectSpecifiers(await getSourceFile(path))
-          : [],
-      );
-    }
-    return result;
-  });
 
 export async function extractModuleSpecifiers(source: string, fileName: string): Promise<string[]> {
   const path = fileName.replaceAll("\\", "/");
@@ -291,69 +278,6 @@ export async function analyzeWebStructure(
     roots: [...scan.roots].sort(),
     fileCount: sources.size,
   };
-}
-
-const FOLDKIT_PACKAGE_SPECIFIER = /^(foldkit(\/|$)|@foldkit\/)/;
-
-const FOLDKIT_DIRECTORY_SEGMENT = "foldkit";
-
-const isInFoldkitDirectory = (path: string): boolean =>
-  posix.dirname(path).split("/").includes(FOLDKIT_DIRECTORY_SEGMENT);
-
-const chainTo = (path: string, parents: ReadonlyMap<string, string>): string[] => {
-  const parent = parents.get(path);
-  return parent === undefined
-    ? [webRelative(path)]
-    : [...chainTo(parent, parents), webRelative(path)];
-};
-
-type ReachStep = { readonly violation?: string; readonly next?: string };
-
-const reachStep = (
-  path: string,
-  specifier: string,
-  sources: ReadonlyMap<string, string>,
-  parents: ReadonlyMap<string, string>,
-  reached: ReadonlySet<string>,
-): ReachStep => {
-  if (FOLDKIT_PACKAGE_SPECIFIER.test(specifier)) {
-    return { violation: `${chainTo(path, parents).join(" -> ")} -> ${specifier}` };
-  }
-  const target = resolveWebSpecifier(path, specifier, sources);
-  if (target === undefined) {
-    return { violation: `${chainTo(path, parents).join(" -> ")} -> ${specifier} (unresolved)` };
-  }
-  if (target === null || reached.has(target)) return {};
-  if (isInFoldkitDirectory(target)) {
-    return {
-      next: target,
-      violation: `${[...chainTo(path, parents), webRelative(target)].join(" -> ")} (foldkit directory)`,
-    };
-  }
-  return { next: target };
-};
-
-export async function foldkitImportsReachableFrom(
-  input: Record<string, string>,
-  entry: string,
-): Promise<string[]> {
-  const sources = sourcesByPosixPath(input);
-  const parsed = await parseSources(sources);
-  const parents = new Map<string, string>();
-  const reached = new Set([entry]);
-  const violations: string[] = [];
-  const queue = [entry];
-  for (const path of queue) {
-    for (const specifier of parsed.get(path) ?? []) {
-      const { violation, next } = reachStep(path, specifier, sources, parents, reached);
-      if (violation !== undefined) violations.push(violation);
-      if (next === undefined) continue;
-      reached.add(next);
-      parents.set(next, path);
-      queue.push(next);
-    }
-  }
-  return violations.sort();
 }
 
 export function readActualWebSources(): Record<string, string> {
