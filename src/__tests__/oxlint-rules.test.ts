@@ -86,6 +86,7 @@ const PAGE_RENDERED_WITHOUT_ON_EMIT = "taimei(page-render-handles-events)";
 const CHILD_PLACED_WITHOUT_ON_EMIT = "taimei(child-component-handles-events)";
 const OWN_ACCOUNT_DELETED_SILENTLY = "taimei(own-account-deletion-raises-signal)";
 const NOTICE_OUTSIDE_APP = "taimei(notice-only-in-app)";
+const MEMBERSHIP_REMOVAL_UNTOLD = "taimei(membership-removal-tells-whose)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
 const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
@@ -141,8 +142,9 @@ const companyOperationSource = (...lines: readonly string[]) =>
     "export type Step = { reads: { operations: { isCompanyChanging: boolean } } };",
     "declare const client: Record<string, Record<string, Request>>;",
     "declare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object; raisedIfPageLeft(request: object, isCompanyChanged: () => boolean): object };",
+    "declare const removal: { ofOwn(request: object, whenAccountRemains: boolean): object; ofOtherMember(request: object, whenRemoved: () => boolean): object };",
     ...lines,
-    "export const used = [Effect, PageOperations, signal, client];",
+    "export const used = [Effect, PageOperations, signal, removal, client];",
   ].join("\n");
 const FIXTURE_ADRS: readonly Pick<Case, "path" | "source">[] = [
   {
@@ -887,28 +889,63 @@ const CASES: readonly Case[] = [
     expectedRules: [HIDDEN_TRAP_LINK_OUTSIDE_CANARY],
   },
   ...[
-    "account.deleteAccount()",
-    'company.delete({ params: "a" })',
-    'membership.remove({ params: "a" })',
-  ].flatMap((request) => {
-    const declared =
-      "declare const client: { account: { deleteAccount(): object }; company: { delete(options: object): object }; membership: { remove(options: object): object } };\ndeclare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object; raisedIfPageLeft(request: object, isCompanyChanged: () => boolean): object };\ndeclare const PageOperations: object;\ntype Step = { reads: { operations: { isCompanyChanging: boolean } } };\n" +
-      `${PAGE_OPERATIONS_READ}\nexport const update = { Clicked: ${guardedHandlerOf("Probe")} };`;
-    return [
-      {
-        name: `本人のアカウントが消えうる要求を raisedAfter の外で呼ぶと、lint が止める: ${request}`,
-        path: "web/src/company/deletion-probe.ts",
-        source: `${declared}\n${companyOperationCommand("Probe", `signal.raisedIfPageLeft([signal, client.${request}], () => true)`)}`,
-        expectedRules: [OWN_ACCOUNT_DELETED_SILENTLY],
-      },
-      {
-        name: `本人のアカウントが消えうる要求は raisedAfter の引数の中で呼べる: ${request}`,
-        path: "web/src/company/raised-deletion-probe.ts",
-        source: `${declared}\n${companyOperationCommand("Probe", `signal.raisedIfPageLeft(signal.raisedAfter([client.${request}], () => true), () => true)`)}`,
-        expectedRules: [],
-      },
-    ];
-  }),
+    {
+      written: "退会の要求を raisedAfter の外で呼ぶと、lint が止める",
+      expression: "[signal, client.account.deleteAccount()]",
+      expectedRules: [OWN_ACCOUNT_DELETED_SILENTLY],
+    },
+    {
+      written: "退会の要求は raisedAfter の引数の中で呼べる",
+      expression: "signal.raisedAfter([client.account.deleteAccount()], () => true)",
+      expectedRules: [],
+    },
+  ].map(({ written, expression, expectedRules }) => ({
+    name: written,
+    path: "web/src/account/deletion-probe.ts",
+    source: `declare const client: { account: { deleteAccount(): object } };\ndeclare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object };\nexport const request = ${expression};`,
+    expectedRules,
+  })),
+  ...[
+    {
+      request: "company.delete",
+      written: "signal.raisedIfPageLeft(signal.raisedAfter(REQUEST, () => true), () => true)",
+      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
+    },
+    {
+      request: "membership.remove",
+      written: "signal.raisedIfPageLeft(signal.raisedAfter(REQUEST, () => true), () => true)",
+      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
+    },
+    {
+      request: "company.delete",
+      written: "removal.ofOtherMember(REQUEST, () => true)",
+      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
+    },
+    {
+      request: "company.delete",
+      written: "removal.ofOwn(REQUEST, true)",
+      expectedRules: [],
+    },
+    {
+      request: "membership.remove",
+      written: "removal.ofOwn(REQUEST, true)",
+      expectedRules: [],
+    },
+    {
+      request: "membership.remove",
+      written: "removal.ofOtherMember(REQUEST, () => true)",
+      expectedRules: [],
+    },
+  ].map(({ request, written, expectedRules }) => ({
+    name: `所属を消す要求は、誰の所属かを決める関数の中でだけ呼べる: ${request} を ${written}`,
+    path: "web/src/company/removal-probe.ts",
+    source: companyOperationSource(
+      companyOperationCommand("Probe", written.replace("REQUEST", `client.${request}({})`)),
+      PAGE_OPERATIONS_READ,
+      `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
+    ),
+    expectedRules,
+  })),
   ...[
     "client.mfa.enroll()",
     'client.mfa.activate({ payload: "a" })',
@@ -955,13 +992,7 @@ const CASES: readonly Case[] = [
     source: `declare const found: { toBeDisabled(disabled?: boolean): object; toHaveAttribute(name: string, value: string | false): object };\nexport const checked = found.${written};`,
     expectedRules,
   })),
-  ...[
-    "company.add",
-    "company.update",
-    "company.delete",
-    "membership.remove",
-    "membership.transferOwnership",
-  ].flatMap((request) =>
+  ...["company.add", "company.update", "membership.transferOwnership"].flatMap((request) =>
     [
       {
         written: "外で呼ぶと、lint が止める",
@@ -999,7 +1030,7 @@ const CASES: readonly Case[] = [
     source: companyOperationSource(
       companyOperationCommand(
         "Probe",
-        `signal.raisedIfPageLeft(signal.raisedAfter(client.${request}({}).pipe(Effect.uninterruptible), () => true), () => true)`,
+        `removal.ofOwn(signal.raisedIfPageLeft(client.${request}({}).pipe(Effect.uninterruptible), () => true), true)`,
       ),
       "export const update = { Clicked: () => Probe.make() };",
     ),

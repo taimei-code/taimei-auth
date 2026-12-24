@@ -9,15 +9,11 @@ import { ENABLED } from "../../shared/__tests__/enabled";
 import { Switching } from "../../account/current-company";
 import { CompaniesPageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
 import { refused } from "../../shared/__tests__/routed-spa-http-client";
-import {
-  CompaniesMessage,
-  CompaniesNoDeps,
-  LeaveCompany,
-  ReadSignedInUserId,
-} from "../pages/Companies";
+import { CompaniesMessage, CompaniesNoDeps, LeaveCompany } from "../pages/Companies";
 import { COMPANY_NAME, CREATE, NAME_INPUT, OPEN_ADDITION } from "./add-company-play";
 import {
   ADD_COMPANY,
@@ -45,9 +41,6 @@ import {
 
 const IDLE = { isCompanyChanging: false, isPageOperating: false };
 
-const completedReadUserId = CompaniesMessage.CompletedReadSignedInUserId({
-  maybeUserId: Option.some(SELF_USER_ID),
-});
 const clickedLeave = CompaniesMessage.ClickedLeaveCompany({
   companyId: OWNED_COMPANY.companyId,
   companyName: OWNED_COMPANY.companyName,
@@ -85,7 +78,7 @@ type CompaniesStory = Effect.Success<typeof openedStory>;
 
 const story = (body: (s: CompaniesStory) => void) => runScoped(Effect.map(openedStory, body));
 
-const signedIn = (s: CompaniesStory) => s.resolve(ReadSignedInUserId, completedReadUserId);
+const signedIn = (s: CompaniesStory) => s.resolve(ReadSignedInUserId, Option.some(SELF_USER_ID));
 
 const leaving = (s: CompaniesStory) => signedIn(s).send(clickedLeave);
 

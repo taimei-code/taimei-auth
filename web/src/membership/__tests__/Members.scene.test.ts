@@ -8,6 +8,7 @@ import type { Role } from "@core/membership/policy";
 import { CompanyMemberships } from "../../account/current-company";
 import { PageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { INVITE_REGION } from "../../shared/__tests__/invitations-answer";
 import { ENABLED } from "../../shared/__tests__/enabled";
@@ -18,7 +19,6 @@ import {
   LoadMembers,
   MembersMessage,
   MembersNoDeps,
-  ReadSelfUserId,
   MembersReload,
 } from "../pages/Members";
 import {
@@ -61,11 +61,7 @@ type MembersScene = Effect.Success<ReturnType<typeof openedScene>>;
 const sceneAt = (companyMemberships: CompanyMemberships, body: (s: MembersScene) => void) =>
   runScoped(Effect.map(openedScene(companyMemberships), body));
 
-const signedIn = (s: MembersScene) =>
-  s.resolve(
-    ReadSelfUserId,
-    MembersMessage.CompletedReadSelfUserId({ maybeUserId: Option.some(SELF_USER_ID) }),
-  );
+const signedIn = (s: MembersScene) => s.resolve(ReadSignedInUserId, Option.some(SELF_USER_ID));
 
 const loadedAs = (role: Role, mate = MATE) => ({
   members: [memberOf(SELF_USER_ID, "自分", role), OWNER, mate],

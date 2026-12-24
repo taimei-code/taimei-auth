@@ -4,7 +4,7 @@ import {
   createAuthClient,
 } from "better-auth/client";
 import { magicLinkClient } from "better-auth/client/plugins";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 
 type SignInClientOptions = BetterAuthClientOptions & {
   plugins: [ReturnType<typeof magicLinkClient>];
@@ -20,7 +20,3 @@ export const signInClient: AuthClient<SignInClientOptions> = createAuthClient<Si
 export const readSession = Effect.tryPromise(() => signInClient.getSession());
 
 export const checkSession = readSession.pipe(Effect.map(({ data }) => Boolean(data?.session)));
-
-export const readSignedInUserId = readSession.pipe(
-  Effect.map(({ data }) => Option.fromNullishOr(data?.user.id)),
-);

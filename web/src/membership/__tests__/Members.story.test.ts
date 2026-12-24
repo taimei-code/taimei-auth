@@ -8,6 +8,7 @@ import type { Role } from "@core/membership/policy";
 import { CompanyMemberships } from "../../account/current-company";
 import { PageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { ENABLED } from "../../shared/__tests__/enabled";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
@@ -18,7 +19,6 @@ import {
   LoadMembers,
   MembersMessage,
   MembersNoDeps,
-  ReadSelfUserId,
   MembersReload,
   RemoveMember,
 } from "../pages/Members";
@@ -95,11 +95,7 @@ const story = (
   companyMemberships: CompanyMemberships = currentAs("OWNER"),
 ) => runScoped(Effect.map(openedStory(companyMemberships), body));
 
-const signedIn = (s: MembersStory) =>
-  s.resolve(
-    ReadSelfUserId,
-    MembersMessage.CompletedReadSelfUserId({ maybeUserId: Option.some(SELF_USER_ID) }),
-  );
+const signedIn = (s: MembersStory) => s.resolve(ReadSignedInUserId, Option.some(SELF_USER_ID));
 
 const listed = (s: MembersStory) => signedIn(s).resolve(LoadMembers, succeededLoad(OPENED));
 
@@ -117,7 +113,7 @@ const removedMate = (s: MembersStory, isAccountDeleted = false) =>
 describe("メンバーの画面を開く", () => {
   test("OWNER で開くと、利用者の id と一覧と招待中の一覧を読む", async () => {
     await story((s) => {
-      s.expectExact(ReadSelfUserId, loadOf(OPENED));
+      s.expectExact(ReadSignedInUserId, loadOf(OPENED));
       listed(s);
       expect(s.model.maybeSelfUserId).toEqual(Option.some(SELF_USER_ID));
       expect(s.model.list).toEqual({ _tag: "Loaded", members: [ME, MATE] });
@@ -168,10 +164,12 @@ describe("メンバーの画面を開く", () => {
     expect(
       await runScoped(
         answeringFetchWith(() => Promise.reject(new TypeError("network down"))).pipe(
-          Effect.andThen(ReadSelfUserId.make().effect.pipe(Effect.provide(ReadSelfUserId.layer))),
+          Effect.andThen(
+            ReadSignedInUserId.make().effect.pipe(Effect.provide(ReadSignedInUserId.layer)),
+          ),
         ),
       ),
-    ).toEqual(MembersMessage.CompletedReadSelfUserId({ maybeUserId: Option.none() }));
+    ).toEqual(Option.none());
   });
 
   test("前の訪問の古い一覧の結果は、今の画面を変えない", async () => {

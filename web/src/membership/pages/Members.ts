@@ -11,17 +11,16 @@ import {
   listEmptyView,
   separatorView,
 } from "../../account/account-page-header-view";
-import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import {
   CompanyMemberships,
   maybeCurrentMembership,
   unavailableView,
   unselectedView,
 } from "../../account/current-company";
-import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
+import { membershipRemoval } from "../../account/membership-removal";
 import { MembersPage, PageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
-import { readSignedInUserId } from "../../auth/sign-in-client";
+import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { MemberInvitations } from "../../invitation/member-invitations";
 import {
   type FailureMessages,
@@ -150,16 +149,9 @@ const textsAfterRemoval = (isAccountDeleted: boolean): ReloadTexts =>
       }
     : { doneText: "メンバーを削除しました。", actionText: "メンバーを削除しました" };
 
-export class ReadSelfUserId extends Command.Service<ReadSelfUserId>()("membership/ReadSelfUserId", {
-  success: MembersMessage,
-}) {
-  static readonly layer = this.toLayer(() =>
-    readSignedInUserId.pipe(
-      Effect.catchTag("UnknownError", () => Effect.succeed(Option.none<string>())),
-      Effect.map((maybeUserId) => MembersMessage.CompletedReadSelfUserId({ maybeUserId })),
-    ),
-  );
-}
+const readSelfUserId = ReadSignedInUserId.make().pipe(
+  Command.map((maybeUserId) => MembersMessage.CompletedReadSelfUserId({ maybeUserId })),
+);
 
 export class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers", {
   args: { companyId: Schema.String, reload: MembersReload },
@@ -224,21 +216,14 @@ export class RemoveMember extends Command.Service<RemoveMember>()("membership/Re
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const ownAccountDeleted = yield* OwnAccountDeletedSignal;
-      const companyChanged = yield* CompanyChangedSignal;
+      const removal = yield* membershipRemoval;
       return ({ companyId, userId }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            ownAccountDeleted.raisedAfter(
-              client.membership.remove({ params: { companyId, targetUserId: userId } }),
-              () => false,
-            ),
-            () => false,
+        removal
+          .ofOtherMember(
+            client.membership.remove({ params: { companyId, targetUserId: userId } }),
+            (isAccountDeleted) => MembersMessage.SucceededRemoveMember({ isAccountDeleted }),
           )
           .pipe(
-            Effect.map(({ account_deleted }) =>
-              MembersMessage.SucceededRemoveMember({ isAccountDeleted: account_deleted }),
-            ),
             messageOnFailure({
               failure: MemberChangeFailure,
               asUnexpected: [],
@@ -456,10 +441,7 @@ export const MembersNoDeps = Html.component({
     return Option.match(maybeCurrentMembership($.props.companyMemberships), {
       onNone: () => opened,
       onSome: ({ companyId }) =>
-        opened.run(
-          ReadSelfUserId.make(),
-          LoadMembers.make({ companyId, reload: MembersReload.Opened() }),
-        ),
+        opened.run(readSelfUserId, LoadMembers.make({ companyId, reload: MembersReload.Opened() })),
     });
   },
   update: {
@@ -603,6 +585,11 @@ export const MembersNoDeps = Html.component({
 
 export const Members = MembersNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(ReadSelfUserId.layer, LoadMembers.layer, ChangeRole.layer, RemoveMember.layer),
+    Layer.mergeAll(
+      ReadSignedInUserId.layer,
+      LoadMembers.layer,
+      ChangeRole.layer,
+      RemoveMember.layer,
+    ),
   ),
 );

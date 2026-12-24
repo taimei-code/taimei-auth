@@ -1337,13 +1337,19 @@ const pageContractFilledByOtherName = reportedOnCall((call) => {
 const isRequestTo = (endpoints: readonly string[]) => (call: AstNode) =>
   endpoints.some((endpoint) => endsWithPath(memberPathOf(call.callee), endpoint));
 
-const COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT = ["company.delete", "membership.remove"];
+const REQUEST_REMOVING_OWN_MEMBERSHIP = "company.delete";
 
-const COMPANY_CHANGING_REQUESTS = [
+const REQUEST_REMOVING_ANY_MEMBERSHIP = "membership.remove";
+
+const REQUESTS_REMOVING_MEMBERSHIP = [
+  REQUEST_REMOVING_OWN_MEMBERSHIP,
+  REQUEST_REMOVING_ANY_MEMBERSHIP,
+];
+
+const REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP = [
   "company.add",
   "company.update",
   "membership.transferOwnership",
-  ...COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT,
 ];
 
 const COMPANY_OPERATIONS_KEEPING_COMPANY_STATE = [
@@ -1352,12 +1358,7 @@ const COMPANY_OPERATIONS_KEEPING_COMPANY_STATE = [
   "invitation.revoke",
 ];
 
-const REQUESTS_DELETING_OWN_ACCOUNT = [
-  "account.deleteAccount",
-  ...COMPANY_OPERATIONS_DELETING_OWN_ACCOUNT,
-];
-
-const isRequestDeletingOwnAccount = isRequestTo(REQUESTS_DELETING_OWN_ACCOUNT);
+const REQUEST_DELETING_OWN_ACCOUNT = "account.deleteAccount";
 
 const isInsideCall = (
   node: AstNode,
@@ -1370,20 +1371,13 @@ const isInsideCall = (
   );
 };
 
-const isRaisedAfterCall = (call: AstNode) => memberPathOf(call.callee).endsWith(".raisedAfter");
-
-const ownAccountDeletedSilently = reportedOnCall((call) =>
-  isRequestDeletingOwnAccount(call) && !isInsideCall(call, isRaisedAfterCall) ? [call] : [],
-);
-
-const isCompanyChangingRequest = isRequestTo(COMPANY_CHANGING_REQUESTS);
-
-const isRaisedIfPageLeftCall = (call: AstNode) =>
-  memberPathOf(call.callee).endsWith(".raisedIfPageLeft");
-
-const companyChangedSilently = reportedOnCall((call) =>
-  isCompanyChangingRequest(call) && !isInsideCall(call, isRaisedIfPageLeftCall) ? [call] : [],
-);
+const requestOutsideCallTo = (requests: readonly string[], methods: readonly string[]) => {
+  const isRequest = isRequestTo(requests);
+  const isWrapping = (call: AstNode) => methods.some((method) => isMethodCall(call, method));
+  return reportedOnCall((call) =>
+    isRequest(call) && !isInsideCall(call, isWrapping) ? [call] : [],
+  );
+};
 
 const CHANGE_REQUESTS = [
   "mfa.enroll",
@@ -1415,7 +1409,8 @@ const changeRequestInterruptible = reportedOnCall((call) =>
 );
 
 const COMPANY_OPERATIONS = [
-  ...COMPANY_CHANGING_REQUESTS,
+  ...REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP,
+  ...REQUESTS_REMOVING_MEMBERSHIP,
   ...COMPANY_OPERATIONS_KEEPING_COMPANY_STATE,
 ];
 
@@ -3978,7 +3973,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "本人のアカウントが消えたことを page の message で表さない。effect/ui の Command は、削除の要求を account/own-account-deleted-signal.ts の OwnAccountDeletedSignal の raisedAfter で包み (応答から本人のアカウントが消えたかを返す関数も渡す。ほかのメンバーを外した時の account_deleted は本人のことではない)、application がその知らせを受けて document を離れる (page を離れると message は届かない)",
+      "本人のアカウントが消えたことを page の message で表さない。effect/ui の Command は、削除の要求を account/own-account-deleted-signal.ts の OwnAccountDeletedSignal の raisedAfter か account/membership-removal.ts の ofOwn で包み、application がその知らせを受けて document を離れる (page を離れると message は届かない)",
   },
   {
     name: "company-change-message-only-in-owning-module",
@@ -4003,7 +3998,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・DeletedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState (事業所の削除だけは、一覧へ移るので DeletedCompany) で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft で包み、application がその知らせを受けて読み直す)",
+      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・DeletedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState (事業所の削除だけは、一覧へ移るので DeletedCompany) で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft か account/membership-removal.ts の ofOwn で包み、application がその知らせを受けて読み直す)",
   },
   {
     name: "failure-messages-not-exported",
@@ -4603,14 +4598,25 @@ const ROWS: readonly Row[] = [
   {
     name: "own-account-deletion-raises-signal",
     within: ["web/src/**"],
-    matchers: [ownAccountDeletedSilently],
-    message: `本人のアカウントが消えうる要求 (${REQUESTS_DELETING_OWN_ACCOUNT.join("・")}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)`,
+    matchers: [requestOutsideCallTo([REQUEST_DELETING_OWN_ACCOUNT], ["raisedAfter"])],
+    message: `退会の要求 (${REQUEST_DELETING_OWN_ACCOUNT}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)`,
+  },
+  {
+    name: "membership-removal-tells-whose",
+    within: ["web/src/**"],
+    matchers: [
+      requestOutsideCallTo([REQUEST_REMOVING_OWN_MEMBERSHIP], ["ofOwn"]),
+      requestOutsideCallTo([REQUEST_REMOVING_ANY_MEMBERSHIP], ["ofOwn", "ofOtherMember"]),
+    ],
+    message: `所属を消す要求 (${REQUESTS_REMOVING_MEMBERSHIP.join("・")}) は、account/membership-removal.ts の membershipRemoval が返す ofOwn (自分の所属) か ofOtherMember (ほかのメンバーの所属) の引数の中で呼ぶ。${REQUEST_REMOVING_OWN_MEMBERSHIP} は ofOwn だけで呼ぶ。応答の account_deleted が誰のアカウントのことかをこの 2 つが決め、page を離れた後の知らせと、要求の中断の防止も受け持つ。Effect.uninterruptible は足さない`,
   },
   {
     name: "company-change-raises-signal",
     within: ["web/src/**"],
-    matchers: [companyChangedSilently],
-    message: `事業所を変える要求 (${COMPANY_CHANGING_REQUESTS.join("・")}) は、account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft の引数の中で呼び、第 2 引数で事業所の状態が変わったかを決める (ほかのメンバーを外す要求なら () => false)。effect/ui は page を離れると Command を中断して結果を捨てるので、包まないと要求が途中で切れるか、成功しても application が事業所の状態を読み直さない。中断はこの関数が止めるので、Effect.uninterruptible は足さない (#795)`,
+    matchers: [
+      requestOutsideCallTo(REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP, ["raisedIfPageLeft"]),
+    ],
+    message: `事業所を変える要求 (${REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP.join("・")}) は、account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft の引数の中で呼び、第 2 引数で事業所の状態が変わったかを決める。effect/ui は page を離れると Command を中断して結果を捨てるので、包まないと要求が途中で切れるか、成功しても application が事業所の状態を読み直さない。中断はこの関数が止めるので、Effect.uninterruptible は足さない (#795)`,
   },
   {
     name: "change-request-uninterruptible",
