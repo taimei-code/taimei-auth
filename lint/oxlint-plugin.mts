@@ -4108,7 +4108,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "React と react-email を import しない。メールは src/email/layout.ts の部品のデータで書き (ADR-0024)、画面は Foldkit で書く (ADR-0023)。React は起動時の CPU と JS の大きさを増やす",
+      "React と react-email を import しない。メールは src/email/layout.ts の部品のデータで書き (ADR-0024)、画面は effect/ui で書く。React は起動時の CPU と JS の大きさを増やす",
   },
   {
     name: "no-process-cwd-in-e2e",
@@ -4442,14 +4442,14 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     matchers: [packageImport(["sonner"])],
     message:
-      "通知は web/src/shared/foldkit/ui/toast-view.ts の Toast で出す。sonner は React の部品なので web では使わない (docs/adr/0023-web-foldkit.md)",
+      "通知は web/src/shared/ui/toast-view.ts の ShowNotice で出す。sonner は React の部品なので web では使わない (docs/adr/0023-web-foldkit.md)",
   },
   {
     name: "no-react-in-web",
     within: ["web/**"],
     includesTestFiles: true,
     matchers: [packageImport(["react", "react-dom"])],
-    message: "web は React を使わない。画面は Foldkit で書く (docs/adr/0023-web-foldkit.md)",
+    message: "web は React を使わない。画面は effect/ui で書く",
   },
   {
     name: "no-foldkit-outside-foldkit-dirs",
