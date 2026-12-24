@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
+  expectDocumentRequestedFor,
   expectPageScrollLocked,
   expectSignInLanding,
   noticeText,
   reseedFixture,
   signInWithMagicLink,
+  watchMainFrameDocumentRequests,
 } from "./helpers";
 
 test("最後の事業所削除はアカウントごと削除され、共通ログイン画面に着地する", async ({ page }) => {
@@ -18,9 +20,11 @@ test("最後の事業所削除はアカウントごと削除され、共通ロ�
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("これは最後の所属事業所です")).toBeVisible();
+  const documents = watchMainFrameDocumentRequests(page);
   await dialog.getByRole("button", { name: "削除する" }).click();
 
   await expectSignInLanding(page);
+  await expectDocumentRequestedFor(documents, "/auth");
 });
 
 test("キーボードだけで削除の確認を開いて Esc で閉じると focus は「削除する」へ戻り、拒まれて閉じた後も同じ所にある", async ({

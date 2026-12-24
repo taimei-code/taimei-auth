@@ -495,7 +495,9 @@ test("有効化で再認証が要ると入口へ移り、ログインし直す�
 
   const firstSecret = await showSecret();
   await agePastReauthenticationWindow(page);
+  const documents = watchMainFrameDocumentRequests(page);
   await activateWith(firstSecret);
+  await expectDocumentRequestedFor(documents, "/auth/reauthenticate");
 
   await signInAgainReturningToSecurity(page, MFA_EMAIL);
 

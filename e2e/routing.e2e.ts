@@ -91,10 +91,12 @@ test("session の無い browser で /account/members を開くと、ログイン
 test("事業所に所属しない user が /account を開くと、事業所登録に移る", async ({ page }) => {
   await signInWithMagicLink(page, `e2e-newbie-${Date.now()}@example.com`);
   await expect(page.getByText("事業所を登録してください")).toBeVisible();
+  const documents = watchMainFrameDocumentRequests(page);
 
   await page.goto("/account");
 
   await expect(page).toHaveURL(/\/auth\/signup\/company\?/);
+  await expectDocumentRequestedFor(documents, "/auth/signup/company");
   expect(returnToOf(page.url())).toBe(`${BASE_URL}/account`);
 });
 
