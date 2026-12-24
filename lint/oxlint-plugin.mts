@@ -3883,6 +3883,17 @@ const ROWS: readonly Row[] = [
       "session を古くするのは helpers.ts の agePastReauthenticationWindow で行う (e2e 専用の試験 API の path と body の形を spec ごとに書かない)",
   },
   {
+    name: "page-scroll-lock-only-in-helpers",
+    within: ["e2e/**"],
+    allowedIn: ["e2e/helpers.ts"],
+    matchers: [
+      { kind: "literal", pattern: /^overflow(?:-?[xy])?$/i },
+      { kind: "member", paths: [".overflow", ".overflowX", ".overflowY"] },
+    ],
+    message:
+      "dialog が背景の scroll を止めているかは helpers.ts の expectPageScrollLocked で確かめる。Foldkit の dialog は <html> に、effect/ui の kit は <body> に overflow: hidden を掛けるので、片方だけを見ると、止めたままでも通る",
+  },
+  {
     name: "declared-failure-only-in-contract-mock",
     within: ["e2e/**"],
     allowedIn: ["e2e/contract-mock.ts"],
