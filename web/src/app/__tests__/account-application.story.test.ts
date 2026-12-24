@@ -205,6 +205,26 @@ describe("アカウント管理画面の入口の確認", () => {
   });
 });
 
+describe("打たれた URL の保ち方", () => {
+  test.each([
+    ["末尾の / を持つプロフィールの URL", "/account/"],
+    ["末尾の / を持つセッションの URL", "/account/sessions/"],
+    ["未知の search の key を持つプロフィールの URL", "/account?utm_source=newsletter"],
+    [
+      "未知の search の key を持つメンバーの URL",
+      "/account/members?service_name=taimei&utm_source=newsletter",
+    ],
+  ])("%s を開いても、URL を書き換えない", async (_name, url) => {
+    const entries = await runAccountAppAt(url, ({ play, history }) =>
+      Effect.gen(function* () {
+        yield* play.expect(logoutButton).toExist();
+        return history.entries();
+      }),
+    );
+    expect(entries).toEqual([url]);
+  });
+});
+
 describe("枠の遷移とログアウト", () => {
   test("アカウント管理画面の中の link は履歴に積み、知らない path は document を読み直す", async () => {
     const moved = await runAccountAppAt("/account", ({ play, router, history }) =>

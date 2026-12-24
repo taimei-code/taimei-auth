@@ -1,6 +1,7 @@
 import { Route } from "effect/ui";
 
 import { MembersSearch } from "../../account/page-contracts";
+import { routerKeepingTypedUrl } from "../router-keeping-typed-url";
 
 const accountRoutes = {
   Profile: Route.make("/account"),
@@ -16,4 +17,4 @@ const accountRoutes = {
 export const AccountRoute: Route.Union<typeof accountRoutes> = Route.union(accountRoutes);
 export type AccountRoute = typeof AccountRoute.Type;
 
-export const ACCOUNT_ROUTER = { routes: AccountRoute, restore: false, focus: false } as const;
+export const ACCOUNT_ROUTER = { ...routerKeepingTypedUrl(AccountRoute), focus: false } as const;

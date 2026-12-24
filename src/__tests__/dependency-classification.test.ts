@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { Schema } from "effect";
 import { WEB_ONLY_DEPENDENCIES } from "../../lint/oxlint-plugin.mjs";
 import {
   classificationDiff,
   classificationViolations,
+  decodeJson,
   decodeJsonc,
   readOxlintConfig,
   readPackageJson,
@@ -13,6 +17,23 @@ import {
   UnknownRecord,
 } from "./config-invariant-helpers";
 import { repoFiles } from "./source-scan";
+
+const InstalledPackage = Schema.Struct({ version: Schema.String });
+
+const WRITE_STYLE_THROUGH_EFFECT_UI = `
+  import { makeHost } from "./node_modules/effect/dist/ui/html/internal/dom.js";
+  const host = makeHost({ ownerDocument: {} }, {});
+  const attributes = [];
+  const element = {
+    localName: "div",
+    style: {},
+    getAttribute: () => null,
+    setAttribute: (name) => attributes.push(name),
+  };
+  host.setAttr(element, "style", "position:fixed", undefined);
+  host.setAttr(element, "id", "probe", undefined);
+  console.log(JSON.stringify({ style: element.style, attributes }));
+`;
 
 const ALLOWED_DEV_DEPENDENCIES: Record<string, string> = {
   "@alchemy.run/cloudflare":
@@ -127,6 +148,33 @@ describe("WebAuthn の検証の library の固定", () => {
   test(`${PACKAGE} が ${VERSION} に固定して dependencies に足され、bun.lock がその版を解決している`, () => {
     expect(readPackageJson().dependencies?.[PACKAGE]).toBe(VERSION);
     expect(readFileSync(join(REPO_ROOT, "bun.lock"), "utf8")).toContain(`"${PACKAGE}@${VERSION}"`);
+  });
+});
+
+describe("依存に当てる patch", () => {
+  test("patchedDependencies の版は、入っている版と一致する。食い違うと bun install は警告だけを出し、patch を当てずに成功する", () => {
+    const patched = Object.keys(readPackageJson().patchedDependencies ?? {});
+    const installed = patched.map((key) => {
+      const name = key.slice(0, key.lastIndexOf("@"));
+      const { version } = decodeJson(
+        InstalledPackage,
+        readFileSync(join(REPO_ROOT, "node_modules", name, "package.json"), "utf8"),
+      );
+      return `${name}@${version}`;
+    });
+    expect(patched).toEqual(installed);
+  });
+
+  test("effect/ui は style を setAttribute でなく style.cssText で書く。setAttribute で書くと、CSP の style-src 'self' が dialog と通知の style を止める", () => {
+    const { stdout, stderr } = spawnSync("bun", ["-e", WRITE_STYLE_THROUGH_EFFECT_UI], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    });
+    expect(stderr).toBe("");
+    expect(decodeJson(UnknownRecord, stdout)).toEqual({
+      style: { cssText: "position:fixed" },
+      attributes: ["id"],
+    });
   });
 });
 

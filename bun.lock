@@ -81,6 +81,9 @@
     },
   },
   "trustedDependencies": [],
+  "patchedDependencies": {
+    "effect@4.2.1": "patches/effect@4.2.1.patch",
+  },
   "overrides": {
     "defu": "^6.1.7",
     "esbuild": "0.28.2",

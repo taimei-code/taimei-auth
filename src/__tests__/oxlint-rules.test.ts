@@ -103,7 +103,7 @@ const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
 const LEAVE_SPA_OUTSIDE_LEAVE_SPA = "taimei(leave-spa-only-in-leave-spa)";
 const BROWSER_ROUTER_ANNOUNCING = "taimei(browser-router-without-announcement)";
-const ROUTER_OWN_ROUTES = "taimei(router-routes-only-from-auth-router)";
+const ROUTER_OWN_ROUTES = "taimei(router-routes-only-keeping-typed-url)";
 const RELEASED_FEATURES_LOADED_OUTSIDE_ROOT = "taimei(load-released-features-only-in-app-root)";
 
 const RAW_BUTTON_SOURCE =
@@ -1532,6 +1532,13 @@ const CASES: readonly Case[] = [
     expectedRules: [ROUTER_OWN_ROUTES],
   },
   {
+    name: "application の route.ts は、Router の option を routerKeepingTypedUrl を通さずに書けない",
+    path: "web/src/app/account/route.ts",
+    source:
+      "declare const AccountRoute: object;\nexport const ACCOUNT_ROUTER = { routes: AccountRoute, restore: false, focus: false };",
+    expectedRules: [ROUTER_OWN_ROUTES],
+  },
+  {
     name: "application の entry は、AUTH_ROUTER を spread した BrowserRouter.layer を渡せる",
     path: "web/src/app/auth/entry.ts",
     source:
@@ -1660,7 +1667,7 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "main.ts は /account の旧い entry の外の Foldkit を import できない",
+    name: "main.ts は Foldkit を import できない",
     path: "web/src/main.ts",
     source: 'import { Runtime } from "foldkit"; export { Runtime };',
     expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
@@ -1703,10 +1710,10 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "main.ts は foldkit/ に移した /account の entry を import() で読める",
+    name: "main.ts は foldkit/ に移した /account の旧い entry を import() でも読めない",
     path: "web/src/main.ts",
     source: 'export const start = () => import("./app/account/foldkit/entry");',
-    expectedRules: [],
+    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
   },
   {
     name: "invitation の page の直下の file は @foldkit の package を import できない",

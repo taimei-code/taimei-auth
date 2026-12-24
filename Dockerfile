@@ -7,6 +7,7 @@ EXPOSE 3100
 
 FROM base AS manifests
 COPY package.json bun.lock ./
+COPY patches ./patches
 COPY packages/auth-client/package.json ./packages/auth-client/package.json
 COPY packages/auth-client-non-production/package.json ./packages/auth-client-non-production/package.json
 

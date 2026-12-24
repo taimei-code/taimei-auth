@@ -6,6 +6,7 @@ import { ReauthenticationSearch, RedirectTarget, SignInParams } from "@core/sign
 
 import { ErrorPageReason } from "../../auth/auth-error-reason";
 import { parseRedirectTarget } from "../../invitation/redirect-target";
+import { routerKeepingTypedUrl } from "../router-keeping-typed-url";
 
 const CHECKED_BY_REDIRECT = {
   checkedBy: Schema.Literal("redirect").pipe(
@@ -98,13 +99,4 @@ export const AuthRoute: Route.Union<typeof authRoutes> = Route.union(
 );
 export type AuthRoute = typeof AuthRoute.Type;
 
-const routesKeepingTypedUrl = (routes: Route.AnyUnion): Route.AnyUnion => ({
-  ...routes,
-  resolve: (url) =>
-    Option.map(routes.resolve(url), (resolved) => ({
-      ...resolved,
-      redirected: false,
-    })),
-});
-
-export const AUTH_ROUTER = { routes: routesKeepingTypedUrl(AuthRoute), restore: false } as const;
+export const AUTH_ROUTER = routerKeepingTypedUrl(AuthRoute);

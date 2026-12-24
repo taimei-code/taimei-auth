@@ -1,0 +1,22 @@
+diff --git a/dist/ui/html/internal/dom.js b/dist/ui/html/internal/dom.js
+index 57c62c2a569694c7a1dde323048f20c0929350b8..079428bd71ec995a4e2388735a288f133b665b5d 100644
+--- a/dist/ui/html/internal/dom.js
++++ b/dist/ui/html/internal/dom.js
+@@ -667,7 +667,7 @@ export const makeHost = (container, options) => {
+         value = undefined;
+       }
+       if (normalized !== "style" || element.style === undefined || element.getAttribute("style") === (previous ?? null)) {
+-        if (value === undefined) element.removeAttribute(normalized);else element.setAttribute(normalized, value);
++        if (value === undefined) element.removeAttribute(normalized);else if (normalized === "style" && element.style !== undefined) element.style.cssText = value;else element.setAttribute(normalized, value);
+         return;
+       }
+       const style = element.style;
+@@ -682,7 +682,7 @@ export const makeHost = (container, options) => {
+           kept.push(property, own, priority);
+         }
+       }
+-      if (value === undefined) element.removeAttribute("style");else element.setAttribute("style", value);
++      if (value === undefined) element.removeAttribute("style");else style.cssText = value;
+       for (let index = 0; index < kept.length; index += 3) {
+         style.setProperty(kept[index], kept[index + 1], kept[index + 2]);
+       }

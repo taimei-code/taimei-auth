@@ -998,6 +998,8 @@ const EFFECT_UI_ENTRY_PATHS = [
 
 const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
 
+const ROUTER_KEEPING_TYPED_URL = "web/src/app/router-keeping-typed-url.ts";
+
 const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/src/app/*/foldkit/entry.ts"];
 
 export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
@@ -1239,22 +1241,17 @@ const browserRouterThatAnnounces = reportedOnCall((call) =>
   memberPathOf(call.callee) === "BrowserRouter.layer" && announcesNavigation(call) ? [call] : [],
 );
 
-const ROUTER_LAYER_PATHS: ReadonlySet<string> = new Set([
-  "BrowserRouter.layer",
-  "BrowserRouter.layerHash",
-  "Router.make",
-  "Router.memory",
-  "Router.static",
-]);
-
-const routerLayerWithOwnRoutes = reportedOnCall((call) => {
-  const [options] = call.arguments ?? [];
-  const routes =
-    ROUTER_LAYER_PATHS.has(memberPathOf(call.callee)) && options?.type === "ObjectExpression"
-      ? propertyNamed(options, "routes")
-      : undefined;
-  return routes === undefined ? [] : [routes];
-});
+const ownRouterRoutes: Matcher = {
+  kind: "custom",
+  visitors: (report) => ({
+    ObjectExpression: (node: AstNode) => {
+      const routes = propertyNamed(node, "routes");
+      if (routes !== undefined) {
+        report(routes);
+      }
+    },
+  }),
+};
 
 const PAGE_MODULE = /^web\/src\/[^/]+\/pages\/[^/]+$/;
 
@@ -4111,7 +4108,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "React と react-email を import しない。メールは src/email/layout.ts の部品のデータで書き (ADR-0024)、画面は Foldkit で書く (ADR-0023)。React は起動時の CPU と JS の大きさを増やす",
+      "React と react-email を import しない。メールは src/email/layout.ts の部品のデータで書き (ADR-0024)、画面は effect/ui で書く。React は起動時の CPU と JS の大きさを増やす",
   },
   {
     name: "no-process-cwd-in-e2e",
@@ -4445,23 +4442,22 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     matchers: [packageImport(["sonner"])],
     message:
-      "通知は web/src/shared/foldkit/ui/toast-view.ts の Toast で出す。sonner は React の部品なので web では使わない (docs/adr/0023-web-foldkit.md)",
+      "通知は web/src/shared/ui/toast-view.ts の ShowNotice で出す。sonner は React の部品なので web では使わない (docs/adr/0023-web-foldkit.md)",
   },
   {
     name: "no-react-in-web",
     within: ["web/**"],
     includesTestFiles: true,
     matchers: [packageImport(["react", "react-dom"])],
-    message: "web は React を使わない。画面は Foldkit で書く (docs/adr/0023-web-foldkit.md)",
+    message: "web は React を使わない。画面は effect/ui で書く",
   },
   {
     name: "no-foldkit-outside-foldkit-dirs",
     within: ["web/src/**"],
     allowedIn: ["web/src/**/foldkit/**", "web/src/app/start-application.ts"],
-    allowedMatches: { "web/src/main.ts": ["./app/account/foldkit/entry"] },
     matchers: [FOLDKIT_IMPORT],
     message:
-      "web/src の file (試験を除く) は Foldkit を import せず、effect/ui で書く。旧い形は元の dir の隣の foldkit/ の下に置き、元の path を effect/ui の形のために空ける。例外は、旧い形の application を起こす app/start-application.ts と、/account の旧い entry (./app/account/foldkit/entry) だけを読む main.ts で、書き直したら許す所から外す",
+      "web/src の file (試験を除く) は Foldkit を import せず、effect/ui で書く。旧い形は元の dir の隣の foldkit/ の下に置き、元の path を effect/ui の形のために空ける。例外は、旧い形の application を起こす app/start-application.ts だけで、旧い形を消す時に許す所から外す",
   },
   {
     name: "no-foldkit-in-auth-screens",
@@ -4518,14 +4514,18 @@ const ROWS: readonly Row[] = [
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
-    allowedIn: ["web/src/app/*/route.ts", "web/src/app/*/foldkit/route.ts"],
+    allowedIn: [
+      "web/src/app/*/route.ts",
+      "web/src/app/*/foldkit/route.ts",
+      ROUTER_KEEPING_TYPED_URL,
+    ],
     includesTestFiles: true,
     matchers: [
       packageImport(["foldkit/route"]),
       namedImport("foldkit", ROUTE_NAMES),
       namedImport("effect/ui", ROUTE_NAMES),
     ],
-    message: `route は app/*/route.ts と app/*/foldkit/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのもここだけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `route は app/*/route.ts と app/*/foldkit/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのも、ここと、Router の option を作る ${ROUTER_KEEPING_TYPED_URL} だけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
   {
     name: "browser-mount-only-in-entries",
@@ -4651,12 +4651,13 @@ const ROWS: readonly Row[] = [
       "BrowserRouter.layer には announce: false を渡す。既定の読み上げは live region に inline の style 属性を書き、CSP の style-src-attr に違反する (#775)",
   },
   {
-    name: "router-routes-only-from-auth-router",
-    within: ["web/src/**"],
+    name: "router-routes-only-keeping-typed-url",
+    within: ["web/src/app/**"],
+    allowedIn: [ROUTER_KEEPING_TYPED_URL],
     includesTestFiles: true,
-    matchers: [routerLayerWithOwnRoutes],
+    matchers: [ownRouterRoutes],
     message:
-      "BrowserRouter.layer・layerHash と Router.make・memory・static に routes を直に書かない。...AUTH_ROUTER を spread する (AUTH_ROUTER.routes は、打たれた URL を書き換えない routes。AuthRoute を直に渡すと、/auth/ の末尾のスラッシュと未知の search の key が書き換わり、server の authEntryRedirect が効かなくなる #781)",
+      "Router の option の routes を直に書かない。app/*/route.ts が routerKeepingTypedUrl(XRoute) で AUTH_ROUTER・ACCOUNT_ROUTER を作り、Router へは ...AUTH_ROUTER か ...ACCOUNT_ROUTER を spread する。XRoute を直に渡すと、末尾の / を持つ URL を開いた時に、/ と未知の search の key が URL から消える。/auth/ では server の authEntryRedirect も効かなくなる (#781)",
   },
   {
     name: "load-released-features-only-in-app-root",

@@ -1,7 +1,7 @@
-export type RuntimeForPath = "Auth" | "FoldkitAccount";
+export type RuntimeForPath = "Auth" | "Account";
 
 const isAccountPath = (pathname: string) =>
   pathname === "/account" || pathname.startsWith("/account/");
 
 export const runtimeForPath = (pathname: string): RuntimeForPath =>
-  isAccountPath(pathname) ? "FoldkitAccount" : "Auth";
+  isAccountPath(pathname) ? "Account" : "Auth";

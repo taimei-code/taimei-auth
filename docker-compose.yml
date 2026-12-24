@@ -81,6 +81,8 @@ services:
         # advisory 対応では bun.lock だけが変わり package.json の trigger では rebuild が起きない
         - action: rebuild
           path: bun.lock
+        - action: rebuild
+          path: patches
     networks:
       taimei-network:
         aliases:
