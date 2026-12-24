@@ -4,6 +4,8 @@
 
 Accepted (2026-12-05)。判断主体は maintainer。[ADR-0023](./0023-web-foldkit.md) の Decision 5 のうち、Foldkit の skill を `.claude/skills/` に置くことと、`web/src/CLAUDE.md` で skill を読み込ませることを置き換える。[ADR-0027](./0027-rule-source-is-the-violation-message.md) (型・lint・test が止める規則を CLAUDE.md に書かない) はそのまま有効である。
 
+(2026-12-24 追記) Decision 2 (`repos/foldkit/` の subtree を残す) は [ADR-0036](./0036-web-effect-ui.md) が置き換えた。ほかの決定はそのまま有効である。
+
 ## Context
 
 agent 向けの text は、毎回読み込まれる root の `CLAUDE.md` と、その dir の file を読むと読み込まれる scope の `CLAUDE.md` (計 7,309 B)、説明だけが毎回読み込まれる `.claude/skills/` の 4 skill (本文は約 246 KB。generate-program だけで 209 KB)、`CLAUDE.md` が指す ADR・GLOSSARY・QA-MR だった。どれが書く code を良くしているかは測っていなかった。
