@@ -1,38 +1,28 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
-import { Command, type Update } from "foldkit";
-import { defineMessageUnion } from "foldkit/message";
+import { Command, UiSchema } from "effect/ui";
 
 import { Unauthorized } from "@core/failures";
 
-const Message = defineMessageUnion({ CompletedLoad: {}, ExpiredSession: {} });
-type Message = typeof Message.Type;
-type Model = { readonly count: number };
+const LoadMessage = UiSchema.TaggedEnum({ CompletedLoad: {}, ExpiredSession: {} });
 
-const LoadLeavingUnauthorized = Command.define("LoadLeavingUnauthorized", {
-  messages: [Message.CompletedLoad],
-  execute: Effect.fail(new Unauthorized()).pipe(Effect.as(Message.CompletedLoad())),
-});
+class Load extends Command.Service<Load>()("test/Load", { success: LoadMessage }) {}
 
-const LoadHandlingUnauthorized = Command.define("LoadHandlingUnauthorized", {
-  messages: [Message.CompletedLoad, Message.ExpiredSession],
-  execute: Effect.fail(new Unauthorized()).pipe(
-    Effect.as(Message.CompletedLoad()),
-    Effect.catchTag("Unauthorized", () => Effect.succeed(Message.ExpiredSession())),
-  ),
-});
+const failingWithUnauthorized = Effect.fail(new Unauthorized()).pipe(
+  Effect.as(LoadMessage.CompletedLoad()),
+);
 
-const updateLeavingUnauthorized = (model: Model): Update.Return<Model, Message> => ({
-  model,
-  // @ts-expect-error Unauthorized を Message にし忘れた Command は update が返せない
-  commands: [LoadLeavingUnauthorized()],
-});
+const layerLeavingUnauthorized = () =>
+  // @ts-expect-error Unauthorized を message にし忘れた body は toLayer に渡せない
+  Load.toLayer(() => failingWithUnauthorized);
 
-const updateHandlingUnauthorized = (model: Model): Update.Return<Model, Message> => ({
-  model,
-  commands: [LoadHandlingUnauthorized()],
-});
+const layerHandlingUnauthorized = () =>
+  Load.toLayer(() =>
+    failingWithUnauthorized.pipe(
+      Effect.catchTag("Unauthorized", () => Effect.succeed(LoadMessage.ExpiredSession())),
+    ),
+  );
 
-test("Command の失敗に Unauthorized が残ると update が返せない (typecheck で検査する)", () => {
-  expect([updateLeavingUnauthorized, updateHandlingUnauthorized]).toHaveLength(2);
+test("Command の body の失敗に Unauthorized が残ると toLayer に渡せない (typecheck で検査する)", () => {
+  expect([layerLeavingUnauthorized, layerHandlingUnauthorized]).toHaveLength(2);
 });
