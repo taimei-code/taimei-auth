@@ -47,7 +47,7 @@ test("有効化の応答を待つ間に「戻る」「進む」でセキュリ�
   await expect.poll(held.heldCount).toBe(2);
 
   await held.release(0);
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "多要素認証 (MFA) を有効にする" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(QR_STEP_TEXT)).toHaveCount(0);
 

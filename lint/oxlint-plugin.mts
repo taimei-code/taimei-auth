@@ -1269,6 +1269,16 @@ const attributeWritten = (reports: (attribute: WrittenAttribute) => boolean): Ma
       .map((attribute) => attribute.node),
   );
 
+const DIALOG_ROLES: readonly (string | undefined)[] = ["dialog", "alertdialog"];
+
+const dialogFoundWithoutName = reportedOnCall((call) => {
+  const [role, options] = call.arguments ?? [];
+  const isNamed = options?.type === "ObjectExpression" && propertyNamed(options, "name");
+  return isMethodCall(call, "getByRole") && DIALOG_ROLES.includes(stringOf(role)) && !isNamed
+    ? [call]
+    : [];
+});
+
 const isFalse = (node: AstNode | undefined) => node?.type === "Literal" && node.value === false;
 
 const enabledCheckSeeingOneWayToDisable = reportedOnCall((call) => {
@@ -3919,6 +3929,13 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "literal", pattern: /\/session-age/ }],
     message:
       "session を古くするのは helpers.ts の agePastReauthenticationWindow で行う (e2e 専用の試験 API の path と body の形を spec ごとに書かない)",
+  },
+  {
+    name: "dialog-found-by-name",
+    within: ["e2e/**"],
+    matchers: [dialogFoundWithoutName],
+    message:
+      'dialog は page.getByRole("dialog", { name: "見出し" }) と、見出しの名前を付けて探す。effect/ui の通知も dialog か alertdialog の role を持つので、名前が無いと、通知が出ている間は通知と取り違える。通知は helpers.ts の noticeText で探す',
   },
   {
     name: "page-scroll-lock-only-in-helpers",

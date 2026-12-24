@@ -6043,6 +6043,24 @@ const CASES: readonly Case[] = [
     source: 'export const path = "/testing/v1/session-age";',
     expectedRules: ["taimei(session-age-only-in-helpers)"],
   },
+  ...[
+    'getByRole("dialog")',
+    'getByRole("alertdialog")',
+    'getByRole("dialog", { exact: true })',
+    'getByRole("main").getByRole("dialog")',
+  ].map((locator) => ({
+    name: `spec が名前の無い dialog を探すと、lint が止める: ${locator}`,
+    path: "e2e/DialogProbe.e2e.ts",
+    source: `import type { Page } from "@playwright/test";\nexport const dialog = (page: Page) => page.${locator};`,
+    expectedRules: ["taimei(dialog-found-by-name)"],
+  })),
+  {
+    name: "spec は見出しの名前を付けて dialog を探せる",
+    path: "e2e/DialogProbe.e2e.ts",
+    source:
+      'import type { Page } from "@playwright/test";\nexport const dialogs = (page: Page) => [\n  page.getByRole("dialog", { name: "退会の確認" }),\n  page.getByRole("alertdialog", { name: "失敗" }),\n  page.getByRole("button"),\n];',
+    expectedRules: [],
+  },
   {
     name: "spec が overflow の値を直接読むと、lint が止める",
     path: "e2e/ScrollLockProbe.e2e.ts",

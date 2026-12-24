@@ -17,7 +17,7 @@ test("最後の事業所削除はアカウントごと削除され、共通ロ�
 
   await page.goto("/account/company-settings");
   await page.getByRole("button", { name: "削除する" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "事業所削除の確認" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("これは最後の所属事業所です")).toBeVisible();
   const documents = watchMainFrameDocumentRequests(page);
@@ -70,7 +70,7 @@ test("所属が残る事業所削除は一覧へ遷移し、遷移先で成功�
   await expect(page.getByLabel("事業所名")).toHaveValue(DELETED_COMPANY);
 
   await page.getByRole("button", { name: "削除する" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "事業所削除の確認" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "削除する" }).click();
 
