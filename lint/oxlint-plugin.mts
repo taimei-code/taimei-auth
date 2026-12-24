@@ -1736,6 +1736,23 @@ const currentCompanyTransitionOutsideStepped: Matcher = {
   },
 };
 
+const CONFIRMATION_DIALOG_CALL = /(?:^|\.)ConfirmationDialog\.\w+$/;
+
+const confirmationTransitionResultRead: Matcher = {
+  kind: "custom",
+  visitors: (report, _path, context) => ({
+    MemberExpression: (node) => {
+      const called = node.object?.type === "CallExpression" ? node.object.callee : undefined;
+      if (
+        memberNameOf(node) === "model" &&
+        pathsOf(context, called).some((path) => CONFIRMATION_DIALOG_CALL.test(path))
+      ) {
+        report(node);
+      }
+    },
+  }),
+};
+
 const ROUTE_HREF_MODULE = "web/src/shared/route-href";
 
 const isRouteHrefSchema = (context: RuleContext, node: AstNode | undefined) =>
@@ -4107,6 +4124,14 @@ const ROWS: readonly Row[] = [
     matchers: [{ kind: "member", paths: [".confirmation._tag"] }],
     message:
       "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/ui/confirmation-dialog.ts の関数で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+  },
+  {
+    name: "confirmation-transition-result-model-not-read",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/**/__tests__/**"],
+    matchers: [confirmationTransitionResultRead],
+    message:
+      "shared/ui/confirmation-dialog.ts の ConfirmationDialog の遷移が返す step は、そのまま update の結果にするか、.evolve・.run・.emit を続ける。step の .model から confirmation だけを読むと、閉じ始めに親へ出す知らせと、閉じ終わりの focus の Command が落ちる (#853)",
   },
   {
     name: "low-level-dialog-view-only-in-enrollment",

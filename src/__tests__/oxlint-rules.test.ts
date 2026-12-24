@@ -54,6 +54,8 @@ const KIT_DIALOG = "taimei(kit-dialog-only-in-dialog-view)";
 const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
+const CONFIRMATION_TRANSITION_RESULT_MODEL_READ =
+  "taimei(confirmation-transition-result-model-not-read)";
 const UNINTERRUPTIBLE_OUTSIDE_REQUEST_MODULES = "taimei(uninterruptible-only-in-request-modules)";
 const ENABLED_CHECK_INCOMPLETE = "taimei(enabled-check-sees-every-way-to-disable)";
 const COMPANY_OPERATION_OUTSIDE_EXCLUSION = "taimei(company-operation-reads-page-operations)";
@@ -1813,6 +1815,27 @@ const CASES: readonly Case[] = [
     source:
       'import { refresh } from "../../account/current-company";\nexport const handed = { refresh };',
     expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "画面は確認の dialog の遷移が返す step の model から confirmation だけを読めない (親への知らせと focus の Command が落ちる)",
+    path: "web/src/passkey/confirmation-result-probe.ts",
+    source:
+      'import { ConfirmationDialog } from "../shared/ui/confirmation-dialog";\nexport const next = ($: never, event: never, focus: never) => ConfirmationDialog.closeThen($, event, focus).model.confirmation;',
+    expectedRules: [CONFIRMATION_TRANSITION_RESULT_MODEL_READ],
+  },
+  {
+    name: "画面は名前を変えて import した確認の dialog の遷移の結果からも、model を読めない",
+    path: "web/src/passkey/confirmation-result-probe.ts",
+    source:
+      'import { ConfirmationDialog as Dialog } from "../shared/ui/confirmation-dialog";\nexport const next = ($: never) => Dialog.closeQuietly($).model;',
+    expectedRules: [CONFIRMATION_TRANSITION_RESULT_MODEL_READ],
+  },
+  {
+    name: "画面は確認の dialog の遷移が返す step に evolve を続けられる",
+    path: "web/src/passkey/confirmation-result-probe.ts",
+    source:
+      'import { ConfirmationDialog } from "../shared/ui/confirmation-dialog";\nexport const next = ($: never) => ConfirmationDialog.closeQuietly($).evolve({ maybeFailureText: null });',
+    expectedRules: [],
   },
   {
     name: "application は現在の事業所の変換の結果から company だけを読めない (Command と結果が落ちる)",

@@ -199,6 +199,7 @@
     "taimei/failure-messages-not-exported": "error",
     "taimei/confirmation-phase-only-in-confirmation-dialog": "error",
     "taimei/current-company-transition-only-through-stepped": "error",
+    "taimei/confirmation-transition-result-model-not-read": "error",
     "taimei/low-level-dialog-view-only-in-enrollment": "error",
     "taimei/mfa-failure-messages-import-only-in-mfa": "error",
     "taimei/mfa-disable-attempt-budget-only-in-disable": "error",
