@@ -5,6 +5,7 @@ import {
   BASE_URL,
   MFA_EMAIL,
   mfaRow,
+  noticeText,
   reseedFixture,
   signInWithMagicLink,
 } from "./helpers";
@@ -73,6 +74,6 @@ test("アカウント管理画面の各 page と、MFA の QR コードと通知
 
   await page.goto(`${BASE_URL}/account`);
   await page.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByRole("status")).toBeVisible();
+  await expect(noticeText(page, "保存しました。")).toBeVisible();
   expect(await violations()).toEqual([]);
 });

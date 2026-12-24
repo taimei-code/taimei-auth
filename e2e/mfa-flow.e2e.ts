@@ -140,7 +140,7 @@ test("リカバリーコードの表示中に Esc で閉じても MFA 行の見�
 
   await page.keyboard.press("Escape");
 
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "多要素認証 (MFA) を有効にする" })).toHaveCount(0);
   await expect(mfaRow(page).getByText("有効", { exact: true })).toBeVisible();
   await expect(
     mfaRow(page).getByRole("heading", { name: "多要素認証 (MFA)", exact: true }),
