@@ -123,7 +123,6 @@ export class EnrollMfa extends Command.Service<EnrollMfa>()("mfa/EnrollMfa", {
       const client = yield* SpaHttpClient;
       return () =>
         client.mfa.enroll().pipe(
-          Effect.uninterruptible,
           Effect.map((enrollment) =>
             MfaEnrollmentMessage.SucceededEnrollMfa({
               enrollment: {
@@ -152,7 +151,6 @@ export class ActivateMfa extends Command.Service<ActivateMfa>()("mfa/ActivateMfa
       const client = yield* SpaHttpClient;
       return ({ code, enrollmentId }) =>
         client.mfa.activate({ payload: { code, enrollment_id: enrollmentId } }).pipe(
-          Effect.uninterruptible,
           Effect.as(MfaEnrollmentMessage.SucceededActivateMfa()),
           messageOnFailure({
             failure: ActivateFailure,

@@ -9,7 +9,7 @@ import {
   listEmptyView,
   separatorView,
 } from "../../account/account-page-header-view";
-import { CompanyChangedSignal } from "../../account/company-changed-signal";
+import { announcedChanges } from "../../account/announced-changes";
 import {
   CompanyMemberships,
   maybeCurrentMembership,
@@ -25,7 +25,7 @@ import { type FailureMessages, transportOutcomeTexts } from "../../shared/failur
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
-import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
+import type { DeclaredFailure } from "../../shared/spa-http-client";
 import { isSubmitting, Submission } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { formView } from "../../shared/ui/form-view";
@@ -83,14 +83,10 @@ export class UpdateCompany extends Command.Service<UpdateCompany>()("company/Upd
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const companyChanged = yield* CompanyChangedSignal;
+      const changes = yield* announcedChanges;
       return ({ companyId, name, orgCode }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            client.company.update({ params: { companyId }, payload: { name, org_code: orgCode } }),
-            () => true,
-          )
+        changes.company
+          .update({ params: { companyId }, payload: { name, org_code: orgCode } })
           .pipe(
             Effect.as(CompanySettingsMessage.SucceededUpdateCompany()),
             messageOnFailure({

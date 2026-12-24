@@ -2,7 +2,7 @@ import { Array, Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { CompanyChangedSignal } from "../account/company-changed-signal";
+import { announcedChanges } from "../account/announced-changes";
 import { PageOperations } from "../account/page-operations";
 import { transportOutcomeTexts, unavailableText } from "../shared/failure-message";
 import {
@@ -42,10 +42,9 @@ const Submitted = Schema.Struct({ userId: Schema.String });
 const RequestFailure = contractFailure(["Unauthorized"]);
 
 export const OwnershipTransferMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   ShowedOpener: {},
   ClickedTransferOwnership: {},
-  RequestedClose: {},
-  SettledClose: {},
   SucceededLoadCandidates: { candidates: Schema.Array(Candidate) },
   FailedLoadCandidates: { failure: RequestFailure },
   ClickedTransfer: { candidate: Candidate },
@@ -95,17 +94,10 @@ export class TransferOwnership extends Command.Service<TransferOwnership>()(
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const companyChanged = yield* CompanyChangedSignal;
+      const changes = yield* announcedChanges;
       return ({ companyId, candidate }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            client.membership.transferOwnership({
-              params: { companyId },
-              payload: { to_user_id: candidate.userId },
-            }),
-            () => true,
-          )
+        changes.membership
+          .transferOwnership({ params: { companyId }, payload: { to_user_id: candidate.userId } })
           .pipe(
             Effect.as(
               OwnershipTransferMessage.SucceededTransferOwnership({ memberLabel: candidate.label }),
@@ -211,84 +203,53 @@ export const OwnershipTransferNoDeps = Html.component({
   onPropsChange: ({ showsOpener }, previous) =>
     showsOpener && !previous.showsOpener ? OwnershipTransferMessage.ShowedOpener() : undefined,
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     ShowedOpener: ($) => $.run(focusOpener(OPENER_NAME)),
     ClickedTransferOwnership: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.open($.model.confirmation, {
-          target: { companyId: $.props.companyId, companyName: $.props.companyName },
-          draft: loadingDraft,
-          commands: [
-            LoadCandidates.make({
-              companyId: $.props.companyId,
-              selfUserId: $.props.selfUserId,
-            }),
-          ],
-        }),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
-    RequestedClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.open($, {
+        target: { companyId: $.props.companyId, companyName: $.props.companyName },
+        draft: loadingDraft,
+        commands: [
+          LoadCandidates.make({ companyId: $.props.companyId, selfUserId: $.props.selfUserId }),
+        ],
+      }),
     SucceededLoadCandidates: ($, { candidates }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.reviseDraft($.model.confirmation, (draft) => ({
-          ...draft,
-          candidates: Candidates.Loaded({ candidates }),
-        })),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.reviseDraft($, (draft) => ({
+        ...draft,
+        candidates: Candidates.Loaded({ candidates }),
+      })),
     FailedLoadCandidates: ($, { failure }) =>
       failure === "Unauthorized"
         ? $.emit(OwnershipTransferEvents.RequiredSignIn())
-        : ConfirmationDialog.stepped(
-            ConfirmationDialog.reviseDraft($.model.confirmation, (draft) => ({
-              ...draft,
-              candidates: Candidates.Failed({ failure }),
-            })),
-            (confirmation) => $.evolve({ confirmation }),
-          ),
+        : ConfirmationDialog.reviseDraft($, (draft) => ({
+            ...draft,
+            candidates: Candidates.Failed({ failure }),
+          })),
     ClickedTransfer: ($, { candidate }) =>
       $.reads.operations.isCompanyChanging
         ? $.model
-        : ConfirmationDialog.stepped(
-            ConfirmationDialog.confirm($.model.confirmation, ({ target, draft }) =>
-              submit({
-                draft: { ...draft, maybeTransferFailure: Option.none() },
-                submitted: { userId: candidate.userId },
-                commands: [TransferOwnership.make({ companyId: target.companyId, candidate })],
-              }),
-            ),
-            (confirmation) => $.evolve({ confirmation }),
+        : ConfirmationDialog.confirm($, ({ target, draft }) =>
+            submit({
+              draft: { ...draft, maybeTransferFailure: Option.none() },
+              submitted: { userId: candidate.userId },
+              commands: [TransferOwnership.make({ companyId: target.companyId, candidate })],
+            }),
           ),
     SucceededTransferOwnership: ($, { memberLabel: transferredTo }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen(
-          $.model.confirmation,
-          OwnershipTransferEvents.TransferredOwnership({ memberLabel: transferredTo }),
-          returnFocusToOpener,
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-        (event) => event,
+      ConfirmationDialog.closeThen(
+        $,
+        OwnershipTransferEvents.TransferredOwnership({ memberLabel: transferredTo }),
+        returnFocusToOpener,
       ),
     FailedTransferOwnership: ($, { failure }) =>
-      Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () =>
-          failure === "Unauthorized"
-            ? $.emit(OwnershipTransferEvents.RequiredSignIn())
-            : ConfirmationDialog.stepped(
-                ConfirmationDialog.returnToConfirming($.model.confirmation, (draft) => ({
-                  ...draft,
-                  maybeTransferFailure: Option.some(failure),
-                })),
-                (confirmation) => $.evolve({ confirmation }),
-              ),
-        ),
-        () => $.model,
+      ConfirmationDialog.whileSubmitting($, () =>
+        failure === "Unauthorized"
+          ? $.emit(OwnershipTransferEvents.RequiredSignIn())
+          : ConfirmationDialog.returnToConfirming($, (draft) => ({
+              ...draft,
+              maybeTransferFailure: Option.some(failure),
+            })),
       ),
   },
   view: (h, { confirmation }) =>
@@ -324,8 +285,6 @@ export const OwnershipTransferNoDeps = Html.component({
             ),
           ],
         }),
-        onRequestClose: OwnershipTransferMessage.RequestedClose(),
-        onClosed: OwnershipTransferMessage.SettledClose(),
       }),
     ]),
 });

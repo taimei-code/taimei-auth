@@ -2,7 +2,7 @@ import { Array, Option, Schema } from "effect";
 import { UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { ACCOUNT_HOME_PATH } from "../src/shared/landing-paths";
+import { ACCOUNT_HOME_PATH } from "@core/account-paths";
 import { Submission } from "../src/shared/submission";
 import { alertTextView } from "../src/shared/ui/alert-text-view";
 import { buttonLinkView, buttonView } from "../src/shared/ui/button-view";

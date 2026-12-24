@@ -34,7 +34,7 @@ DO は workerd 専用で Bun プロセスから触れない。local を Redis �
 - Cloudflare KV: 結果整合で単回消費と失効が壊れる。設計上の除外
 - local は Redis のまま、本番だけ DO にする案: テスト変更 0 の最小 diff だが local に Redis が残り、`bun test` と本番の backend が違うことも今と同じ
 - shard 型 DO (N 個の object に hash 分散): 1 key = 1 object より code が長く、TTL sweep が要る
-- `@cloudflare/vitest-pool-workers` で DO 契約テストを repo に持つ: 新規 dependency が要る。DO の原子性は platform の保証で、`bun test` は in-memory を、DO は e2e (wrangler dev) と本番 QA で観測する
+- `@cloudflare/vitest-pool-workers` で DO 契約テストを repo に持つ: 新規 dependency が要る。DO の原子性は platform の保証で、`bun test` は in-memory を、DO は e2e (wrangler dev) と本番 QA で観測する (追記 2026-12-24 (#856): 新しい dependency を足さずに DO の契約テストを持った。`src/__tests__/kv-store-do.test.ts` は bun の `mock.module` で `cloudflare:workers` を差し替え、`KvStore` を in-memory の偽の `ctx.storage` で動かす。偽の `deleteAll` は wrangler の `delete_all_deletes_alarm` に合わせて alarm も消す。TTL store の規則 (`src/__tests__/ttl-store-rules.ts`) は、DO・in-memory・Postgres の 3 つの adapter に同じ試験を掛ける。偽の storage には input gate が無く、alarm は試験が手で鳴らすので、原子性と workerd が実際に alarm を鳴らすことは確かめない。この 2 つを観測するのは、引き続き e2e (wrangler dev) と手動の QA だけである)
 - `wrangler types --include-env`: `process.env` を `Cloudflare.Env` で augment するため、`delete process.env.X` を書くテストが TS2790 で落ちる
 - alchemy / Bun から miniflare を直接起動: 別 PoC で棄却した (wrangler dev が担う bundle / assets / Hyperdrive emulation を自前で組む規模になる)
 
@@ -45,7 +45,7 @@ DO は workerd 専用で Bun プロセスから触れない。local を Redis �
 - Preview URL は DO を持つ Worker では生成されない (Cloudflare の制約。DO class を足した version から実測)。deploy.yml の gate は「新 version を 0% で deployment に加え、`Cloudflare-Workers-Version-Overrides` header で指名して本番 URL を smoke し、通れば 100%、落ちれば旧 version 100% に戻す」に置き換えた。override が適用されないと旧 version の 200 で smoke が何も検証せずに通るため、`version_metadata` binding の id を `/health` の `version` で返し、smoke が最初に一致を確かめる。手動 `wrangler deploy` は config に無い `preview_urls` を false に戻すが、Preview URL を使わなくなったので影響しない
 - Upstash の廃止 (secret 2 個の削除と DB 削除) は Redis 撤去の PR の deploy と QA-MR-03 / 05 / 10 の当日に行う
 - devDependencies 誤分類の behavioral な検知 (runner image での `bun build` probe) は持たない。本番 artifact に影響しないため、残るのは package.json の section の衛生で、lint の表 (`lint/oxlint-plugin.mts`。ADR-0026) の行の静的検査が担う
-- `bun test` は in-memory を観測し、DO は wrangler dev 上の e2e と本番 QA でしか観測しない。DO 固有の性質 (input gate の原子性、alarm) は platform 側の保証に依る
+- `bun test` は in-memory を観測し、DO は wrangler dev 上の e2e と本番 QA でしか観測しない。DO 固有の性質 (input gate の原子性、alarm) は platform 側の保証に依る (追記 2026-12-24 (#856): `bun test` は DO の class も偽の storage で動かす。確かめる範囲は Alternatives の追記)
 - DO は初回 request の地点の近くに作られる。日本単一運用のため影響は無いと見る
 - Workers Free のまま動く (SQLite backend の DO は Free で使える。ADR-0011 の $0 制約は維持)。Free の上限は日次 (00:00 UTC reset) で、超えるとその操作が失敗する: requests 100,000 / 日、SQLite rows written 100,000 / 日、rows read 5,000,000 / 日。認証済み request は毎回 session read で DO request を 1 つ以上使い、`set` / `incrementWindow` / `delete` / alarm は全て write に数える。Paid ($5 / 月〜) に切り替える判断軸は 2 つ: (1) Cloudflare dashboard の DO metrics で requests か rows written の日次実測が Free 上限の 50% を超えた時 (残り半分は burst と、攻撃者が任意に増やせる試行枠 incr の余地)、(2) 上限到達の帰結を「認証が落ちる」から「課金される」に変えたい時 (個人運用を越えて他者の業務を担うようになった時点)。どちらにも当たらない間は Free に留める
 - Workers runtime の型が global `Response` を上書きするため、`res.json()` の推論が崩れたテスト 2 箇所を `json<unknown>()` に固定した。同種の推論崩れは今後も起きうる

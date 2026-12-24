@@ -11,6 +11,7 @@ import {
   pageTitleView,
   separatorView,
 } from "../../account/account-page-header-view";
+import { announcedChanges } from "../../account/announced-changes";
 import {
   CompanyMemberships,
   isCurrentCompany,
@@ -20,14 +21,12 @@ import {
   Switching,
   unavailableView,
 } from "../../account/current-company";
-import { membershipRemoval } from "../../account/membership-removal";
 import { CompaniesPage, CompaniesPageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
 import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { OwnershipTransfer } from "../../membership/ownership-transfer";
 import { transportOutcomeTexts } from "../../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
-import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission, submissionWhile } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { iconView } from "../../shared/ui/icon-view";
@@ -74,12 +73,11 @@ export class LeaveCompany extends Command.Service<LeaveCompany>()("company/Leave
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const removal = yield* membershipRemoval;
+      const changes = yield* announcedChanges;
       return ({ companyId, companyName, selfUserId }) =>
-        removal
-          .ofOwn(
-            client.membership.remove({ params: { companyId, targetUserId: selfUserId } }),
+        changes.membership
+          .removeOwn(
+            { params: { companyId, targetUserId: selfUserId } },
             CompaniesMessage.SucceededLeaveCompany({ companyName }),
           )
           .pipe(

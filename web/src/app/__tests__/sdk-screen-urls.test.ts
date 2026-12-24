@@ -9,6 +9,7 @@ import {
 } from "@taimei-code/auth-client";
 import { Option, Schema } from "effect";
 
+import { ACCOUNT_PAGE_PATHS } from "@core/account-paths";
 import { RedirectTargetSearch } from "@core/invitation/accept-path";
 
 import { AccountRoute } from "../account/route";
@@ -49,6 +50,13 @@ describe("auth-client が組むアカウント管理画面の URL は、/account
       }),
     );
   });
+});
+
+test.each([
+  ...ACCOUNT_PAGE_PATHS,
+])("メールが指す path %s は、アカウント管理画面の「見つからない」でない route に当たる", (path) => {
+  expect(runtimeForPath(path)).toBe("Account");
+  expect(accountRouteOf(`${authBaseUrl}${path}`)._tag).not.toBe("NotFound");
 });
 
 test.each([

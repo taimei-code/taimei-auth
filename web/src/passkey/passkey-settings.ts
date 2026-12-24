@@ -75,13 +75,12 @@ const DeletionFailure = contractFailure(["RateLimited", "NotFound", "Unauthorize
 type DeletionFailure = typeof DeletionFailure.Type;
 
 export const PasskeySettingsMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   ClickedRegister: {},
   SucceededRegisterPasskey: {},
   CancelledRegisterPasskey: {},
   FailedRegisterPasskey: { failure: RegistrationFailure },
   ClickedDelete: { passkey: ListedPasskey },
-  RequestedCloseDeletion: {},
-  SettledDeletionClose: {},
   ClickedConfirmDeletion: {},
   SucceededDeletePasskey: {},
   FailedDeletePasskey: { failure: DeletionFailure },
@@ -130,7 +129,6 @@ export class DeletePasskey extends Command.Service<DeletePasskey>()("passkey/Del
       const client = yield* SpaHttpClient;
       return ({ passkeyId }) =>
         client.passkey.delete({ params: { passkeyId } }).pipe(
-          Effect.uninterruptible,
           Effect.as(PasskeySettingsMessage.SucceededDeletePasskey()),
           messageOnFailure({
             failure: DeletionFailure,
@@ -288,7 +286,7 @@ const deletionDialogView = (
           look: "outlineInline",
           submission: Submission.Idle(),
           isBlocked: isOperating(model),
-          onClick: PasskeySettingsMessage.RequestedCloseDeletion(),
+          onClick: PasskeySettingsMessage.RequestedCloseConfirmation(),
         }),
         buttonView(h, {
           label: "削除する",
@@ -300,8 +298,6 @@ const deletionDialogView = (
         }),
       ]),
     ],
-    onRequestClose: PasskeySettingsMessage.RequestedCloseDeletion(),
-    onClosed: PasskeySettingsMessage.SettledDeletionClose(),
   });
 
 const passkeyRowView = (
@@ -327,6 +323,8 @@ export const PasskeySettingsNoDeps = Html.component({
 }).make({
   init: () => ({ registration: Registration.Idle(), confirmation: ConfirmationDialog.init }),
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     ClickedRegister: ($) =>
       whileIdle($.model, () =>
         $.evolve({ registration: Registration.Registering() }).run(RegisterPasskey.make()),
@@ -342,53 +340,25 @@ export const PasskeySettingsNoDeps = Html.component({
         $.evolve({ registration: Registration.Idle() }).emit(eventOfFailure(failure)),
       ),
     ClickedDelete: ($, { passkey }) =>
-      whileIdle($.model, () =>
-        ConfirmationDialog.stepped(
-          ConfirmationDialog.open($.model.confirmation, { target: passkey, draft: null }),
-          (confirmation) => $.evolve({ confirmation }),
-        ),
-      ),
-    RequestedCloseDeletion: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledDeletionClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+      whileIdle($.model, () => ConfirmationDialog.open($, { target: passkey, draft: null })),
     ClickedConfirmDeletion: ($) =>
       whileIdle($.model, () =>
-        ConfirmationDialog.stepped(
-          ConfirmationDialog.confirm($.model.confirmation, ({ target, draft }) =>
-            submit({
-              draft,
-              submitted: null,
-              commands: [DeletePasskey.make({ passkeyId: target.id })],
-            }),
-          ),
-          (confirmation) => $.evolve({ confirmation }),
+        ConfirmationDialog.confirm($, ({ target, draft }) =>
+          submit({
+            draft,
+            submitted: null,
+            commands: [DeletePasskey.make({ passkeyId: target.id })],
+          }),
         ),
       ),
     SucceededDeletePasskey: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen(
-          $.model.confirmation,
-          PasskeySettingsEvents.Deleted(),
-          moveFocusTo(PASSKEY_TITLE_ID),
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-        (event) => event,
+      ConfirmationDialog.closeThen(
+        $,
+        PasskeySettingsEvents.Deleted(),
+        moveFocusTo(PASSKEY_TITLE_ID),
       ),
     FailedDeletePasskey: ($, { failure }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen(
-          $.model.confirmation,
-          eventOfFailure(failure),
-          returnFocusToOpener,
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-        (event) => event,
-      ),
+      ConfirmationDialog.closeThen($, eventOfFailure(failure), returnFocusToOpener),
   },
   view: (h, model) =>
     PasskeyList.match(h.props.list, {

@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { Story } from "effect/ui/testing";
 
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
+import { CompanyChangedSignal } from "../company-changed-signal";
 import { OwnAccountDeletedSignal } from "../own-account-deleted-signal";
 import { AccountDeletionMessage, AccountDeletionNoDeps, DeleteAccount } from "../account-deletion";
 
@@ -10,7 +11,10 @@ export const LAST_OWNER_TEXT =
 
 export const accountDeletionAnswering = () => {
   const { layer, ...wire } = replyingSpaHttpClient();
-  return { ...wire, layer: Layer.merge(layer, OwnAccountDeletedSignal.layer) };
+  return {
+    ...wire,
+    layer: Layer.mergeAll(layer, OwnAccountDeletedSignal.layer, CompanyChangedSignal.layer),
+  };
 };
 
 export const modelsAfterRefusal = Effect.map(Story.make(AccountDeletionNoDeps, {}), (s) => {

@@ -66,7 +66,7 @@
   1. magic link を発行し、クリックせず 5 分以上待つ
   2. 期限切れの link を開く
 - **期待結果**: session は作られず、エラー (EXPIRED_TOKEN 系) 付きで sign-in 画面へ戻される
-- **追加の手順 (本番の TTL store の getAndDelete)**: `wrangler dev` か本番で magic link を発行し、同じ link を 2 つのタブでほぼ同時に開く。確認用の値は DO の input gate が get と delete を 1 つにするので、session ができるのは 1 つのタブだけであること (bun の test は memory の実装しか見ない。`src/__tests__/ttl-store-get-and-delete.test.ts`)
+- **追加の手順 (本番の TTL store の getAndDelete)**: `wrangler dev` か本番で magic link を発行し、同じ link を 2 つのタブでほぼ同時に開く。確認用の値は DO の input gate が get と delete を 1 つにするので、session ができるのは 1 つのタブだけであること (bun の test の偽の storage には input gate が無く、DO の原子性は見ない。`src/__tests__/kv-store-do.test.ts`、`src/__tests__/ttl-store-get-and-delete.test.ts`)
 
 ## QA-MR-06: 実機の認証アプリでの TOTP 登録・検証 (QR スキャン)
 

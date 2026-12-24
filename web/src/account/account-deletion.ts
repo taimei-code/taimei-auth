@@ -3,22 +3,20 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Trash2 } from "lucide";
 
-import { signOut } from "../auth/sign-out";
 import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
+import type { DeclaredFailure } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { dialogFooterView } from "../shared/ui/dialog-view";
-import { OwnAccountDeletedSignal } from "./own-account-deleted-signal";
+import { announcedChanges } from "./announced-changes";
 
 const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound", "Unauthorized"]);
 
 export const AccountDeletionMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   ClickedDeleteAccount: {},
-  RequestedCloseConfirmation: {},
-  SettledConfirmationClose: {},
   ClickedConfirmDeletion: {},
   FailedDeleteAccount: { failure: DeleteAccountFailure },
 });
@@ -41,22 +39,16 @@ export class DeleteAccount extends Command.Service<DeleteAccount>()("account/Del
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const accountDeleted = yield* OwnAccountDeletedSignal;
+      const changes = yield* announcedChanges;
       return () =>
-        accountDeleted
-          .raisedAfter(
-            client.account.deleteAccount().pipe(Effect.andThen(Effect.promise(() => signOut()))),
-            () => true,
-          )
-          .pipe(
-            Effect.as(Component.noop),
-            messageOnFailure({
-              failure: DeleteAccountFailure,
-              asUnexpected: [],
-              toMessage: (failure) => AccountDeletionMessage.FailedDeleteAccount({ failure }),
-            }),
-          );
+        changes.account.deleteAccount().pipe(
+          Effect.as(Component.noop),
+          messageOnFailure({
+            failure: DeleteAccountFailure,
+            asUnexpected: [],
+            toMessage: (failure) => AccountDeletionMessage.FailedDeleteAccount({ failure }),
+          }),
+        );
     }),
   );
 }
@@ -106,41 +98,23 @@ export const AccountDeletionNoDeps = Html.component({
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init, maybeFailureText: Option.none() }),
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     ClickedDeleteAccount: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.open($.model.confirmation, { target: null, draft: null }),
-        (confirmation) => $.evolve({ confirmation, maybeFailureText: Option.none() }),
-      ),
-    RequestedCloseConfirmation: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledConfirmationClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.open($, { target: null, draft: null }).evolve({
+        maybeFailureText: Option.none(),
+      }),
     ClickedConfirmDeletion: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.confirm($.model.confirmation, ({ draft }) =>
-          submit({ draft, submitted: null, commands: [DeleteAccount.make()] }),
-        ),
-        (confirmation) => $.evolve({ confirmation }),
+      ConfirmationDialog.confirm($, ({ draft }) =>
+        submit({ draft, submitted: null, commands: [DeleteAccount.make()] }),
       ),
     FailedDeleteAccount: ($, { failure }) =>
-      Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () =>
-          failure === "Unauthorized"
-            ? $.emit(AccountDeletionEvents.RequiredSignIn())
-            : ConfirmationDialog.stepped(
-                ConfirmationDialog.closeQuietly($.model.confirmation),
-                (confirmation) =>
-                  $.evolve({
-                    confirmation,
-                    maybeFailureText: Option.some(FAILURE_MESSAGES[failure]),
-                  }),
-              ),
-        ),
-        () => $.model,
+      ConfirmationDialog.whileSubmitting($, () =>
+        failure === "Unauthorized"
+          ? $.emit(AccountDeletionEvents.RequiredSignIn())
+          : ConfirmationDialog.closeQuietly($).evolve({
+              maybeFailureText: Option.some(FAILURE_MESSAGES[failure]),
+            }),
       ),
   },
   view: (h, model) =>
@@ -174,8 +148,6 @@ export const AccountDeletionNoDeps = Html.component({
           title: "退会の確認",
           description: "本当にアカウントを削除しますか? この操作は取り消せません。",
           body: [confirmFooterView(h, ConfirmationDialog.isSubmitting(model.confirmation))],
-          onRequestClose: AccountDeletionMessage.RequestedCloseConfirmation(),
-          onClosed: AccountDeletionMessage.SettledConfirmationClose(),
         }),
       ]),
     ]),

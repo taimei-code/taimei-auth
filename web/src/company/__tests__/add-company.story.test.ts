@@ -26,8 +26,8 @@ import {
 } from "./add-company-play";
 
 const clickedAdd = CompanyAdditionMessage.ClickedAddCompany();
-const requestedClose = CompanyAdditionMessage.RequestedClose();
-const settledClose = CompanyAdditionMessage.SettledClose();
+const requestedClose = CompanyAdditionMessage.RequestedCloseConfirmation();
+const settledClose = CompanyAdditionMessage.SettledConfirmationClose();
 const submitted = CompanyAdditionMessage.SubmittedAddCompanyForm();
 const succeeded = CompanyAdditionMessage.SucceededAddCompany({ companyName: COMPANY_NAME });
 const updatedName = (value: string) => CompanyAdditionMessage.UpdatedName({ value });

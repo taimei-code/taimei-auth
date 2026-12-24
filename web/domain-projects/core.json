@@ -1,6 +1,7 @@
 {
   "extends": "./base.json",
   "files": [
+    "../../src/account-paths.ts",
     "../../src/account/account-contract.ts",
     "../../src/account/actor-contract.ts",
     "../../src/account/reauthentication-contract.ts",

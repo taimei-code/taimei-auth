@@ -5,9 +5,10 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
 import { CompanyChangedSignal } from "../../account/company-changed-signal";
+import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import { PageOperations } from "../../account/page-operations";
 import { reopeningControls } from "../../shared/__tests__/reopening-controls";
-import type { SpaHttpClient } from "../../shared/spa-http-client";
+import type { SpaHttpClient, UnannouncedSpaRequests } from "../../shared/spa-http-client";
 import { CompanyAddition, CompanyAdditionEvents } from "../add-company";
 
 export const COMPANY_NAME = "新事業所";
@@ -41,7 +42,7 @@ const Props = Schema.Struct({ opening: Schema.String });
 
 const FIRST_OPENING = { opening: "1" };
 
-export const openAdditionHost = (api: Layer.Layer<SpaHttpClient>) => {
+export const openAdditionHost = (api: Layer.Layer<SpaHttpClient | UnannouncedSpaRequests>) => {
   const Host = Html.component({
     name: "CompanyAdditionHost",
     props: Props,
@@ -62,7 +63,9 @@ export const openAdditionHost = (api: Layer.Layer<SpaHttpClient>) => {
         }),
     })
     .pipe(
-      Component.provide(Layer.merge(api, CompanyChangedSignal.layer)),
+      Component.provide(
+        Layer.mergeAll(api, OwnAccountDeletedSignal.layer, CompanyChangedSignal.layer),
+      ),
       Component.provide([
         { provider: PageOperations, props: () => ({ isCompanyChanging: false }) },
       ]),

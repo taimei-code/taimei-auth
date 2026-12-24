@@ -30,8 +30,8 @@ import {
 import { openDisablingHost } from "./mfa-play";
 
 const clickedDisable = MfaDisablingMessage.ClickedDisable();
-const requestedClose = MfaDisablingMessage.RequestedClose();
-const settledClose = MfaDisablingMessage.SettledClose();
+const requestedClose = MfaDisablingMessage.RequestedCloseConfirmation();
+const settledClose = MfaDisablingMessage.SettledConfirmationClose();
 const toggled = MfaDisablingMessage.ClickedToggleCodeKind();
 const submittedCode = MfaDisablingMessage.SubmittedCode();
 const succeeded = MfaDisablingMessage.SucceededDisableMfa();

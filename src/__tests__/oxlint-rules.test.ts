@@ -51,13 +51,14 @@ const ATOM_IMPORT_IN_EFFECT_UI = "taimei(no-atom-import-in-effect-ui)";
 const RAW_FORM_ELEMENT = "taimei(no-raw-form-element)";
 const CONFIRMATION_PHASE = "taimei(confirmation-phase-only-in-confirmation-dialog)";
 const KIT_DIALOG = "taimei(kit-dialog-only-in-dialog-view)";
-const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-stepped)";
 const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
-const CHANGE_REQUEST_INTERRUPTIBLE = "taimei(change-request-uninterruptible)";
+const CONFIRMATION_TRANSITION_RESULT_MODEL_READ =
+  "taimei(confirmation-transition-result-model-not-read)";
+const MAIL_LINK_OUTSIDE_ACCOUNT_PAGE_URL = "taimei(mail-link-only-through-account-page-url)";
+const UNINTERRUPTIBLE_OUTSIDE_REQUEST_MODULES = "taimei(uninterruptible-only-in-request-modules)";
 const ENABLED_CHECK_INCOMPLETE = "taimei(enabled-check-sees-every-way-to-disable)";
-const COMPANY_CHANGED_SILENTLY = "taimei(company-change-raises-signal)";
 const COMPANY_OPERATION_OUTSIDE_EXCLUSION = "taimei(company-operation-reads-page-operations)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
 const EXTERNAL_FONT = "taimei(no-external-font-host)";
@@ -84,9 +85,9 @@ const PAGE_CONTRACT_FILLED_BY_OTHER_NAME = "taimei(page-contract-filled-by-same-
 const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
 const PAGE_RENDERED_WITHOUT_ON_EMIT = "taimei(page-render-handles-events)";
 const CHILD_PLACED_WITHOUT_ON_EMIT = "taimei(child-component-handles-events)";
-const OWN_ACCOUNT_DELETED_SILENTLY = "taimei(own-account-deletion-raises-signal)";
+const UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES =
+  "taimei(unannounced-requests-only-in-announced-changes)";
 const NOTICE_OUTSIDE_APP = "taimei(notice-only-in-app)";
-const MEMBERSHIP_REMOVAL_UNTOLD = "taimei(membership-removal-tells-whose)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
 const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
@@ -112,22 +113,9 @@ const CLOCK_AND_RANDOM_READS = [
   "self.Date()",
   "performance.now()",
   "Math.random()",
-  'Math["random"]()',
   "crypto.randomUUID()",
-  'crypto["randomUUID"]()',
   "crypto.getRandomValues(new Uint8Array(1))",
 ];
-const securityChangeSource = (expression: string) =>
-  [
-    'import { Effect } from "effect";',
-    "type Request = (options?: object) => Effect.Effect<string>;",
-    "type Mfa = { status: Request; enroll: Request; activate: Request; disable: Request };",
-    "type PasskeyApi = { delete: Request; register: Request };",
-    "declare const mfa: Mfa;",
-    "declare const passkeyApi: PasskeyApi;",
-    "declare const client: { mfa: Mfa; passkey: PasskeyApi };",
-    `export const changed = [client, mfa, passkeyApi, Effect.as(${expression}, 1)];`,
-  ].join("\n");
 const PAGE_OPERATIONS_READ =
   "export const reads = { operations: { provider: PageOperations, report: () => false } };";
 const guardedHandlerOf = (command: string) =>
@@ -141,10 +129,9 @@ const companyOperationSource = (...lines: readonly string[]) =>
     "type Request = (options: object) => Effect.Effect<string>;",
     "export type Step = { reads: { operations: { isCompanyChanging: boolean } } };",
     "declare const client: Record<string, Record<string, Request>>;",
-    "declare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object; raisedIfPageLeft(request: object, isCompanyChanged: () => boolean): object };",
-    "declare const removal: { ofOwn(request: object, whenAccountRemains: boolean): object; ofOtherMember(request: object, whenRemoved: () => boolean): object };",
+    "declare const changes: Record<string, Record<string, Request>>;",
     ...lines,
-    "export const used = [Effect, PageOperations, signal, removal, client];",
+    "export const used = [Effect, PageOperations, client, changes];",
   ].join("\n");
 const FIXTURE_ADRS: readonly Pick<Case, "path" | "source">[] = [
   {
@@ -537,7 +524,338 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
   },
 ];
 
+const SCREEN_REFERENCE_PROBE = "web/src/mfa/reference-probe.ts";
+const SERVER_REFERENCE_PROBE = "src/reference-probe.ts";
+const NO_EFFECT_IGNORE = "taimei(no-effect-ignore)";
+const AUDIT_APPEND = "taimei(audit-append-only-in-append)";
+const AUDIT_REPOSITORY = "declare const repo: { appendAuditLog: (entry: string) => void };";
+
+const reportedByReference = (
+  written: string,
+  path: string,
+  expectedRules: readonly string[],
+  ...lines: readonly string[]
+): Case => ({
+  name: `lint は参照先を辿り、${written}を止める`,
+  path,
+  source: lines.join("\n"),
+  expectedRules,
+});
+
+const passingByReference = (written: string, path: string, ...lines: readonly string[]): Case => ({
+  name: `lint は${written}を止めず、通る`,
+  path,
+  source: lines.join("\n"),
+  expectedRules: [],
+});
+
+const REFERENCE_RESOLUTION_CASES: readonly Case[] = [
+  reportedByReference(
+    "分割代入した Date の now",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const { now } = Date;",
+    "export const at = now();",
+  ),
+  reportedByReference(
+    "分割代入した Effect の runFork",
+    SCREEN_REFERENCE_PROBE,
+    [EFFECT_RUN_IN_WEB],
+    'import { Effect } from "effect";',
+    "const { runFork } = Effect;",
+    "export const run = () => runFork(Effect.void);",
+  ),
+  reportedByReference(
+    "名前を変えた import",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect as E } from "effect";',
+    "export const ignored = E.ignore;",
+  ),
+  reportedByReference(
+    "module の namespace import",
+    SERVER_REFERENCE_PROBE,
+    ["taimei(no-effect-subpath-in-server)", NO_EFFECT_IGNORE],
+    'import * as Fx from "effect/Effect";',
+    "export const ignored = Fx.ignore;",
+  ),
+  reportedByReference(
+    "namespace からの入れ子の分割代入",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import * as Fx from "effect";',
+    "const { Effect: { ignore: swallow } } = Fx;",
+    "export const ignored = swallow;",
+  ),
+  reportedByReference(
+    "const と再代入しない let を重ねた別名",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect } from "effect";',
+    "const First = Effect;",
+    "let Second = First;",
+    "export const ignored = Second.ignore;",
+  ),
+  reportedByReference(
+    "同じ名前の型を持つ別名",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect } from "effect";',
+    "const Silent = Effect;",
+    "type Silent = typeof Silent;",
+    "export const ignored = Silent.ignore;",
+  ),
+  reportedByReference(
+    "await import() で読んだ module の別名",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'const { Effect: Loaded } = await import("effect");',
+    "const Silent = Loaded;",
+    "export const ignored = Silent.ignore;",
+  ),
+  reportedByReference(
+    "別名への computed な literal の key",
+    SERVER_REFERENCE_PROBE,
+    [NO_EFFECT_IGNORE],
+    'import { Effect } from "effect";',
+    "const Silent = Effect;",
+    'export const ignored = Silent["ignore"];',
+  ),
+  reportedByReference(
+    "computed な literal の key の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    'const { ["now"]: read } = Date;',
+    "export const at = read();",
+  ),
+  reportedByReference(
+    "window. を付けた別名",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const clock = window.Date;",
+    "export const at = clock.now();",
+  ),
+  reportedByReference(
+    "globalThis からの分割代入で得た Date の new",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const { Date: Clock } = globalThis;",
+    "export const at = new Clock();",
+  ),
+  reportedByReference(
+    "globalThis の別名への代入",
+    "web/src/shared/__tests__/reference-probe.ts",
+    ["taimei(global-fetch-swap-only-in-shared-fake)"],
+    "const host = globalThis;",
+    "export const replace = (fake: typeof fetch) => { host.fetch = fake; };",
+  ),
+  reportedByReference(
+    "呼ぶと止まる member の取り出し",
+    SERVER_REFERENCE_PROBE,
+    [AUDIT_APPEND],
+    AUDIT_REPOSITORY,
+    "export const write = repo.appendAuditLog;",
+  ),
+  reportedByReference(
+    "呼ぶと止まる member の分割代入",
+    SERVER_REFERENCE_PROBE,
+    [AUDIT_APPEND],
+    AUDIT_REPOSITORY,
+    "const { appendAuditLog } = repo;",
+    'export const written = appendAuditLog("entry");',
+  ),
+  reportedByReference(
+    "呼ぶと止まる member の型を付け直した取り出し",
+    SERVER_REFERENCE_PROBE,
+    [AUDIT_APPEND],
+    AUDIT_REPOSITORY,
+    "export const write = repo.appendAuditLog satisfies (entry: string) => void;",
+  ),
+  reportedByReference(
+    "呼び出し先を見る行への、分割代入した関数の呼び出し",
+    SERVER_REFERENCE_PROBE,
+    ["taimei(no-hand-written-error-body)"],
+    "declare const c: { json: (body: object) => unknown };",
+    "const { json } = c;",
+    'export const failed = json({ error: "x" });',
+  ),
+  reportedByReference(
+    "画面の部品の名前の約束の別名",
+    SCREEN_REFERENCE_PROBE,
+    [RAW_FORM_ELEMENT],
+    "declare const h: Record<string, (attributes: unknown[]) => unknown>;",
+    "const view = h;",
+    'export const field = view["input"]([]);',
+  ),
+  reportedByReference(
+    "画面の部品の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    [RAW_FORM_ELEMENT],
+    "declare const h: Record<string, (attributes: unknown[]) => unknown>;",
+    "const { button } = h;",
+    "export const field = button([]);",
+  ),
+  reportedByReference(
+    "参照先が別の名前でも、書かれた綴りが当たる呼び出し",
+    "e2e/reference-probe.ts",
+    ["taimei(page-route-only-in-contract-mock)"],
+    "declare const browser: { current: { route: (path: string) => void } };",
+    "const page = browser.current;",
+    'page.route("/api");',
+    "export const used = page;",
+  ),
+  reportedByReference(
+    "呼び出しだけを止める名前の、別名の呼び出し",
+    "web/src/mfa/reference-probe.ts",
+    ["taimei(no-fetch-in-web)"],
+    "const request = fetch;",
+    'export const load = () => request("/api");',
+  ),
+  reportedByReference(
+    "呼び出しだけを止める名前の、名前を変えた import の呼び出し",
+    SERVER_REFERENCE_PROBE,
+    ["taimei(run-background-only-in-background)"],
+    'import { runBackground as later } from "./background";',
+    "export const sent = () => later(Promise.resolve());",
+  ),
+  reportedByReference(
+    "名前を変えた import の RouteHref の make",
+    SCREEN_REFERENCE_PROBE,
+    [ROUTE_HREF_BRAND],
+    'import { RouteHref as Brand } from "../shared/route-href";',
+    'export const href = Brand.make("/auth");',
+  ),
+  reportedByReference(
+    "名前を変えた import の RouteHref を引数に渡す形",
+    "web/src/mfa/reference-probe.ts",
+    [ROUTE_HREF_BRAND],
+    'import { Schema } from "effect";',
+    'import { RouteHref as Brand } from "../shared/route-href";',
+    "export const decode = Schema.decodeUnknownSync(Brand);",
+  ),
+  reportedByReference(
+    "呼び出しの結果から分割代入した _tag の比較",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_COMPARISON_IN_WEB],
+    "declare const read: () => { _tag: string };",
+    "const { _tag } = read();",
+    'export const failed = _tag === "Failed";',
+  ),
+  reportedByReference(
+    "名前を変えて分割代入した _tag の比較",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_COMPARISON_IN_WEB],
+    "declare const message: { _tag: string };",
+    "const { _tag: kind } = message;",
+    'export const failed = kind === "Failed";',
+  ),
+  reportedByReference(
+    "_tag の member の別名の比較",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_COMPARISON_IN_WEB],
+    "declare const message: { _tag: string };",
+    "const kind = message._tag;",
+    'export const failed = kind === "Failed";',
+  ),
+  reportedByReference(
+    "名前を変えて分割代入した _tag の switch",
+    "web/src/mfa/reference-probe.ts",
+    [TAG_SWITCH_IN_WEB],
+    "declare const message: { _tag: string };",
+    "const { _tag: kind } = message;",
+    "export const run = () => {",
+    "  switch (kind) {",
+    "    default:",
+    "      return 1;",
+    "  }",
+    "};",
+  ),
+  reportedByReference(
+    "手元で宣言した global と同じ名前 (書かれた綴りが当たる)",
+    SCREEN_REFERENCE_PROBE,
+    [TIMER_CLOCK_RANDOM_IN_WEB],
+    "const Date = { now: () => 0 };",
+    "export const at = Date.now();",
+  ),
+  passingByReference(
+    "引数で宣言し直した Date の new",
+    SCREEN_REFERENCE_PROBE,
+    "export const at = (Date: new () => object) => new Date();",
+  ),
+  passingByReference(
+    "内側で宣言し直した別名",
+    SCREEN_REFERENCE_PROBE,
+    "const clock = Date;",
+    "export const at = (clock: { now: () => number }) => clock.now();",
+    "export const kept = clock;",
+  ),
+  passingByReference(
+    "引数で受けた値",
+    SCREEN_REFERENCE_PROBE,
+    "const read = (clock: DateConstructor) => clock.now();",
+    "export const at = read(Date);",
+  ),
+  passingByReference(
+    "引数の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    "const read = ({ now }: DateConstructor) => now();",
+    "export const at = read(Date);",
+  ),
+  passingByReference(
+    "再代入した let",
+    SCREEN_REFERENCE_PROBE,
+    "declare const fake: DateConstructor;",
+    "export const at = () => { let clock = Date; clock = fake; return clock.now(); };",
+  ),
+  passingByReference(
+    "配列の分割代入",
+    SCREEN_REFERENCE_PROBE,
+    "const [clock] = [Date];",
+    "export const at = clock.now();",
+  ),
+  passingByReference(
+    "object に入れた値",
+    SCREEN_REFERENCE_PROBE,
+    "const sources = { clock: Date };",
+    "export const at = sources.clock.now();",
+  ),
+  passingByReference(
+    "動的な key",
+    SCREEN_REFERENCE_PROBE,
+    'declare const key: "now";',
+    "export const at = Date[key]();",
+  ),
+  passingByReference(
+    "呼び出しだけを止める名前の別名を、呼ばずに渡す形",
+    SCREEN_REFERENCE_PROBE,
+    "declare const use: (request: typeof fetch) => void;",
+    "const request = fetch;",
+    "use(request);",
+  ),
+  passingByReference(
+    "呼び出しの結果から名前を変えて分割代入した _tag の比較",
+    "web/src/mfa/reference-probe.ts",
+    "declare const read: () => { _tag: string };",
+    "const { _tag: kind } = read();",
+    'export const failed = kind === "Failed";',
+  ),
+  passingByReference(
+    "ほかの file の re-export",
+    SCREEN_REFERENCE_PROBE,
+    'import { clock } from "./barrel";',
+    "export const at = clock.now();",
+  ),
+  passingByReference(
+    "呼ぶと止まる member を呼ばずに引数へ渡す形",
+    SERVER_REFERENCE_PROBE,
+    AUDIT_REPOSITORY,
+    "declare const use: (write: (entry: string) => void) => void;",
+    "use(repo.appendAuditLog);",
+  ),
+];
+
 const CASES: readonly Case[] = [
+  ...REFERENCE_RESOLUTION_CASES,
   {
     name: "effect/ui の画面は、execute という名前の property の中でも window を読めない",
     path: "web/src/mfa/execute-property.ts",
@@ -750,82 +1068,6 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "page は確認の dialog の遷移の結果から confirmation だけを読めない (報告が落ちる)",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
-    source:
-      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, focus: never) => ConfirmationDialog.closeThen(c, "報告", focus).confirmation;',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は確認の dialog の遷移を変数に置いてから stepped に渡せない",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
-    source:
-      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, set: never) => { const t = ConfirmationDialog.cancel(c); return ConfirmationDialog.stepped(t, set); };',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は名前を変えて import した確認の dialog の遷移も、stepped の外で呼べない",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe1.ts",
-    source:
-      'import { ConfirmationDialog as Dialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never) => Dialog.cancel(c).confirmation;',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は名前を変えて import した確認の dialog の遷移を、同じ名前の stepped の第 1 引数に直に渡せる",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe2.ts",
-    source:
-      'import { ConfirmationDialog as Dialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, set: never) => Dialog.stepped(Dialog.cancel(c), set);',
-    expectedRules: [],
-  },
-  {
-    name: "page は確認の dialog の module を namespace で読めない (遷移の呼び出しを追えない)",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe3.ts",
-    source:
-      'import * as Confirmation from "../../shared/ui/confirmation-dialog";\nexport const dialog = Confirmation;',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は確認の dialog を re-export して、遷移を stepped の外へ渡せない",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe4.ts",
-    source: 'export { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は確認の dialog の遷移を分割代入で取り出せない",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe5.ts",
-    source:
-      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nconst { cancel } = ConfirmationDialog;\nexport const next = (c: never) => cancel(c).confirmation;',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は確認の dialog の遷移を呼ばずに値として持ち出せない",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe6.ts",
-    source:
-      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const close = ConfirmationDialog.cancel;',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は確認の dialog の遷移を computed な key で読めない",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe7.ts",
-    source:
-      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never) => ConfirmationDialog["cancel"](c).confirmation;',
-    expectedRules: [CONFIRMATION_TRANSITION],
-  },
-  {
-    name: "page は確認の dialog の遷移以外 (isOpen・Model・init) を stepped の外で読める",
-    path: "web/src/mfa/pages/ConfirmationTransitionProbe8.ts",
-    source:
-      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const open = (c: never) => ConfirmationDialog.isOpen(c);\nexport const initial = ConfirmationDialog.init;',
-    expectedRules: [],
-  },
-  {
-    name: "page は確認の dialog の遷移を ConfirmationDialog.stepped の第 1 引数に直に渡せる",
-    path: "web/src/mfa/pages/ConfirmationProbe.ts",
-    source:
-      'import { ConfirmationDialog } from "../../shared/ui/confirmation-dialog";\nexport const next = (c: never, focus: never, set: never, toEvent: never) => ConfirmationDialog.stepped(ConfirmationDialog.closeThen(c, "報告", focus), set, toEvent);',
-    expectedRules: [],
-  },
-  {
     name: "dialog が閉じた後の見出しへの focus は shared/ui/focus-target.ts の HtmlCommand.focus が移せる",
     path: "web/src/shared/ui/focus-target.ts",
     source:
@@ -890,93 +1132,63 @@ const CASES: readonly Case[] = [
   },
   ...[
     {
-      written: "退会の要求を raisedAfter の外で呼ぶと、lint が止める",
-      expression: "[signal, client.account.deleteAccount()]",
-      expectedRules: [OWN_ACCOUNT_DELETED_SILENTLY],
+      written: "page は素の変更の要求を import できない",
+      path: "web/src/company/pages/UnannouncedProbe.ts",
+      imported: 'import { UnannouncedSpaRequests } from "../../shared/spa-http-client";',
+      expectedRules: [UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES],
     },
     {
-      written: "退会の要求は raisedAfter の引数の中で呼べる",
-      expression: "signal.raisedAfter([client.account.deleteAccount()], () => true)",
+      written: "account の domain の別の file も素の変更の要求を import できない",
+      path: "web/src/account/unannounced-probe.ts",
+      imported: 'import { UnannouncedSpaRequests } from "../shared/spa-http-client";',
+      expectedRules: [UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES],
+    },
+    {
+      written: "client の module を namespace で読んで、素の変更の要求を取り出せない",
+      path: "web/src/membership/unannounced-probe.ts",
+      imported: 'import * as UnannouncedSpaRequests from "../shared/spa-http-client";',
+      expectedRules: [UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES],
+    },
+    {
+      written: "announced-changes.ts は素の変更の要求を import できる",
+      path: "web/src/account/announced-changes.ts",
+      imported: 'import { UnannouncedSpaRequests } from "../shared/spa-http-client";',
       expectedRules: [],
     },
-  ].map(({ written, expression, expectedRules }) => ({
+  ].map(({ written, path, imported, expectedRules }) => ({
     name: written,
-    path: "web/src/account/deletion-probe.ts",
-    source: `declare const client: { account: { deleteAccount(): object } };\ndeclare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object };\nexport const request = ${expression};`,
+    path,
+    source: `import { Command } from "effect/ui";\n${imported}\nexport const used = [Command, UnannouncedSpaRequests];`,
     expectedRules,
-  })),
-  ...[
-    {
-      request: "company.delete",
-      written: "signal.raisedIfPageLeft(signal.raisedAfter(REQUEST, () => true), () => true)",
-      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
-    },
-    {
-      request: "membership.remove",
-      written: "signal.raisedIfPageLeft(signal.raisedAfter(REQUEST, () => true), () => true)",
-      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
-    },
-    {
-      request: "company.delete",
-      written: "removal.ofOtherMember(REQUEST, () => true)",
-      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
-    },
-    {
-      request: "company.delete",
-      written: "removal.ofOwn(REQUEST, true)",
-      expectedRules: [],
-    },
-    {
-      request: "membership.remove",
-      written: "removal.ofOwn(REQUEST, true)",
-      expectedRules: [],
-    },
-    {
-      request: "membership.remove",
-      written: "removal.ofOtherMember(REQUEST, () => true)",
-      expectedRules: [],
-    },
-  ].map(({ request, written, expectedRules }) => ({
-    name: `所属を消す要求は、誰の所属かを決める関数の中でだけ呼べる: ${request} を ${written}`,
-    path: "web/src/company/removal-probe.ts",
-    source: companyOperationSource(
-      companyOperationCommand("Probe", written.replace("REQUEST", `client.${request}({})`)),
-      PAGE_OPERATIONS_READ,
-      `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
-    ),
-    expectedRules,
-  })),
-  ...[
-    "client.mfa.enroll()",
-    'client.mfa.activate({ payload: "a" })',
-    'client.mfa.disable({ payload: "a" })',
-    'client.passkey.delete({ params: "a" })',
-    'client.passkey.register({ payload: "a" })',
-    'mfa.disable({ payload: "a" })',
-    'passkeyApi.delete({ params: "a" })',
-  ].map((request) => ({
-    name: `認証手段を変える要求を Effect.uninterruptible で包まないと、lint が止める: ${request}`,
-    path: "web/src/mfa/interruptible-change-probe.ts",
-    source: securityChangeSource(`${request}.pipe(Effect.asVoid)`),
-    expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
   })),
   {
-    name: "認証手段を変える要求より前に Effect.uninterruptible を書いても包んだことにならず、lint が止める",
-    path: "web/src/mfa/interruptible-change-probe.ts",
-    source: securityChangeSource(
-      "client.mfa.status().pipe(Effect.uninterruptible, Effect.andThen(client.mfa.disable()))",
-    ),
-    expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
+    name: "announced-changes.ts は、PageOperations を読まずに素の事業所の要求を送れる",
+    path: "web/src/account/announced-changes.ts",
+    source:
+      "declare const requests: { company: { add(): object } };\nexport const sent = requests.company.add();",
+    expectedRules: [],
   },
-  ...["membership.changeRole", "invitation.create", "invitation.revoke"].map((request) => ({
-    name: `事業所を変える要求を Effect.uninterruptible で包まないと、lint が止める: ${request}`,
-    path: "web/src/membership/interruptible-operation-probe.ts",
-    source: companyOperationSource(
-      companyOperationCommand("Probe", `client.${request}({}).pipe(Effect.asVoid)`),
-      PAGE_OPERATIONS_READ,
-      `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
-    ),
-    expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
+  ...[
+    "client.mfa.disable().pipe(Effect.uninterruptible)",
+    "Effect.uninterruptible(client.mfa.disable())",
+    "Effect.uninterruptibleMask(() => client.mfa.disable())",
+  ].map((written) => ({
+    name: `画面は Effect.uninterruptible を書けない: ${written}`,
+    path: "web/src/mfa/uninterruptible-probe.ts",
+    source: `import { Effect } from "effect";\ndeclare const client: { mfa: { disable(): Effect.Effect<string> } };\nexport const sent = ${written};`,
+    expectedRules: [UNINTERRUPTIBLE_OUTSIDE_REQUEST_MODULES],
+  })),
+  ...[
+    "web/src/shared/spa-http-client.ts",
+    "web/src/account/company-changed-signal.ts",
+    "web/src/account/own-account-deleted-signal.ts",
+    "web/src/passkey/passkey-registration.ts",
+  ].map((path) => ({
+    name: `要求を最後まで送る module は Effect.uninterruptible を書ける: ${path}`,
+    path,
+    source:
+      'import { Effect } from "effect";\nexport const sent = Effect.uninterruptible(Effect.void);',
+    expectedRules: [],
   })),
   ...[
     { written: "toBeDisabled(false)", expectedRules: [ENABLED_CHECK_INCOMPLETE] },
@@ -992,35 +1204,13 @@ const CASES: readonly Case[] = [
     source: `declare const found: { toBeDisabled(disabled?: boolean): object; toHaveAttribute(name: string, value: string | false): object };\nexport const checked = found.${written};`,
     expectedRules,
   })),
-  ...["company.add", "company.update", "membership.transferOwnership"].flatMap((request) =>
-    [
-      {
-        written: "外で呼ぶと、lint が止める",
-        expression: `signal.raisedAfter(client.${request}({}).pipe(Effect.uninterruptible), () => true)`,
-        expectedRules: [COMPANY_CHANGED_SILENTLY],
-      },
-      {
-        written: "引数の中で呼べば、Effect.uninterruptible を書かずに送れる",
-        expression: `signal.raisedIfPageLeft(signal.raisedAfter(client.${request}({}), () => true), () => true)`,
-        expectedRules: [],
-      },
-    ].map(({ written, expression, expectedRules }) => ({
-      name: `事業所を変える要求は raisedIfPageLeft の${written}: ${request}`,
-      path: "web/src/membership/company-change-probe.ts",
-      source: companyOperationSource(
-        companyOperationCommand("Probe", expression),
-        PAGE_OPERATIONS_READ,
-        `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
-      ),
-      expectedRules,
-    })),
-  ),
   ...[
     "company.add",
     "company.update",
     "company.delete",
     "membership.changeRole",
-    "membership.remove",
+    "membership.removeOwn",
+    "membership.removeOther",
     "membership.transferOwnership",
     "invitation.create",
     "invitation.revoke",
@@ -1028,10 +1218,7 @@ const CASES: readonly Case[] = [
     name: `事業所の画面の操作の要求を送る component が PageOperations を読まないと、lint が止める: ${request}`,
     path: "web/src/membership/unexcluded-operation-probe.ts",
     source: companyOperationSource(
-      companyOperationCommand(
-        "Probe",
-        `removal.ofOwn(signal.raisedIfPageLeft(client.${request}({}).pipe(Effect.uninterruptible), () => true), true)`,
-      ),
+      companyOperationCommand("Probe", `changes.${request}({})`),
       "export const update = { Clicked: () => Probe.make() };",
     ),
     expectedRules: [COMPANY_OPERATION_OUTSIDE_EXCLUSION],
@@ -1071,10 +1258,7 @@ const CASES: readonly Case[] = [
     name: `事業所の画面の操作の要求は、排他を片方だけ書いても、lint が止める: ${omitted}`,
     path: "web/src/membership/half-excluded-operation-probe.ts",
     source: companyOperationSource(
-      companyOperationCommand(
-        "Transfer",
-        "signal.raisedIfPageLeft(client.membership.transferOwnership({}), () => true)",
-      ),
+      companyOperationCommand("Transfer", "changes.membership.transferOwnership({})"),
       ...lines,
     ),
     expectedRules,
@@ -1083,10 +1267,7 @@ const CASES: readonly Case[] = [
     name: "事業所の画面の操作の要求は、送信中かを report し、Command を出す handler で isCompanyChanging を読めば送れる",
     path: "web/src/membership/excluded-operation-probe.ts",
     source: companyOperationSource(
-      companyOperationCommand(
-        "Transfer",
-        "signal.raisedIfPageLeft(client.membership.transferOwnership({}), () => true)",
-      ),
+      companyOperationCommand("Transfer", "changes.membership.transferOwnership({})"),
       PAGE_OPERATIONS_READ,
       `export const update = { Clicked: ${guardedHandlerOf("Transfer")} };`,
     ),
@@ -1100,16 +1281,27 @@ const CASES: readonly Case[] = [
     ),
     expectedRules: [],
   },
-  ...[
-    "client.mfa.enroll().pipe(Effect.uninterruptible, Effect.asVoid)",
-    "Effect.uninterruptible(client.mfa.enroll())",
-    "client.mfa.status().pipe(Effect.andThen(passkeyApi.register()), Effect.uninterruptible)",
-  ].map((wrapped) => ({
-    name: `認証手段を変える要求は、Effect.uninterruptible で包めば書ける: ${wrapped}`,
-    path: "web/src/mfa/uninterruptible-change-probe.ts",
-    source: securityChangeSource(wrapped),
+  {
+    name: "メールを送る file は getAppUrl に path を継いで、route に無い行き先を書けない",
+    path: "src/email/send-welcome.ts",
+    source:
+      'import { getAppUrl } from "./client";\nexport const dashboardUrl = getAppUrl() + "/dashboard";',
+    expectedRules: [MAIL_LINK_OUTSIDE_ACCOUNT_PAGE_URL],
+  },
+  {
+    name: "メールを送る file は accountPageUrl に path の定数を渡して行き先を作れる",
+    path: "src/email/send-welcome.ts",
+    source:
+      'import { ACCOUNT_HOME_PATH } from "../account-paths";\nimport { accountPageUrl } from "./client";\nexport const accountHomeUrl = accountPageUrl(ACCOUNT_HOME_PATH);',
     expectedRules: [],
-  })),
+  },
+  {
+    name: "招待の link は email の外で、path を作る関数の結果を getAppUrl に継げる",
+    path: "src/invitation/create.ts",
+    source:
+      'import { getAppUrl } from "../email/client";\nexport const callbackUrl = (path: string) => getAppUrl() + path;',
+    expectedRules: [],
+  },
   {
     name: "画面は dialogView で確認の dialog を自分で書けない",
     path: "web/src/passkey/passkey-settings.ts",
@@ -1177,6 +1369,13 @@ const CASES: readonly Case[] = [
     ].join("\n"),
     expectedRules: [CHILD_PLACED_WITHOUT_ON_EMIT],
   })),
+  {
+    name: "子の component は const の別名にしても onEmit 無しで置けない",
+    path: "web/src/account/pages/AliasedChildProbe.ts",
+    source:
+      'import { MfaDisabling } from "../../mfa/mfa-disabling";\nconst Placed = MfaDisabling;\nexport const view = Placed({}, { props: {} });',
+    expectedRules: [CHILD_PLACED_WITHOUT_ON_EMIT],
+  },
   {
     name: "子の component は onEmit を付ければ置け、event を出さない子と package の component は onEmit 無しで置ける",
     path: "web/src/account/pages/ChildProbe.ts",
@@ -1266,6 +1465,13 @@ const CASES: readonly Case[] = [
     path: "web/src/account/__tests__/reading-fetch.test.ts",
     source: "export const current = globalThis.fetch;",
     expectedRules: [],
+  },
+  {
+    name: "application は page の子を別名にしても keyedByProps の無い props で置けない",
+    path: "web/src/app/auth/AliasedPageChildProbe.ts",
+    source:
+      'import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";\nconst Placed = AcceptInvitationPage;\nexport const view = (h: unknown) => Placed(h, { onEmit: { AcceptedInvitation: () => undefined } });',
+    expectedRules: [PAGE_CHILD_NOT_KEYED_BY_PROPS],
   },
   {
     name: "application は keyedByProps に重ねて page の子の props を書けない",
@@ -1616,6 +1822,41 @@ const CASES: readonly Case[] = [
     path: "web/src/account/current-company.ts",
     source:
       "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
+    expectedRules: [],
+  },
+  {
+    name: "現在の事業所の変換と同じ名前の object の key と member の名前は、変換の参照として止めない",
+    path: "web/src/app/account/current-company-transition-probe-keys.ts",
+    source:
+      'import { refresh, stepped } from "../../account/current-company";\nexport const keys = (c: never, texts: never, config: never, o: { update: number }) => ({ refresh: 1, update: o.update, step: stepped(refresh(c, texts), config) });',
+    expectedRules: [],
+  },
+  {
+    name: "application は現在の事業所の変換を shorthand の property で外へ渡せない",
+    path: "web/src/app/account/current-company-transition-probe-shorthand.ts",
+    source:
+      'import { refresh } from "../../account/current-company";\nexport const handed = { refresh };',
+    expectedRules: [CURRENT_COMPANY_TRANSITION],
+  },
+  {
+    name: "画面は確認の dialog の遷移が返す step の model から confirmation だけを読めない (親への知らせと focus の Command が落ちる)",
+    path: "web/src/passkey/confirmation-result-probe.ts",
+    source:
+      'import { ConfirmationDialog } from "../shared/ui/confirmation-dialog";\nexport const next = ($: never, event: never, focus: never) => ConfirmationDialog.closeThen($, event, focus).model.confirmation;',
+    expectedRules: [CONFIRMATION_TRANSITION_RESULT_MODEL_READ],
+  },
+  {
+    name: "画面は名前を変えて import した確認の dialog の遷移の結果からも、model を読めない",
+    path: "web/src/passkey/confirmation-result-probe.ts",
+    source:
+      'import { ConfirmationDialog as Dialog } from "../shared/ui/confirmation-dialog";\nexport const next = ($: never) => Dialog.closeQuietly($).model;',
+    expectedRules: [CONFIRMATION_TRANSITION_RESULT_MODEL_READ],
+  },
+  {
+    name: "画面は確認の dialog の遷移が返す step に evolve を続けられる",
+    path: "web/src/passkey/confirmation-result-probe.ts",
+    source:
+      'import { ConfirmationDialog } from "../shared/ui/confirmation-dialog";\nexport const next = ($: never) => ConfirmationDialog.closeQuietly($).evolve({ maybeFailureText: null });',
     expectedRules: [],
   },
   {
@@ -2242,6 +2483,27 @@ const CASES: readonly Case[] = [
     source:
       'import { Command } from "effect/ui"; export const later = () => [setTimeout(() => undefined, 1), Command];',
     expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
+  },
+  {
+    name: "effect/ui の file は globalThis の member として書いても timer を使えない",
+    path: "web/src/mfa/timer.ts",
+    source:
+      'import { Command } from "effect/ui"; export const later = () => [globalThis.setTimeout(() => undefined, 1), Command];',
+    expectedRules: [TIMER_CLOCK_RANDOM_IN_WEB],
+  },
+  {
+    name: "effect/ui の file は globalThis の member として書いても、update の外の browser の global に触れない",
+    path: "web/src/mfa/global-member.ts",
+    source:
+      'import { Command } from "effect/ui"; export const here = () => [globalThis.location, Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "effect/ui の file は、手元の object が持つ setTimeout という名前の member を呼べる",
+    path: "web/src/mfa/timer.ts",
+    source:
+      'import { Command } from "effect/ui"; export const later = (clock: { setTimeout(run: () => void): void }) => [clock.setTimeout(() => undefined), Command];',
+    expectedRules: [],
   },
   {
     name: "effect/ui の file は *-atom.ts を import できない",
@@ -5562,20 +5824,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-raw-form-element)"],
   },
   {
-    name: "画面は h を分割代入して h.button の禁止を迂回できない",
-    path: "web/src/mfa/DestructuredButtonProbe.ts",
-    source:
-      "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown };\nexport const view = (h: Builder) => {\n  const { button: make } = h;\n  return make([], []);\n};",
-    expectedRules: ["taimei(no-raw-form-element)"],
-  },
-  {
-    name: '画面は h["input"] と書いて h.input の禁止を迂回できない',
-    path: "web/src/mfa/BracketInputProbe.ts",
-    source:
-      'type Builder = { readonly input: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h["input"]([]);',
-    expectedRules: ["taimei(no-raw-form-element)"],
-  },
-  {
     name: "web は相対 import で書ける",
     path: "web/src/shared/RelativeImportProbe.ts",
     source: 'import { cn } from "./utils";\nexport { cn };',
@@ -7054,6 +7302,23 @@ describe("lint の rule は、oxlint で決めた path に効く", () => {
         .toSorted()
         .filter((rule) => !expected.has(`taimei(${rule})`)),
     ).toEqual([]);
+  });
+});
+
+describe("RouteHref の印を付ける形は、1 つの書き方につき指摘が 1 件だけになる", () => {
+  test.each([
+    { written: "RouteHref.make の呼び出し", line: 'export const href = RouteHref.make("/auth");' },
+    { written: "別名の変数の宣言", line: "export const Brand = RouteHref;" },
+    { written: "make の分割代入", line: "export const { make } = RouteHref;" },
+    { written: "残りの要素の分割代入", line: "export const { ...Brand } = RouteHref;" },
+  ])("$written", ({ line }) => {
+    const path = "web/src/mfa/route-href-count-probe.ts";
+    const diagnostics = lintFixtureFiles([
+      { path, source: ['import { RouteHref } from "../shared/route-href";', line].join("\n") },
+    ]);
+    expect(diagnostics.filter(({ filename }) => filename === path).map(({ code }) => code)).toEqual(
+      [ROUTE_HREF_BRAND],
+    );
   });
 });
 

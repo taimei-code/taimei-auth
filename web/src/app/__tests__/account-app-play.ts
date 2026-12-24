@@ -21,7 +21,7 @@ import {
   spaHttpClientOver,
 } from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/released-features";
-import type { SpaHttpClient } from "../../shared/spa-http-client";
+import type { SpaHttpClient, UnannouncedSpaRequests } from "../../shared/spa-http-client";
 import { ShowNotice } from "../../shared/ui/toast-view";
 import { accountAppProviding, SignOut } from "../account/main";
 import type { ACCOUNT_PAGES } from "../account/pages";
@@ -67,7 +67,7 @@ const DEFAULT_ANSWERS: Answers = {
 export type AccountAppFakes = Readonly<{
   answers?: Partial<Answers>;
   pages?: typeof STAND_IN_PAGES | typeof ACCOUNT_PAGES;
-  spaHttpClient?: Layer.Layer<SpaHttpClient>;
+  spaHttpClient?: Layer.Layer<SpaHttpClient | UnannouncedSpaRequests>;
   deleteAccountAnswer?: () => Promise<Response>;
 }>;
 

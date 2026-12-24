@@ -1,11 +1,12 @@
+import { ACCOUNT_HOME_PATH, ACCOUNT_SECURITY_PATH } from "@core/account-paths";
 import { Route } from "effect/ui";
 
 import { MembersSearch } from "../../account/page-contracts";
 import { routerKeepingTypedUrl } from "../router-keeping-typed-url";
 
 const accountRoutes = {
-  Profile: Route.make("/account"),
-  Security: Route.make("/account/security"),
+  Profile: Route.make(ACCOUNT_HOME_PATH),
+  Security: Route.make(ACCOUNT_SECURITY_PATH),
   Sessions: Route.make("/account/sessions"),
   Connections: Route.make("/account/connections"),
   Companies: Route.make("/account/companies"),

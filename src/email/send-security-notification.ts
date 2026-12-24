@@ -1,7 +1,8 @@
 import { Effect } from "effect";
+import { ACCOUNT_SECURITY_PATH } from "../account-paths";
 import {
+  accountPageUrl,
   getAppName,
-  getAppUrl,
   getSecurityFromEmail,
   getSupportEmail,
   type EmailKind,
@@ -12,8 +13,6 @@ import { mfaDisabledEmail } from "./mfa-disabled";
 import { mfaEnabledEmail } from "./mfa-enabled";
 import { type PasskeyChangedEmailParams, passkeyChangedEmail } from "./passkey-changed";
 
-const SECURITY_PAGE_PATH = "/account/security";
-
 const sendSecurityNotification = Effect.fnUntraced(function* (params: {
   email: string;
   buildBody: (props: { appName: string; securityUrl: string; supportEmail: string }) => EmailBody;
@@ -22,7 +21,7 @@ const sendSecurityNotification = Effect.fnUntraced(function* (params: {
   const appName = getAppName();
   const body = params.buildBody({
     appName,
-    securityUrl: `${getAppUrl()}${SECURITY_PAGE_PATH}`,
+    securityUrl: accountPageUrl(ACCOUNT_SECURITY_PATH),
     supportEmail: getSupportEmail(),
   });
   yield* renderAndSendEmail({

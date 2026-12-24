@@ -251,7 +251,6 @@ export class CreateInvitation extends Command.Service<CreateInvitation>()(
             },
           })
           .pipe(
-            Effect.uninterruptible,
             Effect.map(({ reused }) =>
               MemberInvitationsMessage.SucceededCreateInvitation({ reused }),
             ),
@@ -278,7 +277,6 @@ export class RevokeInvitation extends Command.Service<RevokeInvitation>()(
       const client = yield* SpaHttpClient;
       return ({ companyId, invitationId }) =>
         client.invitation.revoke({ params: { companyId, invitationId } }).pipe(
-          Effect.uninterruptible,
           Effect.as(MemberInvitationsMessage.SucceededRevokeInvitation()),
           messageOnFailure({
             failure: RevokeInvitationFailure,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, type TestHost } from "effect/ui/testing";
 
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
 import {
@@ -61,7 +61,21 @@ const gatedAcceptances = () => {
     ),
     received,
     release: (token: string) => gateOf(token).open(),
+    releaseAll: Effect.sync(() => {
+      for (const gate of gates.values()) {
+        gate.open();
+      }
+    }),
   };
+};
+
+const runGatingAcceptances = <A, E>(
+  body: (
+    acceptances: ReturnType<typeof gatedAcceptances>,
+  ) => Effect.Effect<A, E, Scope.Scope | TestHost.TestHost>,
+): Promise<A> => {
+  const acceptances = gatedAcceptances();
+  return runOnTestHost(Effect.ensuring(body(acceptances), acceptances.releaseAll));
 };
 
 const acceptUrl = (invitationToken: string, redirectUrl: string) =>
@@ -76,8 +90,7 @@ const SECOND = acceptUrl("token-2", "https://app.taimei-code.com/b");
 
 describe("招待の受諾の画面", () => {
   test("invitation_token と redirect_url が違う URL へ移ると、新しい token で受諾を送る", async () => {
-    const acceptances = gatedAcceptances();
-    const received = await runOnTestHost(
+    const received = await runGatingAcceptances((acceptances) =>
       playAuthAppAt(
         FIRST,
         ({ play, router }) =>
@@ -95,8 +108,7 @@ describe("招待の受諾の画面", () => {
   });
 
   test("invitation_token と redirect_url が違う URL へ移ると、受諾の後は新しい redirect_url へ移る", async () => {
-    const acceptances = gatedAcceptances();
-    const documentLeft = await runOnTestHost(
+    const documentLeft = await runGatingAcceptances((acceptances) =>
       playAuthAppAt(
         FIRST,
         ({ play, router, documentLeft }) =>
@@ -117,8 +129,7 @@ describe("招待の受諾の画面", () => {
   });
 
   test("移る前の URL の受諾の遅れた成功は、document を置き換えない", async () => {
-    const acceptances = gatedAcceptances();
-    const opened = await runOnTestHost(
+    const opened = await runGatingAcceptances((acceptances) =>
       playAuthAppAt(
         FIRST,
         ({ play, router, documentLeft }) =>
@@ -144,8 +155,7 @@ describe("招待の受諾の画面", () => {
   });
 
   test("redirect_url だけが違う URL へ移っても、同じ token で受諾を送り直す", async () => {
-    const acceptances = gatedAcceptances();
-    const received = await runOnTestHost(
+    const received = await runGatingAcceptances((acceptances) =>
       playAuthAppAt(
         FIRST,
         ({ play, router }) =>
@@ -162,8 +172,7 @@ describe("招待の受諾の画面", () => {
   });
 
   test("戻り先を持たない受諾の URL は、受諾の後に /account へ移る", async () => {
-    const acceptances = gatedAcceptances();
-    const documentLeft = await runOnTestHost(
+    const documentLeft = await runGatingAcceptances((acceptances) =>
       playAuthAppAt(
         "/auth/signup/accept-invitation?invitation_token=token-1",
         ({ play, documentLeft }) =>
@@ -180,8 +189,7 @@ describe("招待の受諾の画面", () => {
   });
 
   test("session が無いと、受諾を送らずに共通のログイン画面へ離れる", async () => {
-    const acceptances = gatedAcceptances();
-    const left = await runOnTestHost(
+    const left = await runGatingAcceptances((acceptances) =>
       playAuthAppAt(
         FIRST,
         ({ play, documentLeft }) =>

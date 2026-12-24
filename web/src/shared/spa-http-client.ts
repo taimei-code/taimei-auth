@@ -1,5 +1,5 @@
 import { SpaApi } from "@core/spa-contract";
-import { Context, Duration, type Effect, flow, Layer, type Schema } from "effect";
+import { Context, Duration, Effect, flow, Layer, type Schema, Struct } from "effect";
 import { FetchHttpClient, HttpClient, type HttpClientError } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
@@ -12,16 +12,68 @@ const readBodyWithinLimit = flow(
   HttpClient.timeout(SPA_RESPONSE_LIMIT),
 );
 
+const sendEveryChangeToTheEnd = (client: HttpClient.HttpClient) =>
+  HttpClient.transform(client, (response, request) =>
+    request.method === "GET" ? response : Effect.uninterruptible(response),
+  );
+
 const fetchWithoutTraceHeaders = Layer.provide(
   FetchHttpClient.layer,
   Layer.succeed(HttpClient.TracerPropagationEnabled, false),
 );
 
-export class SpaHttpClient extends Context.Service<SpaHttpClient, SpaClient>()("SpaHttpClient") {
+const ANNOUNCED_ENDPOINTS = {
+  company: ["add", "update", "delete"],
+  membership: ["transferOwnership", "remove"],
+  account: ["deleteAccount"],
+} as const;
+
+type Announced = typeof ANNOUNCED_ENDPOINTS;
+
+type AnnouncedRequests = {
+  readonly [Group in keyof Announced]: Pick<
+    SpaClient[Group],
+    Extract<keyof SpaClient[Group], Announced[Group][number]>
+  >;
+};
+
+type ScreenRequests = Omit<SpaClient, keyof Announced> & {
+  readonly [Group in keyof Announced]: Omit<SpaClient[Group], Announced[Group][number]>;
+};
+
+const announcedRequestsOf = (client: SpaClient): AnnouncedRequests => ({
+  company: Struct.pick(client.company, ANNOUNCED_ENDPOINTS.company),
+  membership: Struct.pick(client.membership, ANNOUNCED_ENDPOINTS.membership),
+  account: Struct.pick(client.account, ANNOUNCED_ENDPOINTS.account),
+});
+
+const screenRequestsOf = (client: SpaClient): ScreenRequests => ({
+  ...client,
+  company: Struct.omit(client.company, ANNOUNCED_ENDPOINTS.company),
+  membership: Struct.omit(client.membership, ANNOUNCED_ENDPOINTS.membership),
+  account: Struct.omit(client.account, ANNOUNCED_ENDPOINTS.account),
+});
+
+export class UnannouncedSpaRequests extends Context.Service<
+  UnannouncedSpaRequests,
+  AnnouncedRequests
+>()("UnannouncedSpaRequests") {}
+
+export class SpaHttpClient extends Context.Service<SpaHttpClient, ScreenRequests>()(
+  "SpaHttpClient",
+) {
   static readonly layer = (baseUrl: string) =>
-    Layer.effect(
-      SpaHttpClient,
-      HttpApiClient.make(SpaApi, { baseUrl, transformClient: readBodyWithinLimit }),
+    Layer.effectContext(
+      Effect.map(
+        HttpApiClient.make(SpaApi, {
+          baseUrl,
+          transformClient: flow(readBodyWithinLimit, sendEveryChangeToTheEnd),
+        }),
+        (client) =>
+          Context.make(SpaHttpClient, screenRequestsOf(client)).pipe(
+            Context.add(UnannouncedSpaRequests, announcedRequestsOf(client)),
+          ),
+      ),
     ).pipe(Layer.provide(fetchWithoutTraceHeaders));
 }
 

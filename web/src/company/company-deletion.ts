@@ -1,12 +1,12 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { membershipRemoval } from "../account/membership-removal";
+import { announcedChanges } from "../account/announced-changes";
 import { PageOperations } from "../account/page-operations";
 import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
+import type { DeclaredFailure } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
@@ -17,9 +17,8 @@ import { NoticeTone } from "../shared/ui/toast-view";
 const DeleteCompanyFailure = contractFailure(["Forbidden", "LastOwner", "Unauthorized"]);
 
 export const CompanyDeletionMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   ClickedDeleteCompany: {},
-  RequestedClose: {},
-  SettledClose: {},
   ClickedConfirmDeletion: {},
   SucceededDeleteCompany: { companyName: Schema.String },
   FailedDeleteCompany: { failure: DeleteCompanyFailure },
@@ -47,12 +46,11 @@ export class DeleteCompany extends Command.Service<DeleteCompany>()("company/Del
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const removal = yield* membershipRemoval;
+      const changes = yield* announcedChanges;
       return ({ companyId, companyName }) =>
-        removal
-          .ofOwn(
-            client.company.delete({ params: { companyId } }),
+        changes.company
+          .delete(
+            { params: { companyId } },
             CompanyDeletionMessage.SucceededDeleteCompany({ companyName }),
           )
           .pipe(
@@ -95,7 +93,7 @@ const dialogBodyView = (
       look: "outlineInline",
       submission: Submission.Idle(),
       isBlocked: state.isSubmitting,
-      onClick: CompanyDeletionMessage.RequestedClose(),
+      onClick: CompanyDeletionMessage.RequestedCloseConfirmation(),
     }),
     buttonView(h, {
       label: "削除する",
@@ -124,68 +122,42 @@ export const CompanyDeletionNoDeps = Html.component({
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     ClickedDeleteCompany: ($) =>
       ConfirmationDialog.isSubmitting($.model.confirmation)
         ? $.model
-        : ConfirmationDialog.stepped(
-            ConfirmationDialog.open($.model.confirmation, { target: null, draft: null }),
-            (confirmation) => $.evolve({ confirmation }),
-          ),
-    RequestedClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+        : ConfirmationDialog.open($, { target: null, draft: null }),
     ClickedConfirmDeletion: ($) =>
       $.props.isSaving || $.reads.operations.isCompanyChanging
         ? $.model
-        : ConfirmationDialog.stepped(
-            ConfirmationDialog.confirm($.model.confirmation, ({ draft }) =>
-              submit({
-                draft,
-                submitted: null,
-                commands: [
-                  DeleteCompany.make({
-                    companyId: $.props.companyId,
-                    companyName: $.props.companyName,
-                  }),
-                ],
-              }),
-            ),
-            (confirmation) => $.evolve({ confirmation }),
+        : ConfirmationDialog.confirm($, ({ draft }) =>
+            submit({
+              draft,
+              submitted: null,
+              commands: [
+                DeleteCompany.make({
+                  companyId: $.props.companyId,
+                  companyName: $.props.companyName,
+                }),
+              ],
+            }),
           ),
     SucceededDeleteCompany: ($, { companyName }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen(
-          $.model.confirmation,
-          CompanyDeletionEvents.DeletedCompany({ companyName }),
-          returnFocusToOpener,
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-        (event) => event,
+      ConfirmationDialog.closeThen(
+        $,
+        CompanyDeletionEvents.DeletedCompany({ companyName }),
+        returnFocusToOpener,
       ),
     FailedDeleteCompany: ($, { failure }) =>
-      Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () =>
-          failure === "Unauthorized"
-            ? $.emit(CompanyDeletionEvents.RequiredSignIn())
-            : ConfirmationDialog.stepped(
-                ConfirmationDialog.closeThen(
-                  $.model.confirmation,
-                  CompanyDeletionEvents.Notified({
-                    tone: "Error",
-                    text: FAILURE_MESSAGES[failure],
-                  }),
-                  returnFocusToOpener,
-                ),
-                (confirmation) => $.evolve({ confirmation }),
-                (event) => event,
-              ),
-        ),
-        () => $.model,
+      ConfirmationDialog.whileSubmitting($, () =>
+        failure === "Unauthorized"
+          ? $.emit(CompanyDeletionEvents.RequiredSignIn())
+          : ConfirmationDialog.closeThen(
+              $,
+              CompanyDeletionEvents.Notified({ tone: "Error", text: FAILURE_MESSAGES[failure] }),
+              returnFocusToOpener,
+            ),
       ),
   },
   view: (h, { confirmation }) => {
@@ -216,8 +188,6 @@ export const CompanyDeletionNoDeps = Html.component({
             isSubmitting: ConfirmationDialog.isSubmitting(confirmation),
             isBlocked,
           }),
-          onRequestClose: CompanyDeletionMessage.RequestedClose(),
-          onClosed: CompanyDeletionMessage.SettledClose(),
         }),
       ]),
     ]);

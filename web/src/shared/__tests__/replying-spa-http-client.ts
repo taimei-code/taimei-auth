@@ -37,6 +37,12 @@ export const answeringFetchWith = (reply: (call: FetchCall) => Promise<Response>
       }),
   );
 
+export const responseWhoseBodyNeverEnds = () =>
+  new Response(new ReadableStream({ start: () => {} }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+
 export const spaHttpClientOver = (fetch: typeof globalThis.fetch) =>
   SpaHttpClient.layer("http://localhost").pipe(
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
@@ -83,13 +89,7 @@ export const replyingSpaHttpClient = () => {
       reply = () => new Promise<Response>(() => {});
     },
     stallBodyAfterHeaders: () => {
-      reply = () =>
-        Promise.resolve(
-          new Response(new ReadableStream({ start: () => {} }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+      reply = () => Promise.resolve(responseWhoseBodyNeverEnds());
     },
   };
 };

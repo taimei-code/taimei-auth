@@ -160,4 +160,4 @@ export const sendToMembers = (root: MountedRoot, message: typeof MembersMessage.
   dispatchToMounted(root, "MembersPage", message);
 
 export const settleRemovalDialog = (root: MountedRoot) =>
-  sendToMembers(root, MembersMessage.SettledClose());
+  sendToMembers(root, MembersMessage.SettledConfirmationClose());
