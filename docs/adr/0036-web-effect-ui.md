@@ -173,7 +173,7 @@ ADR-0023 と同じく、web の書き方の規則 54 件を 1 件ずつ破り、
 ## Consequences
 
 - 構造か型で守る割合は同じ数え方で 33% から 37%、厳しい数え方で 26% である。下回っても framework は戻さない。守れない規則は lint の行で止める
-- lint の行は framework の API の名前に頼る。framework を替えると、名前を見ている行は気づかないうちに何も止めなくなる。framework か effect の版を替える時は、行ごとに今の書き方で破って確かめる
+- lint の行は framework の API の名前に頼る。framework を替えると、名前を見ている行は気づかないうちに何も止めなくなる。framework か effect の版を替える時は、行ごとに今の書き方で破って確かめる。(2026-12-24 追記) 行が import を止める effect/ui の名前と、`EffectUiMember` の型を付けた名前は、effect から無くなると型エラーになる (#804)。そのほかの名前を見る行は、今も破って確かめる
 - 取り直しの時期 (22・23・24) と失敗の後の表示 (18) は、型でも lint でも止まらない。page の Story の test で守る
 - effect/ui は experimental なので、`effect` の minor を上げるたびに画面の code を直すことがあり得る
 - 通知の role は、`status` から、成功は `dialog`、失敗は `alertdialog` に変わった。読み上げは `aria-live` の領域が行う

@@ -300,7 +300,27 @@ const importedNameOf = (specifier: AstNode): string | undefined => {
   return imported?.name ?? stringOf(imported);
 };
 
-const namedImport = (source: string, names: readonly string[]): Matcher => ({
+type EffectUiModules = {
+  readonly "effect/ui": typeof import("effect/ui");
+  readonly "effect/ui/html": typeof import("effect/ui/html");
+  readonly "effect/ui/kit": typeof import("effect/ui/kit");
+};
+
+type ExportName<Source extends string> = Source extends keyof EffectUiModules
+  ? keyof EffectUiModules[Source] & string
+  : Source extends `effect/ui/${string}`
+    ? never
+    : string;
+
+type EffectUiMember<
+  Source extends keyof EffectUiModules,
+  Module extends keyof EffectUiModules[Source] & string,
+> = `${Module}.${keyof EffectUiModules[Source][Module] & string}`;
+
+const namedImport = <const Source extends string>(
+  source: Source,
+  names: readonly ExportName<Source>[],
+): Matcher => ({
   kind: "custom",
   visitors: (report, _path, context) => {
     const check = (node: AstNode) => {
@@ -312,7 +332,7 @@ const namedImport = (source: string, names: readonly string[]): Matcher => ({
           (node.specifiers ?? []).some(
             (specifier) =>
               specifier.type === "ImportNamespaceSpecifier" ||
-              names.includes(importedNameOf(specifier) ?? ""),
+              names.some((name) => name === importedNameOf(specifier)),
           ))
       ) {
         report(node);
@@ -793,7 +813,7 @@ const isEffectCallee = (callee: AstNode | undefined): boolean =>
   (callee?.type === "CallExpression" && CURRIED_EFFECT_FUNCTIONS.has(memberPathOf(callee.callee)));
 
 const isCommandBodyCallee = (callee: AstNode | undefined) =>
-  memberPathOf(callee) === "Command.make" ||
+  memberPathOf(callee) === ("Command.make" satisfies EffectUiMember<"effect/ui", "Command">) ||
   (callee?.type === "MemberExpression" &&
     callee.computed !== true &&
     callee.property?.name === "toLayer");
@@ -898,12 +918,18 @@ const returnedExpressionsOf = (fn: AstNode): AstNode[] => {
 const isModelBuiltOutsideStep = (expression: AstNode) =>
   expression.type === "ObjectExpression" ||
   (expression.type === "CallExpression" &&
-    endsWithPath(memberPathOf(expression.callee), "UiStruct.evolve"));
+    endsWithPath(
+      memberPathOf(expression.callee),
+      "UiStruct.evolve" satisfies EffectUiMember<"effect/ui", "UiStruct">,
+    ));
 
 const commandServiceOptionsOf = (call: AstNode): AstNode | undefined => {
   const options = withoutAssertion(call.arguments?.[1]);
   return call.callee?.type === "CallExpression" &&
-    endsWithPath(memberPathOf(call.callee.callee), "Command.Service") &&
+    endsWithPath(
+      memberPathOf(call.callee.callee),
+      "Command.Service" satisfies EffectUiMember<"effect/ui", "Command">,
+    ) &&
     options?.type === "ObjectExpression"
     ? options
     : undefined;
@@ -1042,13 +1068,13 @@ const effectSubpathOutside = (allowed: readonly string[]) =>
 const namedImportOnly = (module: string, names: readonly string[]) =>
   `${module} を namespace (import * as) や export * で読むと ${names.join("・")} も入るので、ほかの file は named import で書く`;
 
-const ROUTE_NAMES = ["Route"];
+const ROUTE_NAMES = ["Route"] as const;
 
-const BROWSER_MOUNT_NAMES = ["BrowserHost", "BrowserRouter", "HtmlHydrate"];
+const BROWSER_MOUNT_NAMES = ["BrowserHost", "BrowserRouter", "HtmlHydrate"] as const;
 
-const QUERY_OR_ATOM_NAMES = ["Query", "QueryPersistence", "UiAtom", "UiHttpApi", "UiRpc"];
+const QUERY_OR_ATOM_NAMES = ["Query", "QueryPersistence", "UiAtom", "UiHttpApi", "UiRpc"] as const;
 
-const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
+const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"] as const;
 
 const CONFIRMATION_DIALOG_MODULE = "web/src/shared/ui/confirmation-dialog";
 
@@ -1147,7 +1173,7 @@ const confirmationTransitionOutsideStepped: Matcher = {
   },
 };
 
-const KIT_FORM_PART_NAMES = ["Button", "Input", "Select", "Checkbox", "Switch"];
+const KIT_FORM_PART_NAMES = ["Button", "Input", "Select", "Checkbox", "Switch"] as const;
 
 const SUBMISSION_MODULE = "web/src/shared/submission";
 
@@ -1235,7 +1261,11 @@ const announcesNavigation = (call: AstNode) => {
 };
 
 const browserRouterThatAnnounces = reportedOnCall((call) =>
-  memberPathOf(call.callee) === "BrowserRouter.layer" && announcesNavigation(call) ? [call] : [],
+  memberPathOf(call.callee) ===
+    ("BrowserRouter.layer" satisfies EffectUiMember<"effect/ui/html", "BrowserRouter">) &&
+  announcesNavigation(call)
+    ? [call]
+    : [],
 );
 
 const ownRouterRoutes: Matcher = {
@@ -1824,7 +1854,10 @@ const withConstructorDefaultCallsIn = (node: AstNode): readonly AstNode[] =>
 const constructorDefaultsInRouteSearch = (call: AstNode): readonly AstNode[] => {
   const options = withoutAssertion(call.arguments?.[1]);
   const search =
-    endsWithPath(memberPathOf(call.callee), "Route.make") && options?.type === "ObjectExpression"
+    endsWithPath(
+      memberPathOf(call.callee),
+      "Route.make" satisfies EffectUiMember<"effect/ui", "Route">,
+    ) && options?.type === "ObjectExpression"
       ? nodeOrUndefined(propertyNamed(options, "search")?.value)
       : undefined;
   return search === undefined ? [] : withConstructorDefaultCallsIn(search);
@@ -2222,7 +2255,11 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "member",
-        paths: ["location.replace", "location.assign", "Router.Load"],
+        paths: [
+          "location.replace",
+          "location.assign",
+          "Router.Load" satisfies EffectUiMember<"effect/ui", "Router">,
+        ],
       },
       {
         kind: "custom",
@@ -4550,7 +4587,10 @@ const ROWS: readonly Row[] = [
     matchers: [
       {
         kind: "member",
-        paths: ["HtmlCommand.Focus", "HtmlCommand.focus"],
+        paths: ["HtmlCommand.Focus", "HtmlCommand.focus"] satisfies EffectUiMember<
+          "effect/ui/html",
+          "HtmlCommand"
+        >[],
       },
     ],
     message:
