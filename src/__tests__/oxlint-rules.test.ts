@@ -523,27 +523,6 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
 
 const CASES: readonly Case[] = [
   {
-    name: "PushUrl に /auth の router の path を渡す: web/src/app/account に書くと lint が止める",
-    path: "web/src/app/account/Probe143.ts",
-    source:
-      'import * as DocumentNavigation from "../document-navigation";\nimport { signInRouter } from "../auth/route";\nexport const go = () => DocumentNavigation.PushUrl({ href: signInRouter({}) });',
-    expectedRules: ["taimei(client-navigation-uses-own-routes)"],
-  },
-  {
-    name: "PushUrl の href を文字列の key で書いて自分の application の router の path を渡しても、lint は止めない",
-    path: "web/src/app/account/ProbeQuotedOwnHref.ts",
-    source:
-      'import * as DocumentNavigation from "../document-navigation";\nimport { companiesRouter } from "./route";\nexport const go = () => DocumentNavigation.PushUrl({ "href": companiesRouter() });',
-    expectedRules: [],
-  },
-  {
-    name: "PushUrl に自分の application の router の path を渡す: web/src/app/account では lint が止めない",
-    path: "web/src/app/account/Probe145.ts",
-    source:
-      'import * as DocumentNavigation from "../document-navigation";\nimport { companiesRouter } from "./route";\nexport const go = () => DocumentNavigation.PushUrl({ href: companiesRouter() });',
-    expectedRules: [],
-  },
-  {
     name: "web/src に h.InnerHTML: web/src/shared に書くと lint が止める",
     path: "web/src/shared/Probe146.ts",
     source:

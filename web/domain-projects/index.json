@@ -8,7 +8,16 @@
       "path": "./account.pages.json"
     },
     {
+      "path": "./app.account.json"
+    },
+    {
+      "path": "./app.auth.json"
+    },
+    {
       "path": "./app.json"
+    },
+    {
+      "path": "./app.tests.json"
     },
     {
       "path": "./auth.json"

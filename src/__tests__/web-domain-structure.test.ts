@@ -213,6 +213,16 @@ describe("web の domain の境界は、project references の型で守る (ADR-
       project: "auth",
       importedFile: "web/src/account/current-company",
     },
+    {
+      name: "/account の application から /auth の route を import すると、TS6307 で落ちる (Router で移ると、document を読み直さずに「見つからない」画面を描く)",
+      project: "app.account",
+      importedFile: "web/src/app/auth/route",
+    },
+    {
+      name: "/auth の application から /account の route を import すると、TS6307 で落ちる",
+      project: "app.auth",
+      importedFile: "web/src/app/account/route",
+    },
   ])("$name", ({ project, importedFile }) => {
     const result = typecheckInDomainProject(project, importedFile);
     expect(result.exitCode).not.toBe(0);

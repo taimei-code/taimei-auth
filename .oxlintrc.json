@@ -68,7 +68,6 @@
     "taimei/sign-out-only-in-sign-out": "error",
     "taimei/cause-lookup-only-in-failure-message": "error",
     "taimei/no-tag-comparison-in-web": "error",
-    "taimei/client-navigation-uses-own-routes": "error",
     "taimei/no-inner-html-in-web": "error",
     "taimei/app-env-only-in-sentry-options": "error",
     "taimei/no-build-mode-in-web": "error",

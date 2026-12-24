@@ -595,18 +595,6 @@ const isTestFunction = (callee: AstNode | undefined): boolean => {
 const DESIGN_NUMBER =
   /\b(?:AC|QA-(?!MR-)[A-Z]{1,2})-\d+|(?<![A-Za-z0-9])[A-Z]-\d+\b|^[A-Z]{1,2}\d+[a-z]?:|^T\d |\bStage \d|(?<![\w&])#\d+\b/;
 
-const CLIENT_NAVIGATIONS = new Set(["PushUrl", "pushUrl", "replaceUrl"]);
-
-const ownRouteNamesOf = (program: AstNode): ReadonlySet<string> =>
-  new Set(
-    (program.body ?? [])
-      .filter(
-        (statement) =>
-          statement.type === "ImportDeclaration" && stringOf(statement.source) === "./route",
-      )
-      .flatMap((statement) => (statement.specifiers ?? []).map((each) => each.local?.name ?? "")),
-  );
-
 const nodeOrUndefined = (value: unknown): AstNode | undefined =>
   isAstNode(value) ? value : undefined;
 
@@ -617,19 +605,6 @@ const propertyKeyNameOf = (property: AstNode): string | undefined =>
 
 const propertyNamed = (object: AstNode, name: string): AstNode | undefined =>
   (object.properties ?? []).find((property) => propertyKeyNameOf(property) === name);
-
-const hrefOf = (call: AstNode): AstNode | undefined => {
-  const [first] = call.arguments ?? [];
-  if (first?.type !== "ObjectExpression") {
-    return first;
-  }
-  return nodeOrUndefined(propertyNamed(first, "href")?.value);
-};
-
-const isOwnRouteCall = (node: AstNode | undefined, ownRoutes: ReadonlySet<string>) =>
-  node?.type === "CallExpression" &&
-  node.callee?.type === "Identifier" &&
-  ownRoutes.has(node.callee.name ?? "");
 
 const isTagMember = (node: AstNode | undefined) =>
   node?.type === "MemberExpression" && node.computed !== true && node.property?.name === "_tag";
@@ -2323,33 +2298,6 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "web は _tag を直接比べない。union の guards・match、Schema.is で分ける。Command の失敗は、SPA の API の呼び出しなら shared/spa-contract-failure.ts の messageOnFailure、ほかは Effect.catchTag で分ける",
-  },
-  {
-    name: "client-navigation-uses-own-routes",
-    within: ["web/src/**"],
-    matchers: [
-      {
-        kind: "custom",
-        visitors: (report) => {
-          let ownRoutes: ReadonlySet<string> = new Set();
-          return {
-            Program: (node) => {
-              ownRoutes = ownRouteNamesOf(node);
-            },
-            CallExpression: (node) => {
-              if (
-                CLIENT_NAVIGATIONS.has(calleeNameOf(node.callee) ?? "") &&
-                !isOwnRouteCall(hrefOf(node), ownRoutes)
-              ) {
-                report(node);
-              }
-            },
-          };
-        },
-      },
-    ],
-    message:
-      "client 側の遷移 (PushUrl・pushUrl・replaceUrl) には、同じ application の ./route の router が作る path だけを渡す。他方の application へは ReplaceDocument か LoadDocument で document を読み直す (ADR-0002、ADR-0023)",
   },
   {
     name: "no-inner-html-in-web",
