@@ -27,8 +27,8 @@ const PROPS = {
 const IDLE = { isCompanyChanging: false, isPageOperating: false };
 
 const clickedDelete = CompanyDeletionMessage.ClickedDeleteCompany();
-const requestedClose = CompanyDeletionMessage.RequestedClose();
-const settledClose = CompanyDeletionMessage.SettledClose();
+const requestedClose = CompanyDeletionMessage.RequestedCloseConfirmation();
+const settledClose = CompanyDeletionMessage.SettledConfirmationClose();
 const confirmed = CompanyDeletionMessage.ClickedConfirmDeletion();
 const succeeded = CompanyDeletionMessage.SucceededDeleteCompany({ companyName: COMPANY_NAME });
 const refusedDeletion = CompanyDeletionMessage.FailedDeleteCompany({ failure: "Forbidden" });

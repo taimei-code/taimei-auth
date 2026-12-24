@@ -45,7 +45,11 @@ const confirmationIsModel = (
   confirmation: Confirmation<string, string, string>,
 ): typeof ProbeModel.Type => confirmation;
 
-const ProbeMessage = UiSchema.TaggedEnum({ PressedClose: {}, PressedQuietClose: {} });
+const ProbeMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
+  PressedClose: {},
+  PressedQuietClose: {},
+});
 const ProbeEvents = UiSchema.TaggedEnum({ Reported: { report: Schema.String } });
 
 Html.component({
@@ -56,38 +60,89 @@ Html.component({
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     PressedClose: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen($.model.confirmation, "報告", returnFocusToOpener),
-        (confirmation) => $.evolve({ confirmation }),
-        (report) => ProbeEvents.Reported({ report }),
+      ConfirmationDialog.closeThen(
+        $,
+        ProbeEvents.Reported({ report: "報告" }),
+        returnFocusToOpener,
       ),
-    PressedQuietClose: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeQuietly($.model.confirmation),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+    PressedQuietClose: ($) => ConfirmationDialog.closeQuietly($),
   },
   view: (h) => h.div,
 });
 
 Html.component({
-  name: "ForgetfulProbe",
+  name: "UnreportableProbe",
   model: Schema.Struct({ confirmation: ProbeModel }),
   message: ProbeMessage,
-  events: ProbeEvents,
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     PressedClose: ($) =>
-      // @ts-expect-error 報告を返す遷移は、報告を親へ出す関数を渡さずには進められない
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen($.model.confirmation, "報告", returnFocusToOpener),
-        (confirmation) => $.evolve({ confirmation }),
+      ConfirmationDialog.closeThen(
+        $,
+        // @ts-expect-error 親への報告を持たない component は、報告して閉じる遷移を書けない
+        ProbeEvents.Reported({ report: "報告" }),
+        returnFocusToOpener,
       ),
     PressedQuietClose: ($) => $.model,
   },
   view: (h) => h.div,
+});
+
+Html.component({
+  name: "SwappedHandlersProbe",
+  model: Schema.Struct({ confirmation: ProbeModel }),
+  message: ProbeMessage,
+}).make({
+  init: () => ({ confirmation: ConfirmationDialog.init }),
+  update: {
+    // @ts-expect-error 閉じる要求の handler に、閉じ終わりの handler は置けない
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
+    SettledConfirmationClose: ($) => $.model,
+    PressedClose: ($) => $.model,
+    PressedQuietClose: ($) => $.model,
+  },
+  view: (h) => h.div,
+});
+
+Html.component({
+  name: "UnnamedFieldProbe",
+  model: Schema.Struct({ dialog: ProbeModel }),
+  message: ProbeMessage,
+}).make({
+  init: () => ({ dialog: ConfirmationDialog.init }),
+  update: {
+    // @ts-expect-error dialog の状態は confirmation という名前の field に置く
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ($) => $.model,
+    PressedClose: ($) => $.model,
+    PressedQuietClose: ($) => $.model,
+  },
+  view: (h) => h.div,
+});
+
+const UnclosableMessage = UiSchema.TaggedEnum({ PressedClose: {} });
+
+Html.component({
+  name: "UnclosableProbe",
+  model: Schema.Struct({ confirmation: ProbeModel }),
+  message: UnclosableMessage,
+}).make({
+  init: () => ({ confirmation: ConfirmationDialog.init }),
+  update: { PressedClose: ($) => $.model },
+  view: (h, { confirmation }) =>
+    // @ts-expect-error 閉じる 2 つの message を持たない component は、確認の dialog を描けない
+    ConfirmationDialog.view(h, confirmation, {
+      key: "unclosable",
+      title: "確認",
+      description: "確認の説明",
+      body: [],
+    }),
 });
 
 test("初期の確認の dialog は閉じている (対象を持たないことは typecheck で検査する)", () => {

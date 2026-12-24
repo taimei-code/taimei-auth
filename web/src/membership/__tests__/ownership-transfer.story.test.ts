@@ -30,8 +30,8 @@ import {
 const CANDIDATE = { userId: "user-mate", label: "メイト" };
 
 const clickedOpen = OwnershipTransferMessage.ClickedTransferOwnership();
-const requestedClose = OwnershipTransferMessage.RequestedClose();
-const settledClose = OwnershipTransferMessage.SettledClose();
+const requestedClose = OwnershipTransferMessage.RequestedCloseConfirmation();
+const settledClose = OwnershipTransferMessage.SettledConfirmationClose();
 const loaded = OwnershipTransferMessage.SucceededLoadCandidates({ candidates: [CANDIDATE] });
 const clickedTransfer = OwnershipTransferMessage.ClickedTransfer({ candidate: CANDIDATE });
 const succeeded = OwnershipTransferMessage.SucceededTransferOwnership({

@@ -39,9 +39,8 @@ const DisableFailure = contractFailure([
 ]);
 
 export const MfaDisablingMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   ClickedDisable: {},
-  RequestedClose: {},
-  SettledClose: {},
   UpdatedCode: { value: Schema.String },
   ClickedToggleCodeKind: {},
   SubmittedCode: {},
@@ -79,8 +78,6 @@ const focusDisablingCode = focusField(CODE_INPUT_ID);
 const emptyDraft: Draft = { kind: "totp", code: "", maybeRejection: Option.none() };
 
 const Nothing = Schema.Null;
-
-type SubmitCommand = typeof focusDisablingCode | ReturnType<typeof DisableMfa.make>;
 
 const codeFormView = (
   h: Html.H<MfaDisablingMessage>,
@@ -124,7 +121,7 @@ const codeFormView = (
           look: "outlineInline",
           submission: Submission.Idle(),
           isBlocked: isSubmitting,
-          onClick: MfaDisablingMessage.RequestedClose(),
+          onClick: MfaDisablingMessage.RequestedCloseConfirmation(),
         }),
         buttonView(h, {
           label: "無効にする",
@@ -150,89 +147,46 @@ export const MfaDisablingNoDeps = Html.component({
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),
   update: {
-    ClickedDisable: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.open($.model.confirmation, { target: null, draft: emptyDraft }),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
-    RequestedClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
+    ClickedDisable: ($) => ConfirmationDialog.open($, { target: null, draft: emptyDraft }),
     UpdatedCode: ($, { value }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.reviseDraft($.model.confirmation, (draft) => ({
-          ...draft,
-          code: value,
-          maybeRejection: Option.none(),
-        })),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.reviseDraft($, (draft) => ({
+        ...draft,
+        code: value,
+        maybeRejection: Option.none(),
+      })),
     ClickedToggleCodeKind: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.reviseDraft($.model.confirmation, (draft) => ({
-          ...emptyDraft,
-          kind: otherMfaCodeKind(draft.kind),
-        })),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.reviseDraft($, (draft) => ({
+        ...emptyDraft,
+        kind: otherMfaCodeKind(draft.kind),
+      })),
     SubmittedCode: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.confirm<null, Draft, null, SubmitCommand>(
-          $.model.confirmation,
-          ({ draft }) => {
-            const code = normalizeMfaCode(draft.code, draft.kind);
-            return String.isEmpty(code)
-              ? revise({
-                  draft: {
-                    ...draft,
-                    maybeRejection: Option.some(
-                      requiredErrorText(MFA_CODE_TEXTS[draft.kind].label),
-                    ),
-                  },
-                  commands: [focusDisablingCode],
-                })
-              : submit({
-                  draft: { ...draft, maybeRejection: Option.none() },
-                  submitted: null,
-                  commands: [DisableMfa.make({ code, kind: draft.kind })],
-                });
-          },
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.confirm($, ({ draft }) => {
+        const code = normalizeMfaCode(draft.code, draft.kind);
+        return String.isEmpty(code)
+          ? revise({
+              draft: {
+                ...draft,
+                maybeRejection: Option.some(requiredErrorText(MFA_CODE_TEXTS[draft.kind].label)),
+              },
+              commands: [focusDisablingCode],
+            })
+          : submit({
+              draft: { ...draft, maybeRejection: Option.none() },
+              submitted: null,
+              commands: [DisableMfa.make({ code, kind: draft.kind })],
+            });
+      }),
     SucceededDisableMfa: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen(
-          $.model.confirmation,
-          MfaDisablingEvents.Disabled(),
-          returnFocusToOpener,
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-        (event) => event,
-      ),
+      ConfirmationDialog.closeThen($, MfaDisablingEvents.Disabled(), returnFocusToOpener),
     FailedDisableMfa: ($, { failure }) =>
       failure === "Unauthorized"
-        ? ConfirmationDialog.stepped(
-            ConfirmationDialog.closeThen(
-              $.model.confirmation,
-              MfaDisablingEvents.RequiredSignIn(),
-              returnFocusToOpener,
-            ),
-            (confirmation) => $.evolve({ confirmation }),
-            (event) => event,
-          )
-        : ConfirmationDialog.stepped(
-            ConfirmationDialog.returnToConfirming(
-              $.model.confirmation,
-              (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(failure)) }),
-              [focusDisablingCode],
-            ),
-            (confirmation) => $.evolve({ confirmation }),
+        ? ConfirmationDialog.closeThen($, MfaDisablingEvents.RequiredSignIn(), returnFocusToOpener)
+        : ConfirmationDialog.returnToConfirming(
+            $,
+            (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(failure)) }),
+            [focusDisablingCode],
           ),
   },
   view: (h, { confirmation }) =>
@@ -259,8 +213,6 @@ export const MfaDisablingNoDeps = Html.component({
             codeFormView(h, draft, ConfirmationDialog.isSubmitting(confirmation)),
           ],
         }),
-        onRequestClose: MfaDisablingMessage.RequestedClose(),
-        onClosed: MfaDisablingMessage.SettledClose(),
       }),
     ]),
 });

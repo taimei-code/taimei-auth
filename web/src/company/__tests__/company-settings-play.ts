@@ -106,4 +106,4 @@ export const confirmDeletion = ({ play }: Pick<SettingsOpened, "play">) =>
     .pipe(Effect.andThen(play.click(CONFIRM_DELETION)), Effect.andThen(arrived));
 
 export const settleDeletionDialog = (root: MountedRoot) =>
-  dispatchToMounted(root, "CompanyDeletion", CompanyDeletionMessage.SettledClose());
+  dispatchToMounted(root, "CompanyDeletion", CompanyDeletionMessage.SettledConfirmationClose());

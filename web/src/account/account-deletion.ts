@@ -15,9 +15,8 @@ import { announcedChanges } from "./announced-changes";
 const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound", "Unauthorized"]);
 
 export const AccountDeletionMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   ClickedDeleteAccount: {},
-  RequestedCloseConfirmation: {},
-  SettledConfirmationClose: {},
   ClickedConfirmDeletion: {},
   FailedDeleteAccount: { failure: DeleteAccountFailure },
 });
@@ -99,41 +98,23 @@ export const AccountDeletionNoDeps = Html.component({
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init, maybeFailureText: Option.none() }),
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     ClickedDeleteAccount: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.open($.model.confirmation, { target: null, draft: null }),
-        (confirmation) => $.evolve({ confirmation, maybeFailureText: Option.none() }),
-      ),
-    RequestedCloseConfirmation: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledConfirmationClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.open($, { target: null, draft: null }).evolve({
+        maybeFailureText: Option.none(),
+      }),
     ClickedConfirmDeletion: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.confirm($.model.confirmation, ({ draft }) =>
-          submit({ draft, submitted: null, commands: [DeleteAccount.make()] }),
-        ),
-        (confirmation) => $.evolve({ confirmation }),
+      ConfirmationDialog.confirm($, ({ draft }) =>
+        submit({ draft, submitted: null, commands: [DeleteAccount.make()] }),
       ),
     FailedDeleteAccount: ($, { failure }) =>
-      Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () =>
-          failure === "Unauthorized"
-            ? $.emit(AccountDeletionEvents.RequiredSignIn())
-            : ConfirmationDialog.stepped(
-                ConfirmationDialog.closeQuietly($.model.confirmation),
-                (confirmation) =>
-                  $.evolve({
-                    confirmation,
-                    maybeFailureText: Option.some(FAILURE_MESSAGES[failure]),
-                  }),
-              ),
-        ),
-        () => $.model,
+      ConfirmationDialog.whileSubmitting($, () =>
+        failure === "Unauthorized"
+          ? $.emit(AccountDeletionEvents.RequiredSignIn())
+          : ConfirmationDialog.closeQuietly($).evolve({
+              maybeFailureText: Option.some(FAILURE_MESSAGES[failure]),
+            }),
       ),
   },
   view: (h, model) =>
@@ -167,8 +148,6 @@ export const AccountDeletionNoDeps = Html.component({
           title: "退会の確認",
           description: "本当にアカウントを削除しますか? この操作は取り消せません。",
           body: [confirmFooterView(h, ConfirmationDialog.isSubmitting(model.confirmation))],
-          onRequestClose: AccountDeletionMessage.RequestedCloseConfirmation(),
-          onClosed: AccountDeletionMessage.SettledConfirmationClose(),
         }),
       ]),
     ]),

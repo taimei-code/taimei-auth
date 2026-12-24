@@ -97,6 +97,7 @@ const LoadMembersFailure = contractFailure(["Unauthorized"]);
 const MemberChangeFailure = contractFailure(["Forbidden", "NotFound", "LastOwner", "Unauthorized"]);
 
 export const MembersMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   CompletedReadSelfUserId: { maybeUserId: Schema.Option(Schema.String) },
   SucceededLoadMembers: { reload: MembersReload, members: Schema.Array(Member) },
   FailedLoadMembers: { reload: MembersReload, failure: LoadMembersFailure },
@@ -104,8 +105,6 @@ export const MembersMessage = UiSchema.TaggedEnum({
   SucceededChangeRole: { label: Schema.String, role: RoleSchema },
   FailedChangeRole: { failure: MemberChangeFailure },
   ClickedRemove: { member: Member },
-  RequestedClose: {},
-  SettledClose: {},
   ClickedConfirmRemoval: {},
   SucceededRemoveMember: { isAccountDeleted: Schema.Boolean },
   FailedRemoveMember: { failure: MemberChangeFailure },
@@ -263,12 +262,7 @@ const closedRemoval = (
   step: MembersStep,
   notice: PageEvents,
   focusAfterClose: FocusAfterClose = moveFocusTo(ACCOUNT_PAGE_TITLE_ID),
-) =>
-  ConfirmationDialog.stepped(
-    ConfirmationDialog.closeThen(step.model.confirmation, notice, focusAfterClose),
-    (confirmation) => step.evolve({ confirmation }),
-    (event) => event,
-  );
+) => ConfirmationDialog.closeThen(step, notice, focusAfterClose);
 
 const settledRoleChange = (step: MembersStep, notice: PageEvents) =>
   step.evolve({ roleChange: () => RoleChange.Idle() }).emit(notice);
@@ -431,7 +425,7 @@ const removalDialogView = (
           look: "outlineInline",
           submission: Submission.Idle(),
           isBlocked: isSubmitting,
-          onClick: MembersMessage.RequestedClose(),
+          onClick: MembersMessage.RequestedCloseConfirmation(),
         }),
         buttonView(h, {
           label: "削除する",
@@ -443,8 +437,6 @@ const removalDialogView = (
         }),
       ]),
     ],
-    onRequestClose: MembersMessage.RequestedClose(),
-    onClosed: MembersMessage.SettledClose(),
   });
 };
 
@@ -470,6 +462,8 @@ export const MembersNoDeps = Html.component({
     });
   },
   update: {
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     CompletedReadSelfUserId: ($, { maybeUserId }) =>
       $.evolve({ maybeSelfUserId: () => maybeUserId }),
     SucceededLoadMembers: ($, { reload, members }) =>
@@ -529,60 +523,38 @@ export const MembersNoDeps = Html.component({
           );
     },
     ClickedRemove: ($, { member }) =>
-      isOperating($.model)
-        ? $.model
-        : ConfirmationDialog.stepped(
-            ConfirmationDialog.open($.model.confirmation, { target: member, draft: null }),
-            (confirmation) => $.evolve({ confirmation }),
-          ),
-    RequestedClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+      isOperating($.model) ? $.model : ConfirmationDialog.open($, { target: member, draft: null }),
     ClickedConfirmRemoval: ($) =>
       Option.match(maybeCurrentMembership($.props.companyMemberships), {
         onNone: () => $.model,
         onSome: ({ companyId }) =>
           isChangingRole($.model.roleChange) || $.reads.operations.isCompanyChanging
             ? $.model
-            : ConfirmationDialog.stepped(
-                ConfirmationDialog.confirm($.model.confirmation, ({ target, draft }) =>
-                  submit({
-                    draft,
-                    submitted: null,
-                    commands: [RemoveMember.make({ companyId, userId: target.userId })],
-                  }),
-                ),
-                (confirmation) => $.evolve({ confirmation }),
+            : ConfirmationDialog.confirm($, ({ target, draft }) =>
+                submit({
+                  draft,
+                  submitted: null,
+                  commands: [RemoveMember.make({ companyId, userId: target.userId })],
+                }),
               ),
       }),
     SucceededRemoveMember: ($, { isAccountDeleted }) =>
-      Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () =>
-          reloading($, $.props.companyMemberships, MembersReload.Removed({ isAccountDeleted })),
-        ),
-        () => $.model,
+      ConfirmationDialog.whileSubmitting($, () =>
+        reloading($, $.props.companyMemberships, MembersReload.Removed({ isAccountDeleted })),
       ),
     FailedRemoveMember: ($, { failure }) =>
-      Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () => {
-          if (failure === "NotFound") {
-            return reloading($, $.props.companyMemberships, MembersReload.RemovalTargetGone());
-          }
-          return failure === "Unauthorized"
-            ? $.emit(PageEvents.RequiredSignIn())
-            : closedRemoval(
-                $,
-                PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[failure] }),
-                returnFocusToOpener,
-              );
-        }),
-        () => $.model,
-      ),
+      ConfirmationDialog.whileSubmitting($, () => {
+        if (failure === "NotFound") {
+          return reloading($, $.props.companyMemberships, MembersReload.RemovalTargetGone());
+        }
+        return failure === "Unauthorized"
+          ? $.emit(PageEvents.RequiredSignIn())
+          : closedRemoval(
+              $,
+              PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[failure] }),
+              returnFocusToOpener,
+            );
+      }),
     NotifiedInvitations: ($, { tone, text }) => $.emit(PageEvents.Notified({ tone, text })),
     RequiredSignInInvitations: ($) => $.emit(PageEvents.RequiredSignIn()),
   },

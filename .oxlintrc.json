@@ -198,7 +198,6 @@
     "taimei/company-change-message-only-in-owning-module": "error",
     "taimei/failure-messages-not-exported": "error",
     "taimei/confirmation-phase-only-in-confirmation-dialog": "error",
-    "taimei/confirmation-transition-only-through-stepped": "error",
     "taimei/current-company-transition-only-through-stepped": "error",
     "taimei/low-level-dialog-view-only-in-enrollment": "error",
     "taimei/mfa-failure-messages-import-only-in-mfa": "error",

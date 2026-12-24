@@ -33,9 +33,8 @@ type Draft = typeof Draft.Type;
 const AddCompanyFailure = contractFailure(["Unauthorized"]);
 
 export const CompanyAdditionMessage = UiSchema.TaggedEnum({
+  ...ConfirmationDialog.closeMessages,
   ClickedAddCompany: {},
-  RequestedClose: {},
-  SettledClose: {},
   UpdatedName: { value: Schema.String },
   SelectedOrgCode: { orgCode: OrgCodeSchema },
   SubmittedAddCompanyForm: {},
@@ -90,8 +89,6 @@ const CompanyAdditionModel = Schema.Struct({
   confirmation: ConfirmationDialog.Model({ target: Nothing, draft: Draft, submitted: Nothing }),
 });
 type CompanyAdditionModel = typeof CompanyAdditionModel.Type;
-
-type SubmitCommand = typeof focusCompanyName | ReturnType<typeof AddCompany.make>;
 
 const addCompanyFormView = (
   h: Html.H<CompanyAdditionMessage>,
@@ -158,80 +155,45 @@ export const CompanyAdditionNoDeps = Html.component({
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),
   update: {
-    ClickedAddCompany: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.open($.model.confirmation, { target: null, draft: emptyDraft }),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
-    RequestedClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.cancel($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
-    SettledClose: ($) =>
-      ConfirmationDialog.stepped(ConfirmationDialog.settle($.model.confirmation), (confirmation) =>
-        $.evolve({ confirmation }),
-      ),
+    RequestedCloseConfirmation: ConfirmationDialog.closeHandlers.RequestedCloseConfirmation,
+    SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
+    ClickedAddCompany: ($) => ConfirmationDialog.open($, { target: null, draft: emptyDraft }),
     UpdatedName: ($, { value }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.reviseDraft($.model.confirmation, (draft) => ({
-          ...draft,
-          name: value,
-        })),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.reviseDraft($, (draft) => ({ ...draft, name: value })),
     SelectedOrgCode: ($, { orgCode }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.reviseDraft($.model.confirmation, (draft) => ({ ...draft, orgCode })),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.reviseDraft($, (draft) => ({ ...draft, orgCode })),
     SubmittedAddCompanyForm: ($) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.confirm<null, Draft, null, SubmitCommand>(
-          $.model.confirmation,
-          ({ draft }) => {
-            const name = String.trim(draft.name);
-            const isNameMissing = isBlank(name);
-            return isNameMissing || $.reads.operations.isCompanyChanging
-              ? revise({
-                  draft: {
-                    ...draft,
-                    showsRequiredErrors: draft.showsRequiredErrors || isNameMissing,
-                  },
-                  commands: isNameMissing ? [focusCompanyName] : [],
-                })
-              : submit({
-                  draft: { ...draft, showsRequiredErrors: false, maybeRejection: Option.none() },
-                  submitted: null,
-                  commands: [AddCompany.make({ name, orgCode: draft.orgCode })],
-                });
-          },
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-      ),
+      ConfirmationDialog.confirm($, ({ draft }) => {
+        const name = String.trim(draft.name);
+        const isNameMissing = isBlank(name);
+        return isNameMissing || $.reads.operations.isCompanyChanging
+          ? revise({
+              draft: {
+                ...draft,
+                showsRequiredErrors: draft.showsRequiredErrors || isNameMissing,
+              },
+              commands: isNameMissing ? [focusCompanyName] : [],
+            })
+          : submit({
+              draft: { ...draft, showsRequiredErrors: false, maybeRejection: Option.none() },
+              submitted: null,
+              commands: [AddCompany.make({ name, orgCode: draft.orgCode })],
+            });
+      }),
     SucceededAddCompany: ($, { companyName }) =>
-      ConfirmationDialog.stepped(
-        ConfirmationDialog.closeThen(
-          $.model.confirmation,
-          CompanyAdditionEvents.AddedCompany({ companyName }),
-          returnFocusToOpener,
-        ),
-        (confirmation) => $.evolve({ confirmation }),
-        (event) => event,
+      ConfirmationDialog.closeThen(
+        $,
+        CompanyAdditionEvents.AddedCompany({ companyName }),
+        returnFocusToOpener,
       ),
     FailedAddCompany: ($, { failure }) =>
-      Option.getOrElse(
-        ConfirmationDialog.whileSubmitting($.model.confirmation, () =>
-          failure === "Unauthorized"
-            ? $.emit(CompanyAdditionEvents.RequiredSignIn())
-            : ConfirmationDialog.stepped(
-                ConfirmationDialog.returnToConfirming($.model.confirmation, (draft) => ({
-                  ...draft,
-                  maybeRejection: Option.some(ADD_FAILURE_TEXTS[failure]),
-                })),
-                (confirmation) => $.evolve({ confirmation }),
-              ),
-        ),
-        () => $.model,
+      ConfirmationDialog.whileSubmitting($, () =>
+        failure === "Unauthorized"
+          ? $.emit(CompanyAdditionEvents.RequiredSignIn())
+          : ConfirmationDialog.returnToConfirming($, (draft) => ({
+              ...draft,
+              maybeRejection: Option.some(ADD_FAILURE_TEXTS[failure]),
+            })),
       ),
   },
   view: (h, { confirmation }) =>
@@ -259,8 +221,6 @@ export const CompanyAdditionNoDeps = Html.component({
             }),
           ],
         }),
-        onRequestClose: CompanyAdditionMessage.RequestedClose(),
-        onClosed: CompanyAdditionMessage.SettledClose(),
       }),
     ]),
 });

@@ -72,8 +72,8 @@ const succeededChange = MembersMessage.SucceededChangeRole({ label: MATE.label, 
 const failedChange = (failure: MemberChangeFailure) => MembersMessage.FailedChangeRole({ failure });
 const clickedRemove = MembersMessage.ClickedRemove({ member: MATE });
 const clickedConfirm = MembersMessage.ClickedConfirmRemoval();
-const requestedClose = MembersMessage.RequestedClose();
-const settledClose = MembersMessage.SettledClose();
+const requestedClose = MembersMessage.RequestedCloseConfirmation();
+const settledClose = MembersMessage.SettledConfirmationClose();
 const succeededRemoval = (isAccountDeleted = false) =>
   MembersMessage.SucceededRemoveMember({ isAccountDeleted });
 const failedRemoval = (failure: MemberChangeFailure) =>
