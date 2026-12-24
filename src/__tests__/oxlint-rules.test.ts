@@ -103,7 +103,7 @@ const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
 const LEAVE_SPA_OUTSIDE_LEAVE_SPA = "taimei(leave-spa-only-in-leave-spa)";
 const BROWSER_ROUTER_ANNOUNCING = "taimei(browser-router-without-announcement)";
-const ROUTER_OWN_ROUTES = "taimei(router-routes-only-from-auth-router)";
+const ROUTER_OWN_ROUTES = "taimei(router-routes-only-keeping-typed-url)";
 const RELEASED_FEATURES_LOADED_OUTSIDE_ROOT = "taimei(load-released-features-only-in-app-root)";
 
 const RAW_BUTTON_SOURCE =
@@ -1529,6 +1529,13 @@ const CASES: readonly Case[] = [
     path: "web/src/app/__tests__/RouterMemoryProbe.ts",
     source:
       "declare const Router: { memory: (options: object) => unknown };\ndeclare const AuthRoute: object;\nexport const router = Router.memory({ routes: AuthRoute });",
+    expectedRules: [ROUTER_OWN_ROUTES],
+  },
+  {
+    name: "application の route.ts は、Router の option を routerKeepingTypedUrl を通さずに書けない",
+    path: "web/src/app/account/route.ts",
+    source:
+      "declare const AccountRoute: object;\nexport const ACCOUNT_ROUTER = { routes: AccountRoute, restore: false, focus: false };",
     expectedRules: [ROUTER_OWN_ROUTES],
   },
   {
