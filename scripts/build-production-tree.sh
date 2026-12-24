@@ -11,7 +11,7 @@ tree_dir="$(cd "$tree_dir" && pwd)"
 
 cd "$(dirname "$0")/.."
 
-EXCLUDED_FROM_PRODUCTION=(testing web/non-production db/testing repos)
+EXCLUDED_FROM_PRODUCTION=(testing web/non-production db/testing)
 
 pathspecs=()
 for dir in "${EXCLUDED_FROM_PRODUCTION[@]}"; do pathspecs+=(":(exclude)$dir"); done

@@ -27,7 +27,7 @@
     "web/vite.config.ts",
     "web/tailwind.config.ts"
   ],
-  "ignorePatterns": ["repos/**", "packages/*/api/**"],
+  "ignorePatterns": ["packages/*/api/**"],
   "ignoreDependencies": [
     "@effect/tsgo",
     "@effect/platform-bun",
