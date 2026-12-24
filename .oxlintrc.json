@@ -111,6 +111,7 @@
     "taimei/scripts-import-only-node-builtins": "error",
     "taimei/no-failing-layer-constructor-in-src": "error",
     "taimei/no-code-comment": "error",
+    "taimei/superseded-adr-not-cited": "error",
     "taimei/no-design-number-in-test-name": "error",
     "taimei/proxy-hops-env-only-in-request-context": "error",
     "taimei/with-client-ip-only-in-app": "error",

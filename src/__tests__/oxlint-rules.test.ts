@@ -144,6 +144,17 @@ const companyOperationSource = (...lines: readonly string[]) =>
     ...lines,
     "export const used = [Effect, PageOperations, signal, client];",
   ].join("\n");
+const FIXTURE_ADRS: readonly Pick<Case, "path" | "source">[] = [
+  {
+    path: "docs/adr/9001-old.md",
+    source: "# ADR-9001\n\n## Status\n\nSuperseded by [ADR-9002](./9002-new.md)。",
+  },
+  {
+    path: "docs/adr/9002-new.md",
+    source: "# ADR-9002\n\n## Status\n\nAccepted。ADR-9001 を Superseded にする。",
+  },
+];
+const SUPERSEDED_ADR_CITED = "taimei(superseded-adr-not-cited)";
 const EVERY_SCREEN_FORM_SOURCE =
   'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nimport { mfaStatusAtom } from "./mfa-atom";\ntype Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const all = (h: Builder) => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, h.button([]), Command];';
 const EVERY_SCREEN_FORM_RULES = [
@@ -2169,6 +2180,30 @@ const CASES: readonly Case[] = [
     path: "src/curly.ts",
     source: `export const text = "$${"{"}value}";`,
     expectedRules: [TEMPLATE_PLACEHOLDER_IN_STRING],
+  },
+  {
+    name: "文字列で、置き換え済みの ADR を番号で案内できない",
+    path: "src/superseded-number.ts",
+    source: 'export const message = "理由は ADR-9001 にある";',
+    expectedRules: [SUPERSEDED_ADR_CITED],
+  },
+  {
+    name: "値を埋め込んだ文字列で、置き換え済みの ADR を path で案内できない",
+    path: "lint/superseded-path.mts",
+    source: "export const message = (at: number) => `" + "$" + "{at} (docs/adr/9001-old.md)`;",
+    expectedRules: [SUPERSEDED_ADR_CITED],
+  },
+  {
+    name: "試験名で、置き換え済みの ADR を案内できない",
+    path: "web/src/mfa/__tests__/superseded-name.test.ts",
+    source: 'import { test } from "bun:test";\ntest("上限を守る (ADR-9001)", () => {});',
+    expectedRules: [SUPERSEDED_ADR_CITED],
+  },
+  {
+    name: "文字列で、有効な ADR を案内できる (置き換え元の番号を Status に書いた ADR も有効である)",
+    path: "src/current-adr.ts",
+    source: 'export const message = "理由は ADR-9002 (docs/adr/9002-new.md) にある";',
+    expectedRules: [],
   },
   {
     name: "effect/ui の file は timer を使えない",
@@ -6877,7 +6912,7 @@ const lintFixtureFiles = (
     join(fixtureDir, "packages/auth-client/package.json"),
     readFileSync(join(REPO_ROOT, "packages/auth-client/package.json"), "utf8"),
   );
-  for (const { path, source } of files) {
+  for (const { path, source } of [...FIXTURE_ADRS, ...files]) {
     mkdirSync(dirname(join(fixtureDir, path)), { recursive: true });
     writeFileSync(join(fixtureDir, path), `${source}\n`);
   }

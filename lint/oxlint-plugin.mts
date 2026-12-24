@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 
 type AstNode = {
@@ -709,6 +709,36 @@ const sdkPeerDependencies = (filename: string): readonly string[] => {
   peerDependenciesByRoot.set(root, names);
   return names;
 };
+
+const SUPERSEDED_STATUS =
+  /^## Status\s+(?:Superseded by |\[ADR-\d{4}\]\([^)]+\) により Superseded)/m;
+
+const ADR_CITATION = /(?:ADR-|docs\/adr\/)(\d{4})/g;
+
+const supersededAdrsByRoot = new Map<string, ReadonlySet<string>>();
+
+const supersededAdrsIn = (root: string): ReadonlySet<string> => {
+  const cached = supersededAdrsByRoot.get(root);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const dir = join(root, "docs/adr");
+  const superseded = new Set(
+    readdirSync(dir)
+      .filter(
+        (file) =>
+          file.endsWith(".md") && SUPERSEDED_STATUS.test(readFileSync(join(dir, file), "utf8")),
+      )
+      .map((file) => file.slice(0, 4)),
+  );
+  supersededAdrsByRoot.set(root, superseded);
+  return superseded;
+};
+
+export const supersededAdrsCitedIn = (text: string, root: string): readonly string[] =>
+  [...text.matchAll(ADR_CITATION)]
+    .map(([, number = ""]) => number)
+    .filter((number) => supersededAdrsIn(root).has(number));
 
 export const packageNameOf = (specifier: string): string =>
   specifier
@@ -2971,6 +3001,27 @@ const ROWS: readonly Row[] = [
     ],
     message:
       "TS にコメントを書かない。理由は名前・型・test 名へ移す。書けるのは directive (@ts-expect-error・oxlint-disable-next-line・/// <reference・@vite-ignore) だけ。SDK の consumer への説明は README と型の名前に書く",
+  },
+  {
+    name: "superseded-adr-not-cited",
+    within: ["**"],
+    includesTestFiles: true,
+    matchers: [
+      {
+        kind: "custom",
+        visitors: (report, _path, { filename }) => {
+          const check = (node: AstNode) => {
+            const text = stringOf(node) ?? "";
+            if (supersededAdrsCitedIn(text, configRootOf(dirname(filename))).length > 0) {
+              report(node);
+            }
+          };
+          return { Literal: check, TemplateLiteral: check };
+        },
+      },
+    ],
+    message:
+      "lint の文言・試験名などの文字列で、置き換え済みの ADR (docs/adr の Status が「Superseded by」か「により Superseded」で始まる) を案内しない。その Status が指す新しい ADR を書く",
   },
   {
     name: "no-design-number-in-test-name",
