@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { auth } from "../auth";
+import { AuthApi } from "../auth-service";
 import { CLIENT_IP_HEADER } from "../client-ip";
 import { sessionCookieOf } from "../session-cookie";
 import { UnknownRecord } from "./config-invariant-helpers";
@@ -13,6 +14,7 @@ import {
   followMagicLink,
   loginWithMagicLink,
   requestMagicLink,
+  sessionUserIdOf,
 } from "./session-helpers";
 import { TestDb } from "./test-db";
 import { betterAuthKeyOf, testKvStore } from "./test-ttl-store";
@@ -121,6 +123,7 @@ describe("better-auth の既定に頼らず、auth の設定が前提を言い�
   test.each([
     ["自前の key", () => "rate-limit:magic-link:ip:203.0.113.9"],
     ["利用者ごとの session の一覧の key", (userId: string) => `active-sessions-${userId}`],
+    ["利用者ごとの失効の時刻の key", (userId: string) => `revoked-sessions-before-${userId}`],
   ])("ログイン中の利用者が session token でない %s の失効を求めても、500 にせず何も消さない", (_, tokenOf) =>
     run(
       Effect.gen(function* () {
@@ -166,6 +169,42 @@ describe("better-auth の既定に頼らず、auth の設定が前提を言い�
 
         expect(response.status).toBe(200);
         expect(revoked).toBeNull();
+      }),
+    ));
+
+  test("利用者の session をすべて消すと、消し残した session も失効の時刻で無効になり、その後に作った session は有効である", () =>
+    run(
+      Effect.gen(function* () {
+        const user = yield* TestDb.use((db) => db.seedUser("revoked-before"));
+        const before = yield* createSessionFor(user.id);
+        const key = betterAuthKeyOf(before.token);
+        const stored = testKvStore.get(key) ?? "";
+        yield* Effect.promise(() => Bun.sleep(2));
+
+        yield* AuthApi.use((authApi) => authApi.deleteUserSessions(user.id));
+        testKvStore.set(key, stored, 60 * 60);
+        const after = yield* createSessionFor(user.id);
+
+        expect(testKvStore.get(betterAuthKeyOf(`revoked-sessions-before-${user.id}`))).toMatch(
+          /^\d+$/,
+        );
+        expect(yield* sessionUserIdOf(before.headers)).toBeUndefined();
+        expect(yield* sessionUserIdOf(after.headers)).toBe(user.id);
+      }),
+    ));
+
+  test("ほかの session だけを失効させる時は失効の時刻を書かず、今の session は有効のままにする", () =>
+    run(
+      Effect.gen(function* () {
+        const user = yield* TestDb.use((db) => db.seedUser("revoke-others"));
+        const current = yield* createSessionFor(user.id);
+        const other = yield* createSessionFor(user.id);
+
+        yield* AuthApi.use((authApi) => authApi.revokeOtherSessions(current.headers));
+
+        expect(testKvStore.get(betterAuthKeyOf(`revoked-sessions-before-${user.id}`))).toBeNull();
+        expect(yield* sessionUserIdOf(other.headers)).toBeUndefined();
+        expect(yield* sessionUserIdOf(current.headers)).toBe(user.id);
       }),
     ));
 
