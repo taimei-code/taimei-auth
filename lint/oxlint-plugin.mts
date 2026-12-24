@@ -2260,6 +2260,14 @@ const ROWS: readonly Row[] = [
       "better-auth の一覧の読み出しは account/auth-client-read.ts だけが書く (失敗の応答を失敗にする読み手を 1 つにする)",
   },
   {
+    name: "blob-client-only-in-avatar-upload",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/account/avatar-upload.ts"],
+    matchers: [{ kind: "valueImport", source: /^@vercel\/blob(?:\/|$)/ }],
+    message:
+      "@vercel/blob で写真を送るのは account/avatar-upload.ts の UploadAvatar だけ。token は SpaHttpClient で取る (blob の upload に取らせると、session 切れの 401 が英語の例外に隠れる)。送信は LatestAvatarUpload を通し、page を離れても最後まで走らせ、戻った page が結果を待てるようにする (docs/adr/0008-avatar-immediate-persist.md)",
+  },
+  {
     name: "passkey-list-only-in-passkey-settings",
     within: ["web/src/**"],
     allowedIn: ["web/src/passkey/passkey-settings.ts"],
@@ -4600,6 +4608,23 @@ const ROWS: readonly Row[] = [
     within: ["web/src/**"],
     matchers: [requestOutsideCallTo([REQUEST_DELETING_OWN_ACCOUNT], ["raisedAfter"])],
     message: `退会の要求 (${REQUEST_DELETING_OWN_ACCOUNT}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)`,
+  },
+  {
+    name: "app-lifetime-layer-only-in-app",
+    within: ["web/src/**"],
+    allowedIn: ["web/src/app/**"],
+    matchers: [
+      {
+        kind: "member",
+        paths: [
+          "OwnAccountDeletedSignal.layer",
+          "CompanyChangedSignal.layer",
+          "LatestAvatarUpload.layer",
+        ],
+      },
+    ],
+    message:
+      "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・CompanyChangedSignal・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
   },
   {
     name: "membership-removal-tells-whose",

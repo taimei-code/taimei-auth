@@ -2,15 +2,19 @@ import { Array, Effect, Layer, Option, Schema, String } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { AccountGroup } from "@core/account/account-contract";
 import { orgCodeLabelJa } from "@core/company/org-code";
 import { roleLabelJa } from "@core/membership/role-label";
 
-import { readSession, signInClient } from "../../auth/sign-in-client";
+import { readSession, updateSignedInUser } from "../../auth/sign-in-client";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
-import { isSubmitting, maybeRejectedMessage, Submission } from "../../shared/submission";
-import { maybeAlertTextView } from "../../shared/ui/alert-text-view";
+import {
+  isSubmitting,
+  maybeRejectedMessage,
+  Submission,
+  submissionWhile,
+} from "../../shared/submission";
+import { alertTextView, maybeAlertTextView } from "../../shared/ui/alert-text-view";
 import { buttonView } from "../../shared/ui/button-view";
 import { avatarClassNames } from "../../shared/ui/class-names";
 import { fileInputView } from "../../shared/ui/file-input-view";
@@ -18,6 +22,12 @@ import { formView } from "../../shared/ui/form-view";
 import { inputView } from "../../shared/ui/input-view";
 import { AccountDeletion } from "../account-deletion";
 import { accountPageHeaderView, separatorView } from "../account-page-header-view";
+import {
+  AvatarUploadOutcome,
+  AwaitAvatarUpload,
+  LatestAvatarUpload,
+  UploadAvatar,
+} from "../avatar-upload";
 import { maybeCurrentMembership, type Membership } from "../current-company";
 import { PageEvents, ProfilePage } from "../page-contracts";
 
@@ -29,7 +39,7 @@ const SignedInUser = Schema.Struct({
 
 const ProfileState = UiSchema.TaggedEnum({
   Loading: {},
-  Absent: {},
+  Unavailable: {},
   Present: {
     loadedName: Schema.String,
     nameDraft: Schema.String,
@@ -46,45 +56,63 @@ type Present = Extract<ProfileState, { readonly _tag: "Present" }>;
 const ChosenFile = Schema.instanceOf(File);
 
 export const ProfileMessage = UiSchema.TaggedEnum({
-  SucceededLoadSession: { maybeUser: Schema.Option(SignedInUser) },
-  FailedLoadSession: {},
+  SucceededLoadSession: {
+    user: SignedInUser,
+    isUploadingAvatar: Schema.Boolean,
+  },
+  FailedLoadSession: { failure: Schema.Literals(["Unauthorized", "Unexpected"]) },
   UpdatedName: { value: Schema.String },
   SubmittedProfileForm: {},
   SucceededSaveProfile: {},
-  FailedSaveProfile: { message: Schema.String },
+  FailedSaveProfile: { failure: Schema.Literals(["Unauthorized", "UserNotUpdated"]) },
   SelectedAvatarFiles: { files: Schema.Array(ChosenFile) },
-  SucceededUploadAvatar: { imageUrl: Schema.String },
-  FailedUploadAvatar: { maybeImageUrl: Schema.Option(Schema.String), message: Schema.String },
+  SettledUploadAvatar: { outcome: AvatarUploadOutcome },
   RequiredSignInAccountDeletion: {},
 });
 type ProfileMessage = typeof ProfileMessage.Type;
 
 const NAME_FIELD = { id: "name", label: "名前" } as const;
 
+const PAGE_TITLE = ["プロフィール", "アカウント情報の表示と編集"] as const;
+
+const PROFILE_UNAVAILABLE = "プロフィールを取得できませんでした。";
+
 const SAVE_FAILED = "保存に失敗しました。";
 
 const UPLOAD_FAILED = "アップロードに失敗しました";
 
-const AVATAR_ACCEPT = "image/png,image/jpeg,image/webp";
+const IMAGE_NOT_SAVED = "画像の保存に失敗しました";
 
-export const AVATAR_UPLOAD_TOKEN_PATH = AccountGroup.endpoints.avatarUploadToken.path;
+const AVATAR_ACCEPT = "image/png,image/jpeg,image/webp";
 
 export class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", {
   success: ProfileMessage,
 }) {
-  static readonly layer = this.toLayer(() =>
-    readSession.pipe(
-      Effect.map(({ data }) =>
-        ProfileMessage.SucceededLoadSession({
-          maybeUser: Option.map(Option.fromNullishOr(data?.user), (user) => ({
-            name: user.name,
-            email: user.email,
-            maybeImageUrl: Option.fromNullishOr(user.image).pipe(Option.filter(String.isNonEmpty)),
-          })),
-        }),
-      ),
-      Effect.catchTag("UnknownError", () => Effect.succeed(ProfileMessage.FailedLoadSession())),
-    ),
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const latestUpload = yield* LatestAvatarUpload;
+      const readSessionAfterUploadState = Effect.gen(function* () {
+        const isUploadingAvatar = yield* latestUpload.isRunning;
+        const { data, error } = yield* readSession;
+        if (data === null) {
+          return ProfileMessage.FailedLoadSession({
+            failure: error === null ? "Unauthorized" : "Unexpected",
+          });
+        }
+        const { name, email, image } = data.user;
+        const maybeImageUrl = Option.fromNullishOr(image).pipe(Option.filter(String.isNonEmpty));
+        return ProfileMessage.SucceededLoadSession({
+          user: { name, email, maybeImageUrl },
+          isUploadingAvatar,
+        });
+      });
+      return () =>
+        readSessionAfterUploadState.pipe(
+          Effect.catchTag("UnknownError", () =>
+            Effect.succeed(ProfileMessage.FailedLoadSession({ failure: "Unexpected" })),
+          ),
+        );
+    }),
   );
 }
 
@@ -93,70 +121,33 @@ export class SaveProfile extends Command.Service<SaveProfile>()("account/SavePro
   success: ProfileMessage,
 }) {
   static readonly layer = this.toLayer(({ name }) =>
-    Effect.tryPromise(() => signInClient.updateUser({ name })).pipe(
-      Effect.map(({ error }) =>
-        error === null
-          ? ProfileMessage.SucceededSaveProfile()
-          : ProfileMessage.FailedSaveProfile({ message: error.message ?? SAVE_FAILED }),
-      ),
-      Effect.catchTag("UnknownError", () =>
-        Effect.succeed(ProfileMessage.FailedSaveProfile({ message: SAVE_FAILED })),
+    updateSignedInUser({ name }).pipe(
+      Effect.as(ProfileMessage.SucceededSaveProfile()),
+      Effect.catchTag(["Unauthorized", "UserNotUpdated"], ({ _tag: failure }) =>
+        Effect.succeed(ProfileMessage.FailedSaveProfile({ failure })),
       ),
     ),
   );
 }
 
-const messageOfUnknown = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : UPLOAD_FAILED;
+const settledUpload = Command.map((outcome: AvatarUploadOutcome) =>
+  ProfileMessage.SettledUploadAvatar({ outcome }),
+);
 
-const uploadAvatar = Effect.fnUntraced(function* (file: File) {
-  const blob = yield* Effect.tryPromise({
-    try: () =>
-      import("@vercel/blob/client").then(({ upload }) =>
-        upload(file.name, file, { access: "public", handleUploadUrl: AVATAR_UPLOAD_TOKEN_PATH }),
-      ),
-    catch: (cause) =>
-      ProfileMessage.FailedUploadAvatar({
-        maybeImageUrl: Option.none(),
-        message: messageOfUnknown(cause),
-      }),
-  });
-  const maybeImageUrl = Option.some(blob.url);
-  const saved = yield* Effect.tryPromise({
-    try: () => signInClient.updateUser({ image: blob.url }),
-    catch: (cause) =>
-      ProfileMessage.FailedUploadAvatar({ maybeImageUrl, message: messageOfUnknown(cause) }),
-  });
-  return saved.error === null
-    ? ProfileMessage.SucceededUploadAvatar({ imageUrl: blob.url })
-    : ProfileMessage.FailedUploadAvatar({
-        maybeImageUrl,
-        message: saved.error.message ?? "画像の保存に失敗しました",
-      });
-});
+const awaitAvatarUpload = AwaitAvatarUpload.make().pipe(settledUpload);
 
-export class UploadAvatar extends Command.Service<UploadAvatar>()("account/UploadAvatar", {
-  args: { file: ChosenFile },
-  success: ProfileMessage,
-}) {
-  static readonly layer = this.toLayer(({ file }) =>
-    uploadAvatar(file).pipe(Effect.catch(Effect.succeed), Effect.uninterruptible),
-  );
-}
-
-const loadedProfile = (maybeUser: Option.Option<typeof SignedInUser.Type>): ProfileState =>
-  Option.match(maybeUser, {
-    onNone: () => ProfileState.Absent(),
-    onSome: ({ name, email, maybeImageUrl }) =>
-      ProfileState.Present({
-        loadedName: name,
-        nameDraft: name,
-        email,
-        maybeImageUrl,
-        save: Submission.Idle(),
-        avatar: Submission.Idle(),
-        showsRequiredErrors: false,
-      }),
+const loadedProfile = (
+  { name, email, maybeImageUrl }: typeof SignedInUser.Type,
+  isUploadingAvatar: boolean,
+): ProfileState =>
+  ProfileState.Present({
+    loadedName: name,
+    nameDraft: name,
+    email,
+    maybeImageUrl,
+    save: Submission.Idle(),
+    avatar: submissionWhile(isUploadingAvatar),
+    showsRequiredErrors: false,
   });
 
 const ProfileModel = Schema.Struct({ profile: ProfileState });
@@ -289,10 +280,18 @@ export const ProfileNoDeps = Html.component({
 }).make({
   init: ($) => $.set({ profile: ProfileState.Loading() }).run(LoadSession.make()),
   update: {
-    SucceededLoadSession: ($, { maybeUser }) =>
-      whileLoading($.model, () => $.evolve({ profile: loadedProfile(maybeUser) })),
-    FailedLoadSession: ($) =>
-      whileLoading($.model, () => $.evolve({ profile: ProfileState.Absent() })),
+    SucceededLoadSession: ($, { user, isUploadingAvatar }) =>
+      whileLoading($.model, () =>
+        $.evolve({ profile: loadedProfile(user, isUploadingAvatar) }).run(
+          ...(isUploadingAvatar ? [awaitAvatarUpload] : []),
+        ),
+      ),
+    FailedLoadSession: ($, { failure }) =>
+      whileLoading($.model, () =>
+        failure === "Unauthorized"
+          ? $.emit(PageEvents.RequiredSignIn())
+          : $.evolve({ profile: ProfileState.Unavailable() }),
+      ),
     UpdatedName: ($, { value }) =>
       unlessSubmitting($.model, "save", (present) =>
         $.evolve(revised(present, { nameDraft: value })),
@@ -311,11 +310,13 @@ export const ProfileNoDeps = Html.component({
           PageEvents.Notified({ tone: "Success", text: "保存しました。" }),
         ),
       ),
-    FailedSaveProfile: ($, { message }) =>
+    FailedSaveProfile: ($, { failure }) =>
       whileSubmitting($.model, "save", (present) =>
-        $.evolve(revised(present, { save: Submission.Idle() })).emit(
-          PageEvents.Notified({ tone: "Error", text: message }),
-        ),
+        failure === "Unauthorized"
+          ? $.emit(PageEvents.RequiredSignIn())
+          : $.evolve(revised(present, { save: Submission.Idle() })).emit(
+              PageEvents.Notified({ tone: "Error", text: SAVE_FAILED }),
+            ),
       ),
     SelectedAvatarFiles: ($, { files }) =>
       unlessSubmitting($.model, "avatar", (present) =>
@@ -323,34 +324,45 @@ export const ProfileNoDeps = Html.component({
           onNone: () => $.model,
           onSome: (file) =>
             $.evolve(revised(present, { avatar: Submission.Submitting() })).run(
-              UploadAvatar.make({ file }),
+              UploadAvatar.make({ file }).pipe(settledUpload),
             ),
         }),
       ),
-    SucceededUploadAvatar: ($, { imageUrl }) =>
+    SettledUploadAvatar: ($, { outcome }) =>
       whileSubmitting($.model, "avatar", (present) =>
-        $.evolve(
-          revised(present, { maybeImageUrl: Option.some(imageUrl), avatar: Submission.Idle() }),
-        ),
-      ),
-    FailedUploadAvatar: ($, { maybeImageUrl, message }) =>
-      whileSubmitting($.model, "avatar", (present) =>
-        $.evolve(
-          revised(present, {
-            maybeImageUrl: Option.orElse(maybeImageUrl, () => present.maybeImageUrl),
-            avatar: Submission.Rejected({ message }),
-          }),
-        ),
+        AvatarUploadOutcome.match(outcome, {
+          Saved: ({ imageUrl }) =>
+            $.evolve(
+              revised(present, { maybeImageUrl: Option.some(imageUrl), avatar: Submission.Idle() }),
+            ),
+          SentButNotSaved: ({ imageUrl }) =>
+            $.evolve(
+              revised(present, {
+                maybeImageUrl: Option.some(imageUrl),
+                avatar: Submission.Rejected({ message: IMAGE_NOT_SAVED }),
+              }),
+            ),
+          NotSent: ({ failure }) =>
+            failure === "Unauthorized"
+              ? $.emit(PageEvents.RequiredSignIn())
+              : $.evolve(
+                  revised(present, { avatar: Submission.Rejected({ message: UPLOAD_FAILED }) }),
+                ),
+        }),
       ),
     RequiredSignInAccountDeletion: ($) => $.emit(PageEvents.RequiredSignIn()),
   },
   view: (h, model) =>
     ProfileState.match(model.profile, {
       Loading: () => h.div(),
-      Absent: () => h.div(),
+      Unavailable: () =>
+        View.build(h.div, [
+          accountPageHeaderView(h, ...PAGE_TITLE),
+          alertTextView(h, PROFILE_UNAVAILABLE),
+        ]),
       Present: (present) =>
         View.build(h.div, [
-          accountPageHeaderView(h, "プロフィール", "アカウント情報の表示と編集"),
+          accountPageHeaderView(h, ...PAGE_TITLE),
           Option.match(maybeCurrentMembership(h.props.companyMemberships), {
             onNone: () => undefined,
             onSome: (company) => currentCompanyView(h, company),
@@ -368,5 +380,12 @@ export const ProfileNoDeps = Html.component({
 });
 
 export const Profile = ProfileNoDeps.pipe(
-  Component.provide(Layer.mergeAll(LoadSession.layer, SaveProfile.layer, UploadAvatar.layer)),
+  Component.provide(
+    Layer.mergeAll(
+      LoadSession.layer,
+      SaveProfile.layer,
+      UploadAvatar.layer,
+      AwaitAvatarUpload.layer,
+    ),
+  ),
 );

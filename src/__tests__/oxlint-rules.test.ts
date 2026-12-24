@@ -3800,6 +3800,32 @@ const CASES: readonly Case[] = [
       "export const f = (client: { passkeySignIn: { verify(): void } }) => client.passkeySignIn.verify();",
     expectedRules: [],
   },
+  ...["OwnAccountDeletedSignal", "CompanyChangedSignal", "LatestAvatarUpload"].flatMap((service) =>
+    [
+      {
+        path: "web/src/account/pages/LayerProbe.ts",
+        expectedRules: ["taimei(app-lifetime-layer-only-in-app)"],
+      },
+      { path: "web/src/app/account/layer-probe.ts", expectedRules: [] },
+    ].map(({ path, expectedRules }) => ({
+      name: `page を離れた後の結果を持つ service の Layer を渡せるのは application だけ: ${service} を ${path}`,
+      path,
+      source: `declare const ${service}: { readonly layer: object };\nexport const provided = ${service}.layer;`,
+      expectedRules,
+    })),
+  ),
+  ...[
+    {
+      path: "web/src/account/pages/BlobProbe.ts",
+      expectedRules: ["taimei(blob-client-only-in-avatar-upload)"],
+    },
+    { path: "web/src/account/avatar-upload.ts", expectedRules: [] },
+  ].map(({ path, expectedRules }) => ({
+    name: `@vercel/blob の client を読めるのは avatar-upload.ts だけ: ${path}`,
+    path,
+    source: 'export const load = () => import("@vercel/blob/client");',
+    expectedRules,
+  })),
   {
     name: "better-auth の一覧の読み出しは auth-client-read.ts だけ: web/src/account では lint が止めない",
     path: "web/src/account/auth-client-read.ts",

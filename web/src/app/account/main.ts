@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide";
 
+import { LatestAvatarUpload } from "../../account/avatar-upload";
 import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
@@ -502,7 +503,12 @@ export const accountAppProviding = <R>(
       },
     ]),
     Component.provide(
-      Layer.mergeAll(Toaster.layer, OwnAccountDeletedSignal.layer, CompanyChangedSignal.layer),
+      Layer.mergeAll(
+        Toaster.layer,
+        OwnAccountDeletedSignal.layer,
+        CompanyChangedSignal.layer,
+        LatestAvatarUpload.layer,
+      ),
     ),
   );
 
