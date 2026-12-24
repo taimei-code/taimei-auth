@@ -2,9 +2,11 @@ import { expect, type Page, test } from "@playwright/test";
 import { endpointPattern, routeEndpoint } from "./contract-mock";
 import {
   ACCOUNT_SESSIONS_URL,
+  expectDocumentRequestedFor,
   expectSignInLanding,
   reseedFixture,
   signInWithMagicLink,
+  watchMainFrameDocumentRequests,
 } from "./helpers";
 
 const DIALOG_PARTS = {
@@ -58,11 +60,13 @@ test("共同 OWNER がいれば退会でき、共通ログイン画面へ移り 
   reseedFixture("withdraw");
   await signInWithMagicLink(page, "e2e-withdraw@example.com");
   await expect(page).toHaveURL(/\/account/);
+  const documents = watchMainFrameDocumentRequests(page);
 
   await page.getByRole("button", { name: "退会する" }).click();
   await page.getByRole("button", { name: "退会を確定する" }).click();
 
   await expectSignInLanding(page);
+  await expectDocumentRequestedFor(documents, "/auth");
   const session = await page.request.get("/api/auth/get-session");
   expect(await session.json()).toBeNull();
   const cookies = await page.context().cookies();
