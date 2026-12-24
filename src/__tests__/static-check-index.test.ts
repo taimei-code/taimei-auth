@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
-import taimeiPlugin from "../../lint/oxlint-plugin.mjs";
+import taimeiPlugin, { supersededAdrsCitedIn } from "../../lint/oxlint-plugin.mjs";
 import { type OxlintConfig, readOxlintConfig } from "./config-invariant-helpers";
 import { REPO_ROOT, repoFiles } from "./source-scan";
 
@@ -115,6 +115,17 @@ describe("規則の正本は違反した時の message と test 名で、CLAUDE.
 
 test("repo は agent の skill を持たない (事前登録したアブレーションで、4 つの skill は書いた code の得点を上げなかった。ADR-0033)", () => {
   expect(repoFiles(":(glob).claude/skills/**")).toEqual([]);
+});
+
+test("oxlint が読まない設定と script は、置き換え済みの ADR を案内しない (TypeScript は行 superseded-adr-not-cited が止める。文書は、経緯として古い ADR を引けるので見ない)", () => {
+  expect(supersededAdrsCitedIn(repoFiles("docs/adr").join("\n"), REPO_ROOT)).toContain("0023");
+  expect(
+    repoTexts()
+      .filter(({ path }) => !/\.(?:md|m?ts|tsx)$/.test(path))
+      .flatMap(({ path, text }) =>
+        supersededAdrsCitedIn(text, REPO_ROOT).map((number) => `${path}: ADR-${number}`),
+      ),
+  ).toEqual([]);
 });
 
 describe("import の禁止は lint の表の行が持ち、.oxlintrc.json に写しを書かない (ADR-0026)", () => {

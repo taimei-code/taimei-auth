@@ -47,7 +47,7 @@
     "typescript/unbound-method": "off",
     "typescript/no-useless-default-assignment": "off",
     "taimei/no-fetch-in-web": "error",
-    "taimei/spa-http-client-only-in-foldkit-files": "error",
+    "taimei/spa-http-client-only-in-effect-ui-files": "error",
     "taimei/no-effect-http-value-import-in-web": "error",
     "taimei/auth-client-list-only-in-auth-client-read": "error",
     "taimei/passkey-list-only-in-passkey-settings": "error",
@@ -111,6 +111,7 @@
     "taimei/scripts-import-only-node-builtins": "error",
     "taimei/no-failing-layer-constructor-in-src": "error",
     "taimei/no-code-comment": "error",
+    "taimei/superseded-adr-not-cited": "error",
     "taimei/no-design-number-in-test-name": "error",
     "taimei/proxy-hops-env-only-in-request-context": "error",
     "taimei/with-client-ip-only-in-app": "error",
@@ -247,7 +248,7 @@
     "taimei/effect-ui-testing-only-in-web-tests": "error",
     "taimei/enabled-check-sees-every-way-to-disable": "error",
     "taimei/effect-ui-test-runs-through-runners": "error",
-    "taimei/screen-framework-static-import-only": "error",
+    "taimei/effect-ui-static-import-only": "error",
     "taimei/kit-form-parts-only-in-shared-ui": "error",
     "taimei/submission-predicates-only-in-submission": "error",
     "taimei/accept-invitation-url-only-in-accept-path": "error",
@@ -284,8 +285,8 @@
     "taimei/kit-dialog-only-in-dialog-view": "error",
     "taimei/no-effect-run-in-web": "error",
     "taimei/no-browser-global-outside-command": "error",
-    "taimei/no-timer-clock-random-in-foldkit": "error",
-    "taimei/no-atom-import-in-foldkit": "error",
+    "taimei/no-timer-clock-random-in-web": "error",
+    "taimei/no-atom-import-in-effect-ui": "error",
     "taimei/no-raw-form-element": "error"
   },
   "overrides": [
@@ -297,7 +298,7 @@
           "error",
           {
             "name": "URLSearchParams",
-            "message": "search は app/*/route.ts の route の parser で読む (docs/adr/0023-web-foldkit.md)"
+            "message": "search は app/*/route.ts の route の parser で読む (docs/adr/0036-web-effect-ui.md)"
           }
         ]
       }

@@ -72,7 +72,7 @@ describe("本番以外でも Magic Link の試行枠は本番と同じ", () => {
     ));
 });
 
-describe("MFA チャレンジ状態取得の rate limit 登録 (ADR-0013)", () => {
+describe("MFA チャレンジ状態取得の rate limit 登録 (ADR-0016)", () => {
   const windowCount = (budget: AttemptBudget<"allow">, ip: string) =>
     Effect.sync(() => Number(testKvStore.get(attemptBudgetKey(budget, ip)) ?? 0));
 

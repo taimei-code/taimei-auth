@@ -55,6 +55,7 @@ application ごとに移した。`web/non-production`、`/auth`、`/account` の
 - 事業所の切り替えとページの操作の排他: 事業所の画面が provider `PageOperations` (`web/src/account/page-operations.ts`) に送信中かどうかを報告し、application がそれを読んで切り替えを止める
 - dialog: 結果は dialog が閉じ終わった時でなく、閉じ始めた時に親へ返す。閉じる途中で page を離れても結果を失わず、離れた page の dialog を片付ける code も要らない
 - 遅れた応答: page は要求の番号 (`visit`) を持たない。page が作り直されると effect/ui が前の page の Command を止めるので、応答は届かない。作り直されない application が持つ現在の事業所だけは、番号で照合する
+- `effect` の subpath: 画面は effect/ui のほかに、推測されない乱数の `effect/crypto` (`SecureRandom`) と、ブラウザの保存領域の `effect/persistence` (`KeyValueStore`) を使ってよい。今の画面はどちらも使っていない (2026-12-24 追記。ADR-0023 の Decision 5 から引き継ぐ)
 - 途中で止めてはいけない要求: page を離れると Command が止まるので、認証手段か事業所を変える要求と退会は、最後まで走らせる。結果は `own-account-deleted-signal.ts` と `company-changed-signal.ts` で application に知らせる
 
 ## 測り直した値
@@ -172,7 +173,7 @@ ADR-0023 と同じく、web の書き方の規則 54 件を 1 件ずつ破り、
 ## Consequences
 
 - 構造か型で守る割合は同じ数え方で 33% から 37%、厳しい数え方で 26% である。下回っても framework は戻さない。守れない規則は lint の行で止める
-- lint の行は framework の API の名前に頼る。framework を替えると、名前を見ている行は気づかないうちに何も止めなくなる。framework か effect の版を替える時は、行ごとに今の書き方で破って確かめる
+- lint の行は framework の API の名前に頼る。framework を替えると、名前を見ている行は気づかないうちに何も止めなくなる。framework か effect の版を替える時は、行ごとに今の書き方で破って確かめる。(2026-12-24 追記) 行が import を止める effect/ui の名前と、`EffectUiMember` の型を付けた名前は、effect から無くなると型エラーになる (#804)。そのほかの名前を見る行は、今も破って確かめる
 - 取り直しの時期 (22・23・24) と失敗の後の表示 (18) は、型でも lint でも止まらない。page の Story の test で守る
 - effect/ui は experimental なので、`effect` の minor を上げるたびに画面の code を直すことがあり得る
 - 通知の role は、`status` から、成功は `dialog`、失敗は `alertdialog` に変わった。読み上げは `aria-live` の領域が行う
