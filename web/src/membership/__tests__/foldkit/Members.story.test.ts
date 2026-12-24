@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Animation } from "@foldkit/ui";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 import {
   Command,
   expectNoOutMessage,
@@ -11,7 +11,9 @@ import {
 } from "foldkit/story";
 
 import * as MemberInvitations from "../../../invitation/foldkit/member-invitations";
+import { runScoped } from "../../../shared/__tests__/effect-ui-runners";
 import { FIRST_DIALOG_CLOSING_MESSAGES } from "../../../shared/__tests__/foldkit/dialog-resolvers";
+import { answeringFetchWith } from "../../../shared/__tests__/replying-spa-http-client";
 import {
   ChangeRole,
   init,
@@ -158,6 +160,16 @@ describe("メンバーの画面を開く", () => {
       ),
       expectOutMessage(OutMessage.RequiredSignIn()),
     );
+  });
+
+  test("利用者の id の読み取りで通信が失敗すると、id が分からないままにする", async () => {
+    expect(
+      await runScoped(
+        answeringFetchWith(() => Promise.reject(new TypeError("network down"))).pipe(
+          Effect.andThen(ReadSelfUserId({ visit: VISIT }).effect),
+        ),
+      ),
+    ).toEqual(Message.CompletedReadSelfUserId({ visit: VISIT, maybeUserId: Option.none() }));
   });
 
   test("前の訪問の古い一覧の結果は、今の画面を変えない", () => {
@@ -393,6 +405,74 @@ describe("メンバーの削除の確認の dialog を取り消した後", () =>
     );
     const closed = afterDialogClosed(failedClosing).model;
     expect(update(closed, Message.ClickedRemove({ member: MATE })).model).not.toEqual(closed);
+  });
+});
+
+const TIMED_OUT =
+  "応答が時間切れになったため、操作が済んだか確かめられませんでした。ページを再読み込みして確かめてください。";
+
+describe("メンバーの操作の時間切れと session 切れ", () => {
+  test("役割の変更と削除が時間切れで失敗すると、済んだか確かめられなかった旨を通知する", () => {
+    const changing = update(listed(), Message.SelectedRole({ member: MATE, value: "ADMIN" })).model;
+    const timedOut = OutMessage.Notified({ tone: "Error", text: TIMED_OUT });
+    expect(
+      update(changing, Message.FailedChangeRole({ visit: VISIT, failure: "TimedOut" })).outMessage,
+    ).toEqual(timedOut);
+    expect(
+      afterDialogClosed(
+        update(removing(), Message.FailedRemoveMember({ visit: VISIT, failure: "TimedOut" })).model,
+      ).outMessage,
+    ).toEqual(timedOut);
+  });
+
+  test("役割の変更の後の取り直しが時間切れで終わると、表示の更新が時間切れになった旨を通知する", () => {
+    const changing = update(listed(), Message.SelectedRole({ member: MATE, value: "ADMIN" })).model;
+    expect(
+      update(
+        changing,
+        Message.FailedLoadMembers({
+          visit: VISIT,
+          failure: "TimedOut",
+          reload: { _tag: "ChangedRole", texts: CHANGED_ROLE_TEXTS },
+        }),
+      ).outMessage,
+    ).toEqual(
+      OutMessage.Notified({
+        tone: "Error",
+        text: "役割を変更しましたが、表示の更新が時間切れになりました。ページを再読み込みしてください。",
+      }),
+    );
+  });
+
+  test("削除と、削除の後の取り直しが Unauthorized を受けると、文言を出さずログイン画面への移動を頼む", () => {
+    expect(
+      update(removing(), Message.FailedRemoveMember({ visit: VISIT, failure: "Unauthorized" }))
+        .outMessage,
+    ).toEqual(OutMessage.RequiredSignIn());
+    expect(
+      update(
+        removing(),
+        Message.FailedLoadMembers({
+          visit: VISIT,
+          failure: "Unauthorized",
+          reload: { _tag: "Removed", texts: textsOf(false) },
+        }),
+      ).outMessage,
+    ).toEqual(OutMessage.RequiredSignIn());
+  });
+});
+
+describe("一覧の行の操作の選び方", () => {
+  test("今と同じ役割を選んでも、変更を送らない", () => {
+    expect(
+      update(listed(), Message.SelectedRole({ member: MATE, value: "MEMBER" })).commands ?? [],
+    ).toEqual([]);
+  });
+
+  test("削除の処理中は、役割の変更を送らない", () => {
+    expect(
+      update(removing(), Message.SelectedRole({ member: MATE, value: "ADMIN" })).commands ?? [],
+    ).toEqual([]);
   });
 });
 
