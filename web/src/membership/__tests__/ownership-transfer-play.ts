@@ -4,10 +4,11 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 
 import { CompanyChangedSignal } from "../../account/company-changed-signal";
+import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import { PageOperations } from "../../account/page-operations";
 import { SELF_USER_ID } from "../../shared/__tests__/ownership-transfer-screen";
 import { reopeningControls } from "../../shared/__tests__/reopening-controls";
-import type { SpaHttpClient } from "../../shared/spa-http-client";
+import type { SpaHttpClient, UnannouncedSpaRequests } from "../../shared/spa-http-client";
 import { OwnershipTransfer, OwnershipTransferEvents } from "../ownership-transfer";
 
 export const TRANSFER_PROPS = {
@@ -34,7 +35,7 @@ const FIRST_OPENING = {
   showsOpener: true,
 };
 
-export const openTransferHost = (api: Layer.Layer<SpaHttpClient>) => {
+export const openTransferHost = (api: Layer.Layer<SpaHttpClient | UnannouncedSpaRequests>) => {
   const Host = Html.component({
     name: "OwnershipTransferHost",
     props: Props,
@@ -61,7 +62,9 @@ export const openTransferHost = (api: Layer.Layer<SpaHttpClient>) => {
         }),
     })
     .pipe(
-      Component.provide(Layer.merge(api, CompanyChangedSignal.layer)),
+      Component.provide(
+        Layer.mergeAll(api, OwnAccountDeletedSignal.layer, CompanyChangedSignal.layer),
+      ),
       Component.provide([
         { provider: PageOperations, props: () => ({ isCompanyChanging: false }) },
       ]),

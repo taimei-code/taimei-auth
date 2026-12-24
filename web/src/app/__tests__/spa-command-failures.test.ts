@@ -39,7 +39,11 @@ import { signInWithPasskey } from "../../passkey/passkey-sign-in";
 import { advanceClock, runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
 import { replyingSpaHttpClient } from "../../shared/__tests__/replying-spa-http-client";
 import { LoadReleasedFeatures } from "../../shared/released-features";
-import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../../shared/spa-http-client";
+import {
+  SPA_RESPONSE_LIMIT,
+  SpaHttpClient,
+  type UnannouncedSpaRequests,
+} from "../../shared/spa-http-client";
 
 const wire = replyingSpaHttpClient();
 
@@ -75,11 +79,13 @@ const SIGNALS = Layer.merge(OwnAccountDeletedSignal.layer, CompanyChangedSignal.
 
 type SignalService = Layer.Success<typeof SIGNALS>;
 
-type RunnableCommand = { readonly effect: Effect.Effect<unknown, never, SpaHttpClient> };
+type SpaRequests = SpaHttpClient | UnannouncedSpaRequests;
+
+type RunnableCommand = { readonly effect: Effect.Effect<unknown, never, SpaRequests> };
 
 const runnable = <R>(
   command: { readonly effect: Effect.Effect<unknown, never, R> },
-  layer: Layer.Layer<R, never, SpaHttpClient | SignalService>,
+  layer: Layer.Layer<R, never, SpaRequests | SignalService>,
 ): RunnableCommand => ({
   effect: command.effect.pipe(Effect.provide(layer.pipe(Layer.provide(SIGNALS)))),
 });

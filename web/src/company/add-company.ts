@@ -5,13 +5,12 @@ import { Plus } from "lucide";
 
 import { OrgCodeSchema } from "@core/company/company-contract";
 
-import { CompanyChangedSignal } from "../account/company-changed-signal";
+import { announcedChanges } from "../account/announced-changes";
 import { PageOperations } from "../account/page-operations";
 import { transportOutcomeTexts } from "../shared/failure-message";
 import { focusField } from "../shared/focus-field";
 import { isBlank, maybeFieldError } from "../shared/required-field";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { SpaHttpClient } from "../shared/spa-http-client";
 import { Submission, submissionOf } from "../shared/submission";
 import { maybeAlertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
@@ -56,22 +55,16 @@ export class AddCompany extends Command.Service<AddCompany>()("company/AddCompan
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const companyChanged = yield* CompanyChangedSignal;
+      const changes = yield* announcedChanges;
       return ({ name, orgCode }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            client.company.add({ payload: { name, org_code: orgCode } }),
-            () => true,
-          )
-          .pipe(
-            Effect.as(CompanyAdditionMessage.SucceededAddCompany({ companyName: name })),
-            messageOnFailure({
-              failure: AddCompanyFailure,
-              asUnexpected: [],
-              toMessage: (failure) => CompanyAdditionMessage.FailedAddCompany({ failure }),
-            }),
-          );
+        changes.company.add({ payload: { name, org_code: orgCode } }).pipe(
+          Effect.as(CompanyAdditionMessage.SucceededAddCompany({ companyName: name })),
+          messageOnFailure({
+            failure: AddCompanyFailure,
+            asUnexpected: [],
+            toMessage: (failure) => CompanyAdditionMessage.FailedAddCompany({ failure }),
+          }),
+        );
     }),
   );
 }

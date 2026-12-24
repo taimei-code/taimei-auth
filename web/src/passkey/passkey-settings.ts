@@ -130,7 +130,6 @@ export class DeletePasskey extends Command.Service<DeletePasskey>()("passkey/Del
       const client = yield* SpaHttpClient;
       return ({ passkeyId }) =>
         client.passkey.delete({ params: { passkeyId } }).pipe(
-          Effect.uninterruptible,
           Effect.as(PasskeySettingsMessage.SucceededDeletePasskey()),
           messageOnFailure({
             failure: DeletionFailure,

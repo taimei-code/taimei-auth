@@ -2,11 +2,11 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { membershipRemoval } from "../account/membership-removal";
+import { announcedChanges } from "../account/announced-changes";
 import { PageOperations } from "../account/page-operations";
 import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
+import type { DeclaredFailure } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
@@ -47,12 +47,11 @@ export class DeleteCompany extends Command.Service<DeleteCompany>()("company/Del
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const removal = yield* membershipRemoval;
+      const changes = yield* announcedChanges;
       return ({ companyId, companyName }) =>
-        removal
-          .ofOwn(
-            client.company.delete({ params: { companyId } }),
+        changes.company
+          .delete(
+            { params: { companyId } },
             CompanyDeletionMessage.SucceededDeleteCompany({ companyName }),
           )
           .pipe(

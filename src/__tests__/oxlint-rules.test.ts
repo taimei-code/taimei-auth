@@ -55,9 +55,8 @@ const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-ste
 const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
 const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
-const CHANGE_REQUEST_INTERRUPTIBLE = "taimei(change-request-uninterruptible)";
+const UNINTERRUPTIBLE_OUTSIDE_REQUEST_MODULES = "taimei(uninterruptible-only-in-request-modules)";
 const ENABLED_CHECK_INCOMPLETE = "taimei(enabled-check-sees-every-way-to-disable)";
-const COMPANY_CHANGED_SILENTLY = "taimei(company-change-raises-signal)";
 const COMPANY_OPERATION_OUTSIDE_EXCLUSION = "taimei(company-operation-reads-page-operations)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
 const EXTERNAL_FONT = "taimei(no-external-font-host)";
@@ -84,9 +83,9 @@ const PAGE_CONTRACT_FILLED_BY_OTHER_NAME = "taimei(page-contract-filled-by-same-
 const FOCUS_OUTSIDE_FOCUS_FIELD = "taimei(focus-only-through-focus-field)";
 const PAGE_RENDERED_WITHOUT_ON_EMIT = "taimei(page-render-handles-events)";
 const CHILD_PLACED_WITHOUT_ON_EMIT = "taimei(child-component-handles-events)";
-const OWN_ACCOUNT_DELETED_SILENTLY = "taimei(own-account-deletion-raises-signal)";
+const UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES =
+  "taimei(unannounced-requests-only-in-announced-changes)";
 const NOTICE_OUTSIDE_APP = "taimei(notice-only-in-app)";
-const MEMBERSHIP_REMOVAL_UNTOLD = "taimei(membership-removal-tells-whose)";
 const HIDDEN_TRAP_LINK_OUTSIDE_CANARY = "taimei(hidden-trap-link-only-in-canary-tokens)";
 const ROUTE_HREF_BRAND = "taimei(route-href-brand-only-in-route-href)";
 const ROUTE_HREF_OUTSIDE_APP_MAIN = "taimei(route-href-only-in-app-main)";
@@ -117,17 +116,6 @@ const CLOCK_AND_RANDOM_READS = [
   'crypto["randomUUID"]()',
   "crypto.getRandomValues(new Uint8Array(1))",
 ];
-const securityChangeSource = (expression: string) =>
-  [
-    'import { Effect } from "effect";',
-    "type Request = (options?: object) => Effect.Effect<string>;",
-    "type Mfa = { status: Request; enroll: Request; activate: Request; disable: Request };",
-    "type PasskeyApi = { delete: Request; register: Request };",
-    "declare const mfa: Mfa;",
-    "declare const passkeyApi: PasskeyApi;",
-    "declare const client: { mfa: Mfa; passkey: PasskeyApi };",
-    `export const changed = [client, mfa, passkeyApi, Effect.as(${expression}, 1)];`,
-  ].join("\n");
 const PAGE_OPERATIONS_READ =
   "export const reads = { operations: { provider: PageOperations, report: () => false } };";
 const guardedHandlerOf = (command: string) =>
@@ -141,10 +129,9 @@ const companyOperationSource = (...lines: readonly string[]) =>
     "type Request = (options: object) => Effect.Effect<string>;",
     "export type Step = { reads: { operations: { isCompanyChanging: boolean } } };",
     "declare const client: Record<string, Record<string, Request>>;",
-    "declare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object; raisedIfPageLeft(request: object, isCompanyChanged: () => boolean): object };",
-    "declare const removal: { ofOwn(request: object, whenAccountRemains: boolean): object; ofOtherMember(request: object, whenRemoved: () => boolean): object };",
+    "declare const changes: Record<string, Record<string, Request>>;",
     ...lines,
-    "export const used = [Effect, PageOperations, signal, removal, client];",
+    "export const used = [Effect, PageOperations, client, changes];",
   ].join("\n");
 const FIXTURE_ADRS: readonly Pick<Case, "path" | "source">[] = [
   {
@@ -890,93 +877,63 @@ const CASES: readonly Case[] = [
   },
   ...[
     {
-      written: "退会の要求を raisedAfter の外で呼ぶと、lint が止める",
-      expression: "[signal, client.account.deleteAccount()]",
-      expectedRules: [OWN_ACCOUNT_DELETED_SILENTLY],
+      written: "page は素の変更の要求を import できない",
+      path: "web/src/company/pages/UnannouncedProbe.ts",
+      imported: 'import { UnannouncedSpaRequests } from "../../shared/spa-http-client";',
+      expectedRules: [UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES],
     },
     {
-      written: "退会の要求は raisedAfter の引数の中で呼べる",
-      expression: "signal.raisedAfter([client.account.deleteAccount()], () => true)",
+      written: "account の domain の別の file も素の変更の要求を import できない",
+      path: "web/src/account/unannounced-probe.ts",
+      imported: 'import { UnannouncedSpaRequests } from "../shared/spa-http-client";',
+      expectedRules: [UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES],
+    },
+    {
+      written: "client の module を namespace で読んで、素の変更の要求を取り出せない",
+      path: "web/src/membership/unannounced-probe.ts",
+      imported: 'import * as UnannouncedSpaRequests from "../shared/spa-http-client";',
+      expectedRules: [UNANNOUNCED_REQUESTS_OUTSIDE_ANNOUNCED_CHANGES],
+    },
+    {
+      written: "announced-changes.ts は素の変更の要求を import できる",
+      path: "web/src/account/announced-changes.ts",
+      imported: 'import { UnannouncedSpaRequests } from "../shared/spa-http-client";',
       expectedRules: [],
     },
-  ].map(({ written, expression, expectedRules }) => ({
+  ].map(({ written, path, imported, expectedRules }) => ({
     name: written,
-    path: "web/src/account/deletion-probe.ts",
-    source: `declare const client: { account: { deleteAccount(): object } };\ndeclare const signal: { raisedAfter(request: object, isOwnAccountDeleted: () => boolean): object };\nexport const request = ${expression};`,
+    path,
+    source: `import { Command } from "effect/ui";\n${imported}\nexport const used = [Command, UnannouncedSpaRequests];`,
     expectedRules,
-  })),
-  ...[
-    {
-      request: "company.delete",
-      written: "signal.raisedIfPageLeft(signal.raisedAfter(REQUEST, () => true), () => true)",
-      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
-    },
-    {
-      request: "membership.remove",
-      written: "signal.raisedIfPageLeft(signal.raisedAfter(REQUEST, () => true), () => true)",
-      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
-    },
-    {
-      request: "company.delete",
-      written: "removal.ofOtherMember(REQUEST, () => true)",
-      expectedRules: [MEMBERSHIP_REMOVAL_UNTOLD],
-    },
-    {
-      request: "company.delete",
-      written: "removal.ofOwn(REQUEST, true)",
-      expectedRules: [],
-    },
-    {
-      request: "membership.remove",
-      written: "removal.ofOwn(REQUEST, true)",
-      expectedRules: [],
-    },
-    {
-      request: "membership.remove",
-      written: "removal.ofOtherMember(REQUEST, () => true)",
-      expectedRules: [],
-    },
-  ].map(({ request, written, expectedRules }) => ({
-    name: `所属を消す要求は、誰の所属かを決める関数の中でだけ呼べる: ${request} を ${written}`,
-    path: "web/src/company/removal-probe.ts",
-    source: companyOperationSource(
-      companyOperationCommand("Probe", written.replace("REQUEST", `client.${request}({})`)),
-      PAGE_OPERATIONS_READ,
-      `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
-    ),
-    expectedRules,
-  })),
-  ...[
-    "client.mfa.enroll()",
-    'client.mfa.activate({ payload: "a" })',
-    'client.mfa.disable({ payload: "a" })',
-    'client.passkey.delete({ params: "a" })',
-    'client.passkey.register({ payload: "a" })',
-    'mfa.disable({ payload: "a" })',
-    'passkeyApi.delete({ params: "a" })',
-  ].map((request) => ({
-    name: `認証手段を変える要求を Effect.uninterruptible で包まないと、lint が止める: ${request}`,
-    path: "web/src/mfa/interruptible-change-probe.ts",
-    source: securityChangeSource(`${request}.pipe(Effect.asVoid)`),
-    expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
   })),
   {
-    name: "認証手段を変える要求より前に Effect.uninterruptible を書いても包んだことにならず、lint が止める",
-    path: "web/src/mfa/interruptible-change-probe.ts",
-    source: securityChangeSource(
-      "client.mfa.status().pipe(Effect.uninterruptible, Effect.andThen(client.mfa.disable()))",
-    ),
-    expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
+    name: "announced-changes.ts は、PageOperations を読まずに素の事業所の要求を送れる",
+    path: "web/src/account/announced-changes.ts",
+    source:
+      "declare const requests: { company: { add(): object } };\nexport const sent = requests.company.add();",
+    expectedRules: [],
   },
-  ...["membership.changeRole", "invitation.create", "invitation.revoke"].map((request) => ({
-    name: `事業所を変える要求を Effect.uninterruptible で包まないと、lint が止める: ${request}`,
-    path: "web/src/membership/interruptible-operation-probe.ts",
-    source: companyOperationSource(
-      companyOperationCommand("Probe", `client.${request}({}).pipe(Effect.asVoid)`),
-      PAGE_OPERATIONS_READ,
-      `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
-    ),
-    expectedRules: [CHANGE_REQUEST_INTERRUPTIBLE],
+  ...[
+    "client.mfa.disable().pipe(Effect.uninterruptible)",
+    "Effect.uninterruptible(client.mfa.disable())",
+    "Effect.uninterruptibleMask(() => client.mfa.disable())",
+  ].map((written) => ({
+    name: `画面は Effect.uninterruptible を書けない: ${written}`,
+    path: "web/src/mfa/uninterruptible-probe.ts",
+    source: `import { Effect } from "effect";\ndeclare const client: { mfa: { disable(): Effect.Effect<string> } };\nexport const sent = ${written};`,
+    expectedRules: [UNINTERRUPTIBLE_OUTSIDE_REQUEST_MODULES],
+  })),
+  ...[
+    "web/src/shared/spa-http-client.ts",
+    "web/src/account/company-changed-signal.ts",
+    "web/src/account/own-account-deleted-signal.ts",
+    "web/src/passkey/passkey-registration.ts",
+  ].map((path) => ({
+    name: `要求を最後まで送る module は Effect.uninterruptible を書ける: ${path}`,
+    path,
+    source:
+      'import { Effect } from "effect";\nexport const sent = Effect.uninterruptible(Effect.void);',
+    expectedRules: [],
   })),
   ...[
     { written: "toBeDisabled(false)", expectedRules: [ENABLED_CHECK_INCOMPLETE] },
@@ -992,35 +949,13 @@ const CASES: readonly Case[] = [
     source: `declare const found: { toBeDisabled(disabled?: boolean): object; toHaveAttribute(name: string, value: string | false): object };\nexport const checked = found.${written};`,
     expectedRules,
   })),
-  ...["company.add", "company.update", "membership.transferOwnership"].flatMap((request) =>
-    [
-      {
-        written: "外で呼ぶと、lint が止める",
-        expression: `signal.raisedAfter(client.${request}({}).pipe(Effect.uninterruptible), () => true)`,
-        expectedRules: [COMPANY_CHANGED_SILENTLY],
-      },
-      {
-        written: "引数の中で呼べば、Effect.uninterruptible を書かずに送れる",
-        expression: `signal.raisedIfPageLeft(signal.raisedAfter(client.${request}({}), () => true), () => true)`,
-        expectedRules: [],
-      },
-    ].map(({ written, expression, expectedRules }) => ({
-      name: `事業所を変える要求は raisedIfPageLeft の${written}: ${request}`,
-      path: "web/src/membership/company-change-probe.ts",
-      source: companyOperationSource(
-        companyOperationCommand("Probe", expression),
-        PAGE_OPERATIONS_READ,
-        `export const update = { Clicked: ${guardedHandlerOf("Probe")} };`,
-      ),
-      expectedRules,
-    })),
-  ),
   ...[
     "company.add",
     "company.update",
     "company.delete",
     "membership.changeRole",
-    "membership.remove",
+    "membership.removeOwn",
+    "membership.removeOther",
     "membership.transferOwnership",
     "invitation.create",
     "invitation.revoke",
@@ -1028,10 +963,7 @@ const CASES: readonly Case[] = [
     name: `事業所の画面の操作の要求を送る component が PageOperations を読まないと、lint が止める: ${request}`,
     path: "web/src/membership/unexcluded-operation-probe.ts",
     source: companyOperationSource(
-      companyOperationCommand(
-        "Probe",
-        `removal.ofOwn(signal.raisedIfPageLeft(client.${request}({}).pipe(Effect.uninterruptible), () => true), true)`,
-      ),
+      companyOperationCommand("Probe", `changes.${request}({})`),
       "export const update = { Clicked: () => Probe.make() };",
     ),
     expectedRules: [COMPANY_OPERATION_OUTSIDE_EXCLUSION],
@@ -1071,10 +1003,7 @@ const CASES: readonly Case[] = [
     name: `事業所の画面の操作の要求は、排他を片方だけ書いても、lint が止める: ${omitted}`,
     path: "web/src/membership/half-excluded-operation-probe.ts",
     source: companyOperationSource(
-      companyOperationCommand(
-        "Transfer",
-        "signal.raisedIfPageLeft(client.membership.transferOwnership({}), () => true)",
-      ),
+      companyOperationCommand("Transfer", "changes.membership.transferOwnership({})"),
       ...lines,
     ),
     expectedRules,
@@ -1083,10 +1012,7 @@ const CASES: readonly Case[] = [
     name: "事業所の画面の操作の要求は、送信中かを report し、Command を出す handler で isCompanyChanging を読めば送れる",
     path: "web/src/membership/excluded-operation-probe.ts",
     source: companyOperationSource(
-      companyOperationCommand(
-        "Transfer",
-        "signal.raisedIfPageLeft(client.membership.transferOwnership({}), () => true)",
-      ),
+      companyOperationCommand("Transfer", "changes.membership.transferOwnership({})"),
       PAGE_OPERATIONS_READ,
       `export const update = { Clicked: ${guardedHandlerOf("Transfer")} };`,
     ),
@@ -1100,16 +1026,6 @@ const CASES: readonly Case[] = [
     ),
     expectedRules: [],
   },
-  ...[
-    "client.mfa.enroll().pipe(Effect.uninterruptible, Effect.asVoid)",
-    "Effect.uninterruptible(client.mfa.enroll())",
-    "client.mfa.status().pipe(Effect.andThen(passkeyApi.register()), Effect.uninterruptible)",
-  ].map((wrapped) => ({
-    name: `認証手段を変える要求は、Effect.uninterruptible で包めば書ける: ${wrapped}`,
-    path: "web/src/mfa/uninterruptible-change-probe.ts",
-    source: securityChangeSource(wrapped),
-    expectedRules: [],
-  })),
   {
     name: "画面は dialogView で確認の dialog を自分で書けない",
     path: "web/src/passkey/passkey-settings.ts",

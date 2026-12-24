@@ -2,7 +2,7 @@ import { Array, Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { CompanyChangedSignal } from "../account/company-changed-signal";
+import { announcedChanges } from "../account/announced-changes";
 import { PageOperations } from "../account/page-operations";
 import { transportOutcomeTexts, unavailableText } from "../shared/failure-message";
 import {
@@ -95,17 +95,10 @@ export class TransferOwnership extends Command.Service<TransferOwnership>()(
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const companyChanged = yield* CompanyChangedSignal;
+      const changes = yield* announcedChanges;
       return ({ companyId, candidate }) =>
-        companyChanged
-          .raisedIfPageLeft(
-            client.membership.transferOwnership({
-              params: { companyId },
-              payload: { to_user_id: candidate.userId },
-            }),
-            () => true,
-          )
+        changes.membership
+          .transferOwnership({ params: { companyId }, payload: { to_user_id: candidate.userId } })
           .pipe(
             Effect.as(
               OwnershipTransferMessage.SucceededTransferOwnership({ memberLabel: candidate.label }),

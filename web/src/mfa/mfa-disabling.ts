@@ -61,7 +61,6 @@ export class DisableMfa extends Command.Service<DisableMfa>()("mfa/DisableMfa", 
       const client = yield* SpaHttpClient;
       return ({ code, kind }) =>
         client.mfa.disable({ payload: { code, kind } }).pipe(
-          Effect.uninterruptible,
           Effect.as(MfaDisablingMessage.SucceededDisableMfa()),
           messageOnFailure({
             failure: DisableFailure,

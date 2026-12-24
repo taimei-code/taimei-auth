@@ -56,7 +56,7 @@ application ごとに移した。`web/non-production`、`/auth`、`/account` の
 - dialog: 結果は dialog が閉じ終わった時でなく、閉じ始めた時に親へ返す。閉じる途中で page を離れても結果を失わず、離れた page の dialog を片付ける code も要らない
 - 遅れた応答: page は要求の番号 (`visit`) を持たない。page が作り直されると effect/ui が前の page の Command を止めるので、応答は届かない。作り直されない application が持つ現在の事業所だけは、番号で照合する
 - `effect` の subpath: 画面は effect/ui のほかに、推測されない乱数の `effect/crypto` (`SecureRandom`) と、ブラウザの保存領域の `effect/persistence` (`KeyValueStore`) を使ってよい。今の画面はどちらも使っていない (2026-12-24 追記。ADR-0023 の Decision 5 から引き継ぐ)
-- 途中で止めてはいけない要求: page を離れると Command が止まるので、認証手段か事業所を変える要求と退会は、最後まで走らせる。結果は `own-account-deleted-signal.ts` と `company-changed-signal.ts` で application に知らせる
+- 途中で止めてはいけない要求: page を離れると Command が止まるので、GET でない要求は、client (`shared/spa-http-client.ts`) の transport が method を見て中断させない。範囲は送信、body の読み取り、時間切れの全体で、上限の 20 秒は変わらない。画面は `Effect.uninterruptible` を書かない。書けるのは、要求の後に続く処理 (application への知らせ、browser がパスキーを作った後の保存) まで守る file だけで、lint の行 `uninterruptible-only-in-request-modules` がその一覧を持つ。成功を application に知らせる要求 (`shared/spa-http-client.ts` の `ANNOUNCED_ENDPOINTS`) は `SpaHttpClient` の型に無い。`account/announced-changes.ts` だけが別の service (`UnannouncedSpaRequests`) から受け取り、`own-account-deleted-signal.ts` と `company-changed-signal.ts` で知らせを付けて画面に渡す。閉じた page の後片付けは要求の終わりを待つが、次の page の表示と送信は待たない (#852)
 
 ## 測り直した値
 

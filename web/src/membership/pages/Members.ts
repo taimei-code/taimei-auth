@@ -12,13 +12,13 @@ import {
   listEmptyView,
   separatorView,
 } from "../../account/account-page-header-view";
+import { announcedChanges } from "../../account/announced-changes";
 import {
   CompanyMemberships,
   maybeCurrentMembership,
   unavailableView,
   unselectedView,
 } from "../../account/current-company";
-import { membershipRemoval } from "../../account/membership-removal";
 import { MembersPage, PageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
 import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
@@ -213,7 +213,6 @@ export class ChangeRole extends Command.Service<ChangeRole>()("membership/Change
             payload: { role },
           })
           .pipe(
-            Effect.uninterruptible,
             Effect.as(MembersMessage.SucceededChangeRole({ label: member.label, role })),
             messageOnFailure({
               failure: MemberChangeFailure,
@@ -231,13 +230,11 @@ export class RemoveMember extends Command.Service<RemoveMember>()("membership/Re
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const removal = yield* membershipRemoval;
+      const changes = yield* announcedChanges;
       return ({ companyId, userId }) =>
-        removal
-          .ofOtherMember(
-            client.membership.remove({ params: { companyId, targetUserId: userId } }),
-            (isAccountDeleted) => MembersMessage.SucceededRemoveMember({ isAccountDeleted }),
+        changes.membership
+          .removeOther({ params: { companyId, targetUserId: userId } }, (isAccountDeleted) =>
+            MembersMessage.SucceededRemoveMember({ isAccountDeleted }),
           )
           .pipe(
             messageOnFailure({

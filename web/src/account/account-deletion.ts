@@ -3,15 +3,14 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Trash2 } from "lucide";
 
-import { signOut } from "../auth/sign-out";
 import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
+import type { DeclaredFailure } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { dialogFooterView } from "../shared/ui/dialog-view";
-import { OwnAccountDeletedSignal } from "./own-account-deleted-signal";
+import { announcedChanges } from "./announced-changes";
 
 const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound", "Unauthorized"]);
 
@@ -41,22 +40,16 @@ export class DeleteAccount extends Command.Service<DeleteAccount>()("account/Del
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      const accountDeleted = yield* OwnAccountDeletedSignal;
+      const changes = yield* announcedChanges;
       return () =>
-        accountDeleted
-          .raisedAfter(
-            client.account.deleteAccount().pipe(Effect.andThen(Effect.promise(() => signOut()))),
-            () => true,
-          )
-          .pipe(
-            Effect.as(Component.noop),
-            messageOnFailure({
-              failure: DeleteAccountFailure,
-              asUnexpected: [],
-              toMessage: (failure) => AccountDeletionMessage.FailedDeleteAccount({ failure }),
-            }),
-          );
+        changes.account.deleteAccount().pipe(
+          Effect.as(Component.noop),
+          messageOnFailure({
+            failure: DeleteAccountFailure,
+            asUnexpected: [],
+            toMessage: (failure) => AccountDeletionMessage.FailedDeleteAccount({ failure }),
+          }),
+        );
     }),
   );
 }

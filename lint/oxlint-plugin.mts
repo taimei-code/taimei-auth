@@ -1337,81 +1337,20 @@ const pageContractFilledByOtherName = reportedOnCall((call) => {
 const isRequestTo = (endpoints: readonly string[]) => (call: AstNode) =>
   endpoints.some((endpoint) => endsWithPath(memberPathOf(call.callee), endpoint));
 
-const REQUEST_REMOVING_OWN_MEMBERSHIP = "company.delete";
+const ANNOUNCED_CHANGES = "web/src/account/announced-changes.ts";
 
-const REQUEST_REMOVING_ANY_MEMBERSHIP = "membership.remove";
+const SPA_HTTP_CLIENT_MODULE = "web/src/shared/spa-http-client";
 
-const REQUESTS_REMOVING_MEMBERSHIP = [
-  REQUEST_REMOVING_OWN_MEMBERSHIP,
-  REQUEST_REMOVING_ANY_MEMBERSHIP,
-];
-
-const REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP = [
+const COMPANY_OPERATIONS = [
   "company.add",
   "company.update",
+  "company.delete",
   "membership.transferOwnership",
-];
-
-const COMPANY_OPERATIONS_KEEPING_COMPANY_STATE = [
+  "membership.removeOwn",
+  "membership.removeOther",
   "membership.changeRole",
   "invitation.create",
   "invitation.revoke",
-];
-
-const REQUEST_DELETING_OWN_ACCOUNT = "account.deleteAccount";
-
-const isInsideCall = (
-  node: AstNode,
-  accepts: (enclosing: AstNode, inside: AstNode) => boolean,
-): boolean => {
-  const parent = nodeOrUndefined(node.parent);
-  return (
-    parent !== undefined &&
-    ((parent.type === "CallExpression" && accepts(parent, node)) || isInsideCall(parent, accepts))
-  );
-};
-
-const requestOutsideCallTo = (requests: readonly string[], methods: readonly string[]) => {
-  const isRequest = isRequestTo(requests);
-  const isWrapping = (call: AstNode) => methods.some((method) => isMethodCall(call, method));
-  return reportedOnCall((call) =>
-    isRequest(call) && !isInsideCall(call, isWrapping) ? [call] : [],
-  );
-};
-
-const CHANGE_REQUESTS = [
-  "mfa.enroll",
-  "mfa.activate",
-  "mfa.disable",
-  "passkey.delete",
-  "passkey.register",
-  ...COMPANY_OPERATIONS_KEEPING_COMPANY_STATE,
-];
-
-const isChangeRequest = isRequestTo([
-  ...CHANGE_REQUESTS,
-  "passkeyApi.delete",
-  "passkeyApi.register",
-]);
-
-const isUninterruptible = (node: AstNode | undefined) =>
-  memberPathOf(node) === "Effect.uninterruptible";
-
-const appliesUninterruptibleTo = (call: AstNode, inside: AstNode) => {
-  const steps = call.arguments ?? [];
-  return (
-    isUninterruptible(call.callee) || steps.slice(steps.indexOf(inside) + 1).some(isUninterruptible)
-  );
-};
-
-const changeRequestInterruptible = reportedOnCall((call) =>
-  isChangeRequest(call) && !isInsideCall(call, appliesUninterruptibleTo) ? [call] : [],
-);
-
-const COMPANY_OPERATIONS = [
-  ...REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP,
-  ...REQUESTS_REMOVING_MEMBERSHIP,
-  ...COMPANY_OPERATIONS_KEEPING_COMPANY_STATE,
 ];
 
 const isCompanyOperation = isRequestTo(COMPANY_OPERATIONS);
@@ -3981,7 +3920,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "本人のアカウントが消えたことを page の message で表さない。effect/ui の Command は、削除の要求を account/own-account-deleted-signal.ts の OwnAccountDeletedSignal の raisedAfter か account/membership-removal.ts の ofOwn で包み、application がその知らせを受けて document を離れる (page を離れると message は届かない)",
+      "本人のアカウントが消えたことを page の message で表さない。effect/ui の Command は、削除の要求を account/announced-changes.ts の announcedChanges で送り、application がその知らせを受けて document を離れる (page を離れると message は届かない)",
   },
   {
     name: "company-change-message-only-in-owning-module",
@@ -4006,7 +3945,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・DeletedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState (事業所の削除だけは、一覧へ移るので DeletedCompany) で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft か account/membership-removal.ts の ofOwn で包み、application がその知らせを受けて読み直す)",
+      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・DeletedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState (事業所の削除だけは、一覧へ移るので DeletedCompany) で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/announced-changes.ts の announcedChanges で送り、application がその知らせを受けて読み直す)",
   },
   {
     name: "failure-messages-not-exported",
@@ -4604,10 +4543,12 @@ const ROWS: readonly Row[] = [
       "page の契約は同じ名前の page で埋める (SessionsPage.toLayer(Sessions))。契約の props と events が同じ形だと、別の page を渡しても型が通り、違う画面が出る",
   },
   {
-    name: "own-account-deletion-raises-signal",
+    name: "unannounced-requests-only-in-announced-changes",
     within: ["web/src/**"],
-    matchers: [requestOutsideCallTo([REQUEST_DELETING_OWN_ACCOUNT], ["raisedAfter"])],
-    message: `退会の要求 (${REQUEST_DELETING_OWN_ACCOUNT}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)`,
+    allowedIn: [ANNOUNCED_CHANGES],
+    matchers: [namedImport(SPA_HTTP_CLIENT_MODULE, ["UnannouncedSpaRequests"])],
+    message:
+      "知らせを伴わない素の変更の要求 (UnannouncedSpaRequests) を読むのは account/announced-changes.ts だけ。画面は announcedChanges の関数で送る。素のまま送ると、page を離れた後の成功を application が知らず、事業所の状態を読み直さないか、退会が済んでもログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
   },
   {
     name: "app-lifetime-layer-only-in-app",
@@ -4627,31 +4568,22 @@ const ROWS: readonly Row[] = [
       "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・CompanyChangedSignal・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
   },
   {
-    name: "membership-removal-tells-whose",
+    name: "uninterruptible-only-in-request-modules",
     within: ["web/src/**"],
-    matchers: [
-      requestOutsideCallTo([REQUEST_REMOVING_OWN_MEMBERSHIP], ["ofOwn"]),
-      requestOutsideCallTo([REQUEST_REMOVING_ANY_MEMBERSHIP], ["ofOwn", "ofOtherMember"]),
+    allowedIn: [
+      "web/src/shared/spa-http-client.ts",
+      "web/src/account/company-changed-signal.ts",
+      "web/src/account/own-account-deleted-signal.ts",
+      "web/src/passkey/passkey-registration.ts",
     ],
-    message: `所属を消す要求 (${REQUESTS_REMOVING_MEMBERSHIP.join("・")}) は、account/membership-removal.ts の membershipRemoval が返す ofOwn (自分の所属) か ofOtherMember (ほかのメンバーの所属) の引数の中で呼ぶ。${REQUEST_REMOVING_OWN_MEMBERSHIP} は ofOwn だけで呼ぶ。応答の account_deleted が誰のアカウントのことかをこの 2 つが決め、page を離れた後の知らせと、要求の中断の防止も受け持つ。Effect.uninterruptible は足さない`,
-  },
-  {
-    name: "company-change-raises-signal",
-    within: ["web/src/**"],
-    matchers: [
-      requestOutsideCallTo(REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP, ["raisedIfPageLeft"]),
-    ],
-    message: `事業所を変える要求 (${REQUESTS_CHANGING_COMPANY_KEEPING_MEMBERSHIP.join("・")}) は、account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft の引数の中で呼び、第 2 引数で事業所の状態が変わったかを決める。effect/ui は page を離れると Command を中断して結果を捨てるので、包まないと要求が途中で切れるか、成功しても application が事業所の状態を読み直さない。中断はこの関数が止めるので、Effect.uninterruptible は足さない (#795)`,
-  },
-  {
-    name: "change-request-uninterruptible",
-    within: ["web/src/**"],
-    matchers: [changeRequestInterruptible],
-    message: `認証手段か事業所を変える要求 (${CHANGE_REQUESTS.join("・")}) は、client.mfa.disable(...).pipe(Effect.uninterruptible, ...) のように、要求より後の Effect.uninterruptible で包む。effect/ui は page を離れると Command を中断するので、包まないと要求が途中で切れる (#790)。パスキーの登録は passkey/passkey-registration.ts の registerPasskey が中で包んでいる`,
+    matchers: [{ kind: "member", paths: ["Effect.uninterruptible", "Effect.uninterruptibleMask"] }],
+    message:
+      "画面に Effect.uninterruptible を書かない。GET でない要求を最後まで送るのは shared/spa-http-client.ts の client、知らせを伴う要求は account/announced-changes.ts (中で account/company-changed-signal.ts と account/own-account-deleted-signal.ts が包む)、パスキーの登録の 3 段は passkey/passkey-registration.ts が受け持つ (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
   },
   {
     name: "company-operation-reads-page-operations",
     within: ["web/src/**"],
+    allowedIn: [ANNOUNCED_CHANGES],
     matchers: [companyOperationOutsideExclusion],
     message: `事業所の画面の操作の要求 (${COMPANY_OPERATIONS.join("・")}) を送る Command は、それを出す component と同じ file に置く。component は reads に { provider: PageOperations, report: 送信中か } を書き、Command を make する update の handler ごとに $.reads.operations.isCompanyChanging を読んで、true の間は出さない (account/page-operations.ts。view で button を止めるだけでは足りない)。どちらを書き忘れても型は通り、事業所の切り替えと操作が同時に走る (GLOSSARY.md の「現在の事業所」)`,
   },
