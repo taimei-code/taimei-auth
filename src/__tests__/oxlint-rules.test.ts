@@ -49,34 +49,24 @@ const BROWSER_GLOBAL_OUTSIDE_COMMAND = "taimei(no-browser-global-outside-command
 const TIMER_CLOCK_RANDOM_IN_FOLDKIT = "taimei(no-timer-clock-random-in-foldkit)";
 const ATOM_IMPORT_IN_FOLDKIT = "taimei(no-atom-import-in-foldkit)";
 const RAW_FORM_ELEMENT = "taimei(no-raw-form-element)";
-const DIALOG_VISIBLE = "taimei(dialog-visible-only-by-is-dialog-visible)";
-const DIALOG_TRANSITION_STATE = "taimei(dialog-transition-state-only-in-dialog-view)";
-const DIALOG_HELD_REPORT = "taimei(dialog-held-report-only-in-dialog-view)";
 const CONFIRMATION_PHASE = "taimei(confirmation-phase-only-in-confirmation-dialog)";
-const FOLDKIT_DIALOG = "taimei(foldkit-dialog-only-in-dialog-view)";
 const KIT_DIALOG = "taimei(kit-dialog-only-in-dialog-view)";
 const CONFIRMATION_TRANSITION = "taimei(confirmation-transition-only-through-stepped)";
 const CURRENT_COMPANY_TRANSITION = "taimei(current-company-transition-only-through-stepped)";
 const KIT_FORM_PARTS = "taimei(kit-form-parts-only-in-shared-ui)";
-const LOW_LEVEL_DIALOG_FOLDS = "taimei(low-level-dialog-folds-only-in-enrollment)";
 const LOW_LEVEL_DIALOG_VIEW = "taimei(low-level-dialog-view-only-in-enrollment)";
 const CHANGE_REQUEST_INTERRUPTIBLE = "taimei(change-request-uninterruptible)";
 const ENABLED_CHECK_INCOMPLETE = "taimei(enabled-check-sees-every-way-to-disable)";
 const COMPANY_CHANGED_SILENTLY = "taimei(company-change-raises-signal)";
 const COMPANY_OPERATION_OUTSIDE_EXCLUSION = "taimei(company-operation-reads-page-operations)";
-const PAGE_REQUEST = "taimei(page-request-only-in-page-request)";
 const REFRESH_PENDING_COUNT = "taimei(refresh-pending-count-only-in-current-company)";
 const EXTERNAL_FONT = "taimei(no-external-font-host)";
 const STAGE_NAME_BRANCH = "taimei(stage-name-only-in-stages-table)";
 const WEB_BUILD_CONFIG_PATH = "taimei(web-build-config-path-from-own-dir)";
 const FORM_VIEW = "taimei(form-only-in-form-view)";
-const NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS = "taimei(no-foldkit-outside-foldkit-dirs)";
-const NO_FOLDKIT_IN_AUTH_SCREENS = "taimei(no-foldkit-in-auth-screens)";
+const NO_FOLDKIT_IN_WEB = "taimei(no-foldkit-in-web)";
 const SUBMISSION_PREDICATES = "taimei(submission-predicates-only-in-submission)";
 const ACCEPT_INVITATION_URL = "taimei(accept-invitation-url-only-in-accept-path)";
-const CHILD_MESSAGE_IN_ROOT = "foldkit(no-child-message-construction-in-root)";
-const DIRECT_APPLICATION_START = "taimei(no-direct-application-start)";
-const MODULE_LEVEL_MUTABLE_STATE = "foldkit(no-module-level-mutable-state)";
 const BRACES_REQUIRED = "eslint(curly)";
 const TYPE_ASSERTION = "typescript(consistent-type-assertions)";
 const FOLDKIT_IMPURE_CALL = "foldkit(no-impure-call-at-decision-time)";
@@ -108,12 +98,10 @@ const RELEASED_FEATURES_LOADED_OUTSIDE_ROOT = "taimei(load-released-features-onl
 
 const RAW_BUTTON_SOURCE =
   "type Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const view = (h: Builder) => h.button([]);";
-const MAKE_APPLICATION_IMPORT_SOURCE =
-  'import { makeApplication } from "foldkit/runtime";\nexport { makeApplication };';
 const WINDOW_IN_VIEW_SOURCE =
-  'import { Command } from "foldkit";\nexport const view = () => [window.location.href, Command];';
+  'import { Command } from "effect/ui";\nexport const view = () => [window.location.href, Command];';
 const DATE_NOW_SOURCE =
-  'import { Command } from "foldkit";\nexport const read = () => [Date.now(), Command];';
+  'import { Command } from "effect/ui";\nexport const read = () => [Date.now(), Command];';
 const securityChangeSource = (expression: string) =>
   [
     'import { Effect } from "effect";',
@@ -143,11 +131,10 @@ const companyOperationSource = (...lines: readonly string[]) =>
     "export const used = [Effect, PageOperations, signal, client];",
   ].join("\n");
 const EVERY_SCREEN_FORM_SOURCE =
-  'import { Effect } from "effect";\nimport { Command, Runtime } from "foldkit";\nimport { mfaStatusAtom } from "./mfa-atom";\ntype Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const all = (h: Builder) => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, h.button([]), Runtime.run, Command];';
+  'import { Effect } from "effect";\nimport { Command } from "effect/ui";\nimport { mfaStatusAtom } from "./mfa-atom";\ntype Builder = { readonly button: (attributes: unknown[]) => unknown };\nexport const all = (h: Builder) => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, h.button([]), Command];';
 const EVERY_SCREEN_FORM_RULES = [
   ATOM_IMPORT_IN_FOLDKIT,
   BROWSER_GLOBAL_OUTSIDE_COMMAND,
-  DIRECT_APPLICATION_START,
   EFFECT_RUN_IN_WEB,
   RAW_FORM_ELEMENT,
   TIMER_CLOCK_RANDOM_IN_FOLDKIT,
@@ -174,7 +161,6 @@ const FOLDKIT_ACQUIRE_RELEASE = "foldkit(acquire-release-constructs-in-acquire-b
 const FOLDKIT_MODULE_NAMES = "foldkit(prefer-effect-module-names)";
 
 const EFFECT_UI_IMPORT = 'import "effect/ui/html";';
-const FOLDKIT_IMPORT = 'import "foldkit/html";';
 
 type EffectUiRowSpec = {
   readonly row: string;
@@ -206,12 +192,6 @@ const effectUiRowCases = ({
     path: passingPath ?? `web/src/mfa/${file}Passing.ts`,
     source: [EFFECT_UI_IMPORT, passing].join("\n"),
     expectedRules: [],
-  },
-  {
-    name: `${subject}: Foldkit を import する file には効かない (foldkit/* の rule が守る)`,
-    path: `web/src/mfa/foldkit/${file}Foldkit.ts`,
-    source: [FOLDKIT_IMPORT, violating].join("\n"),
-    expectedRules: alsoStoppedByFoldkit,
   },
 ];
 
@@ -543,6 +523,74 @@ const EFFECT_UI_ROW_SPECS: readonly EffectUiRowSpec[] = [
 
 const CASES: readonly Case[] = [
   {
+    name: "effect/ui の画面は、execute という名前の property の中でも window を読めない",
+    path: "web/src/mfa/execute-property.ts",
+    source:
+      'import { Command } from "effect/ui"; export const handlers = [{ execute: () => window.location.href }, Command];',
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  ...[
+    ["prop で innerHTML を書く", 'h.div.prop("innerHTML", "<b>x</b>")'],
+    ["props で innerHTML を書く", 'h.div.props({ innerHTML: "<b>x</b>" })'],
+    ["attr で srcdoc を書く", 'h.iframe.attr("srcdoc", "<b>x</b>")'],
+    ["attrs で srcDoc を書く", 'h.iframe.attrs({ srcDoc: "<b>x</b>" })'],
+    ["要素の setHTMLUnsafe を呼ぶ", 'element.setHTMLUnsafe("<b>x</b>")'],
+    ["要素の innerHTML に代入する", '(element.innerHTML = "<b>x</b>")'],
+    ["要素の insertAdjacentHTML を呼ぶ", 'element.insertAdjacentHTML("beforeend", "<b>x</b>")'],
+  ].flatMap(([form = "", expression = ""], index) =>
+    ["web/src/shared", "web/non-production"].map((dir) => ({
+      name: `${form}: ${dir} に書くと lint が止める`,
+      path: `${dir}/InnerHtmlProbe${index}.ts`,
+      source: `declare const h: any;\ndeclare const element: HTMLElement;\nexport const raw = () => [${expression}, h, element];`,
+      expectedRules: ["taimei(no-inner-html-in-web)"],
+    })),
+  ),
+  {
+    name: "route は app/*/route.ts の外で effect/ui から import できない",
+    path: "web/src/mfa/route-in-domain.ts",
+    source: 'import { Route } from "effect/ui"; export { Route };',
+    expectedRules: ["taimei(route-only-in-route-files)"],
+  },
+  ...[
+    ["foldkit を値で import する", 'import { Runtime } from "foldkit"; export { Runtime };'],
+    [
+      "foldkit の subpath を型で import する",
+      'import type { Html } from "foldkit/html"; export type H = Html;',
+    ],
+    [
+      "@foldkit の package を import する",
+      'import { Button } from "@foldkit/ui"; export { Button };',
+    ],
+    ["foldkit/ の dir の file を import する", 'import { x } from "./foldkit/x"; export { x };'],
+    [
+      "foldkit/ の dir の file を import() で読む",
+      'export const load = () => import("./foldkit/x");',
+    ],
+  ].flatMap(([form = "", source = ""], index) =>
+    ["web/src/company/pages", "web/src/company/__tests__", "web/non-production"].map((dir) => ({
+      name: `${form}: ${dir} の file では lint が止める`,
+      path: `${dir}/FoldkitImportProbe${index}.ts`,
+      source,
+      expectedRules: [NO_FOLDKIT_IN_WEB],
+    })),
+  ),
+  ...[
+    "web/src/company/foldkit",
+    "web/src/company/__tests__/foldkit",
+    "web/non-production/foldkit",
+  ].map((dir) => ({
+    name: `${dir} に置いた file は、Foldkit を import しなくても lint が止める`,
+    path: `${dir}/PlainProbe.ts`,
+    source: "export const count = 1;",
+    expectedRules: [NO_FOLDKIT_IN_WEB],
+  })),
+  {
+    name: "名前に foldkit を含むだけの file は、web に置ける",
+    path: "web/src/company/foldkit-free.ts",
+    source: 'import { extra } from "foldkit-extra"; export { extra };',
+    expectedRules: [],
+  },
+  {
     name: "Flagship の binding の評価を src/feature-flags.ts の外から呼べない",
     path: "src/passkey/FlagshipProbe.ts",
     source:
@@ -607,18 +655,11 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "画面は公開中の機能の API を shared/foldkit/released-features.ts の外から呼べない",
+    name: "画面は公開中の機能の API を shared/released-features.ts の外から呼べない",
     path: "web/src/account/pages/ReleasedFeaturesProbe.ts",
     source:
       "export const load = (client: { releasedFeatures: { get: () => unknown } }) => client.releasedFeatures.get();",
     expectedRules: ["taimei(released-features-only-in-shared)"],
-  },
-  {
-    name: "shared/foldkit/released-features.ts は公開中の機能の API を呼べる",
-    path: "web/src/shared/foldkit/released-features.ts",
-    source:
-      "export const load = (client: { releasedFeatures: { get: () => unknown } }) => client.releasedFeatures.get();",
-    expectedRules: [],
   },
   {
     name: "e2e の spec はフィーチャーフラグの試験 API を直接呼べない",
@@ -634,55 +675,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-flag-evaluation-outside-mechanism)"],
   },
   {
-    name: "page は dialog を描くかどうかを dialog.isOpen で決められない",
-    path: "web/src/account/pages/DialogVisibleProbe.ts",
-    source:
-      "export const shows = (model: { enrollment: { dialog: { isOpen: boolean } } }) => model.enrollment.dialog.isOpen;",
-    expectedRules: [DIALOG_VISIBLE],
-  },
-  {
-    name: "house の dialog の外は、dialog の animation の状態を直接比べられない",
-    path: "web/src/company/dialog-transition-probe.ts",
-    source:
-      'export const isLeaving = (model: { dialog: { animation: { transitionState: string } } }) => model.dialog.animation.transitionState === "LeaveStart";',
-    expectedRules: [DIALOG_TRANSITION_STATE],
-  },
-  {
-    name: "house の dialog の外は、閉じた後に出す報告を直接読めない",
-    path: "web/src/company/dialog-held-report-probe.ts",
-    source:
-      "export const held = (model: { dialog: { maybeOutMessageAfterClose: unknown } }) => model.dialog.maybeOutMessageAfterClose;",
-    expectedRules: [DIALOG_HELD_REPORT],
-  },
-  {
-    name: "house の dialog の file は、dialog の animation の状態を比べられる",
-    path: "web/src/shared/foldkit/ui/dialog-view.ts",
-    source:
-      'export const isLeaving = (model: { dialog: { animation: { transitionState: string } } }) => model.dialog.animation.transitionState === "LeaveStart";',
-    expectedRules: [],
-  },
-  {
-    name: "house の dialog の file は、閉じた後に出す報告を読める",
-    path: "web/src/shared/foldkit/ui/dialog-view.ts",
-    source:
-      "export const held = (model: { dialog: { maybeOutMessageAfterClose: unknown } }) => model.dialog.maybeOutMessageAfterClose;",
-    expectedRules: [],
-  },
-  {
-    name: "確認の dialog の外は、確認の dialog の状態を直接読めない",
-    path: "web/src/company/confirmation-phase-probe.ts",
-    source:
-      "export const target = (model: { confirmation: { phase: unknown } }) => model.confirmation.phase;",
-    expectedRules: [CONFIRMATION_PHASE],
-  },
-  {
-    name: "確認の dialog の file は、確認の dialog の状態を読める",
-    path: "web/src/shared/foldkit/ui/confirmation-dialog.ts",
-    source:
-      "export const target = (model: { confirmation: { phase: unknown } }) => model.confirmation.phase;",
-    expectedRules: [],
-  },
-  {
     name: "確認の dialog の外は、effect/ui の確認の dialog の段階 (_tag) を直接読めない",
     path: "web/src/company/pages/ConfirmationTagProbe.ts",
     source:
@@ -695,40 +687,6 @@ const CASES: readonly Case[] = [
     source:
       "export const tag = (model: { confirmation: { _tag: string } }) => model.confirmation._tag;",
     expectedRules: [],
-  },
-  {
-    name: "shared/ui の確認の dialog の file も、旧い形の段階 (phase) を読める",
-    path: "web/src/shared/ui/confirmation-dialog.ts",
-    source:
-      "export const target = (model: { confirmation: { phase: unknown } }) => model.confirmation.phase;",
-    expectedRules: [],
-  },
-  {
-    name: "確認の dialog は、報告を開いたまま置く低水準の fold を使えない",
-    path: "web/src/company/foldkit/low-level-dialog-folds-probe.ts",
-    source:
-      'import { reportingDialogFoldsOf } from "../../shared/foldkit/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
-    expectedRules: [LOW_LEVEL_DIALOG_FOLDS],
-  },
-  {
-    name: "MFA の有効化は、報告を開いたまま置く低水準の fold を使える",
-    path: "web/src/mfa/foldkit/mfa-enrollment.ts",
-    source:
-      'import { reportingDialogFoldsOf } from "../../shared/foldkit/ui/dialog-view";\nexport const folds = reportingDialogFoldsOf;',
-    expectedRules: [],
-  },
-  {
-    name: "house の dialog の file は、報告を開いたまま置く低水準の fold を書ける",
-    path: "web/src/shared/foldkit/ui/dialog-view.ts",
-    source: "export const reportingDialogFoldsOf = () => undefined;",
-    expectedRules: [],
-  },
-  {
-    name: "画面は h.form で form を書けない。novalidate と送信の時の誤りの表示が抜ける",
-    path: "web/src/company/foldkit/form-probe.ts",
-    source:
-      'import type { HtmlBuilder } from "foldkit/html";\nexport const view = <M>(h: HtmlBuilder<M>) => h.form([], ["x"]);',
-    expectedRules: [FORM_VIEW],
   },
   {
     name: "effect/ui の画面も h.form.on で form を書けない。h.form を呼ばない書き方でも止める",
@@ -763,13 +721,6 @@ const CASES: readonly Case[] = [
     path: "web/src/shared/submission.ts",
     source:
       'import { UiSchema } from "effect/ui";\nconst Submission = UiSchema.TaggedEnum({ Idle: {}, Submitting: {} });\nexport const isSubmitting = Submission.is("Submitting");',
-    expectedRules: [],
-  },
-  {
-    name: "Foldkit の画面の旧い Submission は Submission.guards で調べられる",
-    path: "web/src/company/pages/foldkit/Probe.ts",
-    source:
-      'import type { Html } from "foldkit/html";\nimport { Submission } from "../../../shared/foldkit/submission";\nexport const submitting = (s: Submission) => Submission.guards.Submitting(s);\nexport type H = Html;',
     expectedRules: [],
   },
   {
@@ -1058,12 +1009,6 @@ const CASES: readonly Case[] = [
       expectedRules,
     })),
   ),
-  {
-    name: "事業所を変える要求は、旧い形の foldkit/ の下では raisedIfPageLeft を通さずに呼べる",
-    path: "web/src/membership/foldkit/company-change-probe.ts",
-    source: companyOperationSource("export const sent = [client.membership.remove({})];"),
-    expectedRules: [],
-  },
   ...[
     "company.add",
     "company.update",
@@ -1178,18 +1123,6 @@ const CASES: readonly Case[] = [
       'import { dialogFooterView } from "../shared/ui/dialog-view";\nexport { dialogFooterView };',
     expectedRules: [],
   },
-  ...[
-    ["web/src/mfa/mfa-enrollment.ts", "foldkit/html"],
-    ["web/src/mfa/mfa-disabling.ts", "@foldkit/ui"],
-    ["web/src/mfa/copy-result.ts", "./foldkit/copy-result"],
-    ["web/src/passkey/passkey-settings.ts", "./foldkit/passkey-settings"],
-    ["web/src/account/pages/Security.ts", "./foldkit/Security"],
-  ].map(([path = "", source = ""]) => ({
-    name: `effect/ui で書いた認証手段の画面は Foldkit も foldkit/ の dir も import できない: ${path} が ${source}`,
-    path,
-    source: `import { old } from "${source}";\nexport { old };`,
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  })),
   {
     name: "effect/ui で書いたパスキーの設定も、browser の WebAuthn の API を直に呼べない",
     path: "web/src/passkey/passkey-settings.ts",
@@ -1567,13 +1500,6 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "foldkit/ に移した application の root も公開中の機能を読む Command を出せる",
-    path: "web/src/app/account/foldkit/main.ts",
-    source:
-      'import { LoadReleasedFeatures } from "../../../shared/foldkit/released-features";\nexport const load = () => LoadReleasedFeatures();',
-    expectedRules: [],
-  },
-  {
     name: "page は shared/ui の buttonLinkView を import できない",
     path: "web/src/auth/pages/ButtonLinkProbe.ts",
     source:
@@ -1607,182 +1533,6 @@ const CASES: readonly Case[] = [
     expectedRules: [LEAVE_SPA_OUTSIDE_LEAVE_SPA],
   },
   {
-    name: "/auth の application の直下の file は Foldkit を import できない",
-    path: "web/src/app/auth/FoldkitProbe.ts",
-    source: 'import { Command } from "foldkit"; export { Command };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "app の直下の file は Foldkit を import できない",
-    path: "web/src/app/FoldkitProbe.ts",
-    source: 'import { Command } from "foldkit"; export { Command };',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "auth の直下の file は Foldkit を import できない",
-    path: "web/src/auth/FoldkitProbe.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "auth の page の直下の file は Foldkit を import できない",
-    path: "web/src/auth/pages/FoldkitProbe.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "invitation の page の直下の file は Foldkit を import できない",
-    path: "web/src/invitation/pages/FoldkitProbe.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "mfa の page の直下の file は Foldkit を import できない",
-    path: "web/src/mfa/pages/FoldkitProbe.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "事業所の登録の page は foldkit/ の dir を import できない",
-    path: "web/src/company/pages/SignUpCompany.ts",
-    source: 'import { focusField } from "../../shared/foldkit/focus-field"; export { focusField };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "パスキーのログインの module は Foldkit を import できない",
-    path: "web/src/passkey/passkey-sign-in.ts",
-    source: 'import { defineTaggedUnion } from "foldkit/schema"; export { defineTaggedUnion };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "company の page の foldkit/ の下のうち、事業所の登録の外の file は、/account の旧い形として Foldkit を import できる",
-    path: "web/src/company/pages/foldkit/FoldkitProbe.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [],
-  },
-  {
-    name: "passkey の foldkit/ の下のうち、パスキーのログインの外の file は、/account の旧い形として Foldkit を import できる",
-    path: "web/src/passkey/foldkit/passkey-settings.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [],
-  },
-  {
-    name: "main.ts は Foldkit を import できない",
-    path: "web/src/main.ts",
-    source: 'import { Runtime } from "foldkit"; export { Runtime };',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "/account の domain の foldkit/ の外の file は Foldkit を import できない",
-    path: "web/src/account/pages/Profile.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "Foldkit の Story を import する試験は、__tests__/foldkit/ の外に置けない",
-    path: "web/src/account/__tests__/Probe.story.test.ts",
-    source: 'import * as Story from "foldkit/story"; export { Story };',
-    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
-  },
-  {
-    name: "Foldkit の Scene を import する試験は、__tests__/foldkit/ の外に置けない",
-    path: "web/src/app/__tests__/Probe.scene.test.ts",
-    source: 'import * as Scene from "foldkit/scene"; export { Scene };',
-    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
-  },
-  {
-    name: "foldkit の Story と Scene を名前で import する試験も、__tests__/foldkit/ の外に置けない",
-    path: "web/src/account/__tests__/Probe.story.test.ts",
-    source: 'import { Scene, Story } from "foldkit"; export { Scene, Story };',
-    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
-  },
-  {
-    name: "foldkit/test を import する試験も、__tests__/foldkit/ の外に置けない",
-    path: "web/src/account/__tests__/Probe.test.ts",
-    source: 'import * as FoldkitTest from "foldkit/test"; export { FoldkitTest };',
-    expectedRules: ["taimei(foldkit-story-scene-tests-in-foldkit-dirs)"],
-  },
-  {
-    name: "Foldkit の Story・Scene を import する試験は、__tests__/foldkit/ の下に置ける",
-    path: "web/src/account/__tests__/foldkit/Probe.story.test.ts",
-    source:
-      'import * as Story from "foldkit/story"; import * as Scene from "foldkit/scene"; export { Scene, Story };',
-    expectedRules: [],
-  },
-  {
-    name: "main.ts は foldkit/ に移した /account の旧い entry を import() でも読めない",
-    path: "web/src/main.ts",
-    source: 'export const start = () => import("./app/account/foldkit/entry");',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "invitation の page の直下の file は @foldkit の package を import できない",
-    path: "web/src/invitation/pages/FoldkitProbe.ts",
-    source: 'import { Button } from "@foldkit/ui"; export { Button };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "invitation の page の直下の file は foldkit/ の dir の旧い page を import できない",
-    path: "web/src/invitation/pages/FoldkitProbe.ts",
-    source: 'import { init } from "./foldkit/AcceptInvitation"; export { init };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "invitation の page の直下の file は、別の domain の foldkit/ の dir の file も import できない",
-    path: "web/src/invitation/pages/FoldkitProbe.ts",
-    source:
-      'import { fullScreenStatusView } from "../../shared/foldkit/ui/icon-view"; export { fullScreenStatusView };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "invitation の foldkit/ の下にも、Foldkit を import する旧い page を戻せない",
-    path: "web/src/invitation/pages/foldkit/FoldkitProbe.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
-  },
-  {
-    name: "auth の foldkit/ の下にも、Foldkit を import する旧い file を戻せない",
-    path: "web/src/auth/foldkit/FoldkitProbe.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
-  },
-  {
-    name: "company の page の foldkit/ の下にも、Foldkit を import する旧い page を戻せない",
-    path: "web/src/company/pages/foldkit/SignUpCompany.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
-  },
-  {
-    name: "mfa の page の foldkit/ の下にも、Foldkit を import する旧い page を戻せない",
-    path: "web/src/mfa/pages/foldkit/MfaChallenge.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
-  },
-  {
-    name: "/auth の application の foldkit/ の下にも、Foldkit を import する旧い application を戻せない",
-    path: "web/src/app/auth/foldkit/main.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
-  },
-  {
-    name: "passkey の foldkit/ の下にも、Foldkit を import する旧い module を戻せない",
-    path: "web/src/passkey/foldkit/passkey-sign-in.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
-  },
-  {
-    name: "/account が使う auth/pages/foldkit/AuthError.ts は Foldkit を import できる",
-    path: "web/src/auth/pages/foldkit/AuthError.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [],
-  },
-  {
-    name: "/auth の画面の試験も Foldkit を import できない",
-    path: "web/src/auth/__tests__/foldkit/Probe.scene.test.ts",
-    source: 'import { scene } from "foldkit/scene"; export { scene };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS],
-  },
-  {
     name: "/auth の application の entry は Effect.runFork で Layer を launch できる",
     path: "web/src/app/auth/entry.ts",
     source:
@@ -1801,76 +1551,6 @@ const CASES: readonly Case[] = [
     path: "web/src/shared/released-features.ts",
     source:
       "export const load = (client: { releasedFeatures: { get: () => unknown } }) => client.releasedFeatures.get();",
-    expectedRules: [],
-  },
-  {
-    name: "shared の新しい部品は Foldkit を import できない",
-    path: "web/src/shared/ui/form-view.ts",
-    source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  ...[
-    "toast-view",
-    "select-view",
-    "file-input-view",
-    "setting-row-view",
-    "icon-view",
-    "button-view",
-  ].flatMap((file): Case[] => [
-    {
-      name: `shared/ui/${file}.ts は Foldkit を import できない`,
-      path: `web/src/shared/ui/${file}.ts`,
-      source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-    },
-    {
-      name: `shared/ui/${file}.ts は @foldkit/ui を import できない`,
-      path: `web/src/shared/ui/${file}.ts`,
-      source: 'import { Toast } from "@foldkit/ui"; export { Toast };',
-      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-    },
-    {
-      name: `shared/ui/${file}.ts は ../foldkit/ui/ の旧い形を import できない`,
-      path: `web/src/shared/ui/${file}.ts`,
-      source: `import { x } from "../foldkit/ui/${file}"; export { x };`,
-      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-    },
-  ]),
-  {
-    name: "shared/submission.ts は ./foldkit/submission の旧い形を import できない",
-    path: "web/src/shared/submission.ts",
-    source: 'import { Submission } from "./foldkit/submission"; export { Submission };',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "shared の試験は、旧い形と比べるために ../foldkit/ の旧い形を import できる",
-    path: "web/src/shared/__tests__/toast-view.scene.test.ts",
-    source: 'import { x } from "../foldkit/ui/toast-view"; export { x };',
-    expectedRules: [],
-  },
-  {
-    name: "shared の直下の新しい file も Foldkit を import できない",
-    path: "web/src/shared/focus-field.ts",
-    source: 'import { Dom } from "foldkit"; export { Dom };',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "/auth の route は Foldkit を import できない",
-    path: "web/src/app/auth/route.ts",
-    source: 'import { literal } from "foldkit/route"; export { literal };',
-    expectedRules: [NO_FOLDKIT_IN_AUTH_SCREENS, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "まだ書き直していない /account の route は Foldkit を import できる",
-    path: "web/src/app/account/foldkit/route.ts",
-    source: 'import { literal } from "foldkit/route"; export { literal };',
-    expectedRules: [],
-  },
-  {
-    name: "form の部品の file は h.form を書ける",
-    path: "web/src/shared/foldkit/ui/form-view.ts",
-    source:
-      'import type { HtmlBuilder } from "foldkit/html";\nexport const view = <M>(h: HtmlBuilder<M>) => h.form([], ["x"]);',
     expectedRules: [],
   },
   {
@@ -1919,45 +1599,11 @@ const CASES: readonly Case[] = [
     expectedRules: [EXTERNAL_FONT],
   },
   {
-    name: "要求の番号を来訪番号と組にせず Schema に書けない。page を作り直した後に前の page の応答を受ける",
-    path: "web/src/company/request-number-probe.ts",
-    source:
-      'import { Schema } from "effect";\nexport const Fields = { requestNumber: Schema.Int };',
-    expectedRules: [PAGE_REQUEST],
-  },
-  {
-    name: "要求の番号を直接読んで応答を照合できない",
-    path: "web/src/company/request-number-read-probe.ts",
-    source:
-      "export const isCurrent = (model: { requestNumber: number }, requestNumber: number) => model.requestNumber === requestNumber;",
-    expectedRules: [PAGE_REQUEST],
-  },
-  {
-    name: "応答の要求の番号を分割代入で取り出して照合できない",
-    path: "web/src/company/request-number-destructure-probe.ts",
-    source:
-      "export const isCurrent = (current: number, { requestNumber }: { requestNumber: number }) => requestNumber === current;",
-    expectedRules: [PAGE_REQUEST],
-  },
-  {
-    name: "要求の番号の初期値と進め方を手で書けない。進めずに次の要求を送ると、前の要求の応答を受ける",
-    path: "web/src/company/request-number-init-probe.ts",
-    source: "export const init = (visit: number) => ({ visit, requestNumber: 0 });",
-    expectedRules: [PAGE_REQUEST],
-  },
-  {
     name: "読み直し中の件数を直接読んで、読み直し中かどうかを別の式で決められない",
     path: "web/src/company/pages/refresh-pending-probe.ts",
     source:
       "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
     expectedRules: [REFRESH_PENDING_COUNT],
-  },
-  {
-    name: "読み直し中の件数は account/foldkit/current-company.ts で読める",
-    path: "web/src/account/foldkit/current-company.ts",
-    source:
-      "export const isRefreshing = (model: { pendingRefreshCount: number }) => model.pendingRefreshCount > 0;",
-    expectedRules: [],
   },
   {
     name: "読み直し中の件数は account/current-company.ts で読める",
@@ -2035,73 +1681,6 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "旧い形の switchTo は、現在の事業所の変換の行では止めない (Foldkit の行だけが止める)",
-    path: "web/src/app/account/current-company-transition-probe-11.ts",
-    source:
-      'import { switchTo } from "../../account/foldkit/current-company";\nexport const next = (c: never) => switchTo(c, "company-a");',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  ...["current-company", "account-page-header-view"].flatMap((file): Case[] => [
-    {
-      name: `account/${file}.ts は Foldkit を import できない`,
-      path: `web/src/account/${file}.ts`,
-      source: 'import type { Html } from "foldkit/html"; export type H = Html;',
-      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-    },
-    {
-      name: `account/${file}.ts は ./foldkit/${file} の旧い形を import できない`,
-      path: `web/src/account/${file}.ts`,
-      source: `import { x } from "./foldkit/${file}"; export { x };`,
-      expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-    },
-  ]),
-  {
-    name: "要求の番号を文字列の key で読めない",
-    path: "web/src/company/request-number-computed-probe.ts",
-    source: 'export const read = (model: { requestNumber: number }) => model["requestNumber"];',
-    expectedRules: [PAGE_REQUEST],
-  },
-  {
-    name: "要求の field の組と照合は shared/page-request.ts に置ける",
-    path: "web/src/shared/page-request.ts",
-    source:
-      'import { Schema } from "effect";\nexport const Fields = { visit: Schema.Int, requestNumber: Schema.Int };\nexport const same = (a: { requestNumber: number }, b: { requestNumber: number }) => a.requestNumber === b.requestNumber;',
-    expectedRules: [],
-  },
-  {
-    name: "dialog を持つ Submodel は、開いている間の再操作を dialog.isOpen で止められる",
-    path: "web/src/company/dialog-open-probe.ts",
-    source:
-      "export const isOpen = (model: { dialog: { isOpen: boolean } }) => model.dialog.isOpen;",
-    expectedRules: [],
-  },
-  {
-    name: "dialog の開閉の resolver の file は、試験のために子の Message を組める",
-    path: "web/src/shared/__tests__/foldkit/dialog-resolvers.ts",
-    source:
-      'import { Animation } from "@foldkit/ui";\nexport const settled = Animation.Message.EndedAnimation({ generation: 1 });',
-    expectedRules: [],
-  },
-  {
-    name: "ほかの試験用の file は、production と同じく子の Message を組めない",
-    path: "web/src/shared/__tests__/other-support.ts",
-    source:
-      'import { Animation } from "@foldkit/ui";\nexport const settled = Animation.Message.EndedAnimation({ generation: 1 });',
-    expectedRules: [CHILD_MESSAGE_IN_ROOT],
-  },
-  {
-    name: "web の画面は @foldkit/ui の Dialog を直接 import できない",
-    path: "web/src/account/pages/foldkit/DialogProbe.ts",
-    source: 'import { Dialog } from "@foldkit/ui";\nexport { Dialog };',
-    expectedRules: [FOLDKIT_DIALOG],
-  },
-  {
-    name: "house の dialog の file は @foldkit/ui の Dialog を import できる",
-    path: "web/src/shared/foldkit/ui/dialog-view.ts",
-    source: 'import { Dialog } from "@foldkit/ui";\nexport { Dialog };',
-    expectedRules: [],
-  },
-  {
     name: "web の画面は effect/ui/kit の Dialog を直接 import できない",
     path: "web/src/account/pages/KitDialogProbe.ts",
     source: 'import { Dialog } from "effect/ui/kit";\nexport { Dialog };',
@@ -2124,24 +1703,6 @@ const CASES: readonly Case[] = [
     path: "web/src/shared/ui/confirmation-dialog.ts",
     source: 'import { Dialog } from "effect/ui/kit";\nexport { Dialog };',
     expectedRules: [KIT_DIALOG],
-  },
-  {
-    name: "旧い形の dialog の file は effect/ui/kit の Dialog を import できない",
-    path: "web/src/shared/foldkit/ui/dialog-view.ts",
-    source: 'import { Dialog } from "effect/ui/kit";\nexport { Dialog };',
-    expectedRules: [KIT_DIALOG],
-  },
-  {
-    name: "shared/ui の dialog の file は @foldkit/ui の Dialog を import できない",
-    path: "web/src/shared/ui/dialog-view.ts",
-    source: 'import { Dialog } from "@foldkit/ui";\nexport { Dialog };',
-    expectedRules: [FOLDKIT_DIALOG, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "house の dialog の file も react は import できない",
-    path: "web/src/shared/foldkit/ui/dialog-view.ts",
-    source: 'import "react";',
-    expectedRules: ["taimei(no-react-in-web)"],
   },
   {
     name: "scripts は依存を install する前に走るので、package を import できない",
@@ -2488,10 +2049,10 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(db-import-in-e2e-only-db-testing)"],
   },
   {
-    name: "退会の成功の message を、持ち主の page の外で直接比べられない",
-    path: "web/src/app/account/foldkit/zz-deleted.ts",
+    name: "退会の成功の message を、application でも読めない",
+    path: "web/src/app/account/zz-deleted.ts",
     source:
-      'import * as Companies from "../../../company/pages/foldkit/Companies";\nexport const deleted = Companies.Message.SucceededLeaveLastCompany;',
+      'import * as Companies from "../../company/pages/Companies";\nexport const deleted = Companies.CompaniesMessage.SucceededLeaveLastCompany;',
     expectedRules: ["taimei(account-deleted-message-only-in-owning-page)"],
   },
   {
@@ -2516,13 +2077,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(company-change-message-only-in-owning-module)"],
   },
   {
-    name: "事業所を変えた成功の message を、持ち主の module の外で直接比べられない",
-    path: "web/src/app/account/foldkit/zz-company-change.ts",
-    source:
-      'import * as AddCompany from "../../../company/foldkit/add-company";\nexport const added = AddCompany.Message.SucceededAddCompany;',
-    expectedRules: ["taimei(company-change-message-only-in-owning-module)"],
-  },
-  {
     name: "effect/ui の事業所の追加の成功の message を、親の page で直接比べられない",
     path: "web/src/company/pages/zz-company-change.ts",
     source:
@@ -2530,15 +2084,8 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(company-change-message-only-in-owning-module)"],
   },
   {
-    name: "退会の成功の message は、持ち主の page の file では直接比べられる: web/src/account/pages/foldkit/Profile.ts では lint が止めない",
-    path: "web/src/account/pages/foldkit/Profile.ts",
-    source:
-      "declare const message: { _tag: string };\ndeclare const Message: { SucceededDeleteAccount: unknown };\nexport const deleted = message === Message.SucceededDeleteAccount;",
-    expectedRules: [],
-  },
-  {
-    name: "事業所を変えた成功の message は、持ち主の module の file では直接比べられる: web/src/membership/foldkit/ownership-transfer.ts では lint が止めない",
-    path: "web/src/membership/foldkit/ownership-transfer.ts",
+    name: "事業所を変えた成功の message は、持ち主の module の file では直接比べられる: web/src/membership/ownership-transfer.ts では lint が止めない",
+    path: "web/src/membership/ownership-transfer.ts",
     source:
       "declare const message: { _tag: string };\ndeclare const Message: { SucceededTransferOwnership: unknown };\nexport const transferred = message === Message.SucceededTransferOwnership;",
     expectedRules: [],
@@ -2660,37 +2207,23 @@ const CASES: readonly Case[] = [
     expectedRules: [TEMPLATE_PLACEHOLDER_IN_STRING],
   },
   {
-    name: "Foldkit の画面の view は Command の外で window を読めない",
-    path: "web/src/mfa/foldkit/window-in-view.ts",
+    name: "effect/ui の file は timer を使えない",
+    path: "web/src/mfa/timer.ts",
     source:
-      'import { Command } from "foldkit"; export const view = () => [window.location.href, Command];',
-    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
-  },
-  {
-    name: "Foldkit の Command の execute は、Effect.sync の中で window を使える",
-    path: "web/src/mfa/foldkit/window-in-command.ts",
-    source:
-      'import { Effect } from "effect"; import { Command } from "foldkit"; export const ScrollToTop = Command.define("ScrollToTop", { messages: [], execute: Effect.sync(() => window.scrollTo(0, 0)) });',
-    expectedRules: [],
-  },
-  {
-    name: "Foldkit の file は timer を使えない",
-    path: "web/src/mfa/foldkit/timer.ts",
-    source:
-      'import { Command } from "foldkit"; export const later = () => [setTimeout(() => undefined, 1), Command];',
+      'import { Command } from "effect/ui"; export const later = () => [setTimeout(() => undefined, 1), Command];',
     expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
   {
-    name: "Foldkit の file は Date.now を使えない",
-    path: "web/src/mfa/foldkit/date-now.ts",
-    source: 'import { Command } from "foldkit"; export const read = () => [Date.now(), Command];',
+    name: "effect/ui の file は Date.now を使えない",
+    path: "web/src/mfa/date-now.ts",
+    source: 'import { Command } from "effect/ui"; export const read = () => [Date.now(), Command];',
     expectedRules: ["foldkit(no-impure-call-at-decision-time)", TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
   {
-    name: "Foldkit の file は *-atom.ts を import できない",
-    path: "web/src/mfa/foldkit/atom-import.ts",
+    name: "effect/ui の file は *-atom.ts を import できない",
+    path: "web/src/mfa/atom-import.ts",
     source:
-      'import { Command } from "foldkit"; import { mfaStatusAtom } from "./mfa-atom"; export { Command, mfaStatusAtom };',
+      'import { Command } from "effect/ui"; import { mfaStatusAtom } from "./mfa-atom"; export { Command, mfaStatusAtom };',
     expectedRules: [ATOM_IMPORT_IN_FOLDKIT],
   },
   {
@@ -2701,7 +2234,7 @@ const CASES: readonly Case[] = [
     expectedRules: [EFFECT_RUN_IN_WEB],
   },
   {
-    name: "画面は shared/ui か shared/foldkit/ui の部品を使い、h.button を直に書けない",
+    name: "画面は shared/ui の部品を使い、h.button を直に書けない",
     path: "web/src/mfa/raw-button.ts",
     source:
       "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown }; export const view = (h: Builder) => h.button([], []);",
@@ -2735,82 +2268,63 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "application は起動の関数の外で起動できない",
-    path: "web/src/app/account/foldkit/entry.ts",
-    source:
-      'import { Runtime } from "foldkit"; export const start = (program: Parameters<typeof Runtime.run>[0]) => Runtime.run(program);',
-    expectedRules: [DIRECT_APPLICATION_START],
-  },
-  {
-    name: "起動の関数だけが makeApplication と run を呼べる",
-    path: "web/src/app/start-application.ts",
-    source:
-      'import { Runtime } from "foldkit"; export const start = (config: Parameters<typeof Runtime.makeApplication>[0]) => Runtime.run(Runtime.makeApplication(config));',
-    expectedRules: [],
-  },
-  {
-    name: "web/src の Foldkit の file は、Effect の実行・browser の global・timer・*-atom の import・h.button・application の起動を 1 つの file に書いても、6 つとも止まる",
-    path: "web/src/mfa/foldkit/EveryScreenForm.ts",
+    name: "web/src の effect/ui の file は、Effect の実行・browser の global・timer・*-atom の import・h.button を 1 つの file に書いても、5 つとも止まる",
+    path: "web/src/mfa/EveryScreenForm.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: EVERY_SCREEN_FORM_RULES,
   },
   {
-    name: "本番以外の shell の Foldkit の file も、Effect の実行・browser の global・timer・*-atom の import・h.button・application の起動を 1 つの file に書くと、6 つとも止まる",
+    name: "本番以外の shell の effect/ui の file も、Effect の実行・browser の global・timer・*-atom の import・h.button を 1 つの file に書くと、5 つとも止まる",
     path: "web/non-production/EveryScreenForm.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: EVERY_SCREEN_FORM_RULES,
   },
   {
-    name: "web/src の test の file (__tests__ の下) は、6 つの止める形を 1 つの file に書ける",
+    name: "web/src の test の file (__tests__ の下) は、5 つの止める形を 1 つの file に書ける",
     path: "web/src/mfa/__tests__/EveryScreenForm.test.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: [],
   },
   {
-    name: "web/src の __tests__ 直下の file も、6 つの止める形を 1 つの file に書ける",
+    name: "web/src の __tests__ 直下の file も、5 つの止める形を 1 つの file に書ける",
     path: "web/src/__tests__/EveryScreenForm.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: [],
   },
   {
-    name: "本番以外の shell の test の file (__tests__ の下) は、6 つの止める形を 1 つの file に書ける",
+    name: "本番以外の shell の test の file (__tests__ の下) は、5 つの止める形を 1 つの file に書ける",
     path: "web/non-production/__tests__/EveryScreenForm.test.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: [],
   },
   {
-    name: "web/src では、__tests__ の外に置いた *.test.ts の file に 6 つの止める形を書くと止まる",
-    path: "web/src/mfa/foldkit/EveryScreenForm.test.ts",
+    name: "web/src では、__tests__ の外に置いた *.test.ts の file に 5 つの止める形を書くと止まる",
+    path: "web/src/mfa/EveryScreenForm.test.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: EVERY_SCREEN_FORM_RULES,
   },
   {
-    name: "本番以外の shell では、__tests__ の外に置いた *.test.ts の file に 6 つの止める形を書くと止まる",
+    name: "本番以外の shell では、__tests__ の外に置いた *.test.ts の file に 5 つの止める形を書くと止まる",
     path: "web/non-production/EveryScreenForm.test.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: EVERY_SCREEN_FORM_RULES,
   },
   {
-    name: "web/src と web/non-production の外の web の file は、6 つの止める形を 1 つの file に書ける",
+    name: "web/src と web/non-production の外の web の file は、5 つの止める形を 1 つの file に書ける",
     path: "web/EveryScreenForm.ts",
     source: EVERY_SCREEN_FORM_SOURCE,
     expectedRules: [],
   },
   ...[
     {
-      exemption: "shared/foldkit/ui の部品は h.button を書けるが",
-      path: "web/src/shared/foldkit/ui/EveryScreenForm.ts",
+      exemption: "shared/ui の部品は h.button を書けるが",
+      path: "web/src/shared/ui/EveryScreenForm.ts",
       allowed: [RAW_FORM_ELEMENT],
     },
     {
-      exemption: "起動の関数の file は application を起動できるが",
-      path: "web/src/app/start-application.ts",
-      allowed: [DIRECT_APPLICATION_START],
-    },
-    {
-      exemption: "foldkit/ に移した application の entry は Foldkit の view で window を読めるが",
-      path: "web/src/app/account/foldkit/entry.ts",
-      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+      exemption: "application の entry は window を読み、Effect を走らせて mount できるが",
+      path: "web/src/app/account/entry.ts",
+      allowed: [BROWSER_GLOBAL_OUTSIDE_COMMAND, EFFECT_RUN_IN_WEB],
     },
     {
       exemption: "本番以外の shell の main.ts は window を読み、Effect を走らせて mount できるが",
@@ -2820,36 +2334,24 @@ const CASES: readonly Case[] = [
   ].map(({ exemption, path, allowed }) => {
     const expectedRules = EVERY_SCREEN_FORM_RULES.filter((rule) => !allowed.includes(rule));
     return {
-      name: `${exemption}、6 つの止める形のうち残りの ${expectedRules.length} つは止まる`,
+      name: `${exemption}、5 つの止める形のうち残りの ${expectedRules.length} つは止まる`,
       path,
       source: EVERY_SCREEN_FORM_SOURCE,
       expectedRules,
     };
   }),
   {
-    name: "Foldkit を import しない file は、window・setTimeout・*-atom の import を書ける",
+    name: "effect/ui を import しない file は、window・setTimeout・*-atom の import を書ける",
     path: "web/src/mfa/PlainBrowserUse.ts",
     source:
       'import { mfaStatusAtom } from "./mfa-atom";\nexport const all = () => [window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom];',
     expectedRules: [],
   },
   {
-    name: "Foldkit を import しない file の Date.now と Math.random を止めるのは Foldkit の rule だけで、taimei の rule は止めない",
+    name: "effect/ui を import しない file の Date.now と Math.random を止めるのは Foldkit の rule だけで、taimei の rule は止めない",
     path: "web/src/mfa/PlainClockUse.ts",
     source: "export const all = () => [Date.now(), Math.random()];",
     expectedRules: [FOLDKIT_IMPURE_CALL],
-  },
-  {
-    name: "web/src の effect/ui の file は、Effect の実行・browser の global・timer・*-atom の import を 1 つの file に書いても、4 つとも止まる",
-    path: "web/src/mfa/EveryEffectUiForm.ts",
-    source:
-      'import { Effect } from "effect";\nimport { Html } from "effect/ui/html";\nimport { mfaStatusAtom } from "./mfa-atom";\nexport const all = () => [Effect.runPromise(Effect.void), window.location.href, setTimeout(() => undefined, 1), mfaStatusAtom, Html];',
-    expectedRules: [
-      ATOM_IMPORT_IN_FOLDKIT,
-      BROWSER_GLOBAL_OUTSIDE_COMMAND,
-      EFFECT_RUN_IN_WEB,
-      TIMER_CLOCK_RANDOM_IN_FOLDKIT,
-    ],
   },
   {
     name: "effect/ui を import する file は SpaHttpClient を import できる",
@@ -2864,13 +2366,6 @@ const CASES: readonly Case[] = [
     source:
       'import "effect/uix";\nimport "effect/UI";\nimport "./effect/ui";\nexport const later = () => setTimeout(() => undefined, 1);',
     expectedRules: [WEB_EFFECT_SUBPATH_UNLISTED],
-  },
-  {
-    name: "@foldkit/ui だけを import する file も Foldkit の file で、timer を使えない",
-    path: "web/src/mfa/foldkit/FoldkitUiOnlyTimer.ts",
-    source:
-      'import { Button } from "@foldkit/ui";\nexport const later = () => [setTimeout(() => undefined, 1), Button];',
-    expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
   {
     name: "foldkit-extra・@foldkit-extra/x のような名前が似ているだけの import では、Foldkit の file にならず timer を止めない",
@@ -2965,13 +2460,6 @@ const CASES: readonly Case[] = [
     source:
       'import { Html } from "effect/ui/html";\ndeclare const Command: { readonly makeX: (name: string, args: object, body: () => unknown) => unknown };\nexport const made = [Command.makeX("Read", {}, () => window.location.href), Html];',
     expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
-  },
-  {
-    name: "Foldkit の Command の execute は、Effect.sync で包まなくても中で window を読める",
-    path: "web/src/mfa/foldkit/FoldkitExecuteWithoutSync.ts",
-    source:
-      'import { Command } from "foldkit";\nexport const command = [{ execute: () => window.location.href }, Command];',
-    expectedRules: [],
   },
   {
     name: "effect/ui の file で、Effect.fnUntraced が作った関数に渡す関数は Effect を走らせた時に走るので、中で window を読める",
@@ -3154,16 +2642,6 @@ const CASES: readonly Case[] = [
       "declare const SaveTodo: { readonly make: (args: unknown) => unknown };",
       "declare const update: unknown;",
       "export const issued = SaveTodo.make({ update });",
-    ].join("\n"),
-    expectedRules: [],
-  },
-  {
-    name: "Foldkit の Update.foldChild に update: X.update を渡しても止まらない",
-    path: "web/src/mfa/FoldkitFoldChildUpdate.ts",
-    source: [
-      "declare const Update: { readonly foldChild: (options: unknown) => unknown };",
-      "declare const Child: { readonly update: unknown };",
-      "export const fold = Update.foldChild({ update: Child.update, read: () => 0, write: () => 0 });",
     ].join("\n"),
     expectedRules: [],
   },
@@ -3744,13 +3222,6 @@ const CASES: readonly Case[] = [
     }),
   ),
   {
-    name: "web の画面は Foldkit を import() で読めない (画面の行が見分けられない)",
-    path: "web/src/company/foldkit/DynamicFoldkitProbe.ts",
-    source:
-      'export const load = async () => { const { Command } = await import("foldkit"); return [Command, window.location.href]; };',
-    expectedRules: [SCREEN_FRAMEWORK_DYNAMIC_IMPORT],
-  },
-  {
     name: "web の画面は Foldkit・effect/ui 以外の module を import() で読める",
     path: "web/src/company/DynamicOtherProbe.ts",
     source: 'export const load = () => import("./company-view");',
@@ -3795,11 +3266,11 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "effect/ui の testing を import しない試験 (Foldkit の試験・画面を通さない Layer の試験) は Effect.runPromise を直接書ける",
-    path: "web/src/mfa/__tests__/FoldkitRunPromiseProbe.test.ts",
+    name: "effect/ui の testing を import しない試験 (画面を通さない Layer の試験) は Effect.runPromise を直接書ける",
+    path: "web/src/mfa/__tests__/RunPromiseProbe.test.ts",
     source: [
       'import { Effect } from "effect";',
-      'import { Command } from "foldkit";',
+      'import { Command } from "effect/ui";',
       "export const run = () => [Effect.runPromise(Effect.void), Command];",
     ].join("\n"),
     expectedRules: [],
@@ -3828,54 +3299,38 @@ const CASES: readonly Case[] = [
     expectedRules: [RAW_FORM_ELEMENT],
   },
   {
-    name: "起動の関数の file は foldkit/runtime から makeApplication を import できる",
-    path: "web/src/app/start-application.ts",
-    source: MAKE_APPLICATION_IMPORT_SOURCE,
-    expectedRules: [],
-  },
-  {
-    name: "起動の関数と同じ名前の file でも、app の下の別の dir に置くと makeApplication を import できない",
-    path: "web/src/app/other/foldkit/start-application.ts",
-    source: MAKE_APPLICATION_IMPORT_SOURCE,
-    expectedRules: [DIRECT_APPLICATION_START],
-  },
-  {
-    name: "app 直下の entry.ts は Foldkit の view で window を読めない",
+    name: "app 直下の entry.ts は effect/ui の view で window を読めない",
     path: "web/src/app/entry.ts",
-    source: WINDOW_IN_VIEW_SOURCE,
-    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND, NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "app の 2 階層下の entry.ts は Foldkit の view で window を読めない",
-    path: "web/src/app/account/deep/foldkit/entry.ts",
     source: WINDOW_IN_VIEW_SOURCE,
     expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
   },
   {
-    name: "application の entry の dir にある entry.ts 以外の file は Foldkit の view で window を読めない",
-    path: "web/src/app/auth/other.ts",
+    name: "app の 2 階層下の entry.ts は effect/ui の view で window を読めない",
+    path: "web/src/app/account/deep/entry.ts",
     source: WINDOW_IN_VIEW_SOURCE,
-    expectedRules: [
-      BROWSER_GLOBAL_OUTSIDE_COMMAND,
-      NO_FOLDKIT_IN_AUTH_SCREENS,
-      NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS,
-    ],
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
   },
   {
-    name: "本番以外の shell の別の dir の main.ts は Foldkit の view で window を読めない",
+    name: "application の entry の dir にある entry.ts 以外の file は effect/ui の view で window を読めない",
+    path: "web/src/app/auth/other.ts",
+    source: WINDOW_IN_VIEW_SOURCE,
+    expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
+  },
+  {
+    name: "本番以外の shell の別の dir の main.ts は effect/ui の view で window を読めない",
     path: "web/non-production/sub/main.ts",
     source: WINDOW_IN_VIEW_SOURCE,
     expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
   },
   {
-    name: "本番以外の shell の main.ts 以外の file は Foldkit の view で window を読めない",
+    name: "本番以外の shell の main.ts 以外の file は effect/ui の view で window を読めない",
     path: "web/non-production/other.ts",
     source: WINDOW_IN_VIEW_SOURCE,
     expectedRules: [BROWSER_GLOBAL_OUTSIDE_COMMAND],
   },
   {
     name: "application の entry の Date.now を止めるのは taimei の rule だけで、Foldkit の rule は止めない",
-    path: "web/src/app/account/foldkit/entry.ts",
+    path: "web/src/app/account/entry.ts",
     source: DATE_NOW_SOURCE,
     expectedRules: [TIMER_CLOCK_RANDOM_IN_FOLDKIT],
   },
@@ -3898,29 +3353,16 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-root-alias-in-web)"],
   },
   {
-    name: "route は app/*/route.ts の外で import できない",
-    path: "web/src/mfa/foldkit/route-in-domain.ts",
-    source: 'import { literal } from "foldkit/route"; export { literal };',
-    expectedRules: ["taimei(route-only-in-route-files)"],
-  },
-  {
-    name: "app/*/foldkit/route.ts は route を import できる",
-    path: "web/src/app/account/foldkit/route.ts",
-    source:
-      'import { Route } from "foldkit"; import { literal } from "foldkit/route"; export { literal, Route };',
-    expectedRules: [],
-  },
-  {
-    name: "app/*/foldkit/route.ts も web の import の禁止を失わない",
-    path: "web/src/app/account/foldkit/route.ts",
+    name: "app/*/route.ts も web の import の禁止を失わない",
+    path: "web/src/app/account/route.ts",
     source: 'import { useState } from "react"; export { useState };',
     expectedRules: ["taimei(no-react-in-web)"],
   },
   {
-    name: "Foldkit の画面の file も、web の import の禁止を失わない",
-    path: "web/src/mfa/foldkit/react-program.ts",
+    name: "effect/ui の画面の file も、web の import の禁止を失わない",
+    path: "web/src/mfa/react-program.ts",
     source:
-      'import { Command } from "foldkit"; import { useState } from "react"; export { Command, useState };',
+      'import { Command } from "effect/ui"; import { useState } from "react"; export { Command, useState };',
     expectedRules: ["taimei(no-react-in-web)"],
   },
   {
@@ -3930,40 +3372,10 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "コピーの結果を隠す待ちを仮想の時計で進める scene test は、directive 無しで effect/testing を import できる (例外は表の行が持つ)",
-    path: "web/src/account/__tests__/foldkit/Security.scene.test.ts",
-    source: 'import { TestClock } from "effect/testing"; export { TestClock };',
-    expectedRules: [],
-  },
-  {
     name: "ほかの画面の test は effect/testing を import できない",
     path: "web/src/company/__tests__/Clock.scene.test.ts",
     source: 'import { TestClock } from "effect/testing"; export { TestClock };',
     expectedRules: ["taimei(effect-subpath-in-web-only-listed)"],
-  },
-  {
-    name: "両方の application が使う通信の client は、Foldkit を import できない",
-    path: "web/src/shared/spa-http-client.ts",
-    source: 'import { Http } from "foldkit"; export { Http };',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "両方の application が使う必須の欄の検査は、Foldkit の subpath を型だけでも import できない",
-    path: "web/src/shared/required-field.ts",
-    source: 'import type { Dom } from "foldkit/dom"; export type D = Dom;',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "両方の application が使う必須の欄の検査は、@foldkit の package を import できない",
-    path: "web/src/shared/required-field.ts",
-    source: 'import { Button } from "@foldkit/ui"; export { Button };',
-    expectedRules: [NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
-  },
-  {
-    name: "shared/foldkit の focusField は、Foldkit を import できる",
-    path: "web/src/shared/foldkit/focus-field.ts",
-    source: 'import { Dom } from "foldkit"; export { Dom };',
-    expectedRules: [],
   },
   {
     name: "両方の application が使う通信の client も、web の import の禁止を失わない",
@@ -3983,12 +3395,6 @@ const CASES: readonly Case[] = [
     source:
       'import { SecureRandom } from "effect/crypto"; import { KeyValueStore } from "effect/persistence"; export { KeyValueStore, SecureRandom };',
     expectedRules: [],
-  },
-  {
-    name: "Foldkit の file は module の階層に let を置けない (Foldkit の recommended)",
-    path: "web/src/mfa/foldkit/module-let.ts",
-    source: 'import { Command } from "foldkit"; export let counter = 0; export { Command };',
-    expectedRules: [MODULE_LEVEL_MUTABLE_STATE],
   },
   {
     name: "web の if は braces を省けない",
@@ -4236,27 +3642,27 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-fetch-in-web)"],
   },
   {
-    name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/shared に書くと lint が止める",
+    name: "SpaHttpClient は effect/ui の file と application の entry だけ: web/src/shared に書くと lint が止める",
     path: "web/src/shared/Probe002.ts",
     source: 'import { SpaHttpClient } from "./spa-http-client"; export const c = SpaHttpClient;',
     expectedRules: ["taimei(spa-http-client-only-in-foldkit-files)"],
   },
   {
-    name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/shared/foldkit では lint が止めない",
-    path: "web/src/shared/foldkit/Probe003.ts",
+    name: "SpaHttpClient は effect/ui の file と application の entry だけ: effect/ui を import する web/src/shared では lint が止めない",
+    path: "web/src/shared/Probe003.ts",
     source:
-      'import { SpaHttpClient } from "../spa-http-client"; import { Command } from "foldkit"; export const c = [SpaHttpClient, Command];',
+      'import { SpaHttpClient } from "./spa-http-client"; import { Command } from "effect/ui"; export const c = [SpaHttpClient, Command];',
     expectedRules: [],
   },
   {
-    name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/app/probe では lint が止めない",
+    name: "SpaHttpClient は effect/ui の file と application の entry だけ: web/src/app/probe では lint が止めない",
     path: "web/src/app/probe/entry.ts",
     source:
       'import { SpaHttpClient } from "../../shared/spa-http-client"; export const c = SpaHttpClient;',
     expectedRules: [],
   },
   {
-    name: "SpaHttpClient は Foldkit の file と application の entry だけ: web/src/company では lint が止めない",
+    name: "SpaHttpClient は effect/ui の file と application の entry だけ: web/src/company では lint が止めない",
     path: "web/src/company/Probe004.ts",
     source:
       'import type { SpaHttpClient } from "../shared/spa-http-client"; export type C = SpaHttpClient;',
@@ -4342,7 +3748,7 @@ const CASES: readonly Case[] = [
     name: "SPA を離れる遷移 (location.replace / assign、Navigation.load) (foldkit/navigation の load の import): web/src/shared に書くと lint が止める",
     path: "web/src/shared/Probe012.ts",
     source: 'import { load } from "foldkit/navigation"; export const go = load;',
-    expectedRules: ["taimei(leave-spa-only-in-leave-spa)", NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS],
+    expectedRules: ["taimei(leave-spa-only-in-leave-spa)", NO_FOLDKIT_IN_WEB],
   },
   {
     name: "cause を捨てる onFailure: web/src/company に書くと lint が止める",
@@ -5997,76 +5403,17 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-tag-comparison-in-web)"],
   },
   {
-    name: "PushUrl に /auth の router の path を渡す: web/src/app/account に書くと lint が止める",
-    path: "web/src/app/account/Probe143.ts",
-    source:
-      'import * as DocumentNavigation from "../document-navigation";\nimport { signInRouter } from "../auth/route";\nexport const go = () => DocumentNavigation.PushUrl({ href: signInRouter({}) });',
-    expectedRules: ["taimei(client-navigation-uses-own-routes)"],
-  },
-  {
-    name: "foldkit の pushUrl に /auth の router の path を渡す: web/src/app/account に書くと lint が止める",
-    path: "web/src/app/account/foldkit/Probe144.ts",
-    source:
-      'import { pushUrl } from "foldkit/navigation";\nimport { signInRouter } from "../../auth/route";\nexport const go = () => pushUrl(signInRouter({}));',
-    expectedRules: ["taimei(client-navigation-uses-own-routes)"],
-  },
-  {
-    name: "PushUrl の href を文字列の key で書いて自分の application の router の path を渡しても、lint は止めない",
-    path: "web/src/app/account/ProbeQuotedOwnHref.ts",
-    source:
-      'import * as DocumentNavigation from "../document-navigation";\nimport { companiesRouter } from "./route";\nexport const go = () => DocumentNavigation.PushUrl({ "href": companiesRouter() });',
-    expectedRules: [],
-  },
-  {
-    name: "foldkit の pushUrl に任意の path を渡す: web/src/app/foldkit/document-navigation.ts では lint が止めない",
-    path: "web/src/app/foldkit/document-navigation.ts",
-    source:
-      'import { pushUrl } from "foldkit/navigation";\nexport const go = (href: string) => pushUrl(href);',
-    expectedRules: [],
-  },
-  {
-    name: "PushUrl に自分の application の router の path を渡す: web/src/app/account では lint が止めない",
-    path: "web/src/app/account/Probe145.ts",
-    source:
-      'import * as DocumentNavigation from "../document-navigation";\nimport { companiesRouter } from "./route";\nexport const go = () => DocumentNavigation.PushUrl({ href: companiesRouter() });',
-    expectedRules: [],
-  },
-  {
-    name: "web/src に h.InnerHTML: web/src/shared に書くと lint が止める",
-    path: "web/src/shared/Probe146.ts",
-    source:
-      'import type { HtmlBuilder } from "foldkit/html";\nexport const raw = <Message>(h: HtmlBuilder<Message>) => h.div([h.InnerHTML("<b>x</b>")], []);',
-    expectedRules: [
-      "foldkit(no-empty-children-array)",
-      "taimei(no-inner-html-in-web)",
-      NO_FOLDKIT_OUTSIDE_FOLDKIT_DIRS,
-    ],
-  },
-  {
-    name: "web/non-production に h.InnerHTML: web/non-production に書くと lint が止める",
-    path: "web/non-production/Probe147.ts",
-    source:
-      'import type { HtmlBuilder } from "foldkit/html";\nexport const raw = <Message>(h: HtmlBuilder<Message>) => h.div([h.InnerHTML("<b>x</b>")], []);',
-    expectedRules: ["foldkit(no-empty-children-array)", "taimei(no-inner-html-in-web)"],
-  },
-  {
-    name: "本番以外の shell の Foldkit の file は module の階層に let を置けない",
-    path: "web/non-production/ModuleLetProbe.ts",
-    source: 'import { Command } from "foldkit";\nexport let counter = 0;\nexport { Command };',
-    expectedRules: ["foldkit(no-module-level-mutable-state)"],
-  },
-  {
-    name: "本番以外の shell は shared/ui か shared/foldkit/ui の部品を使い、h.button を直に書けない",
+    name: "本番以外の shell は shared/ui の部品を使い、h.button を直に書けない",
     path: "web/non-production/RawButtonProbe.ts",
     source:
       "type Builder = { readonly button: (attributes: unknown[], children: unknown[]) => unknown };\nexport const view = (h: Builder) => h.button([], []);",
     expectedRules: ["taimei(no-raw-form-element)"],
   },
   {
-    name: "Foldkit の file は Math.random を使えない",
-    path: "web/src/mfa/foldkit/RandomProbe.ts",
+    name: "effect/ui の file は Math.random を使えない",
+    path: "web/src/mfa/RandomProbe.ts",
     source:
-      'import { Command } from "foldkit";\nexport const pick = () => [Math.random(), Command];',
+      'import { Command } from "effect/ui";\nexport const pick = () => [Math.random(), Command];',
     expectedRules: [
       "foldkit(no-impure-call-at-decision-time)",
       "taimei(no-timer-clock-random-in-foldkit)",
@@ -6079,16 +5426,16 @@ const CASES: readonly Case[] = [
     expectedRules: [],
   },
   {
-    name: "Foldkit の file は時刻も乱数も使わずに書ける",
-    path: "web/src/mfa/foldkit/PureProbe.ts",
-    source: 'import { Command } from "foldkit";\nexport const now = () => [0, Command];',
+    name: "effect/ui の file は時刻も乱数も使わずに書ける",
+    path: "web/src/mfa/PureProbe.ts",
+    source: 'import { Command } from "effect/ui";\nexport const now = () => [0, Command];',
     expectedRules: [],
   },
   {
-    name: "Foldkit の file は *-atom 以外の module を import できる",
-    path: "web/src/mfa/foldkit/PlainImportProbe.ts",
+    name: "effect/ui の file は *-atom 以外の module を import できる",
+    path: "web/src/mfa/PlainImportProbe.ts",
     source:
-      'import { Command } from "foldkit";\nimport { mfaStatus } from "./mfa-status";\nexport { Command, mfaStatus };',
+      'import { Command } from "effect/ui";\nimport { mfaStatus } from "./mfa-status";\nexport { Command, mfaStatus };',
     expectedRules: [],
   },
   {
@@ -6127,35 +5474,16 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-raw-form-element)"],
   },
   {
-    name: "domain の file は Runtime.makeApplication を呼べない",
-    path: "web/src/mfa/foldkit/MakeApplicationProbe.ts",
-    source:
-      'import { Runtime } from "foldkit";\nexport const make = (config: Parameters<typeof Runtime.makeApplication>[0]) => Runtime.makeApplication(config);',
-    expectedRules: ["taimei(no-direct-application-start)"],
-  },
-  {
-    name: "domain の file は application を起動する関数を呼ばずに書ける",
-    path: "web/src/mfa/foldkit/NoStartProbe.ts",
-    source: 'import { Command } from "foldkit";\nexport { Command };',
-    expectedRules: [],
-  },
-  {
     name: "web は相対 import で書ける",
     path: "web/src/shared/RelativeImportProbe.ts",
     source: 'import { cn } from "./utils";\nexport { cn };',
     expectedRules: [],
   },
   {
-    name: "route は app/*/route.ts の外で foldkit の Route を import できない",
-    path: "web/src/mfa/foldkit/RouteClassProbe.ts",
-    source: 'import { Route } from "foldkit";\nexport { Route };',
-    expectedRules: ["taimei(route-only-in-route-files)"],
-  },
-  {
-    name: "app/*/foldkit/route.ts も sonner は import できない",
-    path: "web/src/app/account/foldkit/route.ts",
+    name: "app/*/route.ts も sonner は import できない",
+    path: "web/src/app/account/route.ts",
     source:
-      'import { literal } from "foldkit/route";\nimport { toast } from "sonner";\nexport { literal, toast };',
+      'import { Route } from "effect/ui";\nimport { toast } from "sonner";\nexport { Route, toast };',
     expectedRules: ["taimei(no-sonner-in-web)"],
   },
   {
@@ -6177,10 +5505,10 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(no-zod-import)"],
   },
   {
-    name: "Foldkit の file は sonner を import できない",
-    path: "web/src/mfa/foldkit/SonnerProbe.ts",
+    name: "effect/ui の file は sonner を import できない",
+    path: "web/src/mfa/SonnerProbe.ts",
     source:
-      'import { Command } from "foldkit";\nimport { toast } from "sonner";\nexport { Command, toast };',
+      'import { Command } from "effect/ui";\nimport { toast } from "sonner";\nexport { Command, toast };',
     expectedRules: ["taimei(no-sonner-in-web)"],
   },
   {
@@ -6194,12 +5522,6 @@ const CASES: readonly Case[] = [
     name: "web の test は型の cast を書ける",
     path: "web/src/shared/__tests__/CastProbe.ts",
     source: "export const asText = (value: unknown) => value as string;",
-    expectedRules: [],
-  },
-  {
-    name: "Foldkit の file は module の階層に const を置ける",
-    path: "web/src/mfa/foldkit/ModuleConstProbe.ts",
-    source: 'import { Command } from "foldkit";\nexport const counter = 0;\nexport { Command };',
     expectedRules: [],
   },
   {
@@ -7229,12 +6551,6 @@ const CASES: readonly Case[] = [
     expectedRules: ["taimei(failure-only-in-failures-and-domain-errors)"],
   },
   {
-    name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: web/src/passkey/foldkit/passkey-settings.ts では lint が止めない",
-    path: "web/src/passkey/foldkit/passkey-settings.ts",
-    source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",
-    expectedRules: [],
-  },
-  {
     name: "パスキーの一覧の応答は passkey-settings.ts だけが読む: effect/ui で書いた web/src/passkey/passkey-settings.ts でも lint が止めない",
     path: "web/src/passkey/passkey-settings.ts",
     source: "export const rows = (list: { passkeys: unknown[] }) => list.passkeys;",
@@ -7849,8 +7165,6 @@ const BANNED_ACROSS_SERVER = [
 
 const BANNED_ACROSS_WEB = [...WEB_EFFECT_SUBPATHS, ...WEB_FORBIDDEN_SPECIFIERS];
 
-const BANNED_OUTSIDE_DIALOG_VIEW = [...BANNED_ACROSS_WEB, "@foldkit/ui/dialog"];
-
 const EFFECT_UI_TESTING_SPECIFIERS = ["effect/ui/testing", "effect/ui/html/testing"];
 
 const QUERY_AND_ATOM_NAMES: readonly NamedImport[] = [
@@ -7860,8 +7174,6 @@ const QUERY_AND_ATOM_NAMES: readonly NamedImport[] = [
   ["effect/ui", "UiHttpApi"],
   ["effect/ui", "UiRpc"],
 ];
-
-const FOLDKIT_DIALOG_NAMES: readonly NamedImport[] = [["@foldkit/ui", "Dialog"]];
 
 const KIT_DIALOG_NAMES: readonly NamedImport[] = [
   ["effect/ui/kit", "Dialog"],
@@ -7888,7 +7200,6 @@ const BROWSER_MOUNT_NAMES: readonly NamedImport[] = [
 ];
 
 const WEB_STOPPED_NAMES: readonly NamedImport[] = [
-  ...FOLDKIT_DIALOG_NAMES,
   ...KIT_DIALOG_NAMES,
   ...ROUTE_NAMES,
   ...BROWSER_MOUNT_NAMES,
@@ -7896,15 +7207,16 @@ const WEB_STOPPED_NAMES: readonly NamedImport[] = [
   ...KIT_FORM_PART_NAMES,
 ];
 
-const WEB_STOPPED_SPECIFIERS = [
-  ...BANNED_OUTSIDE_DIALOG_VIEW,
+const WEB_STOPPED_SPECIFIERS_OUTSIDE_SCREENS = [
+  ...BANNED_ACROSS_WEB,
   ...withSubpaths(["foldkit/route", "zod"]),
   ...EFFECT_UI_TESTING_SPECIFIERS,
 ];
 
-const WEB_STOPPED_SPECIFIERS_WITH_FOLDKIT = [
-  ...WEB_STOPPED_SPECIFIERS,
+const WEB_STOPPED_SPECIFIERS = [
+  ...WEB_STOPPED_SPECIFIERS_OUTSIDE_SCREENS,
   ...withSubpaths(["foldkit", "@foldkit/ui"]),
+  "@foldkit/ui/dialog",
   "foldkit/html",
 ];
 
@@ -7961,30 +7273,29 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
   {
     name: "web の画面と shared (試験の file 以外)",
     paths: [
-      "web/src/company/foldkit/probe.ts",
-      "web/src/app/account/foldkit/main.ts",
+      "web/src/company/probe.ts",
+      "web/src/app/account/main.ts",
       "web/non-production/probe.ts",
-      "web/vite.config.ts",
     ],
     everyForm: WEB_STOPPED_SPECIFIERS,
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web/src の foldkit/ の外の画面 (試験の file 以外。Foldkit を import できない)",
-    paths: ["web/src/company/probe.ts"],
-    everyForm: WEB_STOPPED_SPECIFIERS_WITH_FOLDKIT,
+    name: "web の build の設定 (画面の外なので、Foldkit の Vite の plugin を import できる)",
+    paths: ["web/vite.config.ts"],
+    everyForm: WEB_STOPPED_SPECIFIERS_OUTSIDE_SCREENS,
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input・Select・Checkbox・Switch を import でき、Foldkit を import できない)",
+    name: "web の shared/ui の部品 (effect/ui/kit の Button・Input・Select・Checkbox・Switch を import できる)",
     paths: ["web/src/shared/ui/button-view.ts"],
-    everyForm: WEB_STOPPED_SPECIFIERS_WITH_FOLDKIT,
+    everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES),
   },
   {
-    name: "web の effect/ui の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog と form の部品を import でき、Foldkit を import できない)",
+    name: "web の effect/ui の dialog の部品 (web/src/shared/ui/dialog-view.ts。effect/ui/kit の Dialog・AlertDialog と form の部品を import できる)",
     paths: ["web/src/shared/ui/dialog-view.ts"],
-    everyForm: WEB_STOPPED_SPECIFIERS_WITH_FOLDKIT,
+    everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(without(WEB_STOPPED_NAMES, KIT_FORM_PART_NAMES), KIT_DIALOG_NAMES),
   },
   {
@@ -7994,22 +7305,16 @@ const IMPORT_BAN_ZONES: ImportBanZone[] = [
     named: WEB_STOPPED_NAMES,
   },
   {
-    name: "web の route (web/src/app/*/route.ts と web/src/app/*/foldkit/route.ts)",
-    paths: ["web/src/app/account/foldkit/route.ts"],
-    everyForm: without(WEB_STOPPED_SPECIFIERS, withSubpaths(["foldkit/route"])),
+    name: "web の route (web/src/app/*/route.ts)",
+    paths: ["web/src/app/account/route.ts"],
+    everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(WEB_STOPPED_NAMES, ROUTE_NAMES),
   },
   {
-    name: "web の application の entry (web/src/app/*/entry.ts・web/src/app/*/foldkit/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
-    paths: ["web/src/app/account/foldkit/entry.ts", "web/non-production/main.ts"],
+    name: "web の application の entry (web/src/app/*/entry.ts・web/non-production/main.ts。BrowserHost・BrowserRouter・HtmlHydrate を import できる)",
+    paths: ["web/src/app/account/entry.ts", "web/non-production/main.ts"],
     everyForm: WEB_STOPPED_SPECIFIERS,
     named: without(WEB_STOPPED_NAMES, BROWSER_MOUNT_NAMES),
-  },
-  {
-    name: "web の旧い形の dialog の部品 (web/src/shared/foldkit/ui/dialog-view.ts。@foldkit/ui の Dialog を import できる)",
-    paths: ["web/src/shared/foldkit/ui/dialog-view.ts"],
-    everyForm: without(WEB_STOPPED_SPECIFIERS, ["@foldkit/ui/dialog"]),
-    named: without(WEB_STOPPED_NAMES, FOLDKIT_DIALOG_NAMES),
   },
   {
     name: "e2e/fixtures.ts (effect は使えるが、zod は使えない)",

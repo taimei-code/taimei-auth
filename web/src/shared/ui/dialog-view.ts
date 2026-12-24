@@ -2,7 +2,7 @@ import { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Dialog, type DialogDismissReason } from "effect/ui/kit";
 
-import { kitDialogClassNames } from "./class-names";
+import { dialogClassNames } from "./class-names";
 import { closeIconView } from "./icon-view";
 
 export type DialogViewConfig<M> = Readonly<{
@@ -37,19 +37,19 @@ export const dialogView = <M>(h: Html.H<M>, config: DialogViewConfig<M>): View.N
     view: (dialog) =>
       View.build(h.div.class("contents"), [
         dialog.portal(h.div)?.children(
-          dialog.backdrop(h.div.class(kitDialogClassNames.overlay)),
-          dialog.popup(h.div.class(kitDialogClassNames.content)).children(
+          dialog.backdrop(h.div.class(dialogClassNames.overlay)),
+          dialog.popup(h.div.class(dialogClassNames.content)).children(
             h.div
-              .class(kitDialogClassNames.header)
+              .class(dialogClassNames.header)
               .children(
-                dialog.title(h.h2.class(kitDialogClassNames.title)).children(config.title),
+                dialog.title(h.h2.class(dialogClassNames.title)).children(config.title),
                 dialog
-                  .description(h.p.class(kitDialogClassNames.description))
+                  .description(h.p.class(dialogClassNames.description))
                   .children(config.description),
               ),
             config.body,
             dialog
-              .close(h.button.class(kitDialogClassNames.close))
+              .close(h.button.class(dialogClassNames.close))
               .attr("disabled", config.isClosingBlocked ? "" : undefined)
               .children(closeIconView(h)),
           ),
@@ -60,4 +60,4 @@ export const dialogView = <M>(h: Html.H<M>, config: DialogViewConfig<M>): View.N
 export const dialogFooterView = <M>(
   h: Html.H<M>,
   children: View.Children<M, never>,
-): View.Element<M> => View.build(h.div.class(kitDialogClassNames.footer), children);
+): View.Element<M> => View.build(h.div.class(dialogClassNames.footer), children);

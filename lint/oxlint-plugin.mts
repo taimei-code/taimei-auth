@@ -595,18 +595,6 @@ const isTestFunction = (callee: AstNode | undefined): boolean => {
 const DESIGN_NUMBER =
   /\b(?:AC|QA-(?!MR-)[A-Z]{1,2})-\d+|(?<![A-Za-z0-9])[A-Z]-\d+\b|^[A-Z]{1,2}\d+[a-z]?:|^T\d |\bStage \d|(?<![\w&])#\d+\b/;
 
-const CLIENT_NAVIGATIONS = new Set(["PushUrl", "pushUrl", "replaceUrl"]);
-
-const ownRouteNamesOf = (program: AstNode): ReadonlySet<string> =>
-  new Set(
-    (program.body ?? [])
-      .filter(
-        (statement) =>
-          statement.type === "ImportDeclaration" && stringOf(statement.source) === "./route",
-      )
-      .flatMap((statement) => (statement.specifiers ?? []).map((each) => each.local?.name ?? "")),
-  );
-
 const nodeOrUndefined = (value: unknown): AstNode | undefined =>
   isAstNode(value) ? value : undefined;
 
@@ -617,19 +605,6 @@ const propertyKeyNameOf = (property: AstNode): string | undefined =>
 
 const propertyNamed = (object: AstNode, name: string): AstNode | undefined =>
   (object.properties ?? []).find((property) => propertyKeyNameOf(property) === name);
-
-const hrefOf = (call: AstNode): AstNode | undefined => {
-  const [first] = call.arguments ?? [];
-  if (first?.type !== "ObjectExpression") {
-    return first;
-  }
-  return nodeOrUndefined(propertyNamed(first, "href")?.value);
-};
-
-const isOwnRouteCall = (node: AstNode | undefined, ownRoutes: ReadonlySet<string>) =>
-  node?.type === "CallExpression" &&
-  node.callee?.type === "Identifier" &&
-  ownRoutes.has(node.callee.name ?? "");
 
 const isTagMember = (node: AstNode | undefined) =>
   node?.type === "MemberExpression" && node.computed !== true && node.property?.name === "_tag";
@@ -762,15 +737,12 @@ const TIMER_GLOBALS = new Set(["setTimeout", "setInterval", "requestAnimationFra
 
 const CLOCK_AND_RANDOM_CALLS = new Set(["Date.now", "Math.random", "crypto.randomUUID"]);
 
+const RAW_HTML_PROPERTY = /^(innerHTML|outerHTML|srcdoc)$/i;
+
 const FORM_ELEMENTS = new Set(["button", "input", "textarea", "select"]);
 
 const isFormElementKey = (key: AstNode | undefined, computed: boolean | undefined) =>
   FORM_ELEMENTS.has((computed === true ? stringOf(key) : (key?.name ?? stringOf(key))) ?? "");
-
-const APPLICATION_STARTS = new Set(["Runtime.makeApplication", "Runtime.run"]);
-
-const isExecuteProperty = (node: AstNode) =>
-  node.type === "Property" && node.key?.name === "execute";
 
 const isFunctionNode = (node: AstNode) =>
   node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
@@ -805,11 +777,10 @@ const isObjectFormEffectProperty = (node: AstNode) =>
   );
 
 const isDeferredByRuntime = (node: AstNode) =>
-  isExecuteProperty(node) ||
-  (isFunctionNode(node) &&
-    (isDirectArgument(node, isEffectCallee) ||
-      isDirectArgument(node, isCommandBodyCallee) ||
-      isObjectFormEffectProperty(node)));
+  isFunctionNode(node) &&
+  (isDirectArgument(node, isEffectCallee) ||
+    isDirectArgument(node, isCommandBodyCallee) ||
+    isObjectFormEffectProperty(node));
 
 const isDeclaredIn = (scope: Scope | null, name: string): boolean =>
   scope !== null && (scope.set.has(name) || isDeclaredIn(scope.upper, name));
@@ -990,17 +961,11 @@ const SCREEN_PATHS = ["web/src/**", "web/non-production/**"];
 
 const NON_PRODUCTION_ENTRY_PATH = "web/non-production/main.ts";
 
-const EFFECT_UI_ENTRY_PATHS = [
-  NON_PRODUCTION_ENTRY_PATH,
-  "web/src/app/auth/entry.ts",
-  "web/src/app/account/entry.ts",
-];
-
 const FOLDKIT_IMPORT = importOrTypeImport(/(^|\/)foldkit(\/|$)|^@foldkit\//);
 
 const ROUTER_KEEPING_TYPED_URL = "web/src/app/router-keeping-typed-url.ts";
 
-const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts", "web/src/app/*/foldkit/entry.ts"];
+const WEB_SRC_ENTRY_PATHS = ["web/src/app/*/entry.ts"];
 
 export const APPLICATION_ENTRY_PATHS = [...WEB_SRC_ENTRY_PATHS, NON_PRODUCTION_ENTRY_PATH];
 
@@ -1048,8 +1013,6 @@ const ROUTE_NAMES = ["Route"];
 const BROWSER_MOUNT_NAMES = ["BrowserHost", "BrowserRouter", "HtmlHydrate"];
 
 const QUERY_OR_ATOM_NAMES = ["Query", "QueryPersistence", "UiAtom", "UiHttpApi", "UiRpc"];
-
-const FOLDKIT_DIALOG_NAMES = ["Dialog"];
 
 const KIT_DIALOG_NAMES = ["Dialog", "AlertDialog"];
 
@@ -1961,7 +1924,7 @@ const ROWS: readonly Row[] = [
   {
     name: "no-effect-run-in-web",
     within: SCREEN_PATHS,
-    allowedIn: EFFECT_UI_ENTRY_PATHS,
+    allowedIn: APPLICATION_ENTRY_PATHS,
     matchers: [
       {
         kind: "custom",
@@ -1974,7 +1937,7 @@ const ROWS: readonly Row[] = [
         }),
       },
     ],
-    message: `web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる。Effect.run* を書けるのは、BrowserHost.mount の Layer を launch する effect/ui の application の起動の file (${EFFECT_UI_ENTRY_PATHS.join("・")}) だけで、そこでも launch の 1 回にとどめる`,
+    message: `web の画面は Effect を自分で走らせない。update か init が Command を返し、runtime が走らせる。Effect.run* を書けるのは、BrowserHost.mount の Layer を launch する effect/ui の application の起動の file (${APPLICATION_ENTRY_PATHS.join("・")}) だけで、そこでも launch の 1 回にとどめる`,
   },
   {
     name: "no-browser-global-outside-command",
@@ -1994,7 +1957,7 @@ const ROWS: readonly Row[] = [
         },
       })),
     ],
-    message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Foldkit の Command の execute、effect/ui の Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
+    message: `${SCREEN_FRAMEWORK_FILE} の update・view・init は window・document・navigator・location・history・localStorage・sessionStorage・fetch に触れない。Command の body (Command.make・toLayer)、Effect の関数 (Effect.sync・Effect.gen・Effect.map などに渡す関数) の中に置く`,
   },
   {
     name: "screen-framework-static-import-only",
@@ -2050,7 +2013,7 @@ const ROWS: readonly Row[] = [
   {
     name: "no-raw-form-element",
     within: SCREEN_PATHS,
-    allowedIn: ["web/src/shared/ui/**", "web/src/shared/foldkit/ui/**"],
+    allowedIn: ["web/src/shared/ui/**"],
     matchers: [
       {
         kind: "custom",
@@ -2074,37 +2037,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "h.button・h.input・h.textarea・h.select は shared/ui/ と shared/foldkit/ui/ の部品だけが書く。画面はその部品を使う",
-  },
-  {
-    name: "no-direct-application-start",
-    within: SCREEN_PATHS,
-    allowedIn: ["web/src/app/start-application.ts"],
-    matchers: [
-      {
-        kind: "custom",
-        visitors: (report) => ({
-          MemberExpression: (node) => {
-            if (APPLICATION_STARTS.has(memberPathOf(node))) {
-              report(node);
-            }
-          },
-          ImportDeclaration: (node) => {
-            if ((stringOf(node.source) ?? "") !== "foldkit/runtime") {
-              return;
-            }
-            const started = (node.specifiers ?? []).find((specifier) =>
-              APPLICATION_STARTS.has(`Runtime.${specifier.imported?.name}`),
-            );
-            if (started !== undefined) {
-              report(started);
-            }
-          },
-        }),
-      },
-    ],
-    message:
-      "Runtime.makeApplication と Runtime.run は app/start-application.ts の startApplication だけが呼ぶ (resources の渡し忘れを型で止めるため)",
+      "h.button・h.input・h.textarea・h.select は shared/ui/ の部品だけが書く。画面はその部品を使う",
   },
   {
     name: "spa-transport-failure-only-in-contract-failure",
@@ -2234,13 +2167,10 @@ const ROWS: readonly Row[] = [
   {
     name: "passkey-list-only-in-passkey-settings",
     within: ["web/src/**"],
-    allowedIn: [
-      "web/src/passkey/foldkit/passkey-settings.ts",
-      "web/src/passkey/passkey-settings.ts",
-    ],
+    allowedIn: ["web/src/passkey/passkey-settings.ts"],
     matchers: [{ kind: "member", paths: [".passkeys"] }],
     message:
-      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/passkey-settings.ts (旧い形は passkey/foldkit/passkey-settings.ts) の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
+      "パスキーの一覧の応答を読み、登録の操作を出すかを決めるのは passkey/passkey-settings.ts の loadPasskeyList だけ (画面は返った PasskeyList を match する)",
   },
   {
     name: "passkey-sign-in-only-in-passkey-sign-in",
@@ -2253,13 +2183,10 @@ const ROWS: readonly Row[] = [
   {
     name: "released-features-only-in-shared",
     within: ["web/src/**"],
-    allowedIn: [
-      "web/src/shared/foldkit/released-features.ts",
-      "web/src/shared/released-features.ts",
-    ],
+    allowedIn: ["web/src/shared/released-features.ts"],
     matchers: [{ kind: "member", paths: [".releasedFeatures.get"] }],
     message:
-      "公開中の機能の API を呼ぶのは shared/foldkit/released-features.ts と shared/released-features.ts だけ。root が起動の時に 1 回読み、使う page には viewInputs (Foldkit) か props (effect/ui) で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
+      "公開中の機能の API を呼ぶのは shared/released-features.ts だけ。root が起動の時に 1 回読み、使う page には props で渡す (page ごとに読むと、flag を取り除いた後も読み込みの部品が型エラーにならずに残る)",
   },
   {
     name: "leave-spa-only-in-leave-spa",
@@ -2371,44 +2298,28 @@ const ROWS: readonly Row[] = [
       "web は _tag を直接比べない。union の guards・match、Schema.is で分ける。Command の失敗は、SPA の API の呼び出しなら shared/spa-contract-failure.ts の messageOnFailure、ほかは Effect.catchTag で分ける",
   },
   {
-    name: "client-navigation-uses-own-routes",
-    within: ["web/src/**"],
-    allowedIn: ["web/src/app/foldkit/document-navigation.ts"],
-    matchers: [
-      {
-        kind: "custom",
-        visitors: (report) => {
-          let ownRoutes: ReadonlySet<string> = new Set();
-          return {
-            Program: (node) => {
-              ownRoutes = ownRouteNamesOf(node);
-            },
-            CallExpression: (node) => {
-              if (
-                CLIENT_NAVIGATIONS.has(calleeNameOf(node.callee) ?? "") &&
-                !isOwnRouteCall(hrefOf(node), ownRoutes)
-              ) {
-                report(node);
-              }
-            },
-          };
-        },
-      },
-    ],
-    message:
-      "client 側の遷移 (PushUrl・pushUrl・replaceUrl) には、同じ application の ./route の router が作る path だけを渡す。他方の application へは ReplaceDocument か LoadDocument で document を読み直す (ADR-0002、ADR-0023)",
-  },
-  {
     name: "no-inner-html-in-web",
     within: SCREEN_PATHS,
     includesTestFiles: true,
     matchers: [
-      { kind: "member", paths: [".InnerHTML"] },
+      { kind: "literal", pattern: RAW_HTML_PROPERTY },
+      {
+        kind: "member",
+        paths: [
+          ".innerHTML",
+          ".outerHTML",
+          ".srcdoc",
+          ".insertAdjacentHTML",
+          ".setHTMLUnsafe",
+          ".createContextualFragment",
+          "document.write",
+        ],
+      },
       {
         kind: "custom",
         visitors: (report) => ({
           Property: (node) => {
-            if (node.parent?.type === "ObjectPattern" && node.key?.name === "InnerHTML") {
+            if (RAW_HTML_PROPERTY.test(node.key?.name ?? "")) {
               report(node);
             }
           },
@@ -2416,7 +2327,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "web の画面は生の HTML を挿入しない (h.InnerHTML を使わない)。文字列は text の子として描く",
+      "web の画面は生の HTML を挿入しない (innerHTML・outerHTML・srcdoc を prop・attr・代入のどれでも書かず、insertAdjacentHTML・setHTMLUnsafe・createContextualFragment・document.write を呼ばない)。文字列は text の子として描く",
   },
   {
     name: "app-env-only-in-sentry-options",
@@ -3909,13 +3820,6 @@ const ROWS: readonly Row[] = [
   {
     name: "account-deleted-message-only-in-owning-page",
     within: ["web/src/**"],
-    allowedIn: [
-      "web/src/account/foldkit/account-deletion.ts",
-      "web/src/account/pages/foldkit/Profile.ts",
-      "web/src/company/foldkit/company-deletion.ts",
-      "web/src/company/pages/foldkit/CompanySettings.ts",
-      "web/src/company/pages/foldkit/Companies.ts",
-    ],
     matchers: [
       {
         kind: "member",
@@ -3927,7 +3831,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "本人のアカウントが消えたことを page の message で表さない。effect/ui の Command は、削除の要求を account/own-account-deleted-signal.ts の OwnAccountDeletedSignal の raisedAfter で包み (応答から本人のアカウントが消えたかを返す関数も渡す。ほかのメンバーを外した時の account_deleted は本人のことではない)、application がその知らせを受けて document を離れる (page を離れると message は届かない)。Foldkit の旧い形は、その message を持つ page の述語 (Profile.isAccountDeleted・Companies.isLastCompanyLeft・CompanySettings.isLastCompanyDeleted) で判定する",
+      "本人のアカウントが消えたことを page の message で表さない。effect/ui の Command は、削除の要求を account/own-account-deleted-signal.ts の OwnAccountDeletedSignal の raisedAfter で包み (応答から本人のアカウントが消えたかを返す関数も渡す。ほかのメンバーを外した時の account_deleted は本人のことではない)、application がその知らせを受けて document を離れる (page を離れると message は届かない)",
   },
   {
     name: "company-change-message-only-in-owning-module",
@@ -3935,14 +3839,9 @@ const ROWS: readonly Row[] = [
     allowedIn: [
       "web/src/company/add-company.ts",
       "web/src/company/company-deletion.ts",
-      "web/src/company/foldkit/add-company.ts",
-      "web/src/company/foldkit/company-deletion.ts",
       "web/src/company/pages/Companies.ts",
       "web/src/company/pages/CompanySettings.ts",
-      "web/src/company/pages/foldkit/Companies.ts",
-      "web/src/company/pages/foldkit/CompanySettings.ts",
       "web/src/membership/ownership-transfer.ts",
-      "web/src/membership/foldkit/ownership-transfer.ts",
     ],
     matchers: [
       {
@@ -3957,7 +3856,7 @@ const ROWS: readonly Row[] = [
       },
     ],
     message:
-      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・DeletedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState (事業所の削除だけは、一覧へ移るので DeletedCompany) で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft で包み、application がその知らせを受けて読み直す)。Foldkit の旧い形は、その module の visitOfCompanyChange (Companies・CompanySettings が入れ子の分も返す) で判定する (page を離れた後に届いた成功で、application が事業所の状態を読み直す判定を迂回させない)",
+      "事業所を変えた成功の message は、それを持つ module の外で直接比べない。effect/ui の形は、component が events (AddedCompany・DeletedCompany・TransferredOwnership) で親に知らせ、page が events の UpdatedCompanyState (事業所の削除だけは、一覧へ移るので DeletedCompany) で application に読み直しを頼む (page を離れた後の成功は届かないので、要求を account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft で包み、application がその知らせを受けて読み直す)",
   },
   {
     name: "failure-messages-not-exported",
@@ -3997,38 +3896,12 @@ const ROWS: readonly Row[] = [
       "失敗の文言の表 (FailureMessages) は画面ごとに置き、export しない (同じ _tag でも画面ごとに意味が違う)。共有するのは MFA の表 (mfa/mfa-failure-messages.ts) とパスキーの表 (passkey/passkey-failure-messages.ts) だけ",
   },
   {
-    name: "dialog-visible-only-by-is-dialog-visible",
-    within: ["web/src/**/pages/**"],
-    matchers: [{ kind: "member", paths: [".dialog.isOpen"] }],
-    message:
-      "dialog を描くかどうかは shared/foldkit/ui/dialog-view.ts の isDialogVisible で決める (dialog は isOpen が false になった後も、閉じる animation が終わるまで描く)",
-  },
-  {
-    name: "dialog-transition-state-only-in-dialog-view",
-    within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts"],
-    matchers: [{ kind: "member", paths: [".dialog.animation.transitionState"] }],
-    message:
-      "dialog が閉じる途中かどうかは shared/foldkit/ui/dialog-view.ts の isDialogVisible で読む (Foldkit の Dialog の animation の状態を、ほかの file が直接比べない)",
-  },
-  {
-    name: "dialog-held-report-only-in-dialog-view",
-    within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts"],
-    matchers: [{ kind: "member", paths: [".maybeOutMessageAfterClose"] }],
-    message:
-      "dialog が閉じた後に出す報告は shared/foldkit/ui/dialog-view.ts の reportingDialogFoldsOf の reportAfterClose で置く (置いた報告を、ほかの file が直接読まない)",
-  },
-  {
     name: "confirmation-phase-only-in-confirmation-dialog",
     within: ["web/src/**"],
-    allowedIn: [
-      "web/src/shared/foldkit/ui/confirmation-dialog.ts",
-      "web/src/shared/ui/confirmation-dialog.ts",
-    ],
-    matchers: [{ kind: "member", paths: [".confirmation.phase", ".confirmation._tag"] }],
+    allowedIn: ["web/src/shared/ui/confirmation-dialog.ts"],
+    matchers: [{ kind: "member", paths: [".confirmation._tag"] }],
     message:
-      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/foldkit/ui/confirmation-dialog.ts の confirmationFoldsOf・contextOf・isSubmitting か、shared/ui/confirmation-dialog.ts の関数で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
+      "確認の dialog の状態 (閉じている・確認中・送信中・閉じかけ) は shared/ui/confirmation-dialog.ts の関数で読み書きする (対象と下書きを読めるのは確認中の確定の中だけにする)",
   },
   {
     name: "confirmation-transition-only-through-stepped",
@@ -4037,17 +3910,6 @@ const ROWS: readonly Row[] = [
     matchers: [confirmationTransitionOutsideStepped],
     message:
       "shared/ui/confirmation-dialog.ts の ConfirmationDialog の遷移 (open・cancel・confirm・reviseDraft・closeThen・closeQuietly・returnToConfirming・settle) は、ConfirmationDialog.stepped の第 1 引数に直に渡す。結果の confirmation だけを読むと、閉じ始めに出す報告と閉じ終わりの focus の Command が落ちる",
-  },
-  {
-    name: "low-level-dialog-folds-only-in-enrollment",
-    within: ["web/src/**"],
-    allowedIn: [
-      "web/src/shared/foldkit/ui/dialog-view.ts",
-      "web/src/mfa/foldkit/mfa-enrollment.ts",
-    ],
-    matchers: [{ kind: "identifier", names: ["reportingDialogFoldsOf", "ReportingDialog"] }],
-    message:
-      "確認の dialog は shared/foldkit/ui/confirmation-dialog.ts の ConfirmationDialog と confirmationFoldsOf で書く。開いたまま報告を置く低水準の fold (reportingDialogFoldsOf) と ReportingDialog は、段階を持つ MFA の有効化 (mfa/foldkit/mfa-enrollment.ts) だけが使う",
   },
   {
     name: "low-level-dialog-view-only-in-enrollment",
@@ -4120,18 +3982,18 @@ const ROWS: readonly Row[] = [
   {
     name: "form-only-in-form-view",
     within: ["web/src/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/form-view.ts", "web/src/shared/ui/form-view.ts"],
+    allowedIn: ["web/src/shared/ui/form-view.ts"],
     matchers: [{ kind: "member", paths: ["h.form"] }],
     message:
-      "form は shared/ui/form-view.ts (Foldkit の画面は shared/foldkit/ui/form-view.ts) の formView で書く。novalidate で browser の検証を止め、送信の処理が誤りを示して最初の誤りの欄へ focus を移し、必須の印の説明を form の先頭に出す。effect/ui の h.form.on(...) も呼び出しと同じく止める",
+      "form は shared/ui/form-view.ts の formView で書く。novalidate で browser の検証を止め、送信の処理が誤りを示して最初の誤りの欄へ focus を移し、必須の印の説明を form の先頭に出す。effect/ui の h.form.on(...) も呼び出しと同じく止める",
   },
   {
     name: "refresh-pending-count-only-in-current-company",
     within: ["web/src/**"],
-    allowedIn: ["web/src/account/current-company.ts", "web/src/account/foldkit/current-company.ts"],
+    allowedIn: ["web/src/account/current-company.ts"],
     matchers: [{ kind: "member", paths: [".pendingRefreshCount"] }],
     message:
-      "現在の事業所の読み直し中かどうかは account/current-company.ts (旧い形は account/foldkit/current-company.ts) の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
+      "現在の事業所の読み直し中かどうかは account/current-company.ts の isRefreshing と isBusy で決める (切替・読み直しとページの操作の排他は、この 1 本の判定を application の update と view が共有する)",
   },
   {
     name: "current-company-transition-only-through-stepped",
@@ -4140,31 +4002,6 @@ const ROWS: readonly Row[] = [
     matchers: [currentCompanyTransitionOutsideStepped],
     message:
       "account/current-company.ts の変換 (switchTo・refresh・update) は、named import で読み (namespace と re-export を使わない)、stepped の第 1 引数に直に渡す。結果の company だけを読むと、切り替えと読み直しの Command と、application へ渡す結果 (通知・ログインの要求・読み直し・所属の変化) が落ちる",
-  },
-  {
-    name: "page-request-only-in-page-request",
-    within: ["web/src/**"],
-    allowedIn: ["web/src/shared/page-request.ts"],
-    matchers: [
-      { kind: "member", paths: [".requestNumber"] },
-      {
-        kind: "custom",
-        visitors: (report) => ({
-          Property: (node) => {
-            if ((node.key?.name ?? node.key?.value) === "requestNumber") {
-              report(node);
-            }
-          },
-          MemberExpression: (node) => {
-            if (node.computed === true && node.property?.value === "requestNumber") {
-              report(node);
-            }
-          },
-        }),
-      },
-    ],
-    message:
-      "要求の番号は shared/page-request.ts の PageRequestFields・firstPageRequest・withNextPageRequest・pageRequestOf・isCurrentPageRequest で扱う。来訪番号と組にして照合し、page を作り直した後に前の page の応答を受けない",
   },
   {
     name: "mfa-failure-messages-import-only-in-mfa",
@@ -4268,7 +4105,7 @@ const ROWS: readonly Row[] = [
       { kind: "identifier", names: ["definePage", "defineElement", "startRoutingApplication"] },
     ],
     message:
-      "page や application を作る独自の関数を書かない。page は Model・Message・init・update・view を直接 export し、起動は startApplication だけが行う (ADR-0023)",
+      "page や application を作る独自の関数を書かない。page は Html.component({ ... }).make({ ... }) で作った component を直接 export し、application は app/*/entry.ts が BrowserHost.mount で起こす (ADR-0036)",
   },
   {
     name: "no-hand-written-current-marker",
@@ -4452,42 +4289,29 @@ const ROWS: readonly Row[] = [
     message: "web は React を使わない。画面は effect/ui で書く",
   },
   {
-    name: "no-foldkit-outside-foldkit-dirs",
-    within: ["web/src/**"],
-    allowedIn: ["web/src/**/foldkit/**", "web/src/app/start-application.ts"],
-    matchers: [FOLDKIT_IMPORT],
-    message:
-      "web/src の file (試験を除く) は Foldkit を import せず、effect/ui で書く。旧い形は元の dir の隣の foldkit/ の下に置き、元の path を effect/ui の形のために空ける。例外は、旧い形の application を起こす app/start-application.ts だけで、旧い形を消す時に許す所から外す",
-  },
-  {
-    name: "no-foldkit-in-auth-screens",
-    within: [
-      "web/src/app/auth/**",
-      "web/src/auth/**",
-      "web/src/invitation/pages/**",
-      "web/src/mfa/pages/**",
-      "web/src/company/pages/SignUpCompany.ts",
-      "web/src/company/pages/foldkit/SignUpCompany.ts",
-      "web/src/passkey/passkey-sign-in.ts",
-      "web/src/passkey/foldkit/passkey-sign-in.ts",
-    ],
+    name: "no-foldkit-in-web",
+    within: SCREEN_PATHS,
     includesTestFiles: true,
-    allowedIn: ["web/src/auth/pages/foldkit/AuthError.ts"],
-    matchers: [FOLDKIT_IMPORT],
-    message:
-      "/auth の画面 (app/auth/・auth/・invitation/pages/・mfa/pages/・company/pages/SignUpCompany.ts・passkey/passkey-sign-in.ts。auth/ は試験も) は effect/ui で書き、Foldkit を import しない。foldkit/ の下にも旧い形を戻さない (company/pages/foldkit/ と passkey/foldkit/ には /account の旧い形が在るので、SignUpCompany.ts と passkey-sign-in.ts の名前で止める)。例外は、/account が T-005 まで使う auth/pages/foldkit/AuthError.ts だけ",
-  },
-  {
-    name: "foldkit-story-scene-tests-in-foldkit-dirs",
-    within: ["web/**/__tests__/**"],
-    includesTestFiles: true,
-    allowedIn: ["web/src/**/__tests__/foldkit/**"],
     matchers: [
-      packageImport(["foldkit/story", "foldkit/scene", "foldkit/test"]),
-      namedImport("foldkit", ["Story", "Scene"]),
+      FOLDKIT_IMPORT,
+      {
+        kind: "custom",
+        visitors: (report, path) => ({
+          Program: (program) => {
+            if (/\/foldkit\//.test(path)) {
+              report(program);
+            }
+          },
+        }),
+      },
     ],
     message:
-      "Foldkit の Story・Scene (foldkit/story・foldkit/scene・foldkit/test・foldkit の Story と Scene) を import する試験は旧い形だけを試すので、元の dir の __tests__/foldkit/ の下に置き、旧い形と一緒に消せるようにする",
+      "web の画面と試験は effect/ui で書く。Foldkit を import せず、foldkit/ の dir も作らない (docs/adr/0036-web-effect-ui.md)",
+    retireWhen: {
+      issue: 802,
+      kind: "rootDependenciesRemoved",
+      names: ["foldkit", "@foldkit/ui"],
+    },
   },
   {
     name: "no-root-alias-in-web",
@@ -4502,30 +4326,24 @@ const ROWS: readonly Row[] = [
     includesTestFiles: true,
     allowedMatches: {
       "web/src/shared/spa-http-client.ts": ["effect/http-api"],
-      "web/src/account/__tests__/foldkit/Security.scene.test.ts": ["effect/testing"],
       "web/src/shared/__tests__/spa-response-limit.test.ts": ["effect/testing"],
-      "web/src/app/__tests__/spa-command-failures.test.ts": ["effect/testing"],
       [EFFECT_UI_TEST_RUNNERS]: ["effect/testing"],
       "web/src/shared/__tests__/effect-ui-runners.test.ts": ["effect/testing"],
     },
     matchers: [effectSubpathOutside(WEB_EFFECT_SUBPATHS)],
-    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (コピーの結果を隠す待ちの Security.scene.test.ts、SPA の API の要求の時間切れの spa-response-limit.test.ts と spa-command-failures.test.ts、Play に TestClock を渡し、時計を進める advanceClock を持つ effect-ui-runners.ts とその試験) の effect/testing だけ`,
+    message: `web で使える effect の subpath は ${WEB_EFFECT_SUBPATHS_FOR_SCREENS.join("・")} だけ。${WEB_EFFECT_SUBPATHS_FOR_TESTS.join("・")} は web の試験 (__tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md、docs/adr/0023-web-foldkit.md)。例外は、SPA の API の契約から client を作る web/src/shared/spa-http-client.ts の effect/http-api と、仮想の時計で待ちを進める試験 (SPA の API の要求の時間切れの spa-response-limit.test.ts、Play に TestClock を渡し、時計を進める advanceClock を持つ effect-ui-runners.ts とその試験) の effect/testing だけ`,
   },
   {
     name: "route-only-in-route-files",
     within: ["web/**"],
-    allowedIn: [
-      "web/src/app/*/route.ts",
-      "web/src/app/*/foldkit/route.ts",
-      ROUTER_KEEPING_TYPED_URL,
-    ],
+    allowedIn: ["web/src/app/*/route.ts", ROUTER_KEEPING_TYPED_URL],
     includesTestFiles: true,
     matchers: [
       packageImport(["foldkit/route"]),
       namedImport("foldkit", ROUTE_NAMES),
       namedImport("effect/ui", ROUTE_NAMES),
     ],
-    message: `route は app/*/route.ts と app/*/foldkit/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのも、ここと、Router の option を作る ${ROUTER_KEEPING_TYPED_URL} だけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
+    message: `route は app/*/route.ts だけが定義する。foldkit/route・foldkit の Route・effect/ui の Route を import するのも、ここと、Router の option を作る ${ROUTER_KEEPING_TYPED_URL} だけ。${namedImportOnly("foldkit と effect/ui", ROUTE_NAMES)} (docs/adr/0023-web-foldkit.md)`,
   },
   {
     name: "browser-mount-only-in-entries",
@@ -4605,17 +4423,6 @@ const ROWS: readonly Row[] = [
     message: `effect/ui/kit の ${KIT_FORM_PART_NAMES.join("・")} は button・input・select・checkbox・switch の操作部品を描くので、h.button・h.input・h.select と同じく shared/ui/ の部品だけが import する。画面はその部品を使う。${namedImportOnly("effect/ui/kit", KIT_FORM_PART_NAMES)}`,
   },
   {
-    name: "foldkit-dialog-only-in-dialog-view",
-    within: ["web/**"],
-    allowedIn: ["web/src/shared/foldkit/ui/dialog-view.ts"],
-    includesTestFiles: true,
-    matchers: [
-      packageImport(["@foldkit/ui/dialog"]),
-      namedImport("@foldkit/ui", FOLDKIT_DIALOG_NAMES),
-    ],
-    message: `Foldkit の dialog は web/src/shared/foldkit/ui/dialog-view.ts の dialogView と Dialog で書く (class を受け取らない house の dialog)。@foldkit/ui の ${FOLDKIT_DIALOG_NAMES.join("・")} を import するのもここだけ (docs/adr/0023-web-foldkit.md)`,
-  },
-  {
     name: "kit-dialog-only-in-dialog-view",
     within: ["web/**"],
     allowedIn: ["web/src/shared/ui/dialog-view.ts", "web/src/shared/__tests__/settled-dialog.ts"],
@@ -4662,15 +4469,10 @@ const ROWS: readonly Row[] = [
   {
     name: "load-released-features-only-in-app-root",
     within: ["web/src/**"],
-    allowedIn: [
-      "web/src/app/*/main.ts",
-      "web/src/app/*/foldkit/main.ts",
-      "web/src/shared/released-features.ts",
-      "web/src/shared/foldkit/released-features.ts",
-    ],
+    allowedIn: ["web/src/app/*/main.ts", "web/src/shared/released-features.ts"],
     matchers: [{ kind: "identifier", names: ["LoadReleasedFeatures"] }],
     message:
-      "公開中の機能を読む Command (LoadReleasedFeatures) を出すのは application の root (app/*/main.ts・app/*/foldkit/main.ts) だけ。root が起動の時に 1 回読み、使う page には viewInputs (Foldkit) か props (effect/ui) で渡す",
+      "公開中の機能を読む Command (LoadReleasedFeatures) を出すのは application の root (app/*/main.ts) だけ。root が起動の時に 1 回読み、使う page には props で渡す",
   },
   {
     name: "rel-only-in-external-link-view",
@@ -4697,28 +4499,24 @@ const ROWS: readonly Row[] = [
   {
     name: "own-account-deletion-raises-signal",
     within: ["web/src/**"],
-    allowedIn: ["web/src/**/foldkit/**"],
     matchers: [ownAccountDeletedSilently],
     message: `本人のアカウントが消えうる要求 (${REQUESTS_DELETING_OWN_ACCOUNT.join("・")}) は、account/own-account-deleted-signal.ts の raisedAfter の引数の中で呼び、第 2 引数で本人のアカウントが消えたかを決める (ほかのメンバーを外す要求なら () => false)。包まないと、応答の前に page を離れた時に要求が中断され、退会が済んでも application がログイン画面へ移らない (docs/adr/0023-web-foldkit.md の Decision 2)`,
   },
   {
     name: "company-change-raises-signal",
     within: ["web/src/**"],
-    allowedIn: ["web/src/**/foldkit/**"],
     matchers: [companyChangedSilently],
     message: `事業所を変える要求 (${COMPANY_CHANGING_REQUESTS.join("・")}) は、account/company-changed-signal.ts の CompanyChangedSignal の raisedIfPageLeft の引数の中で呼び、第 2 引数で事業所の状態が変わったかを決める (ほかのメンバーを外す要求なら () => false)。effect/ui は page を離れると Command を中断して結果を捨てるので、包まないと要求が途中で切れるか、成功しても application が事業所の状態を読み直さない。中断はこの関数が止めるので、Effect.uninterruptible は足さない (#795)`,
   },
   {
     name: "change-request-uninterruptible",
     within: ["web/src/**"],
-    allowedIn: ["web/src/**/foldkit/**"],
     matchers: [changeRequestInterruptible],
     message: `認証手段か事業所を変える要求 (${CHANGE_REQUESTS.join("・")}) は、client.mfa.disable(...).pipe(Effect.uninterruptible, ...) のように、要求より後の Effect.uninterruptible で包む。effect/ui は page を離れると Command を中断するので、包まないと要求が途中で切れる (#790)。パスキーの登録は passkey/passkey-registration.ts の registerPasskey が中で包んでいる`,
   },
   {
     name: "company-operation-reads-page-operations",
     within: ["web/src/**"],
-    allowedIn: ["web/src/**/foldkit/**"],
     matchers: [companyOperationOutsideExclusion],
     message: `事業所の画面の操作の要求 (${COMPANY_OPERATIONS.join("・")}) を送る Command は、それを出す component と同じ file に置く。component は reads に { provider: PageOperations, report: 送信中か } を書き、Command を make する update の handler ごとに $.reads.operations.isCompanyChanging を読んで、true の間は出さない (account/page-operations.ts。view で button を止めるだけでは足りない)。どちらを書き忘れても型は通り、事業所の切り替えと操作が同時に走る (GLOSSARY.md の「現在の事業所」)`,
   },
@@ -4732,7 +4530,6 @@ const ROWS: readonly Row[] = [
   {
     name: "child-component-handles-events",
     within: ["web/src/**"],
-    allowedIn: ["web/src/**/foldkit/**"],
     matchers: [childPlacedWithoutOnEmit],
     message: `effect/ui の子の component を置く時は、options に onEmit を直に書く (MfaDisabling(h, { props, onEmit: { ... } }))。effect/ui は onEmit の書き忘れを型で止めず、子が出した結果と session 切れが黙って捨てられる。event を出さない子は lint/oxlint-plugin.mts の CHILDREN_WITHOUT_EVENTS (${CHILDREN_WITHOUT_EVENTS.join("・")}) に足す`,
   },

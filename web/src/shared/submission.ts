@@ -1,4 +1,4 @@
-import { Array, Option, Schema } from "effect";
+import { Option, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
 export const Submission = UiSchema.TaggedEnum({
@@ -20,9 +20,6 @@ export const withoutRejection = (submission: Submission): Submission =>
 
 export const maybeRejectedMessage = (submission: Submission): Option.Option<string> =>
   isRejected(submission) ? Option.some(submission.message) : Option.none();
-
-export const countSubmitting = (flags: ReadonlyArray<boolean>): number =>
-  Array.filter(flags, Boolean).length;
 
 export const submissionOf = (
   submitting: boolean,

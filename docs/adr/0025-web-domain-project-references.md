@@ -19,7 +19,7 @@ TypeScript の project references で確かめた振る舞いは次のとおり�
 
 ## Decision
 
-1. web の domain ごとに、domain の直下 (`web/domain-projects/<domain>.json`) と、page と test (`<domain>.pages.json`) の 2 つの project を置く。`shared`・`app`・web が使う `@core` の file (`core.json`) は 1 つずつにする。`index.json` が全体を束ね、`bun run typecheck` が `tsc -b --force` で毎回 build し直す (2026-12-07 改訂: 前は `--force` を付けなかった)
+1. web の domain ごとに、domain の直下 (`web/domain-projects/<domain>.json`) と、page と test (`<domain>.pages.json`) の 2 つの project を置く。`shared`・`app`・web が使う `@core` の file (`core.json`) は 1 つずつにする。`index.json` が全体を束ね、`bun run typecheck` が `tsc -b --force` で毎回 build し直す (2026-12-07 改訂: 前は `--force` を付けなかった)。`app` は、直下の file (`app.json`)、2 つの application (`app.auth.json`・`app.account.json`)、test (`app.tests.json`) の 4 つに分ける。2 つの application は互いを参照しない (2026-12-24 改訂: 前は 1 つだった。もう一方の application の route へ、document を読み直さずに移る code が型を通っていた。#801)
 2. domain をまたぐ import は、その domain の project の `references` から (推移的に) 届く domain だけに許す。粒度は domain であり、相手の file までは絞らない
 3. page の project を参照するのは `app` と、同じ domain の page と test の project だけである。`shared` は `core` のほかを参照しない
 4. 規則「domain の import は循環しない」は「domain の project の参照は循環しない」と読む。page から直下への参照は module の循環を作らないので、page を含めた domain の単位の循環は見ない

@@ -1,0 +1,48 @@
+{
+  "extends": "./base.json",
+  "include": ["../src/app/__tests__/**/*.ts", "../src/app/__tests__/**/*.tsx"],
+  "references": [
+    {
+      "path": "./app.json"
+    },
+    {
+      "path": "./app.auth.json"
+    },
+    {
+      "path": "./app.account.json"
+    },
+    {
+      "path": "./account.pages.json"
+    },
+    {
+      "path": "./account.json"
+    },
+    {
+      "path": "./auth.pages.json"
+    },
+    {
+      "path": "./auth.json"
+    },
+    {
+      "path": "./company.pages.json"
+    },
+    {
+      "path": "./invitation.pages.json"
+    },
+    {
+      "path": "./invitation.json"
+    },
+    {
+      "path": "./membership.pages.json"
+    },
+    {
+      "path": "./mfa.pages.json"
+    },
+    {
+      "path": "./shared.json"
+    },
+    {
+      "path": "./core.json"
+    }
+  ]
+}

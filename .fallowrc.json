@@ -14,7 +14,6 @@
     "testing/smoke/*.ts",
     "web/index.html",
     "web/non-production/main.ts",
-    "web/src/app/account/foldkit/entry.ts",
     "db/migrate.ts",
     "db/migrate-manual.ts",
     "management/*.ts",
@@ -29,7 +28,12 @@
     "web/tailwind.config.ts"
   ],
   "ignorePatterns": ["repos/**", "packages/*/api/**"],
-  "ignoreDependencies": ["@effect/tsgo", "@effect/platform-bun", "@effect/platform-node"],
+  "ignoreDependencies": [
+    "@effect/tsgo",
+    "@effect/platform-bun",
+    "@effect/platform-node",
+    "@foldkit/ui"
+  ],
   "usedClassMembers": [
     {
       "extends": "DurableObject",
@@ -41,10 +45,6 @@
   },
   "ignoreExports": [
     {
-      "file": "web/src/**/foldkit/**",
-      "exports": ["*"]
-    },
-    {
       "file": "src/company/org-code.ts",
       "exports": ["OrgCode"]
     },
@@ -55,41 +55,6 @@
     {
       "file": "src/membership/policy.ts",
       "exports": ["Role"]
-    },
-    {
-      "file": "web/src/app/*/main.ts",
-      "exports": ["Model", "Message", "init", "update", "view"]
-    },
-    {
-      "file": "web/src/*/pages/*.ts",
-      "exports": [
-        "Model",
-        "Message",
-        "OutMessage",
-        "init",
-        "update",
-        "view",
-        "visitOfCompanyChange",
-        "submittingCount"
-      ]
-    },
-    {
-      "file": "web/src/*/*.ts",
-      "exports": [
-        "Model",
-        "Message",
-        "OutMessage",
-        "init",
-        "update",
-        "view",
-        "visitOfCompanyChange",
-        "isSubmitting",
-        "submittingCount"
-      ]
-    },
-    {
-      "file": "web/non-production/*.ts",
-      "exports": ["Flags", "Model", "Message", "init", "update", "view"]
     }
   ]
 }
