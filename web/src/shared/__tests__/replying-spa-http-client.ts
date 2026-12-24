@@ -9,21 +9,31 @@ export const fetchStub = (
 
 type FetchCall = Readonly<{ url: string; body: string }>;
 
+const realFetch = globalThis.fetch;
+
+const answeringFetches: Array<typeof fetch> = [];
+
 export const answeringFetchWith = (reply: (call: FetchCall) => Promise<Response>) =>
   Effect.acquireRelease(
     Effect.sync(() => {
-      const original = globalThis.fetch;
-      globalThis.fetch = fetchStub(async (input, init) =>
+      const answering = fetchStub(async (input, init) =>
         reply({
           url: input instanceof Request ? input.url : String(input),
           body: typeof init?.body === "string" ? init.body : "",
         }),
       );
-      return original;
+      answeringFetches.push(answering);
+      globalThis.fetch = answering;
+      return answering;
     }),
-    (original) =>
+    (answering) =>
       Effect.sync(() => {
-        globalThis.fetch = original;
+        const isInnermost = answeringFetches.at(-1) === answering;
+        answeringFetches.splice(answeringFetches.indexOf(answering), 1);
+        globalThis.fetch = answeringFetches.at(-1) ?? realFetch;
+        if (!isInnermost) {
+          throw new Error("fetch の差し替えが入れ違いに重なった。画面を同時に開かず、順に開く");
+        }
       }),
   );
 
