@@ -26,7 +26,6 @@ import {
   transferred,
   UPDATE_OF_A,
   updatedCompany,
-  whileSignedIn,
 } from "../../company/__tests__/companies-play";
 import {
   CONFIRM_DELETION,
@@ -35,7 +34,11 @@ import {
   settleDeletionDialog,
 } from "../../company/__tests__/company-settings-play";
 import { EMAIL_INPUT, INVITE, REVOKE } from "../../invitation/__tests__/member-invitations-play";
-import { OPEN_TRANSFER, TRANSFER } from "../../shared/__tests__/ownership-transfer-screen";
+import {
+  OPEN_TRANSFER,
+  TRANSFER,
+  whileSignedIn,
+} from "../../shared/__tests__/ownership-transfer-screen";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
 import { createdOnWire } from "../../shared/__tests__/invitations-answer";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";

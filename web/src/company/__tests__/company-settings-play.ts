@@ -2,7 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { Locator, type TestHost } from "effect/ui/testing";
+import { Locator } from "effect/ui/testing";
 
 import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import type { CompanyMemberships } from "../../account/current-company";
@@ -11,6 +11,7 @@ import { CompanySettingsPage, CompanySettingsPageEvents } from "../../account/pa
 import { PageOperations } from "../../account/page-operations";
 import { runOnTestHost } from "../../shared/__tests__/effect-ui-runners";
 import { arrived } from "../../shared/__tests__/held-spa-http-client";
+import { dispatchToMounted, type MountedRoot } from "../../shared/__tests__/mounted-component";
 import { reopeningControls } from "../../shared/__tests__/reopening-controls";
 import { CompanyDeletionMessage } from "../company-deletion";
 import { CompanySettings } from "../pages/CompanySettings";
@@ -104,16 +105,5 @@ export const confirmDeletion = ({ play }: Pick<SettingsOpened, "play">) =>
     .click(OPEN_DELETION)
     .pipe(Effect.andThen(play.click(CONFIRM_DELETION)), Effect.andThen(arrived));
 
-export const settleDeletionDialog = (
-  root: Pick<TestHost.Root<unknown, never, unknown>, "log" | "instance">,
-) =>
-  Effect.suspend(() => {
-    const mounted = root
-      .log()
-      .findLast((entry) => entry._tag === "Mounted" && entry.path.endsWith("/CompanyDeletion[]"));
-    const deletion = mounted?._tag === "Mounted" ? root.instance(mounted.instance) : undefined;
-    if (deletion === undefined) {
-      throw new Error("事業所の削除の部品が描かれていない");
-    }
-    return deletion.dispatch(CompanyDeletionMessage.SettledClose());
-  });
+export const settleDeletionDialog = (root: MountedRoot) =>
+  dispatchToMounted(root, "CompanyDeletion", CompanyDeletionMessage.SettledClose());

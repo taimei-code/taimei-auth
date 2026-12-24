@@ -6,6 +6,7 @@ import { Locator } from "effect/ui/testing";
 
 import { PageOperations } from "../../account/page-operations";
 import { runScoped } from "../../shared/__tests__/effect-ui-runners";
+import { INVITE_REGION } from "../../shared/__tests__/invitations-answer";
 import { ENABLED } from "../../shared/__tests__/enabled";
 import {
   CreateInvitation,
@@ -20,7 +21,6 @@ import {
   EMAIL_INPUT,
   INVITATIONS_PROPS,
   INVITE,
-  INVITE_REGION,
   PENDING_REGION,
   pendingRowOf,
   REVOKE,

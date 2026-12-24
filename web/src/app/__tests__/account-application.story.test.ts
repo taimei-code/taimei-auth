@@ -39,9 +39,8 @@ import {
   membershipsAnswer,
   rowOf,
   SWITCH,
-  whileSignedIn,
 } from "../../company/__tests__/companies-play";
-import { SELF_USER_ID } from "../../shared/__tests__/ownership-transfer-screen";
+import { SELF_USER_ID, whileSignedIn } from "../../shared/__tests__/ownership-transfer-screen";
 import {
   ENROLL,
   openScanStep,
