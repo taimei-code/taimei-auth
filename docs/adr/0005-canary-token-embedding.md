@@ -10,7 +10,7 @@
 
 1. **不可視リンク** (`<a aria-hidden tabIndex={-1} className="-left-[9999px] -top-[9999px]">`): DOM scraping bot が `<a href>` を辿る挙動を検出する
 2. **hidden input** (`<input type="hidden" name="canary_token">`): form 自動送信ボットが name の一致で値を拾う挙動を検出する
-3. **favicon URL** (`<head>` の `<link rel="icon">`): favicon prefetch の自動化を検出する。この link は **共通ログイン画面**、**共通サインアップ画面**、**再認証** の画面の間を移る時は残り、それ以外の画面へ移ると外れる。この振る舞いは試験「ログイン画面からほかの画面へ移ると、canary の favicon を外す」(`web/src/app/__tests__/auth-application.story.test.ts`) が確かめる
+3. **favicon URL** (`<head>` の `<link rel="icon">`): favicon prefetch の自動化を検出する。この link は **共通ログイン画面**、**共通サインアップ画面**、**再認証** の画面の間を移る時は残り、それ以外の画面へ移ると外れる。この振る舞いは試験「ログイン画面からほかの画面へ移ると、canary の favicon を外す」(`web/src/app/__tests__/auth-application.test.ts`) が確かめる
 
 埋め込む URL は `/auth/canary-token/:tokenId` (favicon は `/auth/canary-token/:tokenId.ico`) である。**auth ホスト** 側の `src/handlers/canary-token.ts` で受け、`Sentry.captureMessage("Canary token triggered", { level: "warning", tags: { token_id, embed_type } })` で通報した後、**204 No Content** を返す。
 

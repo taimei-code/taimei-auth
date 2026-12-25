@@ -15,7 +15,7 @@ _Avoid_: 組織 / organization (より広義で、tenant と意味が重なる),
 _Avoid_: メンバーシップ (カタカナ語で、UI では冗長), affiliation (より広義), association (DB の関係の意味と衝突する), 招待状態 (membership は招待中の状態を持たない)
 
 **現在の事業所 (current company)**:
-user が今操作の対象にしている 1 つの **事業所**。consumer app は auth-client を通じてこの事業所を受け取る。所属を得るとその事業所になり、現在の事業所の所属を失うと残る所属のどれかになり、所属が 0 件になると無くなる。**アカウント管理画面** で切り替えられる。**auth ホスト**・**共通画面 SPA**・auth-client のどこでも、「無い」か「その事業所とそこでの **role** の組」の 1 つの値で扱い、事業所だけがある状態は持たない。**共通画面 SPA** は、現在の事業所を読み込めなかった時と、所属の一覧が空なのに現在の事業所の id がある応答を、「無い」とは別の「取得できなかった」状態として持つ。所属は読めたが現在の事業所が決まっていない時 (id が null か一覧に無い) は、「取得できなかった」ではなく「未選択」として、事業所を選ぶ欄を出す。**アカウント管理画面** で切り替えている間と読み直している間は、事業所の画面 (所属事業所・メンバー・事業所設定) の操作を始められず、その操作のどれかが動いている間は、切り替えを始められない。
+user が今操作の対象にしている 1 つの **事業所**。consumer app は auth-client を通じてこの事業所を受け取る。所属を得るとその事業所になり、現在の事業所の所属を失うと残る所属のどれかになり、所属が 0 件になると無くなる。**アカウント管理画面** で切り替えられる。「無い」か「その事業所とそこでの **role** の組」の 1 つの値で、事業所だけがある状態は持たない。
 _Avoid_: default company / last used company (保存と受け渡しに使う名前で、概念の名前ではない), active company (同義語で、混在させない)
 
 **事業所の状態 (activation status)**:
@@ -78,7 +78,7 @@ taimei-auth 自身の **アカウント管理画面** へ向かうログイン�
 _Avoid_: ログイン入口, login redirect
 
 **session-aware redirect**:
-ログインの入口 (`/` と `/login`) を訪れた時に、**session** があれば **アカウント管理画面** へ移し、無ければ通常の認証の流れに進ませる、server 側の振る舞い。user が削除された後に残った session は、session が無いとみなす。**共通ログイン画面** / **共通サインアップ画面** への訪問は、**session** の cookie と、検査を通る query を持つ時だけ対象にする (ADR-0002)。移し先は **redirect_url**、所属が無ければ事業所の登録、**invitation** の token があれば招待の受諾である。
+ログインの入口を訪れた時に **session** があれば、認証の流れを通さずに行き先へ移す、server 側の振る舞い。user が削除された後に残った session は、session が無いとみなす。移し先と対象の入口は ADR-0002。
 _Avoid_: auto redirect, 自動リダイレクト
 
 **sign 流**:
@@ -114,7 +114,7 @@ _Avoid_: onboarding URL, after-signup URL (こちらはプロダクト側の pat
 ### 認証手段 / セッション
 
 **Magic Link**:
-メールアドレス宛に送る、1 回だけ使えるログイン用のリンク。開くと本人の確認、**session** の確立、**redirect_url** への移動までが済む。有効期限は 5 分で、consumer app は auth-client を通じてこの値を受け取る。
+メールアドレス宛に送る、1 回だけ使えるログイン用のリンク。開くと本人の確認、**session** の確立、**redirect_url** への移動までが済む。有効期限は 5 分である。
 _Avoid_: メールリンク
 
 **パスキー**:
@@ -138,11 +138,11 @@ _Avoid_: 2FA / 二要素認証 (要素数を 2 に固定する語。第二要素
 _Avoid_: OTP / ワンタイムパスワード (メールや SMS で送るコードを含む広義語。いずれも提供しない), 認証コード (**Magic Link** のリンクと紛らわしい)
 
 **MFA チャレンジ**:
-**Magic Link** か GitHub OAuth での一次認証は成功したが、第二要素はまだ確かめていない、という中間状態そのもの。有効期間は 10 分で、署名付きの cookie で 1 つのチャレンジを識別し、状態は **TTL store** に置く。発行した時点で一次認証が作った **session** は破棄するため、チャレンジが保留中の user は consumer app からは未認証に見える。チャレンジを発行できなかった時も **session** は破棄し、チャレンジの無いまま `/auth/mfa` へ移す (チャレンジの無い画面は期限切れとして出るので、user はログインし直す)。通過手段は **TOTP** のコードか **リカバリーコード**。詳細: ADR-0016。
+**Magic Link** か GitHub OAuth での一次認証は成功したが、第二要素はまだ確かめていない、という中間状態そのもの。有効期間は 10 分で、発行した時点で一次認証が作った **session** は破棄するため、チャレンジが保留中の user は consumer app からは未認証に見える。通過手段は **TOTP** のコードか **リカバリーコード** で、通過した時に初めて **session** が確立される。詳細: ADR-0016。
 _Avoid_: 2FA チャレンジ, 二段階認証画面 (画面は状態の表現の一つに過ぎない), pending session (session は存在しないため誤り)
 
 **kill switch**:
-**MFA チャレンジ** の強制を運用者が止めるための切り替え。`false` の完全一致の時だけ強制が止まり、値が無い時も、読めない値 (大文字、空白、綴り違い) の時も強制する (安全側の既定)。読めない値は止めようとした設定が効いていないことを運用者へ通報する。止まっている間は一次認証だけで **session** が確立されるため、止めている事実を一定の間隔で記録に残し、気付かれないままにしない。止め方の判断と理由は ADR-0013 Consequences (ADR-0016 が引き継ぐ)。
+**MFA チャレンジ** の強制を運用者が止めるための常設の切り替え。止まっている間は一次認証だけで **session** が確立される。詳細: ADR-0016。
 _Avoid_: feature flag (**フィーチャーフラグ** は期間限定の公開の切り替えで、kill switch は常設の緊急停止), disable (MFA の登録解除と紛れる)
 
 **リカバリーコード**:
@@ -166,11 +166,11 @@ _Avoid_: enrollment generation (実装方式を表す語), two_factor ID (保存
 _Avoid_: 強制解除 (何を強制するか曖昧), force disable (コードの識別子としてだけ使う), 救済スクリプト (実装形態の名前)
 
 **試行枠**:
-一定の時間内に試せる回数の上限。**auth ホスト** が **TTL store** で回数を数えて守る防御で、数えられない時に拒否と通過のどちらにするか (**fail-closed / fail-open**) を経路ごとに明示して決め、暗黙の既定を持たない。fail-closed にするのは **多要素認証 (MFA)** のコードの確認 (ログイン時のチャレンジと無効化)。fail-open にするのは、経路ごとの IP や session 単位の上限 (**Magic Link**、**canary token**、**MFA チャレンジ** の API、MFA の状態の変更、**パスキー** の登録・削除とログイン) と、**事業所** 単位の招待の上限である。code の名前は attempt budget で、別名は上限に達した時に client へ返す失敗の `RateLimited` だけである (SPA の契約の `_tag` で、client が読むので変えない)。MFA だけを fail-closed にする理由は ADR-0013 Consequences (ADR-0016 が引き継ぐ)。
+一定の時間内に試せる回数の上限。経路ごと、または **事業所** 単位に持ち、数えられない時に拒否と通過のどちらにするか (**fail-closed / fail-open**) をそれぞれ明示して決める。
 _Avoid_: rate limit (以前の code の名前), throttling (より広義)
 
 **fail-closed / fail-open**:
-判断材料が得られない時 (**TTL store** で数えられない、**session** から actor を決められない) に、拒否と通過のどちらを選ぶか。fail-closed は拒否し、fail-open は通す。auth は事業の critical path なので、通しても防御が消えない **試行枠** は availability を優先して fail-open にし、通すと第二要素の総当たりへの防御が消える MFA の試行枠と、認可の入口 (**membership guard** の actor の決定) は fail-closed にする。未知の role は状態として存在しない (**role** の項)。fail-open で通した事実は監視に残し、気付かれないまま通すことはしない。
+判断材料が得られない時 (**TTL store** で数えられない、**session** から actor を決められない) に、拒否と通過のどちらを選ぶか。fail-closed は拒否し、fail-open は通す。auth は事業の critical path なので、通しても防御が消えない **試行枠** は availability を優先して fail-open にし、通すと第二要素の総当たりへの防御が消える MFA の試行枠と、認可の入口 (**membership guard** の actor の決定) は fail-closed にする。fail-open で通した事実は監視に残し、気付かれないまま通すことはしない。
 _Avoid_: fail-safe (拒否と通過のどちらを選ぶかを示さない), graceful degradation (どちらを選ぶかではなく体験の話)
 
 **session**:
@@ -178,7 +178,7 @@ user がログインしている状態。cookie (`taimei-code.com` の各サブ�
 _Avoid_: 認証状態 (より広義), Cookie (識別子に過ぎない)
 
 **TTL store**:
-有効期限のある短命な状態 (**session**、**Magic Link** の確認用の値、**試行枠** の計数、**MFA チャレンジ**、**パスキー** の登録とログインに使う challenge) を置く保管先。すべての値が有効期限を持ち、期限が切れた値は保管先が消す。本番では DB に置かない。**試験の環境** では user の記録と同じ DB に置く (理由: ADR-0020 の Decision 6)。詳細: ADR-0019。
+有効期限のある短命な状態 (**session**、**Magic Link** の確認用の値、**試行枠** の計数、**MFA チャレンジ**、**パスキー** の登録とログインに使う challenge) を置く保管先。すべての値が有効期限を持つ。詳細: ADR-0019。
 _Avoid_: Redis (2026-09 に撤去した実装の名前), secondaryStorage (外部ライブラリの API の語), KV (結果整合を含意する別の製品と紛らわしい), cache (失うと session が消えるので cache ではない), 揮発 store (永続の実装もある)
 
 **session cookie**:
@@ -190,7 +190,7 @@ _Avoid_: session token (署名を除いた、**TTL store** の鍵の方), sessio
 _Avoid_: logout (英語との混在を避ける), session 終了 (より広義)
 
 **session revoke**:
-user 自身の意思とは独立に、**session** を **TTL store** から消して無効にする操作。**sign-out** (ユーザーの自発) と対比される。契機は **多要素認証 (MFA)** の有効化と無効化 (操作した session 以外が対象) と、アカウントの削除 (退会と、所属が 0 件になったアカウントの削除。手順: ADR-0010) と、consumer app からの session の確認で、session の発行の後に user の名前、email、email を確かめたかどうか、画像、パスワードのどれかが変わっていたと分かった時 (この時は session を消せなかった場合も含めて、consumer app に拒否を返す)。アカウントの削除では、user の削除を確定した後に session を消す。消えた session は、consumer app からは存在しない session に見える。
+user 自身の意思とは独立に、**session** を無効にする操作。**sign-out** (ユーザーの自発) と対比される。
 _Avoid_: invalidate (より広義), terminate, kill
 
 **再認証**:
@@ -198,7 +198,7 @@ _Avoid_: invalidate (より広義), terminate, kill
 _Avoid_: step-up (手段を強めることを含意する語), fresh session (外部ライブラリの設定の語), 再ログイン (ログインし直しの別表記)
 
 **membership guard**:
-**アカウント管理画面** の操作の認可の入口。**session** から操作する人 (actor) を決め (決められなければ拒否する。**fail-closed**)、**membership** があるかと **role** の階層 (OWNER > ADMIN > MEMBER) から操作できるかを判定する。操作の相手側の role の規則 (OWNER への操作は OWNER だけ、など) の判定も同じ語で指す。詳細: ADR-0012 / ADR-0017。
+**アカウント管理画面** の操作の認可の入口。**session** から操作する人 (actor) を決め (決められなければ拒否する。**fail-closed**。MFA の操作の主体も actor と呼ぶ)、**membership** があるかと **role** の階層 (OWNER > ADMIN > MEMBER) から操作できるかを判定する。操作の相手側の role の規則 (OWNER への操作は OWNER だけ、など) の判定も membership guard と呼ぶ。詳細: ADR-0012 / ADR-0017。
 _Avoid_: RBAC (一般語で実体を指さない), authorization (より広義), 認可ミドルウェア (実装形態の名前)
 
 **SPA の API 契約**:
@@ -226,7 +226,7 @@ _Avoid_: fire-and-forget (同期か非同期かは別の判断で、best-effort 
 _Avoid_: ローカル・local (CI で走る e2e と、consumer の試験の環境が漏れる), 非本番, テスト環境 (**試験の環境** と紛らわしい)
 
 **開発環境**:
-taimei-auth の開発者が手元で code を直しながら動かし続ける **本番以外** の環境。taimei-auth 自身の e2e は起動のたびに **フィーチャーフラグ** を全体に公開した状態から始める。開発環境は、初めて起動した時はどの機能も公開せず、開発者が自分で公開や停止に切り替える。切り替えは開発者が消すまで、立ち上げ直しても引き継ぐ。詳細: ADR-0030。
+taimei-auth の開発者が手元で code を直しながら動かし続ける **本番以外** の環境。
 _Avoid_: ローカル・local (e2e と **試験の環境** も手元で動く), dev 環境
 
 **staging**:
@@ -246,47 +246,11 @@ _Avoid_: test API, testing endpoint (英語の混在), backdoor (意図を誤っ
 _Avoid_: テストユーザー (**試験 API** が作る試験の利用者と紛らわしい), seed ユーザー, dev user
 
 **開発者ホーム**:
-**本番以外** にある、利用者を選んで本物の **Magic Link** でログインし直すための画面。ログイン中の利用者の確認とログアウトもここで行う。利用者を選んだ後とログアウトした後は開発者ホームに戻る。**service_name** と **redirect_url** を受けた時は、ログインしたまま **redirect_url** へ戻る link を出す。**開発環境** では **フィーチャーフラグ** を切り替える画面への link も出す。本番の **auth ホスト** には存在しない。
+**本番以外** にある、利用者を選んで本物の **Magic Link** でログインし直すための画面。本番の **auth ホスト** には存在しない。
 _Avoid_: dev home, 開発者ページ, ログインの抜け道 (第二要素を飛ばす経路と誤解される)
 
 ### 運用の切り替え
 
 **フィーチャーフラグ (feature flag)**:
-ある機能を全体に公開するか、**事業所** ごとに公開するかを、運用者が deploy せずに切り替える期間限定の設定。事業所は **現在の事業所** で決める。ログイン前のように利用者がまだ分からない所では、全体に公開している時だけ公開する。無効にした時と設定を読めない時は、全員に対して公開しない側に倒れる。flag が無い時と無効にした時を、どちらも未公開と呼ぶ。全体に公開して落ち着いたら取り除く。詳細: ADR-0030。
+ある機能を全体に公開するか、**事業所** ごとに公開するかを、運用者が deploy せずに切り替える期間限定の設定。事業所は **現在の事業所** で決める。公開していない状態は **未公開** と呼ぶ。全体に公開して落ち着いたら取り除く。詳細: ADR-0030。
 _Avoid_: 公開フラグ, kill switch (常設の緊急停止を指す別の語), tenant flag (tenant は事業所とは別の概念)
-
-## Relationships
-
-- **共通ログイン画面** ↔ **共通サインアップ画面**: 相互リンクで往復でき、**service_name** / **redirect_url** / **sign_up_url** は引き継がれる
-- **`/login` ショートカット** → **共通ログイン画面**: **service_name** を **accounts** に、**redirect_url** を **アカウント管理画面** にして移す
-- **session-aware redirect**: 入口ごとの移し先はこの用語の定義のとおりである (server 側)。session が無ければ通常の流れに進む
-- **プロダクト** は **service_name** で識別し、現状は **taimei** と **accounts** の 2 つである
-- **redirect_url** / **sign_up_url**: 必ず **service_name** のプロダクトに登録した host を指す
-- **メンバー** の画面 → **invitation** → 受諾: 受諾後の遷移先は、画面が受けた **redirect_url** で決まる (詳細は **redirect_url** の項)
-- 1 つの **session** は、**共通ログイン画面** への複数回の訪問にまたがって有効である (cookie で識別)
-- **多要素認証 (MFA)** を有効にした user では、**Magic Link** か GitHub OAuth での一次認証の成功は **session** ではなく **MFA チャレンジ** を作る。**session** はチャレンジの通過時に初めて確立される。**パスキー** でのログインはチャレンジを作らず、**session** を確立する
-- **MFA チャレンジ** の通過手段は **TOTP** のコードと **リカバリーコード** の 2 つ。どちらも同じチャレンジに対して 1 回だけ有効
-- **多要素認証 (MFA)** の有効化と無効化は、操作した **session** 以外を **session revoke** する
-- **MFA 登録状態** (3 状態) が、MFA の登録、有効化、無効化を受け付けるかどうかと、セキュリティの画面の表示を一か所で決める
-
-## Example dialogue
-
-> **Dev**: 「**共通ログイン画面** で Magic Link を送った後に、ユーザーが「新規登録」リンクを押したら?」
-> **Domain expert**: 「送った後はリンクを隠す。メールの確認を待つ流れを優先する」
-> **Dev**: 「**`/login` ショートカット** に来た時、既に **session** が有効なら?」
-> **Domain expert**: 「**session-aware redirect** で **アカウント管理画面** に直接移す。共通ログイン画面を経由させない」
-> **Dev**: 「**共通ログイン画面** に認証済みのまま直接訪問したら?」
-> **Domain expert**: 「form は出るが何もしない。直接の訪問は例外として黙認する。`/` と `/login` 経由で 95% は救えている」
-
-## Flagged ambiguities
-
-- 「ログイン画面」が「共通ログイン画面」(**共通画面 SPA** の `/auth/`) と「`/login` ショートカット URL」の両方に解釈される時期があった。解決済み: 前者を **共通ログイン画面**、後者を **`/login` ショートカット** に canonical 化した
-- 初期は「Layer A」「Layer B」という順序ラベルで server と client を区別していたが、内容を示さない抽象的な表現だったため廃止した。server 側は **auth ホスト**、client 側は **共通画面 SPA** に canonical 化した
-- 「callbackURL」は外部ライブラリの API の引数名で、設計の議論では **redirect_url** を使う。ライブラリの内部では callbackURL、URL のクエリでは redirect_url である
-- 「after-signin」「after-signup」は **プロダクト** 側の path (例: taimei の `/auth/after-signin`) を指す別の概念である。taimei-auth 側の **redirect_url** / **sign_up_url** とは指す対象が違うので混同しない
-- 「twoFactor」「backupCodes」「2fa-*」は、外部ライブラリの機能を撤去したため、もう使っていない。設計の語彙と自前の名前では **多要素認証 (MFA)** / **リカバリーコード** を使う
-- 「Service Key」は、consumer app が **auth ホスト** の RPC を呼ぶ時に示した共有の秘密の値で、**consumer の API 契約** に移った時に RPC と一緒に消した。ADR と runbook に残る Service Key は、過去の記述か、consumer の API 契約が守れなくなった時の戻り先 (ADR-0035) を指す
-- 「actor」は **membership guard** が **session** から決める、操作する人を指す。解決済み: MFA の操作の主体も actor と呼び、別の語を作らない
-- 「rate limit」「quota」「attempt budget」が code 上で並存し、どれも同じ「一定の時間内に試せる回数の上限」を指していた。解決済み: 設計の語彙は **試行枠** に統一し、code の名前も attempt budget にそろえた。残る別名は client に返す失敗の `RateLimited` だけ
-- 「feature flag」は、kill switch の _Avoid_ 語と、SDK の proto の版の切り替え (`docs/migration-strategy.md`) の両方に使われていた。解決済み: **フィーチャーフラグ** を、機能を全体か事業所ごとに公開する期間限定の設定に canonical 化した。kill switch はそのままの名前で残し、proto の版の切り替えは feature flag と呼ばない
-- 「Redis」は 2026-09 まで **TTL store** の実装の名前で、用語集でも保管先を指す語として使っていた。解決済み: 実装を替えた (ADR-0019) 際に **TTL store** を canonical 化した

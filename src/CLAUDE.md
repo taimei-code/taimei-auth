@@ -20,7 +20,7 @@
 
 ## 静的な検査
 
-1 file の source の形で決まる禁止は `lint/oxlint-plugin.mts` の表 (`ROWS`) に書く。行の形は ADR-0026 が定義元である。
+1 file の source の形で決まる禁止は `lint/rules/` の表に書く。行の形は ADR-0026 が定義元である。
 
 ## gotcha
 

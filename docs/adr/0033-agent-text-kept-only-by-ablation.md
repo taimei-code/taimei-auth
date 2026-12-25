@@ -2,11 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-05)。判断主体は maintainer。[ADR-0023](./0023-web-foldkit.md) の Decision 5 のうち、Foldkit の skill を `.claude/skills/` に置くことと、`web/src/CLAUDE.md` で skill を読み込ませることを置き換える。[ADR-0027](./0027-rule-source-is-the-violation-message.md) (型・lint・test が止める規則を CLAUDE.md に書かない) はそのまま有効である。
+Accepted (2026-12-05)。判断主体は maintainer。共通画面 SPA を Foldkit で書くと決めた ADR ([ADR-0036](./0036-web-effect-ui.md) が置き換えた) のうち、Foldkit の skill を `.claude/skills/` に置くことと、`web/src/CLAUDE.md` で skill を読み込ませることを置き換える。[ADR-0027](./0027-rule-source-is-the-violation-message.md) (型・lint・test が止める規則を CLAUDE.md に書かない) はそのまま有効である。
 
 (2026-12-24 追記) Decision 2 (`repos/foldkit/` の subtree を残す) は [ADR-0036](./0036-web-effect-ui.md) が置き換えた。ほかの決定はそのまま有効である。
-
-(2026-12-24 追記) Decision 1 の「追跡する file が無いこと」を固定する試験は、`src/__tests__/static-check-index.test.ts` に移した (#803)。
 
 ## Context
 
@@ -37,7 +35,7 @@ agent 向けの text は、毎回読み込まれる root の `CLAUDE.md` と、�
 
 ## Decision
 
-1. `.claude/skills/` に skill を置かない。`src/__tests__/foldkit-reference.test.ts` が、追跡する file が無いことを固定する。Foldkit の API と形の誤りは、型、`@foldkit/oxlint-plugin`、lint の表が止める
+1. `.claude/skills/` に skill を置かない。`src/__tests__/static-check-index.test.ts` が、追跡する file が無いことを固定する。画面の API と形の誤りは、型と lint の表が止める
 2. `repos/foldkit/` の subtree は残す。agent が見本の code と source を読む先である。`scripts/update-foldkit-reference.sh` は subtree だけを上げる
 3. B の run が読んだ text のうち、C に無いものを消した: `web/src/CLAUDE.md` 全体、root の `CLAUDE.md` の ADR・GLOSSARY・QA-MR への参照。ADR・GLOSSARY・runbook・QA-MR の本文は人の記録として残す
 4. 課題が試さなかった text (`src/`・`db/`・`e2e/`・`infra/`・`packages/auth-client/` の `CLAUDE.md`) は未検証として残す。消すかどうかは、その領域の課題で同じ手順を踏んで決める
