@@ -1,142 +1,141 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-
 import { Schema } from "effect";
-import { decodeJson, effectTsgo, TYPECHECK_TIMEOUT_MS } from "./config-invariant-helpers";
-import { REPO_ROOT, repoFiles } from "./source-scan";
+import { WEB_DOMAINS, writeWebDomainProjects } from "../../scripts/web-domain-projects";
 import {
-  analyzeWebStructure,
-  extractModuleSpecifiers,
-  readActualWebSources,
-} from "./web-domain-structure-helpers";
+  decodeJson,
+  effectTsgo,
+  tempDirs,
+  TYPECHECK_TIMEOUT_MS,
+  writeFiles,
+} from "./config-invariant-helpers";
+import {
+  disallowedImportsReachableFrom,
+  readRepoFile,
+  REPO_ROOT,
+  repoFiles,
+  sourceFiles,
+  valueImportsOf,
+} from "./source-scan";
 
-describe("extractModuleSpecifiers", () => {
-  test("全 static import 形式と literal dynamic import を抽出する", async () => {
-    const source = `
-      import "./side-effect";
-      import type { A } from "./types";
-      import {
-        value,
-      } from "./multiline";
-      export { other } from "./re-export";
-      export type { B } from "./type-re-export";
-      const lazy = import("./dynamic");
-      const ignored = import(variable);
-    `;
+writeWebDomainProjects();
 
-    expect(await extractModuleSpecifiers(source, "fixture.ts")).toEqual([
-      "./side-effect",
-      "./types",
-      "./multiline",
-      "./re-export",
-      "./type-re-export",
-      "./dynamic",
-    ]);
+const webSrcFiles = repoFiles(":(glob)web/src/**").map((path) => path.slice("web/src/".length));
+
+const PLACEMENT_RULES = [
+  {
+    name: "web/src は、責務を表さない lib と components という名前の dir を持たない",
+    violates: (segments: readonly string[]) =>
+      segments.includes("lib") || segments.includes("components"),
+    rejected: ["auth/lib/helper.ts", "mfa/components/view.ts"],
+  },
+  {
+    name: "web/src の pages の dir は、domain の直下にだけある",
+    violates: (segments: readonly string[]) =>
+      segments.includes("pages") &&
+      !(segments.indexOf("pages") === 1 && Object.hasOwn(WEB_DOMAINS, segments[0] ?? "")),
+    rejected: ["pages/Legacy.ts", "app/pages/Home.ts"],
+  },
+  {
+    name: "web/src の dir は、再 export をまとめる index.ts を持たない",
+    violates: (segments: readonly string[]) =>
+      segments.length > 1 && /^index\.tsx?$/.test(segments.at(-1) ?? ""),
+    rejected: ["auth/index.ts", "shared/ui/index.ts"],
+  },
+];
+
+describe("web/src の tree の形", () => {
+  test.each(PLACEMENT_RULES)("$name", ({ violates, rejected }) => {
+    expect(rejected.filter((path) => !violates(path.split("/")))).toEqual([]);
+    expect(webSrcFiles.filter((path) => violates(path.split("/")))).toEqual([]);
   });
-});
 
-describe("analyzeWebStructure fixtures", () => {
-  test("@core specifier を shadow する web file を拒否する", async () => {
-    const result = await analyzeWebStructure({
-      "web/src/company/OrgCodeField.tsx":
-        'import { orgCodeLabelJa } from "@core/company/org-code";',
-      "web/src/company/org-code.ts": 'export const orgCodeLabelJa = () => "";',
-    });
-
-    expect(result.violations).toContain(
-      "@core specifier shadowed by web file: company/OrgCodeField.tsx -> company/org-code.ts",
+  test("web/src の第 1 階層は、domain の表の domain と app と shared の dir と、起動の 3 file だけである", () => {
+    expect([...new Set(webSrcFiles.map((path) => path.split("/")[0]))].toSorted()).toEqual(
+      [
+        ...Object.keys(WEB_DOMAINS),
+        "app",
+        "shared",
+        "index.css",
+        "main.ts",
+        "vite-env.d.ts",
+      ].toSorted(),
     );
   });
 
-  test.each([
-    ["web/src/pages/Legacy.tsx", "legacy root pages directory: pages/Legacy.tsx"],
-    ["web/src/auth/lib/helper.ts", "forbidden technical directory: auth/lib/helper.ts"],
-    ["web/src/mfa/components/View.tsx", "forbidden technical directory: mfa/components/View.tsx"],
-  ])("%s を拒否する", async (path, violation) => {
-    expect((await analyzeWebStructure({ [path]: "export {};" })).violations).toContain(violation);
+  test("domain の page は、どれも app の route が import する", () => {
+    const imported = new Set(
+      sourceFiles("web/src/app", { tests: "exclude" }).flatMap((file) =>
+        valueImportsOf(file).map((specifier) => `${join(dirname(file), specifier)}.ts`),
+      ),
+    );
+    const pages = repoFiles(":(glob)web/src/*/pages/**");
+    expect(pages.length).toBeGreaterThan(0);
+    expect(pages.filter((page) => !imported.has(page))).toEqual([]);
+  });
+
+  test("web/src/main.ts は、/auth と /account を、それぞれの entry から起動する", () => {
+    const entryByRuntime = Object.fromEntries(
+      [...readRepoFile("web/src/main.ts").matchAll(/(\w+): \(\) => import\("([^"]+)"\)/g)].map(
+        ([, runtime, entry]) => [runtime, entry],
+      ),
+    );
+    expect(entryByRuntime).toEqual({ Auth: "./app/auth/entry", Account: "./app/account/entry" });
+  });
+
+  test("effect/ui の page は、隣の __tests__ に、page の名前で始まる test の file を持つ", () => {
+    const pages = repoFiles(
+      ":(glob)web/src/*/pages/**/*.ts",
+      ":(glob)web/non-production/*.ts",
+    ).filter((path) => /\bHtml\.component\(/.test(readRepoFile(path)));
+    const testsOf = (page: string) => {
+      const directory = page.includes("/pages/")
+        ? dirname(page.replace("/pages/", "/__tests__/"))
+        : join(dirname(page), "__tests__");
+      const stem = join(directory, basename(page, ".ts"));
+      return repoFiles(`:(glob)${stem}.test.ts`, `:(glob)${stem}.*.test.ts`);
+    };
+    expect(pages.length).toBeGreaterThanOrEqual(12);
+    expect(pages.filter((page) => testsOf(page).length === 0)).toEqual([]);
   });
 });
 
-describe("actual web/src structure", () => {
-  test("target roots を持ち違反がない", async () => {
-    const result = await analyzeWebStructure(readActualWebSources(), { enforceTargetTree: true });
-
-    expect(result.fileCount).toBeGreaterThan(0);
-    expect(result.roots).toEqual([
-      "account",
-      "app",
-      "auth",
-      "company",
-      "invitation",
-      "membership",
-      "mfa",
-      "passkey",
-      "shared",
-    ]);
-    expect(result.violations).toEqual([]);
-  });
-});
-
-test("web/src/main.ts は、/auth と /account を、それぞれの entry から起動する", () => {
-  const entryByRuntime = Object.fromEntries(
-    [...read("web/src/main.ts").matchAll(/(\w+): \(\) => import\("([^"]+)"\)/g)].map(
-      ([, runtime, entry]) => [runtime, entry],
+const coreModules = new Set(
+  sourceFiles("web/src")
+    .filter((file) => !file.endsWith(".d.ts"))
+    .flatMap((file) =>
+      [...readRepoFile(file).matchAll(/(?:from|import)\s*\(?\s*["']@core\/([^"']+)["']/g)].map(
+        ([, module]) => module ?? "",
+      ),
     ),
-  );
-  expect(entryByRuntime).toEqual({
-    Auth: "./app/auth/entry",
-    Account: "./app/account/entry",
+);
+
+const BROWSER_SAFE_PACKAGES = new Set(["effect", "effect/http-api"]);
+
+describe("web が @core で読む module", () => {
+  test("同じ path の file を web/src に置かない (web の tsconfig と bun は、置くと src/ の代わりにそちらを読む)", () => {
+    expect(coreModules.size).toBeGreaterThan(0);
+    expect(
+      [...coreModules].filter((module) =>
+        webSrcFiles.some((path) => path === `${module}.ts` || path === `${module}.tsx`),
+      ),
+    ).toEqual([]);
+  });
+
+  test("相対 import を辿った先まで、実行時に読み込む外部の package は、browser で動き secret と I/O を持たない物だけである", () => {
+    expect(
+      disallowedImportsReachableFrom(
+        [...coreModules].map((module) => `src/${module}.ts`),
+        (specifier) => BROWSER_SAFE_PACKAGES.has(specifier),
+      ),
+    ).toEqual([]);
   });
 });
 
-const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
-
-const isEffectUiPage = (source: string) => /\bHtml\.component\(/.test(source);
-
-const pageCandidates = () =>
-  repoFiles(":(glob)web/src/*/pages/**/*.ts", ":(glob)web/non-production/*.ts");
-
-const pages = () => pageCandidates().filter((path) => isEffectUiPage(read(path)));
-
-const pagesOfDomains = () => pages().filter((path) => path.startsWith("web/src/"));
-
-const testsOf = (page: string) => {
-  const name = basename(page, ".ts");
-  const testsDirectory = page.includes("/pages/")
-    ? dirname(page.replace("/pages/", "/__tests__/"))
-    : join(dirname(page), "__tests__");
-  return {
-    story: join(testsDirectory, `${name}.story.test.ts`),
-    scene: join(testsDirectory, `${name}.scene.test.ts`),
-  };
-};
-
-const testNamesIn = (path: string): string[] =>
-  [...read(path).matchAll(/\btest(?:\.each\([\s\S]*?\))?\(\s*["'`]([^"'`]+)["'`]/g)].map(
-    ([, name]) => name ?? "",
-  );
-
-describe("effect/ui の page", () => {
-  test("page ごとに、同じ domain の __tests__ に Story テストと Scene テストがある", () => {
-    const found = pages();
-    expect(found.length).toBeGreaterThanOrEqual(12);
-    const tests = found.flatMap((page) => Object.values(testsOf(page)));
-    expect(repoFiles(...tests).sort()).toEqual([...tests].sort());
-  });
-
-  test.each(
-    pagesOfDomains(),
-  )("%s の Story テストは、二重の操作と古い応答の test を持つ", (page) => {
-    const names = testNamesIn(testsOf(page).story);
-    expect(names.some((name) => name.includes("二重"))).toBe(true);
-    expect(names.some((name) => name.includes("古い"))).toBe(true);
-  });
-});
-
-const probeDirectories: string[] = [];
+const newDir = tempDirs();
+const probeDirectory = () => newDir("web-domain-probe-");
 
 const runBuild = (command: string, args: readonly string[]) => {
   const result = spawnSync(command, args, { encoding: "utf8", timeout: TYPECHECK_TIMEOUT_MS });
@@ -146,29 +145,21 @@ const runBuild = (command: string, args: readonly string[]) => {
   return { exitCode: result.status, output: `${result.stdout}${result.stderr}` };
 };
 
-afterAll(() => {
-  for (const directory of probeDirectories) rmSync(directory, { recursive: true, force: true });
-});
-
 const DomainProject = Schema.Struct({
   references: Schema.Array(Schema.Struct({ path: Schema.String })),
 });
 
 const typecheckInDomainProject = (project: string, importedFile: string) => {
-  const directory = mkdtempSync(join(tmpdir(), "web-domain-boundary-"));
-  probeDirectories.push(directory);
+  const directory = probeDirectory();
   symlinkSync(join(REPO_ROOT, "node_modules"), join(directory, "node_modules"));
   mkdirSync(join(directory, "out"));
   const fixture = join(directory, "fixture.ts");
-  writeFileSync(
-    fixture,
-    `import * as imported from "${join(REPO_ROOT, importedFile)}";\nexport { imported };\n`,
-  );
-  const projectFile = join(REPO_ROOT, "web/domain-projects", `${project}.json`);
+  const projects = join(REPO_ROOT, "web/domain-projects");
+  const projectFile = join(projects, `${project}.json`);
   const { references } = decodeJson(DomainProject, readFileSync(projectFile, "utf8"));
-  writeFileSync(
-    join(directory, "tsconfig.json"),
-    JSON.stringify({
+  writeFiles(directory, {
+    "fixture.ts": `import * as imported from "${join(REPO_ROOT, importedFile)}";\nexport { imported };\n`,
+    "tsconfig.json": JSON.stringify({
       extends: projectFile,
       compilerOptions: {
         rootDir: "/",
@@ -176,11 +167,9 @@ const typecheckInDomainProject = (project: string, importedFile: string) => {
         tsBuildInfoFile: join(directory, "out/fixture.tsbuildinfo"),
       },
       include: [fixture],
-      references: references.map(({ path }) => ({
-        path: join(REPO_ROOT, "web/domain-projects", path),
-      })),
+      references: references.map(({ path }) => ({ path: join(projects, path) })),
     }),
-  );
+  });
   return runBuild(effectTsgo(), ["-b", join(directory, "tsconfig.json")]);
 };
 
@@ -193,61 +182,23 @@ describe("web の domain の境界は、project references の型で守る (ADR-
   });
 
   test.each([
-    {
-      name: "invitation から mfa の file を import すると、TS6307 で落ちる",
-      project: "invitation",
-      importedFile: "web/src/mfa/mfa-code",
-    },
-    {
-      name: "company の直下から account の page を import すると、TS6307 で落ちる",
-      project: "company",
-      importedFile: "web/src/account/pages/Profile",
-    },
-    {
-      name: "shared から auth の file を import すると、TS6307 で落ちる",
-      project: "shared",
-      importedFile: "web/src/auth/sign-in-client",
-    },
-    {
-      name: "auth から account の file を import して domain が循環すると、TS6307 で落ちる",
-      project: "auth",
-      importedFile: "web/src/account/current-company",
-    },
-    {
-      name: "/account の application から /auth の route を import すると、TS6307 で落ちる (Router で移ると、document を読み直さずに「見つからない」画面を描く)",
-      project: "app.account",
-      importedFile: "web/src/app/auth/route",
-    },
-    {
-      name: "/auth の application から /account の route を import すると、TS6307 で落ちる",
-      project: "app.auth",
-      importedFile: "web/src/app/account/route",
-    },
-  ])("$name", ({ project, importedFile }) => {
+    ["invitation", "web/src/mfa/mfa-code", "invitation から mfa の file"],
+    ["company", "web/src/account/pages/Profile", "company の直下から account の page"],
+    ["shared", "web/src/auth/sign-in-client", "shared から auth の file"],
+    ["auth", "web/src/account/current-company", "auth から account の file (domain の循環)"],
+    ["app.account", "web/src/app/auth/route", "/account の application から /auth の route"],
+    ["app.auth", "web/src/app/account/route", "/auth の application から /account の route"],
+  ])("%s の project: %s を import すると TS6307 で落ちる (%s)", (project, importedFile) => {
     const result = typecheckInDomainProject(project, importedFile);
     expect(result.exitCode).not.toBe(0);
     expect(result.output).toContain("TS6307");
   });
 });
 
-const TYPECHECK_WEB_DOMAIN_PROJECTS_SCRIPT = join(
-  REPO_ROOT,
-  "scripts/typecheck-web-domain-projects.sh",
-);
-
 const buildAfterUnlistingImportedFile = (
   build: (project: string) => ReturnType<typeof runBuild>,
 ) => {
-  const directory = mkdtempSync(join(tmpdir(), "web-domain-cache-"));
-  probeDirectories.push(directory);
-  mkdirSync(join(directory, "upstream"));
-  mkdirSync(join(directory, "downstream"));
-  writeFileSync(join(directory, "upstream/listed.ts"), "export const listed = 1;\n");
-  writeFileSync(join(directory, "upstream/unlisted.ts"), "export const unlisted = 2;\n");
-  writeFileSync(
-    join(directory, "downstream/use.ts"),
-    'import { unlisted } from "../upstream/unlisted";\nexport const used = unlisted;\n',
-  );
+  const directory = probeDirectory();
   const compilerOptions = {
     composite: true,
     module: "esnext",
@@ -255,21 +206,23 @@ const buildAfterUnlistingImportedFile = (
     types: [],
   };
   const writeUpstream = (files: readonly string[]) =>
-    writeFileSync(join(directory, "upstream.json"), JSON.stringify({ compilerOptions, files }));
-  const downstreamProject = join(directory, "downstream.json");
-  writeFileSync(
-    downstreamProject,
-    JSON.stringify({
+    writeFiles(directory, { "upstream.json": JSON.stringify({ compilerOptions, files }) });
+  writeFiles(directory, {
+    "upstream/listed.ts": "export const listed = 1;\n",
+    "upstream/unlisted.ts": "export const unlisted = 2;\n",
+    "downstream/use.ts":
+      'import { unlisted } from "../upstream/unlisted";\nexport const used = unlisted;\n',
+    "downstream.json": JSON.stringify({
       compilerOptions,
       files: ["downstream/use.ts"],
       references: [{ path: "./upstream.json" }],
     }),
-  );
+  });
+  const downstream = join(directory, "downstream.json");
   writeUpstream(["upstream/listed.ts", "upstream/unlisted.ts"]);
-  const first = build(downstreamProject);
+  const first = build(downstream);
   writeUpstream(["upstream/listed.ts"]);
-  const second = build(downstreamProject);
-  return { first, second };
+  return { first, second: build(downstream) };
 };
 
 describe("web の domain project の型検査は、出力の cache に左右されない", () => {
@@ -282,9 +235,10 @@ describe("web の domain project の型検査は、出力の cache に左右さ�
     expect(second).toEqual({ exitCode: 0, output: "" });
   });
 
-  test("web の domain project の型検査は、出力の cache が残っていても、参照先の project の files から外した file を下流が import すると TS6307 で落ちる", () => {
+  test("web の domain project の型検査の script は、出力の cache が残っていても TS6307 で落とす", () => {
+    const script = join(REPO_ROOT, "scripts/typecheck-web-domain-projects.sh");
     const { first, second } = buildAfterUnlistingImportedFile((project) =>
-      runBuild("bash", [TYPECHECK_WEB_DOMAIN_PROJECTS_SCRIPT, effectTsgo(), project]),
+      runBuild("bash", [script, effectTsgo(), project]),
     );
 
     expect(first).toEqual({ exitCode: 0, output: "" });

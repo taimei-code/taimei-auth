@@ -9,6 +9,7 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "types": ["bun"],
     "paths": {
@@ -68,7 +69,8 @@
     "testing/session-age.ts",
     "testing/redirect-hosts.ts",
     "playwright.config.ts",
-    "drizzle.config.ts"
+    "drizzle.config.ts",
+    "oxlint.config.mts"
   ],
   "exclude": ["node_modules", "dist", "packages"]
 }

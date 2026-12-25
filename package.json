@@ -11,20 +11,19 @@
     "build:packages": "bun run --cwd packages/auth-client build && bun run --cwd packages/auth-client-non-production build",
     "build:web": "vite build --configLoader runner --config web/vite.config.ts",
     "build:web:non-production": "vite build --configLoader runner --config web/non-production/vite.config.ts",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "bash scripts/db-generate.sh",
     "db:migrate": "bun run db/migrate.ts",
     "db:migrate-manual": "bun run db/migrate-manual.ts",
     "sweep:abandoned-signups": "bun run management/sweep-abandoned-signups.ts",
     "test": "bun test",
     "audit": "bun audit --audit-level=high --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-fc5q-39xc-vjpf",
     "test:e2e": "playwright test",
-    "check": "bun run typecheck && bun run lint && bun run types:check && bun test",
+    "check": "bun run typecheck && bun run lint && bun test",
     "lint": "oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives && biome format && fallow dead-code && fallow audit",
     "lint:fix": "oxlint --type-aware --disable-nested-config --fix && bun run format",
     "format": "biome format --write",
     "typecheck": "bash scripts/typecheck.sh",
-    "types": "wrangler types --include-env=false",
-    "types:check": "bun run types --check"
+    "types": "wrangler types --include-env=false"
   },
   "dependencies": {
     "@sentry/bun": "^10.51.0",

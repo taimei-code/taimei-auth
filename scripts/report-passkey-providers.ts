@@ -131,14 +131,6 @@ export const renderBody = (findings: ReadonlyArray<Finding>) => {
 export const addedComment = (added: ReadonlyArray<Finding>) =>
   ["前回に無かった項目:", "", ...added.map(({ line }) => line)].join("\n");
 
-const keysIn = (body: string | null): ReadonlySet<string> =>
-  new Set(
-    (body?.match(KEY_LIST)?.[1] ?? "")
-      .split(",")
-      .map((key) => key.trim())
-      .filter((key) => key !== ""),
-  );
-
 const fetchPage = async (url: string): Promise<SourcePage> => {
   const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   return { status: response.status, text: await response.text() };
@@ -160,11 +152,12 @@ const report = async () => {
     ...sourceFindings(providers, pages),
     ...candidateFindings(providers, await fetchCommunityList()),
   ];
-  await syncLabeledIssue({ label: LABEL, title: TITLE }, renderBody(findings), (previousBody) => {
-    const known = keysIn(previousBody);
-    const added = findings.filter(({ key }) => !known.has(key));
-    return added.length === 0 ? undefined : addedComment(added);
-  });
+  await syncLabeledIssue(
+    { label: LABEL, title: TITLE, listedKeys: KEY_LIST },
+    renderBody(findings),
+    findings,
+    addedComment,
+  );
 };
 
 if (import.meta.main) {

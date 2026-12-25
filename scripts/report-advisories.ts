@@ -79,30 +79,19 @@ const renderBody = (rows: ReadonlyArray<Row>, ignored: ReadonlySet<string>) =>
         ]),
   ].join("\n");
 
-const idsIn = (body: string | null): ReadonlySet<string> =>
-  new Set(
-    (body?.match(ID_LIST)?.[1] ?? "")
-      .split(",")
-      .map((id) => id.trim())
-      .filter((id) => id !== ""),
-  );
-
 const report = async () => {
   const rows = parseAudit(await text(stdin));
   const body = renderBody(rows, await ignoredInCi());
-  await syncLabeledIssue({ label: LABEL, title: TITLE }, body, (previousBody) => {
-    const known = idsIn(previousBody);
-    const added = rows.filter(({ key }) => !known.has(key));
-    if (added.length === 0) return undefined;
-    return [
+  await syncLabeledIssue({ label: LABEL, title: TITLE, listedKeys: ID_LIST }, body, rows, (added) =>
+    [
       "前の日に無かった advisory:",
       "",
       ...added.map(
         (row) =>
           `- [${row.id}](${row.url}) ${withoutMention(row.packageName)} (${row.severity}) ${withoutMention(row.title)}`,
       ),
-    ].join("\n");
-  });
+    ].join("\n"),
+  );
 };
 
 await runReport(report);

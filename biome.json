@@ -12,7 +12,6 @@
       "!**/dist",
       "!web/dist",
       "!drizzle",
-      "!worker-configuration.d.ts",
       "!packages/auth-client/dist",
       "!packages/*/api",
       "!bun.lock",

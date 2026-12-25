@@ -6,7 +6,7 @@ const GITHUB_TIMEOUT_MS = 30_000;
 
 type Issue = Readonly<{ number: number; body: string | null; pull_request?: unknown }>;
 
-type LabeledIssue = Readonly<{ label: string; title: string }>;
+type LabeledIssue = Readonly<{ label: string; title: string; listedKeys: RegExp }>;
 
 const requiredEnv = (name: string) => {
   const value = env[name];
@@ -57,10 +57,25 @@ const github = ({ label, title }: LabeledIssue) => {
   };
 };
 
-export const syncLabeledIssue = async (
+const notListedIn = <Item extends Readonly<{ key: string }>>(
+  previousBody: string | null,
+  listedKeys: RegExp,
+  items: ReadonlyArray<Item>,
+) => {
+  const listed = new Set(
+    previousBody
+      ?.match(listedKeys)?.[1]
+      ?.split(",")
+      .map((key) => key.trim()),
+  );
+  return items.filter(({ key }) => !listed.has(key));
+};
+
+export const syncLabeledIssue = async <Item extends Readonly<{ key: string }>>(
   target: LabeledIssue,
   body: string,
-  commentOnPrevious: (previousBody: string | null) => string | undefined,
+  items: ReadonlyArray<Item>,
+  commentOn: (added: ReadonlyArray<Item>) => string,
 ) => {
   const api = github(target);
   const issues = await api.openIssues();
@@ -70,9 +85,9 @@ export const syncLabeledIssue = async (
     await api.create(body);
     return;
   }
-  const comment = commentOnPrevious(issue.body);
-  if (comment !== undefined) {
-    await api.comment(issue.number, comment);
+  const added = notListedIn(issue.body, target.listedKeys, items);
+  if (added.length > 0) {
+    await api.comment(issue.number, commentOn(added));
   }
   if (issue.body !== body) {
     await api.update(issue.number, body);
