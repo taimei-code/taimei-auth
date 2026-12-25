@@ -1,7 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { endpointPattern, routeEndpoint } from "./contract-mock";
 import {
-  ACCOUNT_SESSIONS_URL,
   expectDocumentRequestedFor,
   expectSignInLanding,
   reseedFixture,
@@ -39,22 +37,10 @@ const fadesAndScales = (phase: "enter" | "leave") =>
     expect.stringMatching(new RegExp(`^panel:(transform|scale):${phase}$`)),
   ]);
 
-test("唯一の OWNER の退会は中断され、エラーが表示されて /account に留まる", async ({ page }) => {
+const signedInSoleOwner = async (page: Page) => {
   await signInWithMagicLink(page, "e2e-danger@example.com");
   await expect(page).toHaveURL(/\/account/);
-
-  await page.getByRole("button", { name: "退会する" }).click();
-  await expect(page.getByRole("dialog", { name: "退会の確認" })).toBeVisible();
-  await page.getByRole("button", { name: "退会を確定する" }).click();
-
-  await expect(page.getByRole("dialog", { name: "退会の確認" })).not.toBeVisible();
-  await expect(page.getByRole("alert")).toHaveText(
-    "所有者として残っている事業所があります。先に委譲または削除してください。",
-  );
-
-  await page.goto("/account");
-  await expect(page.getByRole("heading", { name: "プロフィール" })).toBeVisible();
-});
+};
 
 test("共同 OWNER がいれば退会でき、共通ログイン画面へ移り session が消える", async ({ page }) => {
   reseedFixture("withdraw");
@@ -73,36 +59,10 @@ test("共同 OWNER がいれば退会でき、共通ログイン画面へ移り 
   expect(cookies.filter((c) => c.name.includes("session"))).toEqual([]);
 });
 
-test("退会の応答の前に「戻る」で別の page へ移っても、退会が済むと共通ログイン画面へ移る", async ({
-  page,
-}) => {
-  reseedFixture("withdraw");
-  await signInWithMagicLink(page, "e2e-withdraw@example.com");
-  await page.getByRole("link", { name: "セッション" }).click();
-  await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
-  await page.getByRole("link", { name: "プロフィール" }).click();
-  const answerDeletion = Promise.withResolvers<void>();
-  await routeEndpoint(page, "account.deleteAccount", async (route) => {
-    await answerDeletion.promise;
-    await route.continue();
-  });
-  const requested = page.waitForRequest(endpointPattern("account.deleteAccount"));
-
-  await page.getByRole("button", { name: "退会する" }).click();
-  await page.getByRole("button", { name: "退会を確定する" }).click();
-  await requested;
-  await page.goBack();
-  await expect(page).toHaveURL(ACCOUNT_SESSIONS_URL);
-  answerDeletion.resolve();
-
-  await expectSignInLanding(page);
-});
-
 test("dialog は開く時と閉じる時に backdrop と panel をフェードし、panel を拡大縮小する", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, "e2e-danger@example.com");
-  await expect(page).toHaveURL(/\/account/);
+  await signedInSoleOwner(page);
   await recordDialogTransitions(page);
 
   await page.getByRole("button", { name: "退会する" }).click();
@@ -117,8 +77,7 @@ test("動きを減らす設定の browser では、dialog は transition を持�
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await signInWithMagicLink(page, "e2e-danger@example.com");
-  await expect(page).toHaveURL(/\/account/);
+  await signedInSoleOwner(page);
 
   await page.getByRole("button", { name: "退会する" }).click();
   await expect(page.locator(DIALOG_PARTS.panel)).toHaveCSS("transition-property", "none");

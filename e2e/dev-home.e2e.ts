@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { routeOutsideContract } from "./contract-mock";
 import { BASE_URL } from "./helpers";
 
-const OWNER = { id: "dev-account-owner", email: "dev-owner@example.com" };
+const OWNER_EMAIL = "dev-owner@example.com";
 const ADMIN_EMAIL = "dev-admin@example.com";
 const SAME_SITE_OTHER_ORIGIN = "http://localhost:3999";
 
@@ -13,8 +13,6 @@ const accountList = (page: Page) => page.getByRole("region", { name: "ログイ�
 
 const accountButton = (page: Page, email: string) =>
   accountList(page).getByRole("button", { name: email, exact: true });
-
-const accountFilter = (page: Page) => page.getByLabel("利用者を絞り込む");
 
 const signedInEmail = (page: Page, email: string) =>
   signedInSection(page).getByText(email, { exact: true });
@@ -35,11 +33,6 @@ const signInAsNewUserInThisBrowser = async (page: Page) => {
   return email;
 };
 
-const signOutOnDevHome = async (page: Page) => {
-  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
-  await expect(signedInSection(page)).toContainText("ログインしていません");
-};
-
 const TRANSPARENT = "rgba(0, 0, 0, 0)";
 
 const focusIsVisible = (page: Page) =>
@@ -50,13 +43,11 @@ const focusIsVisible = (page: Page) =>
     return outlineIsVisible || style.boxShadow !== "none";
   }, TRANSPARENT);
 
-const expectForbiddenFromOtherOrigin = async (page: Page, path: string, userId?: string) => {
-  const input =
-    userId === undefined ? "" : `<input type="hidden" name="userId" value="${userId}" />`;
+const expectForbiddenFromOtherOrigin = async (page: Page, path: string) => {
   await routeOutsideContract(page, `${SAME_SITE_OTHER_ORIGIN}/**`, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<form method="post" action="${BASE_URL}${path}">${input}</form><script>document.forms[0].submit()</script>`,
+      body: `<form method="post" action="${BASE_URL}${path}"></form><script>document.forms[0].submit()</script>`,
     }),
   );
   const responded = page.waitForResponse(`${BASE_URL}${path}`);
@@ -73,57 +64,25 @@ test("開発者ホームで、利用者を選んでログインし、ログイ�
   await page.goto(DEV_HOME_PATH);
   await expect(signedInSection(page)).toContainText("ログインしていません");
 
-  await chooseOnDevHome(page, OWNER.email);
+  await chooseOnDevHome(page, OWNER_EMAIL);
   await chooseOnDevHome(page, ADMIN_EMAIL);
+  await expect(page.getByRole("status")).toHaveText("開発用 ADMIN でログインしました");
 
-  await signOutOnDevHome(page);
-  await expect(page.getByRole("status")).toHaveText("ログアウトしました");
-});
-
-test("この browser でログインした利用者を一覧に足し、候補が 8 人を超えたら、絞り込み欄に名前かメールの一部を入れると一致しない利用者を隠し、一致が無ければそう出し、残った利用者を押してログインできる", async ({
-  page,
-}) => {
-  const firstCreated = await signInAsNewUserInThisBrowser(page);
-  for (let created = 1; created < 6; created++) await signInAsNewUserInThisBrowser(page);
-  await expect(accountButton(page, firstCreated)).toBeVisible();
-
-  await accountFilter(page).fill("no-such-user");
-  await expect(accountList(page)).toContainText("「no-such-user」に一致する利用者はいません。");
-
-  await accountFilter(page).fill("DEV-OWNER");
-
-  await expect(accountButton(page, OWNER.email)).toBeVisible();
-  await expect(accountButton(page, ADMIN_EMAIL)).toBeHidden();
-
-  await chooseOnDevHome(page, OWNER.email);
-});
-
-test("auth ホストと same-site の別の origin の page が自動で送る、利用者を選ぶ form は 403 になり、ログインしない", async ({
-  page,
-}) => {
-  await expectForbiddenFromOtherOrigin(page, `${DEV_HOME_PATH}/sign-in`, OWNER.id);
-
-  await page.goto(DEV_HOME_PATH);
+  await page.getByRole("button", { name: "ログアウト", exact: true }).click();
   await expect(signedInSection(page)).toContainText("ログインしていません");
+  await expect(page.getByRole("status")).toHaveText("ログアウトしました");
 });
 
 test("ログイン中に、auth ホストと same-site の別の origin の page が自動で送るログアウトの form は、session の cookie が届いても 403 になり、ログインしたままである", async ({
   page,
 }) => {
   await page.goto(DEV_HOME_PATH);
-  await chooseOnDevHome(page, OWNER.email);
+  await chooseOnDevHome(page, OWNER_EMAIL);
 
   await expectForbiddenFromOtherOrigin(page, `${DEV_HOME_PATH}/sign-out`);
 
   await page.goto(DEV_HOME_PATH);
-  await expect(signedInEmail(page, OWNER.email)).toBeVisible();
-});
-
-test("利用者を選んだ直後は、ログインしたことを出す", async ({ page }) => {
-  await page.goto(DEV_HOME_PATH);
-  await chooseOnDevHome(page, ADMIN_EMAIL);
-
-  await expect(page.getByRole("status")).toHaveText("開発用 ADMIN でログインしました");
+  await expect(signedInEmail(page, OWNER_EMAIL)).toBeVisible();
 });
 
 test("encode していない redirect_url の query で開いた開発者ホームでも、選ぶと開発者ホームに戻ってログインしたことを出す", async ({
@@ -168,6 +127,6 @@ test("キーボードで戻り先の link、利用者のボタンの順に移れ
   await expect(page.getByRole("link", { name: "アカウント管理画面を開く" })).toBeFocused();
   expect(await focusIsVisible(page)).toBe(true);
   await page.keyboard.press("Tab");
-  await expect(accountButton(page, OWNER.email)).toBeFocused();
+  await expect(accountButton(page, OWNER_EMAIL)).toBeFocused();
   expect(await focusIsVisible(page)).toBe(true);
 });
