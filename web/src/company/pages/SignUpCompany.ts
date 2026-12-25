@@ -43,7 +43,7 @@ const Phase = UiSchema.TaggedEnum({
 type Phase = typeof Phase.Type;
 type Editing = Extract<Phase, { readonly _tag: "Editing" }>;
 
-export const SignUpCompanyPageMessage = UiSchema.TaggedEnum({
+const SignUpCompanyPageMessage = UiSchema.TaggedEnum({
   SucceededCheckSession: { isSignedIn: Schema.Boolean },
   FailedCheckSession: {},
   SucceededLoadMemberships: { isCompanyMember: Schema.Boolean },
@@ -73,7 +73,7 @@ const CREATE_FAILURE_TEXTS = transportOutcomeTexts(CREATE_FAILED_MESSAGE);
 
 const ORG_CODE_OPTIONS = orgCodeOptionsIn(OrgCodeSchema.literals);
 
-export class CheckSession extends Command.Service<CheckSession>()("company/CheckSession", {
+class CheckSession extends Command.Service<CheckSession>()("company/CheckSession", {
   success: SignUpCompanyPageMessage,
 }) {
   static readonly layer = this.toLayer(() =>
@@ -86,7 +86,7 @@ export class CheckSession extends Command.Service<CheckSession>()("company/Check
   );
 }
 
-export class LoadMemberships extends Command.Service<LoadMemberships>()("company/LoadMemberships", {
+class LoadMemberships extends Command.Service<LoadMemberships>()("company/LoadMemberships", {
   success: SignUpCompanyPageMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -101,7 +101,6 @@ export class LoadMemberships extends Command.Service<LoadMemberships>()("company
         }).pipe(
           messageOnFailure({
             failure: LoadMembershipsFailure,
-            asUnexpected: [],
             toMessage: (failure) => SignUpCompanyPageMessage.FailedLoadMemberships({ failure }),
           }),
         );
@@ -109,7 +108,7 @@ export class LoadMemberships extends Command.Service<LoadMemberships>()("company
   );
 }
 
-export class CreateCompany extends Command.Service<CreateCompany>()("company/CreateCompany", {
+class CreateCompany extends Command.Service<CreateCompany>()("company/CreateCompany", {
   args: { name: Schema.String, orgCode: OrgCodeSchema },
   success: SignUpCompanyPageMessage,
 }) {
@@ -123,7 +122,6 @@ export class CreateCompany extends Command.Service<CreateCompany>()("company/Cre
         }).pipe(
           messageOnFailure({
             failure: CreateCompanyFailure,
-            asUnexpected: [],
             toMessage: (failure) => SignUpCompanyPageMessage.FailedCreateCompany({ failure }),
           }),
         );
@@ -131,7 +129,7 @@ export class CreateCompany extends Command.Service<CreateCompany>()("company/Cre
   );
 }
 
-export class SignOutOfSignup extends Command.Service<SignOutOfSignup>()("company/SignOutOfSignup", {
+class SignOutOfSignup extends Command.Service<SignOutOfSignup>()("company/SignOutOfSignup", {
   success: SignUpCompanyPageMessage,
 }) {
   static readonly layer = this.toLayer(() =>
@@ -230,7 +228,7 @@ const editingView = (h: Html.H<Message>, editing: Editing): View.Element<Message
     ],
   });
 
-export const SignUpCompanyPageNoDeps = Html.component({
+const SignUpCompanyPageNoDeps = Html.component({
   name: "SignUpCompanyPage",
   props: Schema.Struct({ redirectUrl: Schema.String }),
   model: Schema.Struct({ phase: Phase }),

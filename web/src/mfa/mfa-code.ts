@@ -1,6 +1,11 @@
 import { Schema } from "effect";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 
 import type { MfaCodeKind } from "@core/mfa/mfa-contract";
+
+import { maybeRejectedMessage, type Submission } from "../shared/submission";
+import { inputView } from "../shared/ui/input-view";
 
 export const MfaCodeKindSchema: Schema.Codec<MfaCodeKind> = Schema.Literals([
   "totp",
@@ -10,7 +15,7 @@ export const MfaCodeKindSchema: Schema.Codec<MfaCodeKind> = Schema.Literals([
 const WHITESPACE = /\s+/g;
 const HYPHEN_LIKE = /[-‐-―−ー]/g;
 
-export const MFA_CODE_PASTE_TOLERANT_MAX_LENGTH = 32;
+const PASTE_TOLERANT_MAX_LENGTH = 32;
 
 export function normalizeMfaCode(raw: string, kind: MfaCodeKind): string {
   const halfWidth = raw.normalize("NFKC").replace(WHITESPACE, "");
@@ -44,3 +49,32 @@ export const MFA_CODE_TEXTS: Readonly<Record<MfaCodeKind, MfaCodeTexts>> = {
 
 export const otherMfaCodeKind = (kind: MfaCodeKind): MfaCodeKind =>
   kind === "totp" ? "recovery_code" : "totp";
+
+export const mfaCodeInputView = <M>(
+  h: Html.H<M>,
+  config: Readonly<{
+    id: string;
+    kind: MfaCodeKind;
+    value: string;
+    onInput: (value: string) => M;
+    submission: Submission;
+  }>,
+): View.Element<M> => {
+  const { label, placeholder, inputMode, hint } = MFA_CODE_TEXTS[config.kind];
+  return inputView(h, {
+    id: config.id,
+    label,
+    type: "text",
+    value: config.value,
+    onInput: config.onInput,
+    submission: config.submission,
+    placeholder,
+    autocomplete: "one-time-code",
+    inputMode,
+    maxLength: PASTE_TOLERANT_MAX_LENGTH,
+    isAutoCorrectionOff: true,
+    hint,
+    maybeErrorMessage: maybeRejectedMessage(config.submission),
+    enterKeyHint: "go",
+  });
+};

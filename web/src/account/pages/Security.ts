@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { MfaDisabling } from "../../mfa/mfa-disabling";
 import { MfaEnrollment } from "../../mfa/mfa-enrollment";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
-import { staleNoticeOf, unavailableText } from "../../shared/failure-message";
+import { staleNoticeOf, textsWhenDone, unavailableText } from "../../shared/failure-message";
 import {
   contractFailure,
   messageOnFailure,
@@ -17,7 +17,7 @@ import { badgeVariants } from "../../shared/ui/class-names";
 import { focusTarget } from "../../shared/ui/focus-target";
 import { listLoadingStatusView } from "../../shared/ui/icon-view";
 import { settingRowView } from "../../shared/ui/setting-row-view";
-import { NoticeTone } from "../../shared/ui/toast-view";
+import { NoticeTone } from "../../shared/notice-tone";
 import { accountPageHeaderView } from "../account-page-header-view";
 import { PageEvents, SecurityPage } from "../page-contracts";
 
@@ -33,18 +33,18 @@ const SecuritySettings = UiSchema.TaggedEnum({
   Loaded: { mfa: MfaRegistration, passkeyList: PasskeyList },
 });
 
-const ReloadTexts = Schema.Struct({ doneText: Schema.String, actionText: Schema.String });
-type ReloadTexts = typeof ReloadTexts.Type;
-
 const LoadFailure = contractFailure(["Unauthorized"]);
 
-export const SecurityMessage = UiSchema.TaggedEnum({
+const SecurityMessage = UiSchema.TaggedEnum({
   SucceededLoadSecuritySettings: {
     mfa: MfaRegistration,
     passkeyList: PasskeyList,
-    maybeTexts: Schema.Option(ReloadTexts),
+    maybeActionText: Schema.Option(Schema.String),
   },
-  FailedLoadSecuritySettings: { failure: LoadFailure, maybeTexts: Schema.Option(ReloadTexts) },
+  FailedLoadSecuritySettings: {
+    failure: LoadFailure,
+    maybeActionText: Schema.Option(Schema.String),
+  },
   ClosedAfterEnablingMfa: {},
   DisabledMfa: {},
   RegisteredPasskey: {},
@@ -57,32 +57,20 @@ type SecurityMessage = typeof SecurityMessage.Type;
 
 const STATUS_UNAVAILABLE = "多要素認証 (MFA) の設定状態を取得できませんでした。";
 
-const AFTER_ENABLING: ReloadTexts = {
-  doneText: "多要素認証 (MFA) を有効にしました。",
-  actionText: "多要素認証 (MFA) を有効にしました",
-};
+const AFTER_ENABLING = "多要素認証 (MFA) を有効にしました";
 
-const AFTER_DISABLING: ReloadTexts = {
-  doneText: "多要素認証 (MFA) を無効にしました。",
-  actionText: "多要素認証 (MFA) を無効にしました",
-};
+const AFTER_DISABLING = "多要素認証 (MFA) を無効にしました";
 
-const AFTER_REGISTERING_PASSKEY: ReloadTexts = {
-  doneText: "パスキーを登録しました。",
-  actionText: "パスキーを登録しました",
-};
+const AFTER_REGISTERING_PASSKEY = "パスキーを登録しました";
 
-const AFTER_DELETING_PASSKEY: ReloadTexts = {
-  doneText: "パスキーを削除しました。",
-  actionText: "パスキーを削除しました",
-};
+const AFTER_DELETING_PASSKEY = "パスキーを削除しました";
 
 const LOW_RECOVERY_CODE_THRESHOLD = 3;
 
-export class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
+class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   "account/LoadSecuritySettings",
   {
-    args: { maybeTexts: Schema.Option(ReloadTexts) },
+    args: { maybeActionText: Schema.Option(Schema.String) },
     success: SecurityMessage,
     mode: "switch",
   },
@@ -90,14 +78,14 @@ export class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      return ({ maybeTexts }) =>
+      return ({ maybeActionText }) =>
         Effect.all(
           { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
           { concurrency: "unbounded" },
         ).pipe(
           Effect.map(({ status, passkeyList }) =>
             SecurityMessage.SucceededLoadSecuritySettings({
-              maybeTexts,
+              maybeActionText,
               passkeyList,
               mfa: status.enabled
                 ? MfaRegistration.Enabled({
@@ -108,19 +96,18 @@ export class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>(
           ),
           messageOnFailure({
             failure: LoadFailure,
-            asUnexpected: [],
             toMessage: (failure) =>
-              SecurityMessage.FailedLoadSecuritySettings({ failure, maybeTexts }),
+              SecurityMessage.FailedLoadSecuritySettings({ failure, maybeActionText }),
           }),
         );
     }),
   );
 }
 
-const reloadAfter = (texts: ReloadTexts) =>
-  LoadSecuritySettings.make({ maybeTexts: Option.some(texts) });
+const reloadAfter = (actionText: string) =>
+  LoadSecuritySettings.make({ maybeActionText: Option.some(actionText) });
 
-export const MFA_TITLE_ID = "mfa-title";
+const MFA_TITLE_ID = "mfa-title";
 
 const focusMfaTitle = focusTarget(MFA_TITLE_ID);
 
@@ -193,7 +180,7 @@ const passkeySettingsView = (h: Html.H<SecurityMessage>, list: PasskeyList) =>
     },
   });
 
-export const SecurityNoDeps = Html.component({
+const SecurityNoDeps = Html.component({
   name: "Security",
   props: SecurityPage.props,
   model: Schema.Struct({ settings: SecuritySettings }),
@@ -202,22 +189,22 @@ export const SecurityNoDeps = Html.component({
 }).make({
   init: ($) =>
     $.set({ settings: SecuritySettings.Loading() }).run(
-      LoadSecuritySettings.make({ maybeTexts: Option.none() }),
+      LoadSecuritySettings.make({ maybeActionText: Option.none() }),
     ),
   update: {
-    SucceededLoadSecuritySettings: ($, { mfa, passkeyList, maybeTexts }) =>
+    SucceededLoadSecuritySettings: ($, { mfa, passkeyList, maybeActionText }) =>
       $.evolve({ settings: () => SecuritySettings.Loaded({ mfa, passkeyList }) }).emit(
-        ...Option.match(maybeTexts, {
+        ...Option.match(Option.map(maybeActionText, textsWhenDone), {
           onNone: () => [],
-          onSome: ({ doneText }) => [PageEvents.Notified({ tone: "Success", text: doneText })],
+          onSome: ({ tone, doneText }) => [PageEvents.Notified({ tone, text: doneText })],
         }),
       ),
-    FailedLoadSecuritySettings: ($, { failure, maybeTexts }) =>
+    FailedLoadSecuritySettings: ($, { failure, maybeActionText }) =>
       failure === "Unauthorized"
         ? $.emit(PageEvents.RequiredSignIn())
-        : Option.match(maybeTexts, {
+        : Option.match(maybeActionText, {
             onNone: () => $.evolve({ settings: () => SecuritySettings.Failed({ failure }) }),
-            onSome: ({ actionText }) =>
+            onSome: (actionText) =>
               $.emit(
                 PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
               ),

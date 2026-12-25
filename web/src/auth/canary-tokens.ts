@@ -1,8 +1,7 @@
 import { Option } from "effect";
-import type { View } from "effect/ui";
+import { View } from "effect/ui";
 import { type Html, HtmlHead } from "effect/ui/html";
 
-import { hiddenTrapLinkView } from "../shared/ui/hidden-trap-link-view";
 import { hiddenInputView } from "../shared/ui/input-view";
 
 export const maybeCanaryTokenIdOf = (configured: string | undefined): Option.Option<string> =>
@@ -27,6 +26,14 @@ export const canaryHeadOf = (maybeTokenId: Option.Option<string>): ReadonlyArray
     ],
   });
 
+const hiddenTrapLinkView = <M>(h: Html.H<M>, href: string): View.Element<M> =>
+  View.build(
+    h.a
+      .attrs({ href, "aria-hidden": "true", tabindex: "-1" })
+      .class("pointer-events-none absolute -left-[9999px] -top-[9999px]"),
+    ["canary"],
+  );
+
 export const canaryTokensView = <M>(
   h: Html.H<M>,
   maybeTokenId: Option.Option<string>,
@@ -34,7 +41,7 @@ export const canaryTokensView = <M>(
   Option.match(maybeTokenId, {
     onNone: () => [],
     onSome: (tokenId) => [
-      hiddenTrapLinkView(h, { href: canaryLinkHref(tokenId) }),
+      hiddenTrapLinkView(h, canaryLinkHref(tokenId)),
       hiddenInputView(h, { name: "canary_token", value: tokenId }),
     ],
   });

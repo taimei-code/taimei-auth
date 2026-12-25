@@ -19,31 +19,36 @@ import { LatestAvatarUpload } from "../../account/avatar-upload";
 import { CompanyChangedSignal } from "../../account/company-changed-signal";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
+  AFTER_SWITCH,
+  canSwitchTo,
   CompanyMemberships,
-  CurrentCompany,
-  CurrentCompanyMessage,
+  currentCompanyMessages,
   CurrentCompanyModel,
+  currentCompanyView,
   init as initCurrentCompany,
   isBusy,
   LoadCompanyState,
-  LoadCompanyStateOutcome,
   pageMembershipKeyOf,
-  refresh,
   RefreshCompanyState,
+  refreshed,
+  refreshRequested,
+  refreshSettled,
   RefreshTexts,
-  stepped,
+  SWITCH_FAILURE_TEXTS,
   SwitchCompany,
-  switchTo,
-  update as updateCurrentCompany,
+  switching,
+  switchSettled,
 } from "../../account/current-company";
 import { PageOperations } from "../../account/page-operations";
 import { authErrorView } from "../../auth/pages/AuthError";
 import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
-import { LoadReleasedFeatures } from "../../shared/released-features";
+import { staleNoticeOf } from "../../shared/failure-message";
+import { LoadReleasedFeatures } from "../released-features";
 import { isSubmitting, Submission } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { fullScreenStatusView, iconView, loadingStatusView } from "../../shared/ui/icon-view";
-import { NoticeTone, noticeToastView, ShowNotice } from "../../shared/ui/toast-view";
+import { NoticeTone } from "../../shared/notice-tone";
+import { noticeToastView, ShowNotice } from "../toast-view";
 import {
   DocumentNavigation,
   LeaveAfterAccountDeleted,
@@ -91,12 +96,11 @@ const AccountModel = Schema.Struct({
 });
 type AccountModel = typeof AccountModel.Type;
 
-export const AccountMessage = UiSchema.TaggedEnum({
+const AccountMessage = UiSchema.TaggedEnum({
+  ...currentCompanyMessages,
   ChangedRoute: { route: AccountRoute },
   LoadedReleasedFeatures: { releasedFeatures: ReleasedFeatures },
-  LoadedCompanyState: { outcome: LoadCompanyStateOutcome },
   SelectedCompany: { companyId: Schema.String },
-  ReceivedCurrentCompanyMessage: { message: CurrentCompanyMessage },
   ClickedSignOut: {},
   SettledSignOut: { result: SignOutResult },
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
@@ -109,15 +113,11 @@ export const AccountMessage = UiSchema.TaggedEnum({
 });
 type AccountMessage = typeof AccountMessage.Type;
 
-type OutcomeCommands = ShowNotice | LeaveToSignIn | LoadReleasedFeatures;
-
-type AccountStep = Component.Step<AccountModel, AccountMessage, never, OutcomeCommands>;
-
-type CompanyStep = Component.Step<
+type AccountStep = Component.Step<
   AccountModel,
   AccountMessage,
   never,
-  OutcomeCommands | SwitchCompany | RefreshCompanyState
+  ShowNotice | LeaveToSignIn | LoadReleasedFeatures | SwitchCompany | RefreshCompanyState
 >;
 
 const AFTER_SIGN_OUT_HREF = "/";
@@ -129,10 +129,6 @@ const AFTER_LEAVING_PAGE: RefreshTexts = {
 
 const loadReleasedFeatures = LoadReleasedFeatures.make().pipe(
   Command.map((releasedFeatures) => AccountMessage.LoadedReleasedFeatures({ releasedFeatures })),
-);
-
-const loadCompanyState = LoadCompanyState.make().pipe(
-  Command.map((outcome) => AccountMessage.LoadedCompanyState({ outcome })),
 );
 
 const accountDeleted = Stream.fromEffect(
@@ -183,39 +179,26 @@ const signOutCommand = SignOut.make().pipe(
   Command.map((result) => AccountMessage.SettledSignOut({ result })),
 );
 
-const noticeDone =
-  (maybeDoneText: Option.Option<string>) =>
-  (step: CompanyStep): CompanyStep =>
-    Option.match(maybeDoneText, {
-      onNone: () => step,
-      onSome: (text) => step.run(ShowNotice.make({ tone: "Success", text })),
-    });
+const onCompany = (
+  $: AccountStep,
+  next: (company: CurrentCompanyModel) => AccountStep,
+): AccountStep => (Entry.guards.Ready($.model.entry) ? next($.model.entry.company) : $);
 
-const currentCompanyConfig = ($: AccountStep) => ({
-  set: (company: CurrentCompanyModel): AccountStep => $.evolve({ entry: Entry.Ready({ company }) }),
-  toMessage: (message: CurrentCompanyMessage) =>
-    AccountMessage.ReceivedCurrentCompanyMessage({ message }),
-  outcomes: {
-    Notified:
-      ({ tone, text }: { readonly tone: NoticeTone; readonly text: string }) =>
-      (step: CompanyStep) =>
-        step.run(ShowNotice.make({ tone, text })),
-    RequiredSignIn: () => (step: CompanyStep) => step.run(LeaveToSignIn.make()),
-    RefreshedCompanyState: ({ maybeDoneText }: { readonly maybeDoneText: Option.Option<string> }) =>
-      noticeDone(maybeDoneText),
-    ChangedCurrentMembership:
-      ({ maybeDoneText }: { readonly maybeDoneText: Option.Option<string> }) =>
-      (step: CompanyStep) =>
-        noticeDone(maybeDoneText)(step).run(loadReleasedFeatures),
-  },
-});
+const withCompany = ($: AccountStep, company: CurrentCompanyModel): AccountStep =>
+  $.evolve({ entry: Entry.Ready({ company }) });
+
+const refreshing = ($: AccountStep, texts: RefreshTexts): AccountStep =>
+  onCompany($, (company) => {
+    const requested = refreshRequested(company);
+    return withCompany($, requested).run(
+      RefreshCompanyState.make({ refreshNumber: requested.refreshNumber, texts }),
+    );
+  });
+
+const becomingReady = ($: AccountStep, state: CompanyMemberships): AccountStep =>
+  Entry.guards.Checking($.model.entry) ? withCompany($, initCurrentCompany(state)) : $;
 
 const pushCompanies = Command.asNoop(Router.push(AccountRoute, AccountRoute.Companies()));
-
-const refreshing = ($: AccountStep, texts: RefreshTexts) =>
-  Entry.guards.Ready($.model.entry)
-    ? stepped(refresh($.model.entry.company, texts), currentCompanyConfig($))
-    : $;
 
 const pageKeyOf = (route: AccountRoute, companyMemberships: CompanyMemberships): string =>
   AccountRoute.guards.CompanySettings(route) || AccountRoute.guards.Members(route)
@@ -289,7 +272,7 @@ const sidebarNavView = (h: Html.H<AccountMessage>, route: AccountRoute) =>
     },
   });
 
-export const AccountAppNoDeps = Html.component({
+const AccountAppNoDeps = Html.component({
   name: "AccountApp",
   props: Schema.Struct({ route: AccountRoute }),
   model: AccountModel,
@@ -303,7 +286,7 @@ export const AccountAppNoDeps = Html.component({
       signOut: Submission.Idle(),
       releasedFeatures: NOTHING_RELEASED,
       focusesCompaniesTitle: false,
-    }).run(loadReleasedFeatures, loadCompanyState),
+    }).run(loadReleasedFeatures, LoadCompanyState.make()),
   update: {
     ChangedRoute: ($, { route }) =>
       $.evolve({
@@ -311,30 +294,55 @@ export const AccountAppNoDeps = Html.component({
         focusesCompaniesTitle: (focuses) => focuses && AccountRoute.guards.Companies(route),
       }),
     LoadedReleasedFeatures: ($, { releasedFeatures }) => $.evolve({ releasedFeatures }),
-    LoadedCompanyState: ($, { outcome }) => {
-      const becomeReady = (state: CompanyMemberships) =>
-        Entry.guards.Checking($.model.entry)
-          ? $.evolve({ entry: Entry.Ready({ company: initCurrentCompany(state) }) })
-          : $.model;
-      return LoadCompanyStateOutcome.match(outcome, {
-        SucceededLoadCompanyState: ({ state }) =>
-          CompanyMemberships.guards.NoCompany(state)
-            ? $.run(LeaveToCompanySignup.make())
-            : becomeReady(state),
-        FailedLoadCompanyState: ({ failure }) =>
-          failure === "Unauthorized"
-            ? $.run(LeaveToSignIn.make())
-            : becomeReady(CompanyMemberships.Unavailable({ failure })),
-      });
-    },
+    SucceededLoadCompanyState: ($, { state }) =>
+      CompanyMemberships.guards.NoCompany(state)
+        ? $.run(LeaveToCompanySignup.make())
+        : becomingReady($, state),
+    FailedLoadCompanyState: ($, { failure }) =>
+      failure === "Unauthorized"
+        ? $.run(LeaveToSignIn.make())
+        : becomingReady($, CompanyMemberships.Unavailable({ failure })),
     SelectedCompany: ($, { companyId }) =>
-      Entry.guards.Ready($.model.entry) && !$.reads.operations.isPageOperating
-        ? stepped(switchTo($.model.entry.company, companyId), currentCompanyConfig($))
-        : $.model,
-    ReceivedCurrentCompanyMessage: ($, { message }) =>
-      Entry.guards.Ready($.model.entry)
-        ? stepped(updateCurrentCompany($.model.entry.company, message), currentCompanyConfig($))
-        : $.model,
+      onCompany($, (company) =>
+        $.reads.operations.isPageOperating || !canSwitchTo(company, companyId)
+          ? $
+          : withCompany($, switching(company, companyId)).run(SwitchCompany.make({ companyId })),
+      ),
+    SucceededSwitchCompany: ($) =>
+      onCompany($, (company) => refreshing(withCompany($, switchSettled(company)), AFTER_SWITCH)),
+    FailedSwitchCompany: ($, { failure }) =>
+      onCompany($, (company) =>
+        withCompany($, switchSettled(company)).run(
+          failure === "Unauthorized"
+            ? LeaveToSignIn.make()
+            : ShowNotice.make({ tone: "Error", text: SWITCH_FAILURE_TEXTS[failure] }),
+        ),
+      ),
+    SucceededRefreshCompanyState: ($, { refreshNumber, state, maybeDoneText }) =>
+      onCompany($, (company) => {
+        const next = refreshed(company, refreshNumber, state);
+        const isMembershipChanged =
+          pageMembershipKeyOf(next.state) !== pageMembershipKeyOf(company.state);
+        return withCompany($, next).run(
+          ...Option.match(maybeDoneText, {
+            onNone: () => [],
+            onSome: (text) => [ShowNotice.make({ tone: "Success", text })],
+          }),
+          ...(isMembershipChanged ? [loadReleasedFeatures] : []),
+        );
+      }),
+    FailedRefreshCompanyState: ($, { refreshNumber, failure, actionText }) =>
+      onCompany($, (company) => {
+        const settled = withCompany($, refreshSettled(company));
+        if (refreshNumber !== company.refreshNumber) {
+          return settled;
+        }
+        return settled.run(
+          failure === "Unauthorized"
+            ? LeaveToSignIn.make()
+            : ShowNotice.make({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+        );
+      }),
     ClickedSignOut: ($) =>
       isSubmitting($.model.signOut)
         ? $.model
@@ -373,11 +381,10 @@ export const AccountAppNoDeps = Html.component({
     const frameView = <R>(company: CurrentCompanyModel, page: View.Child<AccountMessage, R>) =>
       View.build(h.div.class("flex min-h-svh bg-background"), [
         View.build(h.aside.class("flex w-60 flex-col gap-1 border-r p-4"), [
-          CurrentCompany(h, {
-            props: { company, isBlocked: h.reads.operations.isPageOperating },
-            onEmit: {
-              SelectedCompany: ({ companyId }) => AccountMessage.SelectedCompany({ companyId }),
-            },
+          currentCompanyView(h, {
+            company,
+            isBlocked: h.reads.operations.isPageOperating,
+            onSelect: (companyId) => AccountMessage.SelectedCompany({ companyId }),
           }),
           sidebarNavView(h, model.route),
           View.build(h.div.class("mt-auto border-t pt-3"), [
@@ -401,74 +408,67 @@ export const AccountAppNoDeps = Html.component({
       Ready: ({ company }) => {
         const companyMemberships = company.state;
         const framed = <R>(page: View.Child<AccountMessage, R>) => frameView(company, page);
-        const key = pageKeyOf(model.route, companyMemberships);
+        const slot = { key: pageKeyOf(model.route, companyMemberships), fallback: pageFallback };
         return AccountRoute.match(model.route, {
           NotFound: () => authErrorView(h, Option.none()),
           Profile: () =>
             framed(
               ProfilePage.render(h, {
-                key,
+                ...slot,
                 props: { companyMemberships },
                 onEmit: pageEventHandlers,
-                fallback: pageFallback,
               }),
             ),
           Companies: () =>
             framed(
               CompaniesPage.render(h, {
-                key,
+                ...slot,
                 props: {
                   companyMemberships,
                   switching: company.switching,
                   focusesTitle: model.focusesCompaniesTitle,
                 },
                 onEmit: companiesPageEventHandlers,
-                fallback: pageFallback,
               }),
             ),
           CompanySettings: () =>
             framed(
               CompanySettingsPage.render(h, {
-                key,
+                ...slot,
                 props: { companyMemberships },
                 onEmit: companySettingsPageEventHandlers,
-                fallback: pageFallback,
               }),
             ),
           Members: (route) =>
             framed(
               MembersPage.render(h, {
-                key,
+                ...slot,
                 props: { companyMemberships, search: route.search },
                 onEmit: pageEventHandlers,
-                fallback: pageFallback,
               }),
             ),
           Security: () =>
             framed(
               SecurityPage.render(h, {
-                key,
+                ...slot,
                 props: {},
                 onEmit: pageEventHandlers,
-                fallback: pageFallback,
               }),
             ),
           Sessions: () =>
             framed(
               SessionsPage.render(h, {
-                key,
+                ...slot,
                 props: {},
                 onEmit: pageEventHandlers,
-                fallback: pageFallback,
               }),
             ),
           Connections: () =>
             framed(
               ConnectionsPage.render(h, {
-                key,
+                ...slot,
                 props: {},
                 onEmit: pageEventHandlers,
-                fallback: pageFallback,
               }),
             ),
         });

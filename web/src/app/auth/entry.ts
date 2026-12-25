@@ -23,9 +23,6 @@ Layer.launch(
     root,
     { fallback: crashView },
   ).pipe(
-    Layer.provide([
-      BrowserRouter.layer({ ...AUTH_ROUTER, announce: false }),
-      SpaHttpClient.layer(window.location.origin),
-    ]),
+    Layer.provide([BrowserRouter.layer(AUTH_ROUTER), SpaHttpClient.layer(window.location.origin)]),
   ),
 ).pipe(Effect.runFork);

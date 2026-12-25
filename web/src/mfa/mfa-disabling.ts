@@ -9,14 +9,17 @@ import { contractFailure, messageOnFailure } from "../shared/spa-contract-failur
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { Submission, submissionOf } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
-import { ConfirmationDialog, revise, submit } from "../shared/ui/confirmation-dialog";
-import { dialogFooterView } from "../shared/ui/dialog-view";
+import {
+  type Confirmation,
+  ConfirmationDialog,
+  revise,
+  submit,
+} from "../shared/ui/confirmation-dialog";
 import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { formView } from "../shared/ui/form-view";
-import { inputView } from "../shared/ui/input-view";
 import {
-  MFA_CODE_PASTE_TOLERANT_MAX_LENGTH,
   MFA_CODE_TEXTS,
+  mfaCodeInputView,
   MfaCodeKindSchema,
   normalizeMfaCode,
   otherMfaCodeKind,
@@ -38,7 +41,7 @@ const DisableFailure = contractFailure([
   "Unauthorized",
 ]);
 
-export const MfaDisablingMessage = UiSchema.TaggedEnum({
+const MfaDisablingMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ClickedDisable: {},
   UpdatedCode: { value: Schema.String },
@@ -51,7 +54,7 @@ type MfaDisablingMessage = typeof MfaDisablingMessage.Type;
 
 export const MfaDisablingEvents = UiSchema.TaggedEnum({ Disabled: {}, RequiredSignIn: {} });
 
-export class DisableMfa extends Command.Service<DisableMfa>()("mfa/DisableMfa", {
+class DisableMfa extends Command.Service<DisableMfa>()("mfa/DisableMfa", {
   args: { code: Schema.String, kind: MfaCodeKindSchema },
   success: MfaDisablingMessage,
 }) {
@@ -63,7 +66,6 @@ export class DisableMfa extends Command.Service<DisableMfa>()("mfa/DisableMfa", 
           Effect.as(MfaDisablingMessage.SucceededDisableMfa()),
           messageOnFailure({
             failure: DisableFailure,
-            asUnexpected: [],
             toMessage: (failure) => MfaDisablingMessage.FailedDisableMfa({ failure }),
           }),
         );
@@ -82,47 +84,32 @@ const Nothing = Schema.Null;
 const codeFormView = (
   h: Html.H<MfaDisablingMessage>,
   draft: Draft,
-  isSubmitting: boolean,
+  confirmation: Confirmation<null, Draft, null>,
 ): View.Element<MfaDisablingMessage> => {
-  const texts = MFA_CODE_TEXTS[draft.kind];
+  const isSubmitting = ConfirmationDialog.isSubmitting(confirmation);
   const submission = submissionOf(isSubmitting, draft.maybeRejection);
   return formView(h, {
     onSubmit: MfaDisablingMessage.SubmittedCode(),
     layout: "space-y-4",
     children: [
-      inputView(h, {
+      mfaCodeInputView(h, {
         id: CODE_INPUT_ID,
-        label: texts.label,
-        type: "text",
+        kind: draft.kind,
         value: draft.code,
         onInput: (value) => MfaDisablingMessage.UpdatedCode({ value }),
         submission,
-        placeholder: texts.placeholder,
-        autocomplete: "one-time-code",
-        inputMode: texts.inputMode,
-        maxLength: MFA_CODE_PASTE_TOLERANT_MAX_LENGTH,
-        isAutoCorrectionOff: true,
-        hint: texts.hint,
-        maybeErrorMessage: draft.maybeRejection,
-        enterKeyHint: "go",
       }),
       buttonView(h, {
-        label: texts.toggleLabel,
+        label: MFA_CODE_TEXTS[draft.kind].toggleLabel,
         type: "button",
         look: "subtleLink",
         submission: Submission.Idle(),
         isBlocked: isSubmitting,
         onClick: MfaDisablingMessage.ClickedToggleCodeKind(),
       }),
-      dialogFooterView(h, [
-        buttonView(h, {
-          label: "キャンセル",
-          type: "button",
-          look: "outlineInline",
-          submission: Submission.Idle(),
-          isBlocked: isSubmitting,
-          onClick: MfaDisablingMessage.RequestedCloseConfirmation(),
-        }),
+      ConfirmationDialog.footerView(
+        h,
+        confirmation,
         buttonView(h, {
           label: "無効にする",
           type: "submit",
@@ -131,12 +118,12 @@ const codeFormView = (
           isBlocked: false,
           icon: ShieldOff,
         }),
-      ]),
+      ),
     ],
   });
 };
 
-export const MfaDisablingNoDeps = Html.component({
+const MfaDisablingNoDeps = Html.component({
   name: "MfaDisabling",
   props: Schema.Struct({ showsOpener: Schema.Boolean }),
   model: Schema.Struct({
@@ -209,9 +196,7 @@ export const MfaDisablingNoDeps = Html.component({
           "無効にすると、ログイン時の確認コードの入力が不要になります。本人確認のため、現在の確認コードまたはリカバリーコードを入力してください。",
         body: Option.match(ConfirmationDialog.contextOf(confirmation), {
           onNone: () => [],
-          onSome: ({ draft }) => [
-            codeFormView(h, draft, ConfirmationDialog.isSubmitting(confirmation)),
-          ],
+          onSome: ({ draft }) => [codeFormView(h, draft, confirmation)],
         }),
       }),
     ]),

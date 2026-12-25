@@ -55,7 +55,7 @@ type Present = Extract<ProfileState, { readonly _tag: "Present" }>;
 
 const ChosenFile = Schema.instanceOf(File);
 
-export const ProfileMessage = UiSchema.TaggedEnum({
+const ProfileMessage = UiSchema.TaggedEnum({
   SucceededLoadSession: {
     user: SignedInUser,
     isUploadingAvatar: Schema.Boolean,
@@ -85,7 +85,7 @@ const IMAGE_NOT_SAVED = "画像の保存に失敗しました";
 
 const AVATAR_ACCEPT = "image/png,image/jpeg,image/webp";
 
-export class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", {
+class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", {
   success: ProfileMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -116,7 +116,7 @@ export class LoadSession extends Command.Service<LoadSession>()("account/LoadSes
   );
 }
 
-export class SaveProfile extends Command.Service<SaveProfile>()("account/SaveProfile", {
+class SaveProfile extends Command.Service<SaveProfile>()("account/SaveProfile", {
   args: { name: Schema.String },
   success: ProfileMessage,
 }) {
@@ -271,7 +271,7 @@ const avatarView = (h: Html.H<ProfileMessage>, present: Present): View.Element<P
     maybeAlertTextView(h, maybeRejectedMessage(present.avatar)),
   ]);
 
-export const ProfileNoDeps = Html.component({
+const ProfileNoDeps = Html.component({
   name: "Profile",
   props: ProfilePage.props,
   model: ProfileModel,

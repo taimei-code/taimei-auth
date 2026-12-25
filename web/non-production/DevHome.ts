@@ -12,7 +12,7 @@ import { cn } from "../src/shared/utils";
 import { nonProductionBannerView } from "./non-production-banner-view";
 import { Destination, DevHomeProps, PAGE_TITLES, type PageAccount, Viewer } from "./page-props";
 
-export const DevHomeMessage = UiSchema.TaggedEnum({
+const DevHomeMessage = UiSchema.TaggedEnum({
   UpdatedQuery: { query: Schema.String },
 });
 type DevHomeMessage = typeof DevHomeMessage.Type;

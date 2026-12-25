@@ -15,10 +15,9 @@ import { Submission, submissionWhile } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
-import { dialogFooterView } from "../shared/ui/dialog-view";
 import { moveFocusTo, returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { settingRowView } from "../shared/ui/setting-row-view";
-import { NoticeTone } from "../shared/ui/toast-view";
+import { NoticeTone } from "../shared/notice-tone";
 import { passkeyFailureText } from "./passkey-failure-messages";
 import { type PasskeyApi, PasskeyRegistration, registerPasskey } from "./passkey-registration";
 import { isPasskeySupported } from "./webauthn";
@@ -35,7 +34,6 @@ type ListedPasskey = typeof ListedPasskey.Type;
 
 export const PasskeyList = UiSchema.TaggedEnum({
   Failed: { failure: UndistinguishedFailure },
-  Loading: {},
   Shown: { passkeys: Schema.Array(ListedPasskey), registrable: Schema.Boolean },
 });
 export type PasskeyList = typeof PasskeyList.Type;
@@ -56,7 +54,6 @@ export const loadPasskeyList = (passkeyApi: PasskeyApi) =>
     Effect.map(([wire, browserSupported]) => passkeyListOf(wire, browserSupported)),
     messageOnFailure({
       failure: UndistinguishedFailure,
-      asUnexpected: [],
       toMessage: (failure) => PasskeyList.Failed({ failure }),
     }),
   );
@@ -74,7 +71,7 @@ type RegistrationFailure = typeof RegistrationFailure.Type;
 const DeletionFailure = contractFailure(["RateLimited", "NotFound", "Unauthorized"]);
 type DeletionFailure = typeof DeletionFailure.Type;
 
-export const PasskeySettingsMessage = UiSchema.TaggedEnum({
+const PasskeySettingsMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ClickedRegister: {},
   SucceededRegisterPasskey: {},
@@ -96,7 +93,7 @@ export const PasskeySettingsEvents = UiSchema.TaggedEnum({
 });
 type PasskeySettingsEvents = typeof PasskeySettingsEvents.Type;
 
-export class RegisterPasskey extends Command.Service<RegisterPasskey>()("passkey/RegisterPasskey", {
+class RegisterPasskey extends Command.Service<RegisterPasskey>()("passkey/RegisterPasskey", {
   success: PasskeySettingsMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -120,7 +117,7 @@ export class RegisterPasskey extends Command.Service<RegisterPasskey>()("passkey
   );
 }
 
-export class DeletePasskey extends Command.Service<DeletePasskey>()("passkey/DeletePasskey", {
+class DeletePasskey extends Command.Service<DeletePasskey>()("passkey/DeletePasskey", {
   args: { passkeyId: Schema.String },
   success: PasskeySettingsMessage,
 }) {
@@ -132,7 +129,6 @@ export class DeletePasskey extends Command.Service<DeletePasskey>()("passkey/Del
           Effect.as(PasskeySettingsMessage.SucceededDeletePasskey()),
           messageOnFailure({
             failure: DeletionFailure,
-            asUnexpected: [],
             toMessage: (failure) => PasskeySettingsMessage.FailedDeletePasskey({ failure }),
           }),
         );
@@ -184,9 +180,8 @@ const eventOfFailure = (failure: RegistrationFailure | DeletionFailure): Passkey
 
 const LIST_UNAVAILABLE = "パスキーの一覧を取得できませんでした。";
 
-const dayFormatter = new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" });
-
-const dayOf = (dateTime: DateTime.Utc): string => dayFormatter.format(DateTime.toDateUtc(dateTime));
+const dayOf = (dateTime: DateTime.Utc): string =>
+  new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" }).format(DateTime.toDateUtc(dateTime));
 
 const registeredOnText = (passkey: ListedPasskey): string => `登録日 ${dayOf(passkey.createdAt)}`;
 
@@ -273,31 +268,14 @@ const deletionDialogView = (
   ConfirmationDialog.view(h, model.confirmation, {
     key: "passkey-deletion",
     title: "パスキーの削除",
-    description: Option.match(ConfirmationDialog.contextOf(model.confirmation), {
-      onNone: () => "",
-      onSome: ({ target }) =>
-        `${passkeyText(target)} のパスキーを削除します。削除すると、このパスキーではログインできなくなります。`,
-    }),
-    body: [
-      dialogFooterView(h, [
-        buttonView(h, {
-          label: "キャンセル",
-          type: "button",
-          look: "outlineInline",
-          submission: Submission.Idle(),
-          isBlocked: isOperating(model),
-          onClick: PasskeySettingsMessage.RequestedCloseConfirmation(),
-        }),
-        buttonView(h, {
-          label: "削除する",
-          type: "button",
-          look: "destructive",
-          submission: submissionWhile(isDeleting(model)),
-          isBlocked: false,
-          onClick: PasskeySettingsMessage.ClickedConfirmDeletion(),
-        }),
-      ]),
-    ],
+    description: (target) =>
+      `${passkeyText(target)} のパスキーを削除します。削除すると、このパスキーではログインできなくなります。`,
+    confirm: {
+      label: "削除する",
+      onClick: PasskeySettingsMessage.ClickedConfirmDeletion(),
+      isBlocked: false,
+      isCancelAlsoBlocked: isRegistering(model),
+    },
   });
 
 const passkeyRowView = (
@@ -314,7 +292,7 @@ const passkeyRowView = (
     ...row,
   });
 
-export const PasskeySettingsNoDeps = Html.component({
+const PasskeySettingsNoDeps = Html.component({
   name: "PasskeySettings",
   props: Schema.Struct({ list: PasskeyList }),
   model: PasskeySettingsModel,
@@ -362,7 +340,6 @@ export const PasskeySettingsNoDeps = Html.component({
   },
   view: (h, model) =>
     PasskeyList.match(h.props.list, {
-      Loading: () => View.text(""),
       Failed: ({ failure }) =>
         passkeyRowView(h, {
           details: [

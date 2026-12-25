@@ -9,10 +9,10 @@ import { SignUpCompanyPage } from "../../company/pages/SignUpCompany";
 import { OtherPageLink, type SignKind, SignInOrSignUpPage } from "../../auth/pages/SignInOrSignUp";
 import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";
 import { redirectUrlAfterAccept } from "../../invitation/redirect-target";
-import { accountSignInSearchFrom, accountSignInUrlFrom } from "../../shared/leave-spa";
+import { accountSignInSearchFrom, accountSignInUrlFrom } from "../leave-spa";
 import { MfaChallengePage } from "../../mfa/pages/MfaChallenge";
-import { routeHref } from "../../shared/route-href";
-import { LoadReleasedFeatures } from "../../shared/released-features";
+import { routeHref } from "../route-href";
+import { LoadReleasedFeatures } from "../released-features";
 import {
   DocumentNavigation,
   LeaveToSignIn,

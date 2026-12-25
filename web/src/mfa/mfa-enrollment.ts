@@ -7,20 +7,14 @@ import { focusField } from "../shared/focus-field";
 import { requiredErrorText } from "../shared/required-field";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
-import {
-  isSubmitting,
-  maybeRejectedMessage,
-  Submission,
-  withoutRejection,
-} from "../shared/submission";
+import { isSubmitting, Submission, withoutRejection } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
 import { dialogFooterView, dialogView } from "../shared/ui/dialog-view";
 import { formView } from "../shared/ui/form-view";
 import { dialogLoadingStatusView, spinnerView } from "../shared/ui/icon-view";
-import { inputView } from "../shared/ui/input-view";
 import { CopyResult } from "./copy-result";
-import { MFA_CODE_PASTE_TOLERANT_MAX_LENGTH, MFA_CODE_TEXTS, normalizeMfaCode } from "./mfa-code";
+import { MFA_CODE_TEXTS, mfaCodeInputView, normalizeMfaCode } from "./mfa-code";
 import { mfaFailureText } from "./mfa-failure-messages";
 
 const RecoveryCodes = Schema.Redacted(Schema.Array(Schema.String));
@@ -76,7 +70,7 @@ const ActivateFailure = contractFailure([
   "ReauthenticationRequired",
 ]);
 
-export const MfaEnrollmentMessage = UiSchema.TaggedEnum({
+const MfaEnrollmentMessage = UiSchema.TaggedEnum({
   ClickedEnable: {},
   RequestedClose: {},
   SettledClose: {},
@@ -109,13 +103,11 @@ const isLeavingFailure = (failure: string): failure is keyof typeof LEAVING_EVEN
 
 const QR_CODE_WIDTH = 192;
 
-const TOTP_TEXTS = MFA_CODE_TEXTS.totp;
-
 const CODE_INPUT_ID = "mfa-enroll-code";
 
 const focusEnrollmentCode = focusField(CODE_INPUT_ID);
 
-export class EnrollMfa extends Command.Service<EnrollMfa>()("mfa/EnrollMfa", {
+class EnrollMfa extends Command.Service<EnrollMfa>()("mfa/EnrollMfa", {
   success: MfaEnrollmentMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -134,7 +126,6 @@ export class EnrollMfa extends Command.Service<EnrollMfa>()("mfa/EnrollMfa", {
           ),
           messageOnFailure({
             failure: EnrollFailure,
-            asUnexpected: [],
             toMessage: (failure) => MfaEnrollmentMessage.FailedEnrollMfa({ failure }),
           }),
         );
@@ -142,7 +133,7 @@ export class EnrollMfa extends Command.Service<EnrollMfa>()("mfa/EnrollMfa", {
   );
 }
 
-export class ActivateMfa extends Command.Service<ActivateMfa>()("mfa/ActivateMfa", {
+class ActivateMfa extends Command.Service<ActivateMfa>()("mfa/ActivateMfa", {
   args: { code: Schema.String, enrollmentId: Schema.String },
   success: MfaEnrollmentMessage,
 }) {
@@ -154,7 +145,6 @@ export class ActivateMfa extends Command.Service<ActivateMfa>()("mfa/ActivateMfa
           Effect.as(MfaEnrollmentMessage.SucceededActivateMfa()),
           messageOnFailure({
             failure: ActivateFailure,
-            asUnexpected: [],
             toMessage: (failure) => MfaEnrollmentMessage.FailedActivateMfa({ failure }),
           }),
         );
@@ -162,7 +152,7 @@ export class ActivateMfa extends Command.Service<ActivateMfa>()("mfa/ActivateMfa
   );
 }
 
-export class DrawQrCode extends Command.Service<DrawQrCode>()("mfa/DrawQrCode", {
+class DrawQrCode extends Command.Service<DrawQrCode>()("mfa/DrawQrCode", {
   args: { enrollmentId: Schema.String, totpUri: Schema.Redacted(Schema.String) },
   success: MfaEnrollmentMessage,
 }) {
@@ -311,21 +301,12 @@ const verifyView = (
     onSubmit: MfaEnrollmentMessage.SubmittedCode(),
     layout: "space-y-4",
     children: [
-      inputView(h, {
+      mfaCodeInputView(h, {
         id: CODE_INPUT_ID,
-        label: TOTP_TEXTS.label,
-        type: "text",
+        kind: "totp",
         value: code,
         onInput: (value) => MfaEnrollmentMessage.UpdatedCode({ value }),
         submission,
-        placeholder: TOTP_TEXTS.placeholder,
-        autocomplete: "one-time-code",
-        inputMode: TOTP_TEXTS.inputMode,
-        maxLength: MFA_CODE_PASTE_TOLERANT_MAX_LENGTH,
-        isAutoCorrectionOff: true,
-        hint: TOTP_TEXTS.hint,
-        maybeErrorMessage: maybeRejectedMessage(submission),
-        enterKeyHint: "go",
       }),
       dialogFooterView(h, [
         buttonView(h, {
@@ -391,7 +372,7 @@ const stepView = (
     Failed: ({ message }) => alertTextView(h, message),
   });
 
-export const MfaEnrollmentNoDeps = Html.component({
+const MfaEnrollmentNoDeps = Html.component({
   name: "MfaEnrollment",
   props: Schema.Struct({ showsOpener: Schema.Boolean }),
   model: MfaEnrollmentModel,
@@ -471,9 +452,9 @@ export const MfaEnrollmentNoDeps = Html.component({
       whileVerifying($.model, false, (verify) => {
         const code = normalizeMfaCode(verify.code, "totp");
         return String.isEmpty(code)
-          ? $.evolve({ step: () => rejected(verify, requiredErrorText(TOTP_TEXTS.label)) }).run(
-              focusEnrollmentCode,
-            )
+          ? $.evolve({
+              step: () => rejected(verify, requiredErrorText(MFA_CODE_TEXTS.totp.label)),
+            }).run(focusEnrollmentCode)
           : $.evolve({
               step: () => UiStruct.evolve(verify, { submission: Submission.Submitting() }),
             }).run(ActivateMfa.make({ code, enrollmentId: verify.enrollment.enrollmentId }));

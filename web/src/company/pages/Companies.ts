@@ -46,7 +46,7 @@ type CompaniesModel = typeof CompaniesModel.Type;
 
 const LeaveCompanyFailure = contractFailure(["LastOwner", "Unauthorized"]);
 
-export const CompaniesMessage = UiSchema.TaggedEnum({
+const CompaniesMessage = UiSchema.TaggedEnum({
   CompletedReadSignedInUserId: { maybeUserId: Schema.Option(Schema.String) },
   ClickedSwitchCompany: { companyId: Schema.String },
   ClickedLeaveCompany: { companyId: Schema.String, companyName: Schema.String },
@@ -67,7 +67,7 @@ const readSignedInUserId = ReadSignedInUserId.make().pipe(
   Command.map((maybeUserId) => CompaniesMessage.CompletedReadSignedInUserId({ maybeUserId })),
 );
 
-export class LeaveCompany extends Command.Service<LeaveCompany>()("company/LeaveCompany", {
+class LeaveCompany extends Command.Service<LeaveCompany>()("company/LeaveCompany", {
   args: { companyId: Schema.String, companyName: Schema.String, selfUserId: Schema.String },
   success: Schema.Union([CompaniesMessage, Component.Noop]),
 }) {
@@ -191,7 +191,7 @@ const companyRowsView = (h: Html.H<CompaniesMessage>, state: RowsState) =>
     ),
   );
 
-export const CompaniesNoDeps = Html.component({
+const CompaniesNoDeps = Html.component({
   name: "Companies",
   props: CompaniesPage.props,
   model: CompaniesModel,

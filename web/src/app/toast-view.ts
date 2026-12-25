@@ -3,12 +3,10 @@ import { Command, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Toaster, ToastProvider, type ToastData } from "effect/ui/kit";
 
-import { closeIconView } from "./icon-view";
+import { NoticeTone } from "../shared/notice-tone";
+import { closeIconView } from "../shared/ui/icon-view";
 
 export const NoticeToast = ToastProvider;
-
-export const NoticeTone = Schema.Literals(["Success", "Error"]);
-export type NoticeTone = typeof NoticeTone.Type;
 
 type NoticeBehavior = Readonly<{ timeoutMillis: number; priority: "low" | "high" }>;
 
@@ -29,7 +27,7 @@ export const noticeOf = (tone: NoticeTone, text: string): ToastData => ({
   priority: BEHAVIOR_BY_TONE[tone].priority,
 });
 
-export class ShowNotice extends Command.Service<ShowNotice>()("shared/ShowNotice", {
+export class ShowNotice extends Command.Service<ShowNotice>()("app/ShowNotice", {
   args: { tone: NoticeTone, text: Schema.String },
 }) {
   static readonly layer = this.toLayer(

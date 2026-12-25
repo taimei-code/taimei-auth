@@ -13,20 +13,14 @@ import {
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
-import {
-  isSubmitting,
-  maybeRejectedMessage,
-  Submission,
-  withoutRejection,
-} from "../../shared/submission";
+import { isSubmitting, Submission, withoutRejection } from "../../shared/submission";
 import { buttonView } from "../../shared/ui/button-view";
 import { formView } from "../../shared/ui/form-view";
 import { loadingStatusView } from "../../shared/ui/icon-view";
-import { inputView } from "../../shared/ui/input-view";
 import { routeLinkView } from "../../shared/ui/route-link-view";
 import {
-  MFA_CODE_PASTE_TOLERANT_MAX_LENGTH,
   MFA_CODE_TEXTS,
+  mfaCodeInputView,
   MfaCodeKindSchema,
   normalizeMfaCode,
   otherMfaCodeKind,
@@ -48,7 +42,7 @@ const Model = Schema.Struct({ phase: Phase });
 
 type Model = typeof Model.Type;
 
-export const MfaChallengePageMessage = UiSchema.TaggedEnum({
+const MfaChallengePageMessage = UiSchema.TaggedEnum({
   SucceededLoadChallengeState: { isPending: Schema.Boolean },
   FailedLoadChallengeState: { failure: UndistinguishedFailure },
   UpdatedCode: { value: Schema.String },
@@ -68,10 +62,9 @@ const CODE_INPUT_ID = "mfa-challenge-code";
 
 const NEEDS_CHALLENGE_DESCRIPTION = "ログインを完了するには、追加の確認が必要です";
 
-export class LoadChallengeState extends Command.Service<LoadChallengeState>()(
-  "mfa/LoadChallengeState",
-  { success: MfaChallengePageMessage },
-) {
+class LoadChallengeState extends Command.Service<LoadChallengeState>()("mfa/LoadChallengeState", {
+  success: MfaChallengePageMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
@@ -90,7 +83,7 @@ export class LoadChallengeState extends Command.Service<LoadChallengeState>()(
   );
 }
 
-export class VerifyCode extends Command.Service<VerifyCode>()("mfa/VerifyCode", {
+class VerifyCode extends Command.Service<VerifyCode>()("mfa/VerifyCode", {
   args: { code: Schema.String, kind: MfaCodeKindSchema },
   success: MfaChallengePageMessage,
 }) {
@@ -104,7 +97,6 @@ export class VerifyCode extends Command.Service<VerifyCode>()("mfa/VerifyCode", 
         }).pipe(
           messageOnFailure({
             failure: VerifyFailure,
-            asUnexpected: [],
             toMessage: (failure) => MfaChallengePageMessage.FailedVerifyCode({ failure }),
           }),
         );
@@ -138,27 +130,17 @@ const enteringView = (
   entering: Entering,
   signInHref: RouteHref,
 ): View.Children<Message, never> => {
-  const texts = MFA_CODE_TEXTS[entering.kind];
   return [
     formView(h, {
       onSubmit: MfaChallengePageMessage.SubmittedCode(),
       layout: "space-y-3",
       children: [
-        inputView(h, {
+        mfaCodeInputView(h, {
           id: CODE_INPUT_ID,
-          label: texts.label,
-          type: "text",
+          kind: entering.kind,
           value: entering.code,
           onInput: (value) => MfaChallengePageMessage.UpdatedCode({ value }),
           submission: entering.submission,
-          placeholder: texts.placeholder,
-          autocomplete: "one-time-code",
-          inputMode: texts.inputMode,
-          maxLength: MFA_CODE_PASTE_TOLERANT_MAX_LENGTH,
-          isAutoCorrectionOff: true,
-          hint: texts.hint,
-          maybeErrorMessage: maybeRejectedMessage(entering.submission),
-          enterKeyHint: "go",
         }),
         buttonView(h, {
           label: "ログインを続ける",
@@ -172,7 +154,7 @@ const enteringView = (
     }),
     h.div.class("text-center").children(
       buttonView(h, {
-        label: texts.toggleLabel,
+        label: MFA_CODE_TEXTS[entering.kind].toggleLabel,
         type: "button",
         look: "subtleLink",
         submission: Submission.Idle(),
@@ -189,7 +171,7 @@ const enteringView = (
   ];
 };
 
-export const MfaChallengePageNoDeps = Html.component({
+const MfaChallengePageNoDeps = Html.component({
   name: "MfaChallengePage",
   props: Schema.Struct({ signInHref: RouteHref }),
   model: Model,

@@ -7,15 +7,15 @@ import { labelClassName, nativeSelectClassNames } from "./class-names";
 
 export type SelectOption = Readonly<{ value: string; label: string; isDisabled?: boolean }>;
 
-export type SelectViewConfig<M> = Readonly<{
+type ChoiceConfig<M> = Readonly<{
   id: string;
-  ariaLabel: string;
-  title: string;
   value: string;
   options: ReadonlyArray<SelectOption>;
   isDisabled: boolean;
   onChange: (value: string) => M;
 }>;
+
+export type SelectViewConfig<M> = ChoiceConfig<M> & Readonly<{ ariaLabel: string; title: string }>;
 
 export const SelectLabel = UiSchema.TaggedEnum({
   Visible: { text: Schema.String },
@@ -23,16 +23,8 @@ export const SelectLabel = UiSchema.TaggedEnum({
 });
 export type SelectLabel = typeof SelectLabel.Type;
 
-type NativeSelectConfig<M> = Readonly<{
-  id: string;
-  label: SelectLabel;
-  value: string;
-  options: ReadonlyArray<SelectOption>;
-  isDisabled: boolean;
-  onChange: (value: string) => M;
-  className: string;
-  title?: string;
-}>;
+type NativeSelectConfig<M> = ChoiceConfig<M> &
+  Readonly<{ label: SelectLabel; className: string; title?: string }>;
 
 const optionView = <M>(
   h: Html.H<M>,
@@ -81,14 +73,9 @@ const COMPACT_SELECT_CLASS = cn(
 
 export const compactSelectView = <M>(h: Html.H<M>, config: SelectViewConfig<M>): View.Element<M> =>
   nativeSelectView(h, {
-    id: config.id,
+    ...config,
     label: SelectLabel.AriaOnly({ text: config.ariaLabel }),
-    value: config.value,
-    options: config.options,
-    isDisabled: config.isDisabled,
-    onChange: config.onChange,
     className: COMPACT_SELECT_CLASS,
-    title: config.title,
   });
 
 const FIELD_SELECT_CLASS = {
@@ -106,26 +93,11 @@ const FIELD_SELECT_CLASS = {
   ),
 } as const;
 
-export type FieldSelectViewConfig<M> = Readonly<{
-  id: string;
-  label: SelectLabel;
-  value: string;
-  options: ReadonlyArray<SelectOption>;
-  isDisabled: boolean;
-  onChange: (value: string) => M;
-  placement: keyof typeof FIELD_SELECT_CLASS;
-}>;
+export type FieldSelectViewConfig<M> = ChoiceConfig<M> &
+  Readonly<{ label: SelectLabel; placement: keyof typeof FIELD_SELECT_CLASS }>;
 
 export const fieldSelectView = <M>(
   h: Html.H<M>,
   config: FieldSelectViewConfig<M>,
 ): View.Element<M> =>
-  nativeSelectView(h, {
-    id: config.id,
-    label: config.label,
-    value: config.value,
-    options: config.options,
-    isDisabled: config.isDisabled,
-    onChange: config.onChange,
-    className: FIELD_SELECT_CLASS[config.placement],
-  });
+  nativeSelectView(h, { ...config, className: FIELD_SELECT_CLASS[config.placement] });

@@ -21,7 +21,7 @@ type DialogEmitConfig<M> = Pick<
   "isClosingBlocked" | "onRequestClose" | "onClosed"
 >;
 
-export const dialogEmitsOf = <M>(config: DialogEmitConfig<M>) => ({
+const dialogEmitsOf = <M>(config: DialogEmitConfig<M>) => ({
   RequestedOpen: (): M | undefined => undefined,
   RequestedClose: (_event: Readonly<{ reason: DialogDismissReason }>): M | undefined =>
     config.isClosingBlocked ? undefined : config.onRequestClose,

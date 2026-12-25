@@ -25,10 +25,11 @@ import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { MemberInvitations } from "../../invitation/member-invitations";
 import {
   type FailureMessages,
+  failureTexts,
   type ReloadTexts,
   staleNoticeOf,
   textsWhenAlreadyGone,
-  transportOutcomeTexts,
+  textsWhenDone,
   unavailableText,
 } from "../../shared/failure-message";
 import {
@@ -37,12 +38,11 @@ import {
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
-import { Submission, submissionWhile } from "../../shared/submission";
+import { Submission } from "../../shared/submission";
 import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
 import { alertTextView } from "../../shared/ui/alert-text-view";
 import { buttonView } from "../../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../../shared/ui/confirmation-dialog";
-import { dialogFooterView } from "../../shared/ui/dialog-view";
 import {
   type FocusAfterClose,
   moveFocusTo,
@@ -50,7 +50,7 @@ import {
 } from "../../shared/ui/focus-after-close";
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView, SelectLabel } from "../../shared/ui/select-view";
-import { NoticeTone } from "../../shared/ui/toast-view";
+import { NoticeTone } from "../../shared/notice-tone";
 import { memberLabel } from "../member-label";
 
 const Member = Schema.Struct({
@@ -74,7 +74,7 @@ const RoleChange = UiSchema.TaggedEnum({
 
 const isChangingRole = RoleChange.is("Changing");
 
-export const MembersReload = UiSchema.TaggedEnum({
+const MembersReload = UiSchema.TaggedEnum({
   Opened: {},
   ChangedRole: { label: Schema.String, role: RoleSchema },
   Removed: { isAccountDeleted: Schema.Boolean },
@@ -96,7 +96,7 @@ type MembersModel = typeof MembersModel.Type;
 const LoadMembersFailure = contractFailure(["Unauthorized"]);
 const MemberChangeFailure = contractFailure(["Forbidden", "NotFound", "LastOwner", "Unauthorized"]);
 
-export const MembersMessage = UiSchema.TaggedEnum({
+const MembersMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   CompletedReadSelfUserId: { maybeUserId: Schema.Option(Schema.String) },
   SucceededLoadMembers: { reload: MembersReload, members: Schema.Array(Member) },
@@ -114,34 +114,20 @@ export const MembersMessage = UiSchema.TaggedEnum({
 type MembersMessage = typeof MembersMessage.Type;
 
 const MEMBERS_UNAVAILABLE = "メンバーの一覧を取得できませんでした。";
-const ROLE_CHANGE_FAILED = "役割の変更に失敗しました。";
 const REMOVAL_FAILED = "メンバーの削除に失敗しました。";
 
 type ReloadedFailure = Readonly<{ _tag: "NotFound" }>;
 
-const DECLARED_ROLE_CHANGE_FAILURE_MESSAGES: FailureMessages<
-  Exclude<DeclaredFailure<"membership", "changeRole">, ReloadedFailure>
-> = {
+const ROLE_CHANGE_FAILURE_MESSAGES = failureTexts<
+  FailureMessages<Exclude<DeclaredFailure<"membership", "changeRole">, ReloadedFailure>>
+>("役割の変更に失敗しました。", {
   LastOwner: "最後のオーナーを降格することはできません。",
   Forbidden: "この役割変更を行う権限がありません。",
-};
+});
 
-const ROLE_CHANGE_FAILURE_MESSAGES = {
-  ...DECLARED_ROLE_CHANGE_FAILURE_MESSAGES,
-  ...transportOutcomeTexts(ROLE_CHANGE_FAILED),
-};
-
-const DECLARED_REMOVAL_FAILURE_MESSAGES: FailureMessages<
-  Exclude<DeclaredFailure<"membership", "remove">, ReloadedFailure>
-> = {
-  LastOwner: "最後のオーナーは削除できません。",
-  Forbidden: REMOVAL_FAILED,
-};
-
-const REMOVAL_FAILURE_MESSAGES = {
-  ...DECLARED_REMOVAL_FAILURE_MESSAGES,
-  ...transportOutcomeTexts(REMOVAL_FAILED),
-};
+const REMOVAL_FAILURE_MESSAGES = failureTexts<
+  FailureMessages<Exclude<DeclaredFailure<"membership", "remove">, ReloadedFailure>>
+>(REMOVAL_FAILED, { LastOwner: "最後のオーナーは削除できません。", Forbidden: REMOVAL_FAILED });
 
 const textsAfterRoleChange = (label: string, role: Role): ReloadTexts => ({
   tone: "Success",
@@ -156,11 +142,7 @@ const textsAfterRemoval = (isAccountDeleted: boolean): ReloadTexts =>
         doneText: "メンバーを削除しました。他に所属が無いためアカウントも削除されました。",
         actionText: "メンバーとアカウントを削除しました",
       }
-    : {
-        tone: "Success",
-        doneText: "メンバーを削除しました。",
-        actionText: "メンバーを削除しました",
-      };
+    : textsWhenDone("メンバーを削除しました");
 
 const AFTER_MEMBER_GONE = textsWhenAlreadyGone("このメンバーは既に事業所から外れています");
 
@@ -168,7 +150,7 @@ const readSelfUserId = ReadSignedInUserId.make().pipe(
   Command.map((maybeUserId) => MembersMessage.CompletedReadSelfUserId({ maybeUserId })),
 );
 
-export class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers", {
+class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers", {
   args: { companyId: Schema.String, reload: MembersReload },
   success: MembersMessage,
 }) {
@@ -198,7 +180,7 @@ export class LoadMembers extends Command.Service<LoadMembers>()("membership/Load
   );
 }
 
-export class ChangeRole extends Command.Service<ChangeRole>()("membership/ChangeRole", {
+class ChangeRole extends Command.Service<ChangeRole>()("membership/ChangeRole", {
   args: { companyId: Schema.String, member: Member, role: RoleSchema },
   success: MembersMessage,
 }) {
@@ -215,7 +197,6 @@ export class ChangeRole extends Command.Service<ChangeRole>()("membership/Change
             Effect.as(MembersMessage.SucceededChangeRole({ label: member.label, role })),
             messageOnFailure({
               failure: MemberChangeFailure,
-              asUnexpected: [],
               toMessage: (failure) => MembersMessage.FailedChangeRole({ failure }),
             }),
           );
@@ -223,7 +204,7 @@ export class ChangeRole extends Command.Service<ChangeRole>()("membership/Change
   );
 }
 
-export class RemoveMember extends Command.Service<RemoveMember>()("membership/RemoveMember", {
+class RemoveMember extends Command.Service<RemoveMember>()("membership/RemoveMember", {
   args: { companyId: Schema.String, userId: Schema.String },
   success: MembersMessage,
 }) {
@@ -238,7 +219,6 @@ export class RemoveMember extends Command.Service<RemoveMember>()("membership/Re
           .pipe(
             messageOnFailure({
               failure: MemberChangeFailure,
-              asUnexpected: [],
               toMessage: (failure) => MembersMessage.FailedRemoveMember({ failure }),
             }),
           );
@@ -407,40 +387,20 @@ const removalDialogView = (
   h: Html.H<MembersMessage>,
   confirmation: MembersModel["confirmation"],
   isCompanyChanging: boolean,
-): View.Node<MembersMessage> => {
-  const isSubmitting = ConfirmationDialog.isSubmitting(confirmation);
-  return ConfirmationDialog.view(h, confirmation, {
+): View.Node<MembersMessage> =>
+  ConfirmationDialog.view(h, confirmation, {
     key: "member-removal",
     title: "メンバーの削除",
-    description: Option.match(ConfirmationDialog.contextOf(confirmation), {
-      onNone: () => "",
-      onSome: ({ target }) =>
-        `${target.label} をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。`,
-    }),
-    body: [
-      dialogFooterView(h, [
-        buttonView(h, {
-          label: "キャンセル",
-          type: "button",
-          look: "outlineInline",
-          submission: Submission.Idle(),
-          isBlocked: isSubmitting,
-          onClick: MembersMessage.RequestedCloseConfirmation(),
-        }),
-        buttonView(h, {
-          label: "削除する",
-          type: "button",
-          look: "destructive",
-          submission: submissionWhile(isSubmitting),
-          isBlocked: isCompanyChanging,
-          onClick: MembersMessage.ClickedConfirmRemoval(),
-        }),
-      ]),
-    ],
+    description: ({ label }) =>
+      `${label} をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。`,
+    confirm: {
+      label: "削除する",
+      onClick: MembersMessage.ClickedConfirmRemoval(),
+      isBlocked: isCompanyChanging,
+    },
   });
-};
 
-export const MembersNoDeps = Html.component({
+const MembersNoDeps = Html.component({
   name: "Members",
   props: MembersPage.props,
   model: MembersModel,

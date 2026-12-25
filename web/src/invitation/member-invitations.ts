@@ -11,10 +11,11 @@ import { separatorView } from "../account/account-page-header-view";
 import { PageOperations } from "../account/page-operations";
 import {
   type FailureMessages,
+  failureTexts,
   type ReloadTexts,
   staleNoticeOf,
   textsWhenAlreadyGone,
-  transportOutcomeTexts,
+  textsWhenDone,
   unavailableText,
 } from "../shared/failure-message";
 import { focusField } from "../shared/focus-field";
@@ -32,7 +33,7 @@ import { formView } from "../shared/ui/form-view";
 import { spinnerView } from "../shared/ui/icon-view";
 import { inputView } from "../shared/ui/input-view";
 import { fieldSelectView, SelectLabel } from "../shared/ui/select-view";
-import { NoticeTone } from "../shared/ui/toast-view";
+import { NoticeTone } from "../shared/notice-tone";
 import { parseRedirectTarget } from "./redirect-target";
 
 const PendingInvitation = Schema.Struct({
@@ -56,7 +57,7 @@ const RevokeProgress = UiSchema.TaggedEnum({
 
 const isRevoking = RevokeProgress.is("Revoking");
 
-export const Reload = UiSchema.TaggedEnum({
+const Reload = UiSchema.TaggedEnum({
   Opened: {},
   Sent: { reused: Schema.Boolean },
   Revoked: {},
@@ -89,7 +90,7 @@ const RevokeInvitationFailure = contractFailure([
   "Unauthorized",
 ]);
 
-export const MemberInvitationsMessage = UiSchema.TaggedEnum({
+const MemberInvitationsMessage = UiSchema.TaggedEnum({
   UpdatedEmail: { value: Schema.String },
   SelectedRole: { value: Schema.String },
   SubmittedInvitation: {},
@@ -111,51 +112,30 @@ export const MemberInvitationsMessage = UiSchema.TaggedEnum({
 });
 type MemberInvitationsMessage = typeof MemberInvitationsMessage.Type;
 
-export const MemberInvitationsEvents = UiSchema.TaggedEnum({
+const MemberInvitationsEvents = UiSchema.TaggedEnum({
   Notified: { tone: NoticeTone, text: Schema.String },
   RequiredSignIn: {},
 });
 type MemberInvitationsEvents = typeof MemberInvitationsEvents.Type;
 
 const INVITATIONS_UNAVAILABLE = "招待中の一覧を取得できませんでした。";
-const INVITE_FAILED = "招待の送信に失敗しました。";
-const REVOKE_FAILED = "招待の取り消しに失敗しました。";
-
-const DECLARED_CREATE_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"invitation", "create">> = {
+const CREATE_FAILURE_MESSAGES = failureTexts<
+  FailureMessages<DeclaredFailure<"invitation", "create">>
+>("招待の送信に失敗しました。", {
   RateLimited: "招待の送信回数が上限に達しました。時間をおいて再試行してください。",
   Forbidden: "招待する権限がありません。",
-};
+});
 
-const CREATE_FAILURE_MESSAGES = {
-  ...DECLARED_CREATE_FAILURE_MESSAGES,
-  ...transportOutcomeTexts(INVITE_FAILED),
-};
-
-const DECLARED_REVOKE_FAILURE_MESSAGES: FailureMessages<
-  Exclude<DeclaredFailure<"invitation", "revoke">, Readonly<{ _tag: "NotFoundOrNotPending" }>>
-> = {
-  Forbidden: "招待を取り消す権限がありません。",
-};
-
-const REVOKE_FAILURE_MESSAGES = {
-  ...DECLARED_REVOKE_FAILURE_MESSAGES,
-  ...transportOutcomeTexts(REVOKE_FAILED),
-};
+const REVOKE_FAILURE_MESSAGES = failureTexts<
+  FailureMessages<
+    Exclude<DeclaredFailure<"invitation", "revoke">, Readonly<{ _tag: "NotFoundOrNotPending" }>>
+  >
+>("招待の取り消しに失敗しました。", { Forbidden: "招待を取り消す権限がありません。" });
 
 const textsAfterSending = (reused: boolean): ReloadTexts =>
-  reused
-    ? {
-        tone: "Success",
-        doneText: "既存の招待を再送しました。",
-        actionText: "既存の招待を再送しました",
-      }
-    : { tone: "Success", doneText: "招待を送信しました。", actionText: "招待を送信しました" };
+  textsWhenDone(reused ? "既存の招待を再送しました" : "招待を送信しました");
 
-const AFTER_REVOKE: ReloadTexts = {
-  tone: "Success",
-  doneText: "招待を取り消しました。",
-  actionText: "招待を取り消しました",
-};
+const AFTER_REVOKE = textsWhenDone("招待を取り消しました");
 
 const AFTER_INVITATION_GONE = textsWhenAlreadyGone(
   "この招待は既に受諾されたか、取り消されています",
@@ -170,49 +150,27 @@ const expiresAtFormatter = new Intl.DateTimeFormat("ja-JP", {
   second: "numeric",
 });
 
-export const expiresAtTextOf = (expiresAt: string): Option.Option<string> =>
-  Option.map(DateTime.make(expiresAt), (dateTime) =>
-    expiresAtFormatter.format(DateTime.toDateUtc(dateTime)),
-  );
-
-export class LoadInvitations extends Command.Service<LoadInvitations>()(
-  "invitation/LoadInvitations",
-  {
-    args: { companyId: Schema.String, listNumber: Schema.Int, reload: Reload },
-    success: MemberInvitationsMessage,
-  },
-) {
+class LoadInvitations extends Command.Service<LoadInvitations>()("invitation/LoadInvitations", {
+  args: { companyId: Schema.String, listNumber: Schema.Int, reload: Reload },
+  success: MemberInvitationsMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
       return ({ companyId, listNumber, reload }) =>
         client.invitation.pending({ params: { companyId } }).pipe(
-          Effect.map(({ invitations }) => {
-            const maybeRows = Option.all(
-              invitations.map(({ id, email, role, expires_at }) =>
-                Option.map(expiresAtTextOf(expires_at), (expiresAtText) => ({
-                  id,
-                  email,
-                  role,
-                  expiresAtText,
-                })),
-              ),
-            );
-            return Option.match(maybeRows, {
-              onNone: () =>
-                MemberInvitationsMessage.FailedLoadInvitations({
-                  listNumber,
-                  reload,
-                  failure: "Unexpected",
-                }),
-              onSome: (rows) =>
-                MemberInvitationsMessage.SucceededLoadInvitations({
-                  listNumber,
-                  reload,
-                  invitations: rows,
-                }),
-            });
-          }),
+          Effect.map(({ invitations }) =>
+            MemberInvitationsMessage.SucceededLoadInvitations({
+              listNumber,
+              reload,
+              invitations: invitations.map(({ id, email, role, expires_at }) => ({
+                id,
+                email,
+                role,
+                expiresAtText: expiresAtFormatter.format(DateTime.toDateUtc(expires_at)),
+              })),
+            }),
+          ),
           messageOnFailure({
             failure: LoadInvitationsFailure,
             asUnexpected: ["Forbidden"],
@@ -224,18 +182,15 @@ export class LoadInvitations extends Command.Service<LoadInvitations>()(
   );
 }
 
-export class CreateInvitation extends Command.Service<CreateInvitation>()(
-  "invitation/CreateInvitation",
-  {
-    args: {
-      companyId: Schema.String,
-      email: InvitableEmail,
-      role: RoleSchema,
-      redirectSearch: RedirectTargetSearch,
-    },
-    success: MemberInvitationsMessage,
+class CreateInvitation extends Command.Service<CreateInvitation>()("invitation/CreateInvitation", {
+  args: {
+    companyId: Schema.String,
+    email: InvitableEmail,
+    role: RoleSchema,
+    redirectSearch: RedirectTargetSearch,
   },
-) {
+  success: MemberInvitationsMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
@@ -256,7 +211,6 @@ export class CreateInvitation extends Command.Service<CreateInvitation>()(
             ),
             messageOnFailure({
               failure: CreateInvitationFailure,
-              asUnexpected: [],
               toMessage: (failure) => MemberInvitationsMessage.FailedCreateInvitation({ failure }),
             }),
           );
@@ -265,13 +219,10 @@ export class CreateInvitation extends Command.Service<CreateInvitation>()(
   );
 }
 
-export class RevokeInvitation extends Command.Service<RevokeInvitation>()(
-  "invitation/RevokeInvitation",
-  {
-    args: { companyId: Schema.String, invitationId: Schema.String },
-    success: MemberInvitationsMessage,
-  },
-) {
+class RevokeInvitation extends Command.Service<RevokeInvitation>()("invitation/RevokeInvitation", {
+  args: { companyId: Schema.String, invitationId: Schema.String },
+  success: MemberInvitationsMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
@@ -280,7 +231,6 @@ export class RevokeInvitation extends Command.Service<RevokeInvitation>()(
           Effect.as(MemberInvitationsMessage.SucceededRevokeInvitation()),
           messageOnFailure({
             failure: RevokeInvitationFailure,
-            asUnexpected: [],
             toMessage: (failure) => MemberInvitationsMessage.FailedRevokeInvitation({ failure }),
           }),
         );
@@ -442,7 +392,7 @@ const pendingView = (
       }),
   });
 
-export const MemberInvitationsNoDeps = Html.component({
+const MemberInvitationsNoDeps = Html.component({
   name: "MemberInvitations",
   props: MemberInvitationsProps,
   model: MemberInvitationsModel,

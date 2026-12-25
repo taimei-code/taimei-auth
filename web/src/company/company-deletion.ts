@@ -4,19 +4,18 @@ import { Html } from "effect/ui/html";
 
 import { announcedChanges } from "../account/announced-changes";
 import { PageOperations } from "../account/page-operations";
-import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
+import { type FailureMessages, failureTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import type { DeclaredFailure } from "../shared/spa-http-client";
-import { Submission, submissionWhile } from "../shared/submission";
+import { Submission } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
-import { dialogFooterView } from "../shared/ui/dialog-view";
 import { returnFocusToOpener } from "../shared/ui/focus-after-close";
-import { NoticeTone } from "../shared/ui/toast-view";
+import { NoticeTone } from "../shared/notice-tone";
 
 const DeleteCompanyFailure = contractFailure(["Forbidden", "LastOwner", "Unauthorized"]);
 
-export const CompanyDeletionMessage = UiSchema.TaggedEnum({
+const CompanyDeletionMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ClickedDeleteCompany: {},
   ClickedConfirmDeletion: {},
@@ -33,14 +32,15 @@ export const CompanyDeletionEvents = UiSchema.TaggedEnum({
 
 const DELETE_FAILED = "事業所の削除に失敗しました。";
 
-const DECLARED_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"company", "delete">> = {
-  Forbidden: "この事業所を削除する権限がないか、既に削除されています。",
-  LastOwner: DELETE_FAILED,
-};
+const FAILURE_MESSAGES = failureTexts<FailureMessages<DeclaredFailure<"company", "delete">>>(
+  DELETE_FAILED,
+  {
+    Forbidden: "この事業所を削除する権限がないか、既に削除されています。",
+    LastOwner: DELETE_FAILED,
+  },
+);
 
-const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, ...transportOutcomeTexts(DELETE_FAILED) };
-
-export class DeleteCompany extends Command.Service<DeleteCompany>()("company/DeleteCompany", {
+class DeleteCompany extends Command.Service<DeleteCompany>()("company/DeleteCompany", {
   args: { companyId: Schema.String, companyName: Schema.String },
   success: Schema.Union([CompanyDeletionMessage, Component.Noop]),
 }) {
@@ -56,7 +56,6 @@ export class DeleteCompany extends Command.Service<DeleteCompany>()("company/Del
           .pipe(
             messageOnFailure({
               failure: DeleteCompanyFailure,
-              asUnexpected: [],
               toMessage: (failure) => CompanyDeletionMessage.FailedDeleteCompany({ failure }),
             }),
           );
@@ -78,35 +77,7 @@ const CompanyDeletionProps = Schema.Struct({
   isSaving: Schema.Boolean,
 });
 
-const dialogBodyView = (
-  h: Html.H<CompanyDeletionMessage>,
-  state: Readonly<{ isLastCompany: boolean; isSubmitting: boolean; isBlocked: boolean }>,
-): View.Children<CompanyDeletionMessage, never> => [
-  state.isLastCompany &&
-    h.p
-      .class("text-sm font-medium text-destructive")
-      .children("これは最後の所属事業所です。削除するとアカウントも閉じられ、ログアウトされます。"),
-  dialogFooterView(h, [
-    buttonView(h, {
-      label: "キャンセル",
-      type: "button",
-      look: "outlineInline",
-      submission: Submission.Idle(),
-      isBlocked: state.isSubmitting,
-      onClick: CompanyDeletionMessage.RequestedCloseConfirmation(),
-    }),
-    buttonView(h, {
-      label: "削除する",
-      type: "button",
-      look: "destructive",
-      submission: submissionWhile(state.isSubmitting),
-      isBlocked: state.isBlocked,
-      onClick: CompanyDeletionMessage.ClickedConfirmDeletion(),
-    }),
-  ]),
-];
-
-export const CompanyDeletionNoDeps = Html.component({
+const CompanyDeletionNoDeps = Html.component({
   name: "CompanyDeletion",
   props: CompanyDeletionProps,
   model: CompanyDeletionModel,
@@ -183,11 +154,19 @@ export const CompanyDeletionNoDeps = Html.component({
           key: "company-deletion",
           title: "事業所削除の確認",
           description: `「${companyName}」を削除します。この操作は元に戻せません。`,
-          body: dialogBodyView(h, {
-            isLastCompany,
-            isSubmitting: ConfirmationDialog.isSubmitting(confirmation),
+          body: [
+            isLastCompany &&
+              h.p
+                .class("text-sm font-medium text-destructive")
+                .children(
+                  "これは最後の所属事業所です。削除するとアカウントも閉じられ、ログアウトされます。",
+                ),
+          ],
+          confirm: {
+            label: "削除する",
+            onClick: CompanyDeletionMessage.ClickedConfirmDeletion(),
             isBlocked,
-          }),
+          },
         }),
       ]),
     ]);

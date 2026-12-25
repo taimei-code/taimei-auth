@@ -8,7 +8,7 @@ import {
   leaveSpaToReauthentication,
   leaveSpaToSignIn,
   loadDocument,
-} from "../shared/leave-spa";
+} from "./leave-spa";
 
 export class LoadDocument extends Command.Service<LoadDocument>()("app/LoadDocument", {
   args: { href: Schema.String },
