@@ -2,23 +2,22 @@ import { Clock, Effect } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { appendAuditInTx } from "../audit/append";
 import { AuthApi } from "../auth-service";
-import { Background } from "../background";
-import { getAppUrl } from "../email/client";
-import { IdGenerator } from "../id-generator";
+import { runInBackground } from "../background";
+import { getAppUrl } from "../email/settings";
+import { generateInvitationId, generateInvitationToken } from "../id-generator";
 import type { InviteGrant } from "../membership/guard";
 import { captureCause } from "../sentry";
 import { Transaction } from "../transaction";
 import { acceptInvitationPath } from "./accept-path";
-import { InvitationRepo } from "./ports";
+import { InvitationRepo } from "../repositories";
 import { spendInvitationAttempt } from "./attempt-budget";
 
 const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const sendInvitationLink = Effect.fnUntraced(function* (grant: InviteGrant, token: string) {
   const authApi = yield* AuthApi;
-  const background = yield* Background;
   const callbackURL = `${getAppUrl()}${acceptInvitationPath({ invitation_token: token, target: grant.redirectTarget })}`;
-  yield* background.run(
+  yield* runInBackground(
     authApi
       .signInMagicLink({ email: grant.email, callbackURL })
       .pipe(Effect.catch(captureCause({ tags: { handler: "accountInvitation" } }))),
@@ -29,7 +28,6 @@ const findOrInsertInvitation = Effect.fnUntraced(function* (grant: InviteGrant) 
   const { companyId, email, role } = grant;
   const actorUserId = grant.actor.id;
   const invitations = yield* InvitationRepo;
-  const ids = yield* IdGenerator;
   const tx = yield* Transaction;
 
   const nowMillis = yield* Clock.currentTimeMillis;
@@ -46,11 +44,11 @@ const findOrInsertInvitation = Effect.fnUntraced(function* (grant: InviteGrant) 
     Effect.fnUntraced(function* (t: DbTx) {
       const row = yield* invitations.insertInvitation(
         {
-          id: ids.invitationId(),
+          id: generateInvitationId(),
           companyId,
           email,
           role,
-          token: ids.invitationToken(),
+          token: generateInvitationToken(),
           expiresAt: new Date(nowMillis + INVITE_TTL_MS),
           invitedByUserId: actorUserId,
         },

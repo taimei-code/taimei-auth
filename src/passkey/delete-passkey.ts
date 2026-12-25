@@ -3,7 +3,7 @@ import type { Actor } from "../account/actor-contract";
 import { appendAuditBestEffort, passkeyEntry } from "../audit/append";
 import { orNotFound } from "../failures";
 import { notifyPasskeyChanged } from "./notify-passkey-change";
-import { PasskeyRepo } from "./ports";
+import { PasskeyRepo } from "../repositories";
 
 export const deleteOwnedPasskey = Effect.fnUntraced(function* (
   actor: Pick<Actor, "id" | "email">,

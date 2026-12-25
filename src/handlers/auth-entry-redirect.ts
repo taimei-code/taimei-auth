@@ -4,14 +4,14 @@ import { Effect, Option, Schema } from "effect";
 import type { Context, Next } from "hono";
 
 import { acceptInvitationPath } from "../invitation/accept-path";
-import { MembershipRepo } from "../membership/ports";
+import { MembershipRepo } from "../repositories";
 import { captureCauseAs } from "../sentry";
 import { checkSession } from "../session-check";
-import { SignInSearch } from "../sign-in-params";
+import { purposeOf, SignInParams } from "../sign-in-params";
 import { CONTINUE, respondWith, runMiddleware } from "./run-route";
 
 const AUTH_ENTRY_PATHS = new Set(["/auth/", "/auth/signup"]);
-const decodeSignInSearch = Schema.decodeUnknownOption(SignInSearch);
+const decodeSignInParams = Schema.decodeUnknownOption(SignInParams);
 
 export const authEntryRedirect = (c: Context, next: Next) => {
   const headers = c.req.raw.headers;
@@ -19,13 +19,13 @@ export const authEntryRedirect = (c: Context, next: Next) => {
   return runMiddleware(c, next, authEntryRedirectProgram(c));
 };
 
-export const authEntryRedirectProgram = Effect.fnUntraced(
+const authEntryRedirectProgram = Effect.fnUntraced(
   function* (c: Context) {
     const headers = c.req.raw.headers;
     const requestUrl = new URL(c.req.url);
-    const decoded = decodeSignInSearch(Object.fromEntries(requestUrl.searchParams));
-    if (Option.isNone(decoded)) return CONTINUE;
-    const { purpose } = decoded.value;
+    const params = decodeSignInParams(Object.fromEntries(requestUrl.searchParams));
+    if (Option.isNone(params)) return CONTINUE;
+    const purpose = purposeOf(params.value);
 
     const status = yield* checkSession(headers);
     if (status._tag !== "Active") return CONTINUE;

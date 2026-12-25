@@ -1,127 +1,63 @@
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { db } from "../client";
 import { account, user } from "../schema";
 
-const testUserId = "test-revision-user";
+const userId = "test-revision-user";
+const theUser = eq(user.id, userId);
+const credential = "test-revision-account";
+const oauth = "test-oauth-account";
+const revision = async () => (await db.select().from(user).where(theUser))[0]?.revision;
+
+const rename = (name: string) => db.update(user).set({ name }).where(theUser);
+const changeEmail = (email: string) => db.update(user).set({ email }).where(theUser);
+const insertAccount = (id: string, providerId: string, values: { password?: string } = {}) =>
+  db.insert(account).values({ id, accountId: id, providerId, userId, ...values });
 
 describe("user.revision DB trigger", () => {
-  beforeAll(async () => {
-    await db.delete(user).where(eq(user.id, testUserId));
-    await db.insert(user).values({
-      id: testUserId,
-      name: "Initial",
-      email: "revision-test@example.com",
-      emailVerified: false,
-    });
+  beforeEach(async () => {
+    await db.delete(user).where(theUser);
+    const email = "revision-test@example.com";
+    await db.insert(user).values({ id: userId, name: "Initial", email, emailVerified: false });
+    await insertAccount(credential, "credential", { password: "old-hash" });
+    await insertAccount(oauth, "github");
   });
 
   afterAll(async () => {
-    await db.delete(user).where(eq(user.id, testUserId));
+    await db.delete(user).where(theUser);
   });
 
-  test("initial revision is 0", async () => {
-    const row = await db.select().from(user).where(eq(user.id, testUserId)).limit(1);
-    expect(row[0]?.revision).toBe(0);
+  test("作った user の revision は 0", async () => {
+    expect(await revision()).toBe(0);
   });
 
-  test("changing name increments revision", async () => {
-    await db.update(user).set({ name: "Changed" }).where(eq(user.id, testUserId));
-    const row = await db.select().from(user).where(eq(user.id, testUserId)).limit(1);
-    expect(row[0]?.revision).toBe(1);
-  });
+  test.each<[string, number, () => PromiseLike<unknown>]>([
+    ["name の変更", 1, () => rename("Changed")],
+    ["email の変更", 1, () => changeEmail("changed@example.com")],
+    ["同じ値への更新", 0, () => rename("Initial")],
+    [
+      "account の password の変更",
+      1,
+      () => db.update(account).set({ password: "new-hash" }).where(eq(account.id, credential)),
+    ],
+    [
+      "OAuth の token の更新",
+      0,
+      () =>
+        db
+          .update(account)
+          .set({ accessToken: "new-token", refreshToken: "new-refresh" })
+          .where(eq(account.id, oauth)),
+    ],
+    ["account の追加", 0, () => insertAccount("test-insert-no-bump", "credential")],
+    [
+      "name と email の並行の更新",
+      2,
+      () => Promise.all([rename("concurrent"), changeEmail("concurrent@example.com")]),
+    ],
+  ])("%s で revision の増分は %i", async (_, delta, mutate) => {
+    await mutate();
 
-  test("changing email increments revision", async () => {
-    await db.update(user).set({ email: "changed@example.com" }).where(eq(user.id, testUserId));
-    const row = await db.select().from(user).where(eq(user.id, testUserId)).limit(1);
-    expect(row[0]?.revision).toBe(2);
-  });
-
-  test("no-op update (same values) does NOT increment revision", async () => {
-    const before = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    if (!before) throw new Error("user not found");
-    await db.update(user).set({ name: before.name }).where(eq(user.id, testUserId));
-    const after = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    expect(after?.revision).toBe(before.revision);
-  });
-
-  test("account.password change increments user.revision", async () => {
-    const accountId = "test-revision-account";
-    await db.delete(account).where(eq(account.id, accountId));
-    await db.insert(account).values({
-      id: accountId,
-      accountId: "credential",
-      providerId: "credential",
-      userId: testUserId,
-      password: "old-hash",
-    });
-    const before = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    if (!before) throw new Error("user not found");
-
-    await db.update(account).set({ password: "new-hash" }).where(eq(account.id, accountId));
-
-    const after = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    expect(after?.revision).toBe(before.revision + 1);
-
-    await db.delete(account).where(eq(account.id, accountId));
-  });
-
-  test("concurrent UPDATE bumps revision by 2 (Postgres row-level lock)", async () => {
-    const before = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    if (!before) throw new Error("user not found");
-    await Promise.all([
-      db.update(user).set({ name: "concurrent-A" }).where(eq(user.id, testUserId)),
-      db
-        .update(user)
-        .set({ email: `concurrent-${Date.now()}@example.com` })
-        .where(eq(user.id, testUserId)),
-    ]);
-    const after = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    expect(after?.revision).toBe(before.revision + 2);
-  });
-
-  test("OAuth access_token UPDATE does NOT bump user.revision", async () => {
-    const accountId = "test-oauth-account";
-    await db.delete(account).where(eq(account.id, accountId));
-    await db.insert(account).values({
-      id: accountId,
-      accountId: "github-user",
-      providerId: "github",
-      userId: testUserId,
-      accessToken: "old-token",
-      refreshToken: "old-refresh",
-      password: null,
-    });
-    const before = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    if (!before) throw new Error("user not found");
-
-    await db
-      .update(account)
-      .set({ accessToken: "new-token", refreshToken: "new-refresh" })
-      .where(eq(account.id, accountId));
-
-    const after = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    expect(after?.revision).toBe(before.revision);
-
-    await db.delete(account).where(eq(account.id, accountId));
-  });
-
-  test("account INSERT does NOT bump user.revision", async () => {
-    const before = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    if (!before) throw new Error("user not found");
-
-    const accountId = "test-insert-no-bump";
-    await db.delete(account).where(eq(account.id, accountId));
-    await db.insert(account).values({
-      id: accountId,
-      accountId: "credential",
-      providerId: "credential",
-      userId: testUserId,
-      password: "fresh-hash",
-    });
-    const after = (await db.select().from(user).where(eq(user.id, testUserId)).limit(1))[0];
-    expect(after?.revision).toBe(before.revision);
-
-    await db.delete(account).where(eq(account.id, accountId));
+    expect(await revision()).toBe(delta);
   });
 });

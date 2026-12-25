@@ -111,9 +111,9 @@ docker compose -f compose.yml -f ./node_modules/@taimei-code/auth-client-non-pro
 import { buildDevHomeUrl } from "@taimei-code/auth-client-non-production";
 
 const devHomeUrl = buildDevHomeUrl({
-  authBaseUrl: "http://auth.example.local:3100",
+  authBaseUrl: "http://auth.example.localhost:3100",
   service: "example-service",
-  returnTo: "http://app.example.local:3001/current-page",
+  returnTo: "http://app.example.localhost:3001/current-page",
 });
 ```
 
@@ -130,10 +130,10 @@ const devHomeUrl = buildDevHomeUrl({
 ```ts
 import { createTestingClient } from "@taimei-code/auth-client-non-production";
 
-const testing = createTestingClient("http://auth.example.local:3100");
+const testing = createTestingClient("http://auth.example.localhost:3100");
 const signedIn = await testing.createSignedInUser({
   companies: [{ role: "OWNER" }, { role: "MEMBER" }],
-  returnTo: "http://app.example.local:3001/after-sign-in",
+  returnTo: "http://app.example.localhost:3001/after-sign-in",
 });
 await page.goto(signedIn.loginUrl);
 await testing.setCurrentCompany({ userId: signedIn.userId, companyId: signedIn.companyIds[1] });

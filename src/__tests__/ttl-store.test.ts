@@ -1,29 +1,14 @@
-import { describe, expect, test } from "bun:test";
-import { durableObjectBackend } from "../ttl-store";
-import { betterAuthKeyOf } from "./test-ttl-store";
+import { expect, test } from "bun:test";
+import { toRateWindowResult } from "../ttl-store";
 
-describe("Durable Object の TTL store", () => {
-  test("session の一覧の合わせ込みは、key の名前の Durable Object の中で行う (1 つの呼び出しの中で読んで書く)", async () => {
-    const calls: unknown[][] = [];
-    const unused = () => Promise.reject(new Error("この試験では呼ばない"));
-    const namespace = {
-      getByName: (name: string) => ({
-        get: unused,
-        set: unused,
-        delete: unused,
-        getAndDelete: unused,
-        incrementWindow: unused,
-        mergeSessionIndex: async (value: string) => {
-          calls.push([name, value]);
-        },
-      }),
-    };
+test.each([1, 3])("TTL store の計数 %p は、そのまま count にする", (count) => {
+  expect(toRateWindowResult(count)).toEqual({ count });
+});
 
-    await durableObjectBackend(namespace).mergeSessionIndex(
-      betterAuthKeyOf("active-sessions-user-1"),
-      "[]",
-    );
-
-    expect(calls).toEqual([["active-sessions-user-1", "[]"]]);
-  });
+test.each([
+  0,
+  -1,
+  Number.NaN,
+])("TTL store の計数 %p は契約に外れるので throw する (0 に潰すと、通す側の試行枠が storage の障害を黙って通す)", (count) => {
+  expect(() => toRateWindowResult(count)).toThrow(/^incrementRateWindow:/);
 });

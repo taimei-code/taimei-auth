@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-10)。判断主体は maintainer。実装は taimei-code/taimei-auth#431。`packages/auth-client/CLAUDE.md` にあった 5 層の表と、禁止する package の一覧 (`.oxlintrc.json` と `sdk-boundary-ban.test.ts`) を置き換える。[ADR-0006](./0006-sdk-encapsulation.md) を補う。
+Accepted (2026-11-10)。判断主体は maintainer。実装は taimei-code/taimei-auth#431。`packages/auth-client/CLAUDE.md` にあった 5 層の表と、禁止する package の一覧を置き換える。[ADR-0006](./0006-sdk-encapsulation.md) を補う。
 
 ## Context
 
@@ -14,7 +14,8 @@ root の境界は consumer から SDK への向きを制限する。逆向きの
 
 1. SDK の src が import できる外部 package は、`packages/auth-client/package.json` の `peerDependencies` だけである。lint の行が型だけの import も含めて止める (型は `.d.ts` に出る)。import できる package を決める一覧は `peerDependencies` の 1 つだけにする (2026-12-10 改訂: SDK は taimei-code/taimei-auth#685 から `effect` に依存し、`effect` を `peerDependencies` に入れる。理由と版の書き方は [ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md) の Decision 5 にある。この Decision の仕組みと、consumer の web framework と runtime に依存させない判断は変えない)
 2. SDK の build (`tsconfig.build.json`) は `"types": []`・`"lib": ["ES2023", "DOM"]` で行う。`process`・`Buffer`・`Bun`・`node:*` は型エラーになる。`fetch` と `URL` を使うので DOM は要る
-3. 公開の `.d.ts` の写しを `packages/auth-client/api/` に commit する。SDK の test が `dist` と比べ、違えば落ちる。`bun run --cwd packages/auth-client api` で写しを更新すると、公開 interface の差分が PR の diff に出る。`api/` は publish しない (2026-12-17 改訂: SDK 8.0.0 で proto から生成したコード `gen/` と、その形を見ていた `buf breaking` を消した。写しの対象は公開の `.d.ts` のすべてになった) (2026-12-15 改訂: consumer の API 契約から出した OpenAPI の写し `api/consumer-api.openapi.json` も同じ `api` script が書く。正規表現、長さ、失敗の status のように `.d.ts` に出ない契約の変化を、PR の diff で読むためである。写しは壊れの判定に使わない。判定は [ADR-0035](./0035-consumer-api-by-httpapi-and-named-entrypoint.md) の runtime の検査が行う。`packages/auth-client/checks/__tests__/consumer-api-openapi.test.ts` が、src の契約から出した OpenAPI とこの写しを文字列で比べ、違えば落ちる。OpenAPI を出す code は `checks/` に置き、SDK の build と publish に入らない) (2026-12-16 改訂: `api/*.d.ts` の写しを、SDK の subpath の export の名前と意味 (値か型か) の削除を見つける検査にも使う。見つける変更と見つけない変更、CI が落ちる条件は [`docs/migration-strategy.md` の「SDK の export」](../migration-strategy.md#sdk-の-export) にある。検査の code も `checks/` に置き、SDK の build と publish に入らない)
+3. 公開 interface の写しを `packages/auth-client/api/` に commit する。写しは、公開の `.d.ts`、consumer の API 契約から出した OpenAPI (`consumer-api.openapi.json`)、subpath ごとの export の名前と意味 (値か型か) の一覧 (`exports.txt`) の 3 つで、`bun run --cwd packages/auth-client api` が書く。正規表現、長さ、失敗の status のように `.d.ts` に出ない契約の変化は OpenAPI に出る。SDK の test が src から出した物と比べ、違えば落ちるので、公開 interface の差分は必ず PR の diff に出る。写しは publish しない
+   互換の検査は `packages/auth-client/checks/compare-api-copies.ts` が、OpenAPI と export の一覧を base の ref の写しと比べて行う。足してよい変更だけを除き、残る違いは破壊的変更とする。CI が落ちる条件は [`docs/migration-strategy.md` の「互換性の検査」](../migration-strategy.md#互換性の検査) にある (2026-12-25 改訂: 前は契約の 2 つの版を runtime で当て、`.d.ts` を checker で読んだ。endpoint 2 つの契約に対して、判定と試験が 2,400 行あった。#863)
 4. `api/` の差分は次の 5 層で読む
 
 | 層 | lock-in の兆候 | 中立化の方針 | 仕組み |

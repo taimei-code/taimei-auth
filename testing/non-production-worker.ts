@@ -1,8 +1,5 @@
-import type { Hono } from "hono";
 import { createWorker, type WorkerExports, type WorkerHandler } from "../src/worker";
-import type { LocalFlagStoreApp } from "./dev-home";
-import type { FakeFlagship } from "./feature-flags";
-import { mountNonProductionRoutes } from "./non-production-routes";
+import { mountNonProductionRoutes, type NonProductionRouteOptions } from "./non-production-routes";
 import {
   usesNonProductionRedirectHosts,
   serveOnlyWithNonProductionRedirectHosts,
@@ -17,26 +14,19 @@ const servedOnlyInNonProduction = (handler: WorkerHandler) =>
 
 export const nonProductionWorker = ({
   email,
-  featureFlags,
-  localFlagStoreApp,
-  consumerApiOverHttp,
   beforeFirstRequest,
-}: {
+  ...routes
+}: Omit<NonProductionRouteOptions, "recordsEmailTo"> & {
   email: NonProductionEmail;
-  consumerApiOverHttp: Hono | null;
-  featureFlags?: FakeFlagship;
-  localFlagStoreApp?: LocalFlagStoreApp;
   beforeFirstRequest: () => Promise<void>;
 }): WorkerExports =>
   createWorker({
     emailSender: email.sender,
-    featureFlags: featureFlags?.layer,
+    featureFlags: routes.featureFlags?.layer,
     beforeFirstRequest,
     extendBeforeStatic: mountNonProductionRoutes({
+      ...routes,
       recordsEmailTo: email.recordsEmailTo,
-      featureFlags,
-      localFlagStoreApp,
-      consumerApiOverHttp,
     }),
     wrapHandler: servedOnlyInNonProduction,
   });

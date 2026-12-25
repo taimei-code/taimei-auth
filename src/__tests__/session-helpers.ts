@@ -9,6 +9,7 @@ import { TtlStore } from "../ttl-store-service";
 import type { Actor } from "../account/actor-contract";
 import { observing } from "./live-runner";
 import { betterAuthKeyOf, testKvStore } from "./test-ttl-store";
+import { jsonPost } from "./scenario";
 
 export const TEST_CLIENT_IP = "203.0.113.9";
 export const TEST_USER_AGENT = "mfa-integration-test";
@@ -117,14 +118,6 @@ export const countLiveSessions = (tokens: string[]) =>
     return entities.filter((entity) => entity !== null).length;
   });
 
-export const deleteSessionEntities = (tokens: string[]) =>
-  Effect.gen(function* () {
-    const ttlStore = yield* TtlStore;
-    yield* Effect.forEach(tokens, (token) => ttlStore.delete(betterAuthKeyOf(token)), {
-      concurrency: "unbounded",
-    });
-  });
-
 const AUTH_ORIGIN = "http://localhost:3100";
 
 type PrimaryAuthLogin = { response: Response; location: URL | null; logs: string[] };
@@ -137,11 +130,10 @@ const handleWithBackgroundTasks = (request: Request) =>
 export const requestMagicLink = (input: { email: string; callbackURL: string }) =>
   Effect.gen(function* () {
     const { logs } = yield* handleWithBackgroundTasks(
-      new Request(`${AUTH_ORIGIN}/api/auth/sign-in/magic-link`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: input.email, callbackURL: input.callbackURL }),
-      }),
+      new Request(
+        `${AUTH_ORIGIN}/api/auth/sign-in/magic-link`,
+        jsonPost({ email: input.email, callbackURL: input.callbackURL }),
+      ),
     );
     const link = sentLinkIn(logs, input.email);
     if (!link) return yield* Effect.die(new Error(`no magic link was sent to ${input.email}`));

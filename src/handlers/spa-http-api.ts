@@ -7,12 +7,8 @@ import type { ReauthenticationOperation } from "@/db/enums";
 import { Authenticated, CurrentActor, CurrentSession } from "../account/actor-contract";
 import { requireRecentSignIn } from "../account/reauthentication";
 import { REAUTHENTICATED_OPERATIONS, Reauthenticated } from "../account/reauthentication-contract";
-import type { AuditLog } from "../audit/ports";
-import { UserRepo } from "../account/ports";
-import { AuthApi } from "../auth-service";
 import { requireActor } from "../membership/guard";
 import type { AppServices } from "../runtime";
-import { SentryService } from "../sentry";
 import { SpaApi } from "../spa-contract";
 import { spaEndpointTable } from "../spa-contract-table";
 import { AccountHandlers } from "./account-http-api";
@@ -29,7 +25,7 @@ import { httpApiResponder } from "./web-handler-http-api";
 const AuthenticatedLive = Layer.effect(
   Authenticated,
   Effect.gen(function* () {
-    const services = yield* Effect.context<AuthApi | UserRepo | SentryService>();
+    const services = yield* Effect.context<Effect.Services<ReturnType<typeof requireActor>>>();
     return Authenticated.of(
       Effect.fnUntraced(function* (httpEffect) {
         const request = yield* HttpServerRequest.HttpServerRequest;
@@ -52,7 +48,8 @@ const operationByEndpoint: ReadonlyMap<string, ReauthenticationOperation> = new 
 const ReauthenticatedLive = Layer.effect(
   Reauthenticated,
   Effect.gen(function* () {
-    const services = yield* Effect.context<AuditLog | SentryService>();
+    const services =
+      yield* Effect.context<Effect.Services<ReturnType<typeof requireRecentSignIn>>>();
     return Reauthenticated.of(
       Effect.fnUntraced(function* (httpEffect, { group, endpoint }) {
         const key = `${group.identifier}.${endpoint.identifier}`;

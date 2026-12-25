@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { EmailSender } from "../../src/email/ports";
+import { EmailSender } from "../../src/email/sender";
 import { toDisplayText } from "../../src/email/sanitize";
 import { emailSenderByRecipient } from "../staging-email-sender";
 

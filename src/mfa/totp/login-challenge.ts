@@ -2,9 +2,9 @@ import { constantTimeEqual, makeSignature } from "better-auth/crypto";
 import { Effect, Option, Schema } from "effect";
 import { parse as parseCookieHeader, serialize as serializeSetCookie } from "hono/utils/cookie";
 import { AuthApi } from "../../auth-service";
-import { IdGenerator } from "../../id-generator";
+import { generateLoginChallengeId } from "../../id-generator";
 import { TtlStore } from "../../ttl-store-service";
-import { captureCause, SentryService } from "../../sentry";
+import { captureCause, captureMessage } from "../../sentry";
 import {
   ATTEMPT_BUDGETS,
   attemptBudgetKey,
@@ -50,7 +50,7 @@ export type LoginChallengeCookie = {
 };
 
 export const openLoginChallenge = Effect.fnUntraced(function* (challenge: LoginChallenge) {
-  const challengeId = (yield* IdGenerator).loginChallengeId();
+  const challengeId = generateLoginChallengeId();
   yield* TtlStore.use((r) =>
     r.set(challengeKey(challengeId), JSON.stringify(challenge), CHALLENGE_TTL_SECONDS),
   );
@@ -85,12 +85,10 @@ export const consumeLoginChallenge = Effect.fnUntraced(function* (challengeId: s
 });
 
 const expireLoginChallenge = Effect.fnUntraced(function* (challengeId: string) {
-  yield* SentryService.use((sentry) =>
-    sentry.captureMessage("mfa: login challenge attempt budget exhausted", {
-      level: "warning",
-      tags: { component: "mfa-login-challenge" },
-    }),
-  );
+  yield* captureMessage("mfa: login challenge attempt budget exhausted", {
+    level: "warning",
+    tags: { component: "mfa-login-challenge" },
+  });
   yield* TtlStore.use((r) => r.delete(challengeKey(challengeId))).pipe(
     Effect.catchTag("TtlStoreError", captureCause({ tags: { component: "mfa-login-challenge" } })),
   );

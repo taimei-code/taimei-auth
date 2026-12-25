@@ -1,29 +1,29 @@
 import { DurableObject } from "cloudflare:workers";
-import { mergeSessionIndex } from "./session-index";
-
-type Entry = { value: string; expiresAt: number | null };
+import { type Change, type Entry, liveEntry, type Step, ttlRules } from "./ttl-rules";
 
 const ENTRY = "e";
 
 export class KvStore<Env = unknown> extends DurableObject<Env> {
-  private async live(): Promise<Entry | null> {
-    const entry = await this.ctx.storage.get<Entry>(ENTRY);
-    if (!entry || (entry.expiresAt !== null && entry.expiresAt <= Date.now())) return null;
-    return entry;
+  private async commit({ next, value }: Step): Promise<string | null> {
+    if (next === null) await this.ctx.storage.deleteAll();
+    else if (next !== "keep") {
+      await this.ctx.storage.put<Entry>(ENTRY, next);
+      if (next.expiresAt === null) await this.ctx.storage.deleteAlarm();
+      else await this.ctx.storage.setAlarm(next.expiresAt);
+    }
+    return value;
   }
 
-  private async write(value: string, expiresAt: number | null): Promise<void> {
-    await this.ctx.storage.put<Entry>(ENTRY, { value, expiresAt });
-    if (expiresAt === null) await this.ctx.storage.deleteAlarm();
-    else await this.ctx.storage.setAlarm(expiresAt);
+  private async transact(change: Change): Promise<string | null> {
+    return this.commit(change(await this.ctx.storage.get<Entry>(ENTRY), Date.now()));
   }
 
   async get(): Promise<string | null> {
-    return (await this.live())?.value ?? null;
+    return this.transact(ttlRules.get);
   }
 
   async set(value: string, ttlSec?: number): Promise<void> {
-    await this.write(value, ttlSec === undefined ? null : Date.now() + ttlSec * 1000);
+    await this.commit(ttlRules.set(value, ttlSec)(null, Date.now()));
   }
 
   async delete(): Promise<void> {
@@ -31,26 +31,19 @@ export class KvStore<Env = unknown> extends DurableObject<Env> {
   }
 
   async getAndDelete(): Promise<string | null> {
-    const value = await this.get();
-    if (value !== null) await this.delete();
-    return value;
+    return this.transact(ttlRules.getAndDelete);
   }
 
   async mergeSessionIndex(value: string): Promise<void> {
-    const now = Date.now();
-    const merged = mergeSessionIndex(await this.get(), value, now);
-    await this.write(merged.value, now + merged.ttlSeconds * 1000);
+    await this.transact(ttlRules.mergeSessionIndex(value));
   }
 
   async incrementWindow(windowSec: number): Promise<number> {
-    const count = Number((await this.live())?.value ?? 0) + 1;
-    if (!Number.isFinite(count)) throw new Error(`non-numeric count: ${count}`);
-    await this.write(String(count), Date.now() + windowSec * 1000);
-    return count;
+    return Number(await this.transact(ttlRules.incrementWindow(windowSec)));
   }
 
   async alarm(): Promise<void> {
-    const entry = await this.live();
+    const entry = liveEntry(await this.ctx.storage.get<Entry>(ENTRY), Date.now());
     if (!entry) return this.delete();
     if (entry.expiresAt !== null) await this.ctx.storage.setAlarm(entry.expiresAt);
   }

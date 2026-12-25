@@ -1,14 +1,12 @@
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { CurrentActor } from "../account/actor-contract";
-import {
-  activate,
-  completeLoginChallenge,
-  disable,
-  enroll,
-  readLoginChallengeState,
-  readOwnedMfaStatus,
-} from "../mfa/totp";
+import { activate } from "../mfa/totp/activate-mfa";
+import { completeLoginChallenge } from "../mfa/totp/complete-login-challenge";
+import { disable } from "../mfa/totp/disable-mfa";
+import { enroll } from "../mfa/totp/enroll-mfa";
+import { readLoginChallengeState } from "../mfa/totp/login-challenge";
+import { readOwnedMfaStatus } from "../mfa/totp/registration";
 import { SpaApi } from "../spa-contract";
 import { dieOnBoundary, forwardSetCookies, headersOf } from "./request-http-api";
 

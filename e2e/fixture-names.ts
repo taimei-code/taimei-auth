@@ -1,5 +1,4 @@
 export const CONSUMABLE_FIXTURES = [
-  "leave",
   "delete",
   "delete-multi",
   "invitation",

@@ -1,7 +1,7 @@
 import { Array, Predicate, Schema, SchemaTransformation } from "effect";
 import { Feature, UiSchema } from "effect/ui";
 
-import { NoticeTone } from "../shared/ui/toast-view";
+import { NoticeTone } from "../shared/notice-tone";
 import { CompanyMemberships, RefreshTexts, Switching } from "./current-company";
 
 const LastOfRepeatedValues = Schema.optional(

@@ -3,7 +3,9 @@ import type { Command, Component, View } from "effect/ui";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import { type DialogViewConfig, dialogView } from "./dialog-view";
+import { Submission, submissionWhile } from "../submission";
+import { buttonView } from "./button-view";
+import { type DialogViewConfig, dialogFooterView, dialogView } from "./dialog-view";
 import { commandsAfterClose, FocusAfterClose, returnFocusToOpener } from "./focus-after-close";
 
 type Closed = Readonly<{ _tag: "Closed" }>;
@@ -129,26 +131,40 @@ const isOpen = <Target, Draft, Submitted>(
     Closing: () => false,
   });
 
-const closingFrom = <Target, Draft, Submitted>(
-  context: Context<Target, Draft, Submitted>,
-  focusAfterClose: FocusAfterClose,
-): Confirmation<Target, Draft, Submitted> => Phase.Closing({ ...context, focusAfterClose });
+const whileConfirming = <Model, Msg, Events, R, L, Target, Draft, Submitted, Next>(
+  step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
+  next: (confirming: Readonly<{ target: Target; draft: Draft }>) => Next,
+): Next | Component.Step<Model, Msg, Events, R, L> => {
+  const { confirmation } = step.model;
+  if (!Phase.$is("Confirming")(confirmation)) {
+    return step;
+  }
+  const { target, draft } = confirmation;
+  return next({ target, draft });
+};
+
+const whileSubmitting = <Model, Msg, Events, R, L, Target, Draft, Submitted, Next>(
+  step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
+  next: (submitting: Readonly<{ target: Target; draft: Draft; submitted: Submitted }>) => Next,
+): Next | Component.Step<Model, Msg, Events, R, L> => {
+  const { confirmation } = step.model;
+  if (!Phase.$is("Submitting")(confirmation)) {
+    return step;
+  }
+  const { target, draft, submitted } = confirmation;
+  return next({ target, draft, submitted });
+};
 
 const closeSubmitting = <Model, Msg, Events, R, L, Target, Draft, Submitted>(
   step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
   events: ReadonlyArray<Events>,
   focusAfterClose: FocusAfterClose,
 ) =>
-  Phase.$match(step.model.confirmation, {
-    Closed: () => step,
-    Confirming: () => step,
-    Submitting: ({ target, draft, submitted }) =>
-      written(
-        step,
-        closingFrom({ target, draft, maybeSubmitted: Option.some(submitted) }, focusAfterClose),
-        { events },
-      ),
-    Closing: () => step,
+  whileSubmitting(step, ({ target, draft, submitted }) => {
+    const maybeSubmitted = Option.some(submitted);
+    return written(step, Phase.Closing({ target, draft, maybeSubmitted, focusAfterClose }), {
+      events,
+    });
   });
 
 const closeMessages = {
@@ -165,28 +181,47 @@ const closeHandlers = {
     step: ConfirmationStep<Model, Msg, Events, never, L, Target, Draft, Submitted>,
     _message: Data.TaggedEnum.Value<CloseMessage, "RequestedCloseConfirmation">,
   ) =>
-    Phase.$match(step.model.confirmation, {
-      Closed: () => step,
-      Confirming: ({ target, draft }) =>
-        written(
-          step,
-          closingFrom({ target, draft, maybeSubmitted: Option.none() }, returnFocusToOpener),
-        ),
-      Submitting: () => step,
-      Closing: () => step,
-    }),
+    whileConfirming(step, ({ target, draft }) =>
+      written(
+        step,
+        Phase.Closing({
+          target,
+          draft,
+          maybeSubmitted: Option.none(),
+          focusAfterClose: returnFocusToOpener,
+        }),
+      ),
+    ),
   SettledConfirmationClose: <Model, Msg, Events, L, Target, Draft, Submitted>(
     step: ConfirmationStep<Model, Msg, Events, never, L, Target, Draft, Submitted>,
     _message: Data.TaggedEnum.Value<CloseMessage, "SettledConfirmationClose">,
-  ) =>
-    Phase.$match(step.model.confirmation, {
-      Closed: () => step,
-      Confirming: () => step,
-      Submitting: () => step,
-      Closing: ({ focusAfterClose }) =>
-        written(step, Phase.Closed(), { commands: commandsAfterClose(focusAfterClose) }),
-    }),
+  ) => {
+    const { confirmation } = step.model;
+    return Phase.$is("Closing")(confirmation)
+      ? written(step, Phase.Closed(), {
+          commands: commandsAfterClose(confirmation.focusAfterClose),
+        })
+      : step;
+  },
 };
+
+const footerView = <M, Target, Draft, Submitted>(
+  h: Html.H<M | CloseMessage>,
+  confirmation: Confirmation<Target, Draft, Submitted>,
+  action: View.Element<M | CloseMessage>,
+  isCancelAlsoBlocked = false,
+): View.Element<M | CloseMessage> =>
+  dialogFooterView(h, [
+    buttonView(h, {
+      label: "キャンセル",
+      type: "button",
+      look: "outlineInline",
+      submission: Submission.Idle(),
+      isBlocked: isSubmitting(confirmation) || isCancelAlsoBlocked,
+      onClick: CloseMessage.RequestedCloseConfirmation(),
+    }),
+    action,
+  ]);
 
 const init: Confirmation<never, never, never> = Phase.Closed();
 
@@ -215,18 +250,12 @@ export const ConfirmationDialog = {
   open: <Model, Msg, Events, R, L, Target, Draft, Submitted, Cmd extends OwnCommand<Msg> = never>(
     step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
     opening: Readonly<{ target: Target; draft: Draft; commands?: ReadonlyArray<Cmd> }>,
-  ) => {
-    const opened = () =>
-      written(step, Phase.Confirming({ target: opening.target, draft: opening.draft }), {
-        commands: opening.commands ?? [],
-      });
-    return Phase.$match(step.model.confirmation, {
-      Closed: opened,
-      Confirming: () => step,
-      Submitting: () => step,
-      Closing: opened,
-    });
-  },
+  ) =>
+    isOpen(step.model.confirmation)
+      ? step
+      : written(step, Phase.Confirming({ target: opening.target, draft: opening.draft }), {
+          commands: opening.commands ?? [],
+        }),
 
   confirm: <
     Model,
@@ -242,48 +271,29 @@ export const ConfirmationDialog = {
     step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
     decide: (confirming: Readonly<{ target: Target; draft: Draft }>) => Decided,
   ) =>
-    Phase.$match(step.model.confirmation, {
-      Closed: () => step,
-      Confirming: ({ target, draft }) => {
-        const decision = decide({ target, draft });
-        const commands: ReadonlyArray<Decided["commands"][number]> = decision.commands;
-        return written(
-          step,
-          Choice.$match(decision, {
-            Submit: ({ draft: decided, submitted }) =>
-              Phase.Submitting({ target, draft: decided, submitted }),
-            Revise: ({ draft: decided }) => Phase.Confirming({ target, draft: decided }),
-          }),
-          { commands },
-        );
-      },
-      Submitting: () => step,
-      Closing: () => step,
+    whileConfirming(step, ({ target, draft }) => {
+      const decision = decide({ target, draft });
+      const commands: ReadonlyArray<Decided["commands"][number]> = decision.commands;
+      return written(
+        step,
+        Choice.$match(decision, {
+          Submit: ({ draft: decided, submitted }) =>
+            Phase.Submitting({ target, draft: decided, submitted }),
+          Revise: ({ draft: decided }) => Phase.Confirming({ target, draft: decided }),
+        }),
+        { commands },
+      );
     }),
 
   reviseDraft: <Model, Msg, Events, R, L, Target, Draft, Submitted>(
     step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
     change: (draft: Draft) => Draft,
   ) =>
-    Phase.$match(step.model.confirmation, {
-      Closed: () => step,
-      Confirming: ({ target, draft }) =>
-        written(step, Phase.Confirming({ target, draft: change(draft) })),
-      Submitting: () => step,
-      Closing: () => step,
-    }),
+    whileConfirming(step, ({ target, draft }) =>
+      written(step, Phase.Confirming({ target, draft: change(draft) })),
+    ),
 
-  whileSubmitting: <Model, Msg, Events, R, L, Target, Draft, Submitted, Next>(
-    step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
-    next: (submitting: Readonly<{ target: Target; draft: Draft; submitted: Submitted }>) => Next,
-  ): Next | Component.Step<Model, Msg, Events, R, L> => {
-    const { confirmation } = step.model;
-    if (!Phase.$is("Submitting")(confirmation)) {
-      return step;
-    }
-    const { target, draft, submitted } = confirmation;
-    return next({ target, draft, submitted });
-  },
+  whileSubmitting,
 
   closeThen: <Model, Msg, Events, R, L, Target, Draft, Submitted>(
     step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
@@ -310,15 +320,11 @@ export const ConfirmationDialog = {
     change: (draft: Draft) => Draft,
     commands?: ReadonlyArray<Cmd>,
   ) =>
-    Phase.$match(step.model.confirmation, {
-      Closed: () => step,
-      Confirming: () => step,
-      Submitting: ({ target, draft }) =>
-        written(step, Phase.Confirming({ target, draft: change(draft) }), {
-          commands: commands ?? [],
-        }),
-      Closing: () => step,
-    }),
+    whileSubmitting(step, ({ target, draft }) =>
+      written(step, Phase.Confirming({ target, draft: change(draft) }), {
+        commands: commands ?? [],
+      }),
+    ),
 
   isSubmitting,
 
@@ -326,16 +332,53 @@ export const ConfirmationDialog = {
 
   contextOf,
 
+  footerView,
+
   view: <M, Target, Draft, Submitted>(
     h: Html.H<M | CloseMessage>,
     confirmation: Confirmation<Target, Draft, Submitted>,
-    config: Omit<
-      DialogViewConfig<M | CloseMessage>,
-      "open" | "isClosingBlocked" | "onRequestClose" | "onClosed"
-    >,
+    {
+      description,
+      body = [],
+      confirm,
+      ...config
+    }: Readonly<{
+      key: string;
+      title: string;
+      description: string | ((target: Target) => string);
+      body?: DialogViewConfig<M | CloseMessage>["body"];
+      confirm?: Readonly<{
+        label: string;
+        onClick: M;
+        isBlocked: boolean;
+        isCancelAlsoBlocked?: boolean;
+      }>;
+    }>,
   ): View.Node<M | CloseMessage> =>
     dialogView(h, {
       ...config,
+      description:
+        typeof description === "string"
+          ? description
+          : Option.match(contextOf(confirmation), {
+              onNone: () => "",
+              onSome: ({ target }) => description(target),
+            }),
+      body: [
+        ...body,
+        confirm &&
+          footerView(
+            h,
+            confirmation,
+            buttonView(h, {
+              ...confirm,
+              type: "button",
+              look: "destructive",
+              submission: submissionWhile(isSubmitting(confirmation)),
+            }),
+            confirm.isCancelAlsoBlocked,
+          ),
+      ],
       open: isOpen(confirmation),
       isClosingBlocked: isSubmitting(confirmation),
       onRequestClose: CloseMessage.RequestedCloseConfirmation(),

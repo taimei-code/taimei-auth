@@ -12,8 +12,10 @@ const plaintext = new TextEncoder().encode("attacker-must-not-read-this");
 describe("parseMfaKeyRing", () => {
   test("currentVersion は最大 version", () => {
     const ring = parseMfaKeyRing(`${V1},${V2}`);
-    expect(ring.currentVersion).toBe(2);
-    expect([...ring.keys.keys()].sort((left, right) => left - right)).toEqual([1, 2]);
+    expect([
+      ring.currentVersion,
+      [...ring.keys.keys()].sort((left, right) => left - right),
+    ]).toEqual([2, [1, 2]]);
   });
 
   test.each([
@@ -30,16 +32,12 @@ describe("parseMfaKeyRing", () => {
 });
 
 describe("encryptValue / decryptValue", () => {
-  test("roundtrip 一致 (AAD = user_id)", async () => {
+  test("暗号化した値は同じ AAD (user_id) で戻り、別の user_id では reject", async () => {
     const ring = parseMfaKeyRing(V1);
     const encrypted = await encryptValue(ring, plaintext, AAD);
+
     expect(encrypted.keyVersion).toBe(1);
     expect(await decryptValue(ring, encrypted, AAD)).toEqual(new Uint8Array(plaintext));
-  });
-
-  test("AAD (user_id) 差し替えは reject", async () => {
-    const ring = parseMfaKeyRing(V1);
-    const encrypted = await encryptValue(ring, plaintext, AAD);
     await expect(decryptValue(ring, encrypted, "another-user")).rejects.toThrow();
   });
 

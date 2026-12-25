@@ -1,140 +1,95 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
 import { Cause, Data, Effect, Exit } from "effect";
 import type { DbTx } from "@/db/transaction";
-import { MembershipRepo } from "../membership/ports";
+import { MembershipRepo } from "../repositories";
 import { afterCommit, Transaction } from "../transaction";
-import { dbTest } from "./live-runner";
+import { dbSuite } from "./scenario";
 import { TestDb } from "./test-db";
 
-class Rejected extends Data.TaggedError("Rejected")<{ readonly why: string }> {}
+class Rejected extends Data.TaggedError("Rejected") {}
 
 const P = "tx-test-";
-const { run, cleanup } = dbTest(P);
+const { it } = dbSuite(P);
 
-const insertIn = (t: DbTx, u: string, co: string, suffix: string) =>
-  MembershipRepo.use((repo) =>
-    repo.insertMembership({ id: `${P}m-${suffix}`, userId: u, companyId: co, role: "MEMBER" }, t),
-  );
+const inTransaction = <A, E, R>(f: (tx: DbTx) => Effect.Effect<A, E, R>) =>
+  Transaction.use((tx) => tx.run(f));
+
+const seeded = Effect.fnUntraced(function* (name: string) {
+  const db = yield* TestDb;
+  const user = yield* db.seedUser(name);
+  const companyId = yield* db.seedCompany(name);
+  const insert = (tx: DbTx) =>
+    MembershipRepo.use((repo) =>
+      repo.insertMembership(
+        { id: `${P}m-${name}`, userId: user.id, companyId, role: "MEMBER" },
+        tx,
+      ),
+    );
+  const roleNow = Effect.map(db.readMembership(user.id, companyId), (row) => row?.role);
+  return { insert, roleNow };
+});
+
+const rejected = new Rejected();
+const boom = new Error("boom");
 
 describe("Transaction.run", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
+  it.each<[string, Effect.Effect<string, Rejected>, unknown, "MEMBER" | undefined]>([
+    [
+      "成功した callback は commit され、戻り値がそのまま返る",
+      Effect.succeed("done"),
+      "done",
+      "MEMBER",
+    ],
+    [
+      "callback の typed failure は rollback され、failure がそのまま E に載る",
+      Effect.fail(rejected),
+      rejected,
+      undefined,
+    ],
+    [
+      "callback の defect も rollback され、Exit の cause に同一 object が載る",
+      Effect.die(boom),
+      boom,
+      undefined,
+    ],
+  ])("%s", function* ([, ending, result, role]) {
+    const { insert, roleNow } = yield* seeded("ending");
 
-  test("成功した callback は commit され、戻り値がそのまま返る", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const u = yield* db.seedUser("ok");
-        const co = yield* db.seedCompany("ok");
-        const result = yield* Transaction.use((tx) => tx.run((t) => insertIn(t, u.id, co, "ok")));
-        expect(result.role).toBe("MEMBER");
-        expect((yield* db.readMembership(u.id, co))?.role).toBe("MEMBER");
-      }),
-    ));
+    const exit = yield* Effect.exit(inTransaction((tx) => Effect.andThen(insert(tx), ending)));
 
-  test("callback が typed failure を返すと rollback され、failure がそのまま E に載る", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const u = yield* db.seedUser("fail");
-        const co = yield* db.seedCompany("fail");
-        const e = yield* Effect.flip(
-          Transaction.use((tx) =>
-            tx.run((t) =>
-              Effect.gen(function* () {
-                yield* insertIn(t, u.id, co, "fail");
-                return yield* new Rejected({ why: "invariant" });
-              }),
-            ),
-          ),
-        );
-        expect(e).toBeInstanceOf(Rejected);
-        expect(yield* db.readMembership(u.id, co)).toBeUndefined();
-      }),
-    ));
+    expect(Exit.isSuccess(exit) ? exit.value : Cause.squash(exit.cause)).toBe(result);
+    expect(yield* roleNow).toBe(role);
+  });
 
-  test("callback の defect も rollback され、Exit の cause に同一 object が載る", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const u = yield* db.seedUser("die");
-        const co = yield* db.seedCompany("die");
-        const boom = new Error("boom");
-        const exit = yield* Effect.exit(
-          Transaction.use((tx) =>
-            tx.run((t) =>
-              Effect.gen(function* () {
-                yield* insertIn(t, u.id, co, "die");
-                return yield* Effect.die(boom);
-              }),
-            ),
-          ),
-        );
-        expect(Exit.isFailure(exit)).toBe(true);
-        if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBe(boom);
-        expect(yield* db.readMembership(u.id, co)).toBeUndefined();
-      }),
-    ));
+  it("commit が成功すると、tx の中で登録した effect を commit の後に登録順で実行する", function* () {
+    const { insert, roleNow } = yield* seeded("after-commit");
+    const seen: string[] = [];
+    const record = (label: string) =>
+      roleNow.pipe(
+        Effect.orDie,
+        Effect.map((role) => void seen.push(`${label}:${role ?? "absent"}`)),
+      );
 
-  test("callback の外側の環境 (R) が tx 内の program に引き継がれる", () =>
-    run(
-      Effect.gen(function* () {
-        class Greeting extends Data.TaggedError("Greeting")<{ readonly text: string }> {}
-        const e = yield* Effect.flip(
-          Transaction.use((tx) =>
-            tx.run(() =>
-              Effect.gen(function* () {
-                yield* Transaction;
-                return yield* new Greeting({ text: "hi" });
-              }),
-            ),
-          ),
-        );
-        expect(e).toBeInstanceOf(Greeting);
-      }),
-    ));
+    yield* inTransaction((tx) =>
+      insert(tx).pipe(
+        Effect.tap(() => afterCommit(record("first"))),
+        Effect.tap(() => afterCommit(record("second"))),
+      ),
+    );
 
-  test("commit が成功すると、tx の中で登録した effect を commit の後に登録順で実行する", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const u = yield* db.seedUser("after-commit");
-        const co = yield* db.seedCompany("after-commit");
-        const seen: string[] = [];
-        const record = (label: string) =>
-          db.readMembership(u.id, co).pipe(
-            Effect.orDie,
-            Effect.map((row) => seen.push(`${label}:${row ? "committed" : "absent"}`)),
-            Effect.asVoid,
-          );
-        yield* Transaction.use((tx) =>
-          tx.run((t) =>
-            insertIn(t, u.id, co, "after-commit").pipe(
-              Effect.tap(() => afterCommit(record("first"))),
-              Effect.tap(() => afterCommit(record("second"))),
-            ),
-          ),
-        );
-        expect(seen).toEqual(["first:committed", "second:committed"]);
-      }),
-    ));
+    expect(seen).toEqual(["first:MEMBER", "second:MEMBER"]);
+  });
 
-  test("rollback した tx で登録した effect は実行しない", () =>
-    run(
-      Effect.gen(function* () {
-        let ran = 0;
-        const exit = yield* Effect.exit(
-          Transaction.use((tx) =>
-            tx.run(() =>
-              afterCommit(Effect.sync(() => void ran++)).pipe(
-                Effect.andThen(new Rejected({ why: "rollback" })),
-              ),
-            ),
-          ),
-        );
-        expect([Exit.isFailure(exit), ran]).toEqual([true, 0]);
-        yield* Transaction.use((tx) => tx.run(() => afterCommit(Effect.sync(() => void ran++))));
-        expect(ran).toBe(1);
-      }),
-    ));
+  it("rollback した tx で登録した effect は実行しない", function* () {
+    let ran = 0;
+    const count = afterCommit(Effect.sync(() => void ran++));
+
+    const exit = yield* Effect.exit(
+      inTransaction(() => Effect.andThen(count, Effect.fail(rejected))),
+    );
+    expect([Exit.isFailure(exit), ran]).toEqual([true, 0]);
+
+    yield* inTransaction(() => count);
+    expect(ran).toBe(1);
+  });
 });

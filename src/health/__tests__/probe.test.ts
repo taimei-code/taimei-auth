@@ -1,90 +1,47 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { healthRepoLayer, ttlStorePingLayer } from "../../__tests__/test-layers";
 import { DbError, TtlStoreError } from "../../errors";
-import { SentryLive } from "../../sentry";
 import type { TtlStore } from "../../ttl-store-service";
-import type { HealthRepo } from "../ports";
+import type { HealthRepo } from "../../repositories";
 import { probeHealth } from "../probe";
 
 const { exceptions: captured } = recordSentry();
-beforeEach(() => {
-  captured.length = 0;
-});
-
 const run = (db: Layer.Layer<HealthRepo>, ttl: Layer.Layer<TtlStore>) =>
-  Effect.runPromise(
-    Effect.exit(probeHealth()).pipe(Effect.provide(Layer.mergeAll(db, ttl, SentryLive))),
-  );
+  Effect.runPromiseExit(probeHealth().pipe(Effect.provide(Layer.mergeAll(db, ttl))));
 
+const pgDown = new Error("pg down");
+const doDown = new Error("do unreachable");
 const dbOk = healthRepoLayer(() => Effect.void);
 const ttlOk = ttlStorePingLayer(() => Effect.void);
+const dbNg = healthRepoLayer(() => new DbError({ cause: pgDown }));
+const ttlNg = ttlStorePingLayer(() => new TtlStoreError({ cause: doDown }));
+const reportOf = (cause: Error, check: "db" | "ttlStore") => [
+  cause,
+  expect.objectContaining({ level: "warning", tags: { handler: "health", check } }),
+];
 
 describe("probeHealth", () => {
-  test("両 probe 成功 → ok / ok、Sentry 0 件", async () => {
-    const exit = await run(dbOk, ttlOk);
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(Effect.runSync(exit)).toEqual({
-      status: "ok",
-      checks: { db: "ok", ttlStore: "ok" },
-    });
-    expect(captured.length).toBe(0);
-  });
-
-  test("DB 失敗 → degraded、db: error、Sentry に cause と check: db", async () => {
-    const cause = new Error("pg down");
-    const exit = await run(
-      healthRepoLayer(() => new DbError({ cause })),
-      ttlOk,
+  test.each([
+    ["両方の成功", dbOk, ttlOk, "ok", "ok", "ok", []],
+    ["DB の失敗", dbNg, ttlOk, "degraded", "error", "ok", [reportOf(pgDown, "db")]],
+    ["TTL store の失敗", dbOk, ttlNg, "degraded", "ok", "error", [reportOf(doDown, "ttlStore")]],
+    [
+      "両方の失敗",
+      dbNg,
+      ttlNg,
+      "degraded",
+      "error",
+      "error",
+      [reportOf(pgDown, "db"), reportOf(doDown, "ttlStore")],
+    ],
+  ] as const)("%sは check ごとの結果にし、失敗した check の cause だけを Sentry に送る", async (_, db, ttl, status, dbResult, ttlStore, reports) => {
+    expect(await run(db, ttl)).toEqual(
+      Exit.succeed({ status, checks: { db: dbResult, ttlStore } }),
     );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(Effect.runSync(exit)).toEqual({
-      status: "degraded",
-      checks: { db: "error", ttlStore: "ok" },
-    });
-    expect(captured.length).toBe(1);
-    expect(captured[0]?.[0]).toBe(cause);
-    expect(captured[0]?.[1]).toMatchObject({
-      level: "warning",
-      tags: { handler: "health", check: "db" },
-    });
-  });
-
-  test("TTL store 失敗 → degraded、ttlStore: error、Sentry に cause と check: ttlStore", async () => {
-    const cause = new Error("do unreachable");
-    const exit = await run(
-      dbOk,
-      ttlStorePingLayer(() => new TtlStoreError({ cause })),
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(Effect.runSync(exit)).toEqual({
-      status: "degraded",
-      checks: { db: "ok", ttlStore: "error" },
-    });
-    expect(captured.length).toBe(1);
-    expect(captured[0]?.[0]).toBe(cause);
-    expect(captured[0]?.[1]).toMatchObject({
-      level: "warning",
-      tags: { handler: "health", check: "ttlStore" },
-    });
-  });
-
-  test("両 probe 失敗 → error / error、Sentry 2 件 (db と ttlStore)", async () => {
-    const exit = await run(
-      healthRepoLayer(() => new DbError({ cause: new Error("pg") })),
-      ttlStorePingLayer(() => new TtlStoreError({ cause: new Error("do") })),
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(Effect.runSync(exit)).toEqual({
-      status: "degraded",
-      checks: { db: "error", ttlStore: "error" },
-    });
-    expect(
-      captured
-        .map(([, ctx]) => String(ctx?.tags?.check))
-        .sort((left, right) => left.localeCompare(right)),
-    ).toEqual(["db", "ttlStore"]);
+    expect(captured).toEqual<unknown>(expect.arrayContaining(reports));
+    expect(captured).toHaveLength(reports.length);
   });
 
   test("defect は畳まず Exit failure のまま、Sentry は probe 内で呼ばれない", async () => {
@@ -93,8 +50,7 @@ describe("probeHealth", () => {
       healthRepoLayer(() => Effect.die(defect)),
       ttlOk,
     );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBe(defect);
-    expect(captured.length).toBe(0);
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
+    expect(captured).toEqual([]);
   });
 });

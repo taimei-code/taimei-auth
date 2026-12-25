@@ -1,7 +1,7 @@
 import { Clock, Effect } from "effect";
 import { appendAuditBestEffort, signInEntry } from "../audit/append";
-import { Background } from "../background";
-import { EmailSender } from "../email/ports";
+import { runInBackground } from "../background";
+import { EmailSender } from "../email/sender";
 import { toDisplayText } from "../email/sanitize";
 import { captureCause } from "../sentry";
 import type { PrimaryAuthRoute } from "./primary-auth-routes";
@@ -16,12 +16,11 @@ type SignedIn = {
 
 export const observeSignInProgram = Effect.fnUntraced(function* (input: SignedIn) {
   const { user } = input;
-  const background = yield* Background;
   const email = yield* EmailSender;
   const now = yield* Clock.currentTimeMillis;
 
   if (now - new Date(user.createdAt).getTime() < NEW_USER_THRESHOLD_MS) {
-    yield* background.run(
+    yield* runInBackground(
       email
         .sendWelcome(user.email, toDisplayText(user.name))
         .pipe(Effect.catch(captureCause({ tags: { component: "welcome-email" } }))),
@@ -30,7 +29,7 @@ export const observeSignInProgram = Effect.fnUntraced(function* (input: SignedIn
 
   if (input.route._tag === "Unmapped") return;
 
-  yield* background.run(
+  yield* runInBackground(
     appendAuditBestEffort(signInEntry(user.id, input.route.method, input.headers)),
   );
 });

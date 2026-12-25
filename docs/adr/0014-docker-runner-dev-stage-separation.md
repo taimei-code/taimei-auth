@@ -51,13 +51,10 @@ image から何も消えないため見送った。根本には 2 つの問題�
 
 ## Decision
 
-1. **依存分類は「server コードが import してよい package を保つための衛生」とする** (当初は「本番 runtime の契約」だった。Status 参照)。web 専用の 13 件 (`@radix-ui/*` 5 件 / `class-variance-authority`
-   / `clsx` / `lucide-react` / `qrcode` / `react-router-dom` / `sonner` / `tailwind-merge` /
-   `tailwindcss-animate`) を devDependencies へ移動し、import の無い `@connectrpc/connect-node` を
-   削除する。既存の biome の ban は `packages/auth-client/**` の scope だけだったため、root の override
-   (`src/**` / `db/**` / `management/**`) に 13 件と connect-node の `noRestrictedImports` を追加して
-   分類を import の時点で強制する。`react` / `react-dom` は src/email の server 実行時の
-   描画で必要なため dependencies に残す (dynamic import で実行時に react を読み込む理由: [ADR-0011](./0011-cloudflare-workers-migration.md)「本番デプロイで発見した workerd 固有 2 点」)。(2026-11-09 追記 (#419)) `react` / `react-dom` は依存から外した ([ADR-0024](./0024-email-template-as-data.md))
+1. **依存の分類は「server の本番のコードが import してよい package」を表す** (当初は「本番 runtime の契約」だった。Status 参照)。
+   server の本番のコードが使う package だけを dependencies に置き、画面の部品と build の道具は devDependencies に置く。
+   lint の行 `taimei/server-imports-only-dependencies` が `package.json` の分類を読み、server から devDependencies の
+   package を値で import した行を止める
 2. **install stage は manifests を起点にする**。`manifests` は manifest
    だけ (`package.json` / `bun.lock` / workspace package の `package.json`) を COPY する薄い stage で、
    install layer の cache key を source の編集から切り離す。workspace package を増やす時にここへ
@@ -79,14 +76,13 @@ image から何も消えないため見送った。根本には 2 つの問題�
 
 ## Consequences
 
-- advisory 対応時の影響判定は「server コードが import しうる package か」で行う。web 専用の依存
-  (`lint/oxlint-plugin.mts` の `WEB_ONLY_DEPENDENCIES`) は lint の表の行 (ADR-0026) が import を止めるので、advisory は package.json の dependencies セクションと `ALLOWED_DEV_DEPENDENCIES`
-  (`src/__tests__/dependency-classification.test.ts`) だけを見ればよい
+- advisory 対応時の影響判定は「server コードが import しうる package か」で行う。server の本番コードが `dependencies` でない
+  外部の package を値で import すると lint の行 (ADR-0026) が止めるので、advisory は package.json の dependencies
+  セクションだけを見ればよい
 - 位置契約 (既定 target が dev であること) の検証は機械化した。CI の `docker` job
   (既定 build と `--target dev` build の manifest の digest が一致することの assert と、`scripts/docker-smoke.sh` の dev モード)
-  と config-invariant テスト (`src/__tests__/dependency-classification.test.ts`
-  の依存分類の同期と、`src/__tests__/dockerfile-contract.test.ts` の Dockerfile 静的 invariant。
-  最後の `FROM ... AS <name>` が dev であること等) で検証する。
+  と、`src/__tests__/dockerfile-contract.test.ts` の Dockerfile の静的な検査 (最後の `FROM ... AS <name>` が dev であること等)
+  で検証する。
   ローカルで同じ assert を回すには、先に `scripts/docker-smoke.sh seed` で sentinel と canary を build context に
   作って image を build してから、`scripts/docker-smoke.sh dev <image>` を実行する (seed 無しだと不在の assert が何も検証しない)
 - deploy.yml は CI workflow の **run-level conclusion** を gate にしているため、本番 deploy
@@ -98,8 +94,6 @@ image から何も消えないため見送った。根本には 2 つの問題�
   ローカルの compose と taimei 側の e2e のみで、本番は `wrangler deploy` (workerd、ADR-0011) である。
   docker job は deploy の前提条件であって供給元ではない
 - 当初案 (packages/ を deps から取る) は、2 つの install の bun store が混ざることと dangling symlink
-  (auth-client の devDependency `typescript`) を生んだため棄却した (Decision 2 の形にした)
-- 誤分類は lint の表 (`lint/oxlint-plugin.mts`。ADR-0026) の行が CI の lint で検出する
-- codegen (`db:generate` / `generate`) は host の bun で実行する運用に確定した。コンテナ内で実行すると
+  (auth-client の devDependency `typescript`) を生んだため棄却した (Decision 2 の形にした)- codegen (`db:generate` / `generate`) は host の bun で実行する運用に確定した。コンテナ内で実行すると
   生成物が `--rm` で消え、読む schema も image 焼き込み時点のものになるためである (実測)。「原則 compose で
   完結」(README「compose での環境操作」) に対する明示的な例外で、working tree へ書き出す作業のみが対象である

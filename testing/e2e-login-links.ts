@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { Hono } from "hono";
 import { runRoute } from "../src/handlers/run-route";
 import { requireAuthHostOrigin } from "./auth-host-origin";
-import { decodeJsonBody } from "./decode-body";
+import { decodeJsonBody, jsonRoute } from "./decode-body";
 import { magicLinkUrlFor } from "./sent-links";
 import { backdateSignedInSession } from "./session-age";
 import { LoginLinkRequest, SessionAgeRequest } from "./testing-contract";
@@ -17,13 +17,10 @@ export const e2eLoginLinksEnabled = (): boolean =>
 
 export const e2eLoginLinkRoutes = () =>
   new Hono()
-    .post(`${TESTING_PATH}/login-links`, (c) =>
-      runRoute(
-        c,
-        Effect.gen(function* () {
-          const body = yield* decodeJsonBody(c, LoginLinkRequest);
-          return c.json({ loginUrl: yield* magicLinkUrlFor(body.email, body.returnTo) });
-        }),
+    .post(
+      `${TESTING_PATH}/login-links`,
+      jsonRoute(LoginLinkRequest, ({ email, returnTo }) =>
+        Effect.map(magicLinkUrlFor(email, returnTo), (loginUrl) => ({ loginUrl })),
       ),
     )
     .post(`${TESTING_PATH}/session-age`, requireAuthHostOrigin, (c) =>

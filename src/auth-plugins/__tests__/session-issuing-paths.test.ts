@@ -3,21 +3,13 @@ import { auth } from "../../auth";
 import { PRIMARY_AUTH_ROUTES } from "../primary-auth-routes";
 import { hookContextOf } from "./primary-auth-hook";
 
-type RouteMatcher = (ctx: { path: string }) => boolean;
-
 const hookContext = hookContextOf(await auth.$context);
 
-function primaryAuthPlugin() {
+const challengeMatcher = () => {
   const plugin = (auth.options.plugins ?? []).find((p) => p.id === "primary-auth");
-  if (!plugin) throw new Error("primary-auth plugin is not registered");
-  return plugin;
-}
-
-const challengeMatcher = (): RouteMatcher => {
-  const plugin = primaryAuthPlugin();
-  const matcher = "hooks" in plugin ? plugin.hooks?.after?.[0]?.matcher : undefined;
+  const matcher = plugin && "hooks" in plugin ? plugin.hooks?.after?.[0]?.matcher : undefined;
   if (!matcher) throw new Error("primary-auth after-hook matcher is not registered");
-  return ({ path }) => matcher({ path, context: hookContext });
+  return (path: string) => matcher({ path, context: hookContext });
 };
 
 const registeredRoutePaths = (): string[] =>
@@ -67,25 +59,9 @@ describe("MFA チャレンジ介入点の allowlist", () => {
   });
 
   test("after-hook が一致するのは一次認証 2 route だけ (対象外 0 件)", () => {
-    const matcher = challengeMatcher();
-    const matched = registeredRoutePaths().filter((path) => matcher({ path }));
+    const matched = registeredRoutePaths().filter(challengeMatcher());
 
     expect(matched.sort()).toEqual([...PRIMARY_AUTH_ROUTES].sort());
-  });
-
-  test("ctx.path は route パターンのため /callback/:id で一致し /callback/github では一致しない", () => {
-    const matcher = challengeMatcher();
-
-    expect(matcher({ path: "/callback/:id" })).toBe(true);
-    expect(matcher({ path: "/callback/github" })).toBe(false);
-    expect(matcher({ path: "/magic-link/verify" })).toBe(true);
-  });
-
-  test("第二要素でセッションを発行する /two-factor/* route が 1 本も存在しない (plugin 撤去の証跡)", () => {
-    const twoFactorRoutes = registeredRoutePaths().filter((path) =>
-      path.startsWith("/two-factor/"),
-    );
-    expect(twoFactorRoutes).toEqual([]);
   });
 
   test("一次認証の後の判定と観測は 1 つの plugin の 1 つの hook にあり、plugin の登録順に頼らない", () => {

@@ -17,7 +17,7 @@ CLAUDE.md 7 file (32,973 B) の文を 1 つずつ、止めている仕組みの 
 3. `static-check-index.test.ts` が次を固定する
    - CLAUDE.md は lint の rule 名 (`taimei/…`) と test file の path を書かない
    - CLAUDE.md の合計 byte は上限以下である。上限は、規則を仕組みにして文を消した時だけ下げる。上げるのは、止める仕組みの無い規則を足す時だけで、理由を PR に書く
-   - lint の plugin が持つ rule と、`.oxlintrc.json` で `error` にした `taimei/*` の rule は同じである (行を足して有効にし忘れると落ちる)
+   - `oxlint.config.mts` は、lint の plugin が持つ rule をすべて `error` にする
    - 追跡している AGENTS.md はすべて symlink である
 4. 見出しへの参照の検査 (CLAUDE.md の見出しを引く時は、実在の見出しを指す。規則の番号で引かない) は残す
 
@@ -30,6 +30,6 @@ CLAUDE.md 7 file (32,973 B) の文を 1 つずつ、止めている仕組みの 
 
 ## Consequences
 
-- 規則に着く経路が変わる。これまでは md の規則の文から検査を 1 回たどった。これからは、違反した時に出る message と test 名がそのまま規則である。違反する前に規則を知る手段は、lint の表 (`lint/oxlint-plugin.mts` の `ROWS`) と test 名を読むことである
+- 規則に着く経路が変わる。これまでは md の規則の文から検査を 1 回たどった。これからは、違反した時に出る message と test 名がそのまま規則である。違反する前に規則を知る手段は lint の表 (`lint/rules/`) と test 名を読むことである
 - 走査の test を足す時に、規則の文を md に書くことを求める検査は無くなる。規則の文は test 名に書く (test 名の lint が、repo の外にしか定義の無い番号で済ませることを止める)
 - #431 で入れなかった規則 (QA-MR の実施の強制、search の既定の値、program が副作用を closure で受け取らないこと、`Transaction.run` の中から送信しないこと、ほか) は md に残した。入れなかった理由は、副作用の 2 つは ADR-0017「副作用の置き場」に、ほかは #431 の PR に書いた

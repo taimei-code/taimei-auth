@@ -12,6 +12,18 @@ const k = (subject: string) => ownKey("health", subject);
 
 describeFrozenClockTtlStoreRules("MemoryKvStore", () => memoryBackend(new MemoryKvStore()));
 
+test("同じ key に getAndDelete を同時に 2 回呼ぶと、値を返すのは 1 回だけ (DO の adapter は input gate に頼るので、本番の実装は QA-MR-05 で確かめる)", async () => {
+  const backend = memoryBackend(new MemoryKvStore());
+  await backend.set(k("once"), "value", 60);
+
+  const results = await Promise.all([
+    backend.getAndDelete(k("once")),
+    backend.getAndDelete(k("once")),
+  ]);
+
+  expect(results.filter((value) => value !== null)).toEqual(["value"]);
+});
+
 describe("MemoryKvStore の test 用の観測面", () => {
   freezeClockInEachTest();
 

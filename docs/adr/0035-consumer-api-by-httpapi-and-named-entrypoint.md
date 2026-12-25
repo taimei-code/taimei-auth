@@ -2,19 +2,19 @@
 
 ## Status
 
-Accepted (2026-12-10)。判断主体は maintainer。設計の全体は taimei-code/taimei-auth#682、実装は #682 のサブ issue で行う。この ADR は [ADR-0034](./0034-rpc-by-connect.md) (consumer 向けの RPC を Connect で提供し、契約を `.proto` に置く) を置き換える (ADR-0034 の Status に書いた)。[ADR-0028](./0028-sdk-public-interface.md) の Decision 1 を改める (ADR-0028 の Decision 1 に書いた)。
+Accepted (2026-12-10)。判断主体は maintainer。設計の全体は taimei-code/taimei-auth#682、実装は #682 のサブ issue で行う。この ADR は、consumer 向けの RPC を Connect で提供し、契約を `.proto` に置くという以前の決定を置き換える。[ADR-0028](./0028-sdk-public-interface.md) の Decision 1 を改める (ADR-0028 の Decision 1 に書いた)。
 
 移行は expand–contract で進める ([ADR-0032](./0032-sdk-split-production-and-non-production.md) と同じ進め方)。expand では consumer の API 契約と名前付き entrypoint を足し、Connect と **Service Key** を残す。consumer app が移った後の contract (taimei-code/taimei-auth#698・#700) で、公開の `/rpc`、Connect、**Service Key** を消す。
 
 (2026-12-17 追記) contract は #698・#700 で終えた。本番以外の package の service key の file は #699 で消した。
 
-関連: [ADR-0017](./0017-effect-v4-full-adoption.md) の「SDK は `effect` の対象外」は、この ADR の Decision 5 が改める (ADR-0017 に書いた)。ADR-0017 の「`effect` は exact pin する」は、**auth ホスト** の root の依存について保つ。
+関連: SDK を `effect` の対象外とした以前の決定 ([ADR-0017](./0017-effect-v4-full-adoption.md)) は、この ADR の Decision 5 が改める (ADR-0017 に書いた)。ADR-0017 の「`effect` は exact pin する」は、**auth ホスト** の root の依存について保つ。
 
 ## Context
 
-ADR-0034 は「consumer は TypeScript とは限らない」を前提に、言語に依存しない Connect と `.proto` を選んだ。この前提が変わった。consumer app は **auth ホスト** と同じく、Effect と TypeScript で書いた Cloudflare Worker である。言語に依存しない仕組みは要らない。
+以前の決定は「consumer は TypeScript とは限らない」を前提に、言語に依存しない Connect と `.proto` を選んだ。この前提が変わった。consumer app は **auth ホスト** と同じく、Effect と TypeScript で書いた Cloudflare Worker である。言語に依存しない仕組みは要らない。
 
-ADR-0034 の仕組みには、次の費用があった。
+以前の仕組みには、次の費用があった。
 
 - 契約の書き方が 2 つある。consumer app 向けの RPC は `.proto`、**SPA の API 契約** は Effect の `HttpApi` である。`.proto` から生成したコードの写しが **auth ホスト** と SDK に 1 つずつあり、domain の値と proto の値を写し替えるコードも要る
 - consumer app は transport、**Service Key** の interceptor、enum の写し直し、cookie からの token の取り出しを自分で書いている
@@ -30,13 +30,13 @@ ADR-0034 の仕組みには、次の費用があった。
 3. **Service Key** を contract で無くす。本番にも **本番以外** にも呼び出し元を確かめるコードを置かない。本番では、entrypoint に届くこと自体が、同じ Cloudflare account の Worker が binding を張って呼んだことを示す
 4. consumer app が URL で呼ぶ 2 つの入口 (**試験の環境** と **開発環境**) は、同じ handler を HTTP に載せる。**staging** と taimei-auth 自身の e2e の入口には載せない。**staging** に載せると、deploy の後の probe が契約の応答を受け取り、届かないことを確かめられなくなる。taimei-auth 自身の e2e は consumer の API を呼ばない。本番と **本番以外** の違いは「どこから届くか」だけで、handler の code は同じである
 5. SDK は `effect` に依存する。`effect` を `peerDependencies` に入れ、版は範囲 (`^4.1.5`) で書いて固定しない。`HttpApi`・`HttpApiBuilder`・`HttpApiClient` は Effect 4.1.5 で `@stability unstable` である。これと、**auth ホスト** と consumer app で `effect` の版がずれることを受け入れる
-6. consumer の API 契約の互換性の壊れは、ADR-0034 の `buf breaking` に代えて、契約の 2 つの版を runtime で当てる検査で見つける。壊れていて SDK の major が上がっていなければ CI を落とす規則は変えない (#693)
+6. consumer の API 契約の破壊的変更は、契約から出して commit した OpenAPI の写しを、base の ref の写しと比べて見つける ([ADR-0028](./0028-sdk-public-interface.md) の Decision 3)。破壊的変更があって SDK の major が上がっていなければ CI を落とす
 
 ## Considered Options
 
 | 案 | 選ばなかった理由 |
 |---|---|
-| Connect と `.proto` を続ける (ADR-0034) | 言語に依存しないことの利点を使う consumer がいない。契約の書き方が **SPA の API 契約** と 2 つに分かれ、生成したコードの写しと写し替えのコードが残る。RPC が公開の route にある限り **Service Key** が要る |
+| Connect と `.proto` を続ける | 言語に依存しないことの利点を使う consumer がいない。契約の書き方が **SPA の API 契約** と 2 つに分かれ、生成したコードの写しと写し替えのコードが残る。RPC が公開の route にある限り **Service Key** が要る |
 | Workers のネイティブ RPC (entrypoint の method を直接呼ぶ) | consumer app の e2e は、Bun で動く **試験の環境** を URL で呼ぶ。Bun の container は Workers のネイティブ RPC を受けられないので、本番と **本番以外** で呼び方が分かれ、handler も 2 つになる。**試験の環境** を workerd に移したら、この案は候補に戻る |
 | `ctx.props` で呼び出し元を知る | 呼び出し元を確かめるコードが残る。今の alchemy は deploy の時に service binding の `props` を落とすので、この案は deploy できない。信頼の境界は account のままで、守りは強くならない |
 | 公開の route に契約を置き、鍵で守る (**Service Key** を残す) | 鍵の配布と入れ替えの手順が残る。インターネットから `checkMemberships` のような問い合わせが届き、鍵だけが守りになる。下の probe が落ちた時の戻り先として残す |
@@ -49,4 +49,5 @@ ADR-0034 の仕組みには、次の費用があった。
 - 本番と **staging** の入口の公開の default export が consumer の API 契約の path に応えないことは、Worker の export の試験で止める。契約の path は名前付き entrypoint が使うので本番の bundle にも入り、本番の bundle の検査では守れない
 - `effect` を上げて wire の形が変わった時は、型と試験では見つからないことがある。consumer app の **staging** での確認で見つける
 - deploy の順番は **auth ホスト** を先、consumer app を後にする。Decision 6 の検査が「古い client と新しい handler」の向きだけを見るのは、この順番を前提にしている
-- TypeScript 以外の consumer が現れたら、この判断を見直す。consumer の API 契約から出す OpenAPI (#694) は、契約の差分を PR で読むためだけに使い、ほかの言語の client の生成には使わない
+- consumer app からの session の確認は、session の発行の後に user の名前、email、email を確かめたかどうか、画像、パスワードのどれかが変わっていたら、session を終えて拒否を返す (session を消せなかった場合も拒否する)
+- TypeScript 以外の consumer が現れたら、この判断を見直す。consumer の API 契約から出す OpenAPI (#694) は、契約の差分を PR で読むことと互換の検査に使い、ほかの言語の client の生成には使わない

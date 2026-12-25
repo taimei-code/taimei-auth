@@ -2,13 +2,13 @@
 
 ## Status
 
-Accepted (2026-11-09)。判断主体は maintainer。実装は taimei-code/taimei-auth#419 (親 #381)。対象は server が送るメール (`src/email/`) だけで、画面 (web) の書き方は [ADR-0023](./0023-web-foldkit.md) が決める。
+Accepted (2026-11-09)。判断主体は maintainer。実装は taimei-code/taimei-auth#419 (親 #381)。対象は server が送るメール (`src/email/`) だけで、画面 (web) の書き方は [ADR-0036](./0036-web-effect-ui.md) が決める。
 
 ## Context
 
 #396 で web から React を外した後も、メールの template だけが React と react-email で書かれていた。メールに求めるのは、決まった文面とボタンと link を、どのメール client でも崩れずに出すことだけで、画面のような操作や状態は無い。
 
-書き方を選ぶ基準は 2 つである。誰が書いても同じ見た目の code になること (ADR-0023 と同じ基準) と、workerd の起動時の CPU を増やさないこと ([ADR-0011](./0011-cloudflare-workers-migration.md) と #238 で、メールの依存が起動時の JS の大半を占めた)。
+書き方を選ぶ基準は 2 つである。誰が書いても同じ見た目の code になること (画面の書き方と同じ基準) と、workerd の起動時の CPU を増やさないこと ([ADR-0011](./0011-cloudflare-workers-migration.md) と #238 で、メールの依存が起動時の JS の大半を占めた)。
 
 ## Decision
 

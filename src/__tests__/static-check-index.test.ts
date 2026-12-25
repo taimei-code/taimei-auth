@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
-import taimeiPlugin, { supersededAdrsCitedIn } from "../../lint/oxlint-plugin.mjs";
+import taimeiPlugin, { deadAdrsCitedIn } from "../../lint/oxlint-plugin.mjs";
 import { type OxlintConfig, readOxlintConfig } from "./config-invariant-helpers";
 import { REPO_ROOT, repoFiles } from "./source-scan";
 
@@ -47,13 +47,6 @@ const resolvesTo = (document: RepoText, mentioned: string): string[] => [
 const taimeiRuleNames = (rules: OxlintConfig["rules"] = {}): string[] =>
   Object.keys(rules).filter((name) => name.startsWith("taimei/"));
 
-const enabledTaimeiRules = (): string[] => {
-  const { rules = {} } = readOxlintConfig();
-  return taimeiRuleNames(rules)
-    .filter((name) => rules[name] === "error")
-    .map((name) => name.slice("taimei/".length));
-};
-
 describe("規則の正本は違反した時の message と test 名で、CLAUDE.md は担保の写しを持たない (ADR-0027)", () => {
   test("CLAUDE.md は lint の rule 名と test file の path を書かない (型・lint・test が止める規則は、message と test 名が説明する)", () => {
     expect(
@@ -71,11 +64,14 @@ describe("規則の正本は違反した時の message と test 名で、CLAUDE.
     ).toBeLessThanOrEqual(RULE_DOCUMENT_BYTES_CEILING);
   });
 
-  test("lint の plugin が持つ rule と、.oxlintrc.json で error にした taimei の rule は同じ", () => {
-    expect(enabledTaimeiRules().toSorted()).toEqual(Object.keys(taimeiPlugin.rules).toSorted());
+  test("oxlint.config.mts は、lint の plugin が持つ rule をすべて error にする", () => {
+    const { rules = {} } = readOxlintConfig();
+    expect(taimeiRuleNames(rules).filter((name) => rules[name] === "error")).toEqual(
+      Object.keys(taimeiPlugin.rules).map((name) => `taimei/${name}`),
+    );
   });
 
-  test(".oxlintrc.json の override は taimei の rule を持たない (override は merge されず、範囲の重なる override が有効化と例外を消すので、範囲と例外は表の行に書く)", () => {
+  test("oxlint.config.mts の override は taimei の rule を持たない (override は merge されず、範囲の重なる override が有効化と例外を消すので、範囲と例外は表の行に書く)", () => {
     expect(
       (readOxlintConfig().overrides ?? []).flatMap(({ rules }) => taimeiRuleNames(rules)),
     ).toEqual([]);
@@ -117,29 +113,27 @@ test("repo は agent の skill を持たない (事前登録したアブレー�
   expect(repoFiles(":(glob).claude/skills/**")).toEqual([]);
 });
 
-test("oxlint が読まない設定と script は、置き換え済みの ADR を案内しない (TypeScript は行 superseded-adr-not-cited が止める。文書は、経緯として古い ADR を引けるので見ない)", () => {
-  expect(supersededAdrsCitedIn(repoFiles("docs/adr").join("\n"), REPO_ROOT)).toContain("0023");
+test("oxlint が読まない設定・script・文書は、docs/adr に無い ADR と置き換え済みの ADR を案内しない (TypeScript は行 cited-adr-in-force が止める)", () => {
   expect(
     repoTexts()
-      .filter(({ path }) => !/\.(?:md|m?ts|tsx)$/.test(path))
+      .filter(({ path }) => !/(?:\.m?tsx?|CHANGELOG\.md)$/.test(path))
       .flatMap(({ path, text }) =>
-        supersededAdrsCitedIn(text, REPO_ROOT).map((number) => `${path}: ADR-${number}`),
+        deadAdrsCitedIn(text, REPO_ROOT).map((number) => `${path}: ADR-${number}`),
       ),
   ).toEqual([]);
 });
 
-describe("import の禁止は lint の表の行が持ち、.oxlintrc.json に写しを書かない (ADR-0026)", () => {
-  const oxlintConfigText = () => readFileSync(join(REPO_ROOT, ".oxlintrc.json"), "utf8");
+test("文書が名指す lint の行は、どれも lint の plugin に在る", () => {
+  const cited = repoTexts(":(glob)docs/**/*.md").flatMap(({ path, text }) =>
+    [...text.matchAll(/`taimei\/([a-z-]+)`/g)].map(([, name = ""]) => ({ path, name })),
+  );
+  expect(cited.length).toBeGreaterThan(0);
+  expect(cited.filter(({ name }) => !Object.hasOwn(taimeiPlugin.rules, name))).toEqual([]);
+});
 
-  test(".oxlintrc.json は drizzle-orm・pg・@/db/ の禁止を書かない (db の外から DB に触れる import は行 db-import-only-in-db が止める)", () => {
-    expect(oxlintConfigText().match(/drizzle-orm|"pg"|@\/db\//g) ?? []).toEqual([]);
-  });
-
-  test(".oxlintrc.json は SDK の禁止 package の一覧を書かない (SDK の import は行 sdk-import-only-peer-dependencies が peerDependencies から決める)", () => {
-    expect(oxlintConfigText().match(/"name": "(next|next\/[a-z]+)"/g) ?? []).toEqual([]);
-  });
-
-  test(".oxlintrc.json は no-restricted-imports を設定しない (override は merge されず、範囲の重なる override が禁止を消すので、import の禁止は表の行に書く)", () => {
-    expect(oxlintConfigText()).not.toContain("no-restricted-imports");
-  });
+test("import の禁止は lint の表の行が持ち、oxlint.config.mts は no-restricted-imports と package の一覧を書かない (override は merge されず、範囲の重なる override が禁止を消す。ADR-0026)", () => {
+  const config = readFileSync(join(REPO_ROOT, "oxlint.config.mts"), "utf8");
+  expect(
+    config.match(/no-restricted-imports|drizzle-orm|"pg"|@\/db\/|"next(\/[a-z]+)?"/g) ?? [],
+  ).toEqual([]);
 });

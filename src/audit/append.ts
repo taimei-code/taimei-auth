@@ -4,7 +4,7 @@ import type { Role } from "@/db/repositories/membership";
 import type { DbTx } from "@/db/transaction";
 import { getClientContext } from "../request-context";
 import { captureCause } from "../sentry";
-import { AuditLog } from "./ports";
+import { AuditLog } from "../repositories";
 
 export const appendAuditInTx = (tx: DbTx, ...entries: AuditLogEntry[]) =>
   AuditLog.use((audit) => audit.appendAuditLogs(entries, tx));

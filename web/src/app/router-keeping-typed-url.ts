@@ -10,5 +10,5 @@ export const routerKeepingTypedUrl = (routes: Route.AnyUnion) => {
         redirected: false,
       })),
   };
-  return { routes: routesKeepingTypedUrl, restore: false } as const;
+  return { routes: routesKeepingTypedUrl, restore: false, announce: false } as const;
 };

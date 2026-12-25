@@ -1,11 +1,10 @@
 import { Effect } from "effect";
 import type { DbTx } from "@/db/transaction";
 import type { Actor } from "../account/actor-contract";
-import { UserRepo } from "../account/ports";
+import { MembershipRepo, UserRepo } from "../repositories";
 import { appendAuditInTx } from "../audit/append";
 import { Forbidden } from "../failures";
 import { Transaction } from "../transaction";
-import { MembershipRepo } from "./ports";
 
 export const activeMembershipsOf = (userId: string) =>
   MembershipRepo.use((repo) => repo.findActiveMembershipsByUserId(userId));

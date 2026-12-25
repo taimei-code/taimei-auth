@@ -24,7 +24,7 @@
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json --outDir dist --declaration --declarationMap",
-    "api": "bun run build && rm -rf api && mkdir api && cp dist/*.d.ts api/ && bun checks/write-consumer-api-openapi.ts",
+    "api": "bun run build && rm -rf api && mkdir api && cp dist/*.d.ts api/ && bun checks/write-api-copies.ts",
     "prepublishOnly": "bun run build"
   },
   "peerDependencies": {

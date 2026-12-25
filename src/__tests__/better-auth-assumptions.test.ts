@@ -1,257 +1,225 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
+import { decodeStoredSession } from "../../testing/session-age";
 import { auth } from "../auth";
 import { AuthApi } from "../auth-service";
 import { CLIENT_IP_HEADER } from "../client-ip";
-import { sessionCookieOf } from "../session-cookie";
-import { UnknownRecord } from "./config-invariant-helpers";
-import { dbTest } from "./live-runner";
+import { checkSession } from "../session-check";
+import { dbSuite } from "./scenario";
 import {
   ageStoredSession,
   browserCookieHeaders,
   createSessionCookieNotationsFor,
   createSessionFor,
   followMagicLink,
+  issuedSessionSetCookies,
   loginWithMagicLink,
   requestMagicLink,
   sessionUserIdOf,
+  setCookieValue,
 } from "./session-helpers";
-import { TestDb } from "./test-db";
+import { seedUser } from "./test-db";
 import { betterAuthKeyOf, testKvStore } from "./test-ttl-store";
 
-const P = "better-auth-assumptions-test-";
-const { run, cleanup } = dbTest(P);
+const { it } = dbSuite("better-auth-assumptions-test-");
 
 const CALLBACK = "http://localhost:3100/account";
-
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
-const decodeStored = Schema.decodeUnknownSync(Schema.fromJsonString(UnknownRecord));
-const decodeSessionEnvelope = Schema.decodeUnknownSync(Schema.Struct({ session: UnknownRecord }));
+const signedInUser = Effect.fnUntraced(function* (name: string) {
+  const user = yield* seedUser(name);
+  return { user, ...(yield* createSessionFor(user.id)) };
+});
+
+const sessionFor = (headers: Headers) =>
+  Effect.promise(() => auth.api.getSession({ headers })).pipe(
+    Effect.map((resolved) => resolved?.session),
+  );
+
+const callAuth = (path: string, headers: Headers, body?: unknown) => {
+  const url = `http://localhost:3100/api/auth/${path}`;
+  const sent = new Headers(headers);
+  sent.set("content-type", "application/json");
+  return Effect.promise(() =>
+    auth.handler(
+      new Request(
+        url,
+        body === undefined
+          ? { headers: sent }
+          : { method: "POST", headers: sent, body: JSON.stringify(body) },
+      ),
+    ),
+  );
+};
+
+const storedSession = (token: string) =>
+  Effect.map(
+    decodeStoredSession(testKvStore.get(betterAuthKeyOf(token))),
+    (stored) => stored.session,
+  );
+
 const decodeSessionTimes = Schema.decodeUnknownSync(
   Schema.Struct({ createdAt: Schema.String, updatedAt: Schema.String, expiresAt: Schema.String }),
 );
 
-const storedSessionTimes = (token: string) =>
-  Effect.sync(() =>
-    decodeSessionTimes(
-      decodeSessionEnvelope(decodeStored(testKvStore.get(betterAuthKeyOf(token)) ?? "null"))
-        .session,
-    ),
-  );
+const issuedTwoDaysAgo = Effect.fnUntraced(function* (token: string) {
+  const key = betterAuthKeyOf(token);
+  const stored = yield* decodeStoredSession(testKvStore.get(key));
+  const { createdAt, updatedAt, expiresAt } = decodeSessionTimes(stored.session);
+  const shift = (iso: string) => new Date(Date.parse(iso) - TWO_DAYS_MS).toISOString();
+  const session = {
+    ...stored.session,
+    createdAt: shift(createdAt),
+    updatedAt: shift(updatedAt),
+    expiresAt: shift(expiresAt),
+  };
+  testKvStore.set(key, JSON.stringify({ ...stored, session }), 60 * 60);
+});
 
-const issuedTwoDaysAgo = (token: string) =>
-  Effect.sync(() => {
-    const key = betterAuthKeyOf(token);
-    const stored = decodeStored(testKvStore.get(key) ?? "null");
-    const { session } = decodeSessionEnvelope(stored);
-    const times = decodeSessionTimes(session);
-    const shift = (iso: string) => new Date(Date.parse(iso) - TWO_DAYS_MS).toISOString();
-    const aged = {
-      ...stored,
-      session: {
-        ...session,
-        createdAt: shift(times.createdAt),
-        updatedAt: shift(times.updatedAt),
-        expiresAt: shift(times.expiresAt),
-      },
-    };
-    testKvStore.set(key, JSON.stringify(aged), 60 * 60);
-  });
+const revocationKeyOf = (userId: string) => betterAuthKeyOf(`revoked-sessions-before-${userId}`);
 
 describe("better-auth の既定に頼らず、auth の設定が前提を言い切る", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
-
   test("better-auth は NODE_ENV=production の時だけ rateLimit を既定で有効にするので、無効を明示する (Magic Link の制限は自前の試行枠が持つ)", async () => {
     expect((await auth.$context).rateLimit.enabled).toBe(false);
   });
 
-  test("session の IP は client が送る x-forwarded-for でなく、入口が決めた IP の header から取る", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("ip"));
-        const link = yield* requestMagicLink({ email: user.email, callbackURL: CALLBACK });
-        const { response: login } = yield* followMagicLink(link, {
-          "x-forwarded-for": "203.0.113.9",
-          [CLIENT_IP_HEADER]: "198.51.100.7",
-        });
+  it("session の IP は client が送る x-forwarded-for でなく、入口が決めた IP の header から取る", function* () {
+    const user = yield* seedUser("ip");
+    const link = yield* requestMagicLink({ email: user.email, callbackURL: CALLBACK });
+    const { response } = yield* followMagicLink(link, {
+      "x-forwarded-for": "203.0.113.9",
+      [CLIENT_IP_HEADER]: "198.51.100.7",
+    });
 
-        const session = yield* Effect.promise(() =>
-          auth.api.getSession({ headers: browserCookieHeaders(login) }),
-        );
-        expect(session?.session.ipAddress).toBe("198.51.100.7");
-      }),
-    ));
+    expect((yield* sessionFor(browserCookieHeaders(response)))?.ipAddress).toBe("198.51.100.7");
+  });
 
-  test("better-auth がログインで発行した session cookie を、session cookie の helper が読める", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("cookie"));
-        const { response: login } = yield* loginWithMagicLink({
-          email: user.email,
-          callbackURL: CALLBACK,
-        });
+  it("better-auth は session cookie の値を、そのまま、percent-encode、前後を引用符で囲んだ表記のどれで受けても、同じ id の session を引く。id は session ごとに違い、session token とも違う (試行枠の主体は、この id から作る)", function* () {
+    const user = yield* seedUser("notation");
+    const sessionIn = (cookie: string) => sessionFor(new Headers({ cookie }));
+    const notations = yield* createSessionCookieNotationsFor(user.id);
 
-        expect(sessionCookieOf(browserCookieHeaders(login))).toBeString();
-      }),
-    ));
+    const notated = yield* Effect.forEach(Object.values(notations), sessionIn);
+    const another = yield* sessionIn((yield* createSessionCookieNotationsFor(user.id)).plain);
 
-  test("better-auth は session cookie の値を、そのまま、percent-encode、前後を引用符で囲んだ表記のどれで受けても、同じ id の session を引く。id は session ごとに違い、session token とも違う (試行枠の主体は、この id から作る)", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("notation"));
-        const sessionOf = (cookie: string) =>
-          Effect.promise(() => auth.api.getSession({ headers: new Headers({ cookie }) })).pipe(
-            Effect.map((resolved) => resolved?.session),
-          );
+    const [first] = notated;
+    expect(first?.id).toBeString();
+    expect(notated.map((session) => session?.id)).toEqual([first?.id, first?.id, first?.id]);
+    expect(another?.id).not.toBe(first?.id);
+    expect(first?.id).not.toBe(first?.token);
+  });
 
-        const notated = yield* Effect.forEach(
-          Object.values(yield* createSessionCookieNotationsFor(user.id)),
-          sessionOf,
-        );
-        const another = yield* sessionOf((yield* createSessionCookieNotationsFor(user.id)).plain);
-
-        const [first] = notated;
-        expect(first?.id).toBeString();
-        expect(notated.map((session) => session?.id)).toEqual([first?.id, first?.id, first?.id]);
-        expect(another?.id).not.toBe(first?.id);
-        expect(first?.id).not.toBe(first?.token);
-      }),
-    ));
-
-  test.each([
+  it.each([
     ["自前の key", () => "rate-limit:magic-link:ip:203.0.113.9"],
     ["利用者ごとの session の一覧の key", (userId: string) => `active-sessions-${userId}`],
     ["利用者ごとの失効の時刻の key", (userId: string) => `revoked-sessions-before-${userId}`],
-  ])("ログイン中の利用者が session token でない %s の失効を求めても、500 にせず何も消さない", (_, tokenOf) =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("revoke"));
-        const { headers } = yield* createSessionFor(user.id);
-        headers.set("content-type", "application/json");
+  ])("ログイン中の利用者が session token でない %s の失効を求めても、500 にせず何も消さない", function* ([
+    ,
+    tokenOf,
+  ]) {
+    const { user, headers } = yield* signedInUser("revoke");
 
-        const response = yield* Effect.promise(() =>
-          auth.handler(
-            new Request("http://localhost:3100/api/auth/revoke-session", {
-              method: "POST",
-              headers,
-              body: JSON.stringify({ token: tokenOf(user.id) }),
-            }),
-          ),
-        );
-        const session = yield* Effect.promise(() => auth.api.getSession({ headers }));
+    const response = yield* callAuth("revoke-session", headers, { token: tokenOf(user.id) });
 
-        expect(response.status).toBe(200);
-        expect(session?.user.id).toBe(user.id);
-      }),
-    ));
-  test("ログイン中の利用者は、自分の別の session を session token で失効できる", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("revoke-own"));
-        const { headers } = yield* createSessionFor(user.id);
-        const other = yield* createSessionFor(user.id);
-        headers.set("content-type", "application/json");
+    expect(response.status).toBe(200);
+    expect(yield* sessionUserIdOf(headers)).toBe(user.id);
+  });
 
-        const response = yield* Effect.promise(() =>
-          auth.handler(
-            new Request("http://localhost:3100/api/auth/revoke-session", {
-              method: "POST",
-              headers,
-              body: JSON.stringify({ token: other.token }),
-            }),
-          ),
-        );
-        const revoked = yield* Effect.promise(() =>
-          auth.api.getSession({ headers: other.headers }),
-        );
+  it("ログイン中の利用者は、自分の別の session を session token で失効できる", function* () {
+    const { user, headers } = yield* signedInUser("revoke-own");
+    const other = yield* createSessionFor(user.id);
 
-        expect(response.status).toBe(200);
-        expect(revoked).toBeNull();
-      }),
-    ));
+    const response = yield* callAuth("revoke-session", headers, { token: other.token });
 
-  test("利用者の session をすべて消すと、消し残した session も失効の時刻で無効になり、その後に作った session は有効である", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("revoked-before"));
-        const before = yield* createSessionFor(user.id);
-        const key = betterAuthKeyOf(before.token);
-        const stored = testKvStore.get(key) ?? "";
-        yield* Effect.promise(() => Bun.sleep(2));
+    expect(response.status).toBe(200);
+    expect(yield* sessionUserIdOf(other.headers)).toBeUndefined();
+  });
 
-        yield* AuthApi.use((authApi) => authApi.deleteUserSessions(user.id));
-        testKvStore.set(key, stored, 60 * 60);
-        const after = yield* createSessionFor(user.id);
+  it("利用者の session をすべて消すと、消し残した session も失効の時刻で無効になり、その後に作った session は有効である", function* () {
+    const { user, ...before } = yield* signedInUser("revoked-before");
+    const key = betterAuthKeyOf(before.token);
+    const stored = testKvStore.get(key) ?? "";
+    yield* Effect.promise(() => Bun.sleep(2));
 
-        expect(testKvStore.get(betterAuthKeyOf(`revoked-sessions-before-${user.id}`))).toMatch(
-          /^\d+$/,
-        );
-        expect(yield* sessionUserIdOf(before.headers)).toBeUndefined();
-        expect(yield* sessionUserIdOf(after.headers)).toBe(user.id);
-      }),
-    ));
+    yield* AuthApi.use((authApi) => authApi.deleteUserSessions(user.id));
+    testKvStore.set(key, stored, 60 * 60);
+    const after = yield* createSessionFor(user.id);
 
-  test("ほかの session だけを失効させる時は失効の時刻を書かず、今の session は有効のままにする", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("revoke-others"));
-        const current = yield* createSessionFor(user.id);
-        const other = yield* createSessionFor(user.id);
+    expect(testKvStore.get(revocationKeyOf(user.id))).toMatch(/^\d+$/);
+    expect(yield* sessionUserIdOf(before.headers)).toBeUndefined();
+    expect(yield* sessionUserIdOf(after.headers)).toBe(user.id);
+  });
 
-        yield* AuthApi.use((authApi) => authApi.revokeOtherSessions(current.headers));
+  it("ほかの session だけを失効させる時は失効の時刻を書かず、今の session は有効のままにする", function* () {
+    const { user, ...current } = yield* signedInUser("revoke-others");
+    const other = yield* createSessionFor(user.id);
 
-        expect(testKvStore.get(betterAuthKeyOf(`revoked-sessions-before-${user.id}`))).toBeNull();
-        expect(yield* sessionUserIdOf(other.headers)).toBeUndefined();
-        expect(yield* sessionUserIdOf(current.headers)).toBe(user.id);
-      }),
-    ));
+    yield* AuthApi.use((authApi) => authApi.revokeOtherSessions(current.headers));
 
-  test("better-auth は session を延長しても createdAt を変えない (再認証の時間窓は createdAt から数える)", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("extend-created-at"));
-        const { token, headers } = yield* createSessionFor(user.id);
-        yield* issuedTwoDaysAgo(token);
-        const before = yield* storedSessionTimes(token);
+    expect(testKvStore.get(revocationKeyOf(user.id))).toBeNull();
+    expect(yield* sessionUserIdOf(other.headers)).toBeUndefined();
+    expect(yield* sessionUserIdOf(current.headers)).toBe(user.id);
+  });
 
-        const response = yield* Effect.promise(() =>
-          auth.handler(new Request("http://localhost:3100/api/auth/get-session", { headers })),
-        );
-        const after = yield* storedSessionTimes(token);
+  it("session の判定は cookieCache を使わず毎回 TTL store を見るので、消した session はログインで受け取った cookie をすべて送っても直後から無いとみなす", function* () {
+    const user = yield* seedUser("revoked");
+    const login = yield* loginWithMagicLink({ email: user.email, callbackURL: CALLBACK });
+    const headers = browserCookieHeaders(login.response);
+    const [sessionCookie] = yield* issuedSessionSetCookies(login.response.headers);
+    const token = setCookieValue(sessionCookie).split(".")[0];
+    expect((yield* checkSession(headers))._tag).toBe("Active");
 
-        expect(response.status).toBe(200);
-        expect(after.updatedAt).not.toBe(before.updatedAt);
-        expect(after.createdAt).toBe(before.createdAt);
-      }),
-    ));
+    yield* AuthApi.use((authApi) => authApi.deleteSession(token));
 
-  test("better-auth の update-session は、利用者が送った createdAt を更新の対象から外して拒み、session を書き換えない (再認証の時間窓を利用者が延ばせない)", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("update-created-at"));
-        const { token, headers } = yield* createSessionFor(user.id);
-        yield* ageStoredSession(token, { sinceCreatedMs: TWO_DAYS_MS });
-        const before = yield* storedSessionTimes(token);
-        headers.set("content-type", "application/json");
+    expect((yield* checkSession(headers))._tag).toBe("NoSession");
+  });
 
-        const response = yield* Effect.promise(() =>
-          auth.handler(
-            new Request("http://localhost:3100/api/auth/update-session", {
-              method: "POST",
-              headers,
-              body: JSON.stringify({ createdAt: new Date().toISOString() }),
-            }),
-          ),
-        );
-        const after = yield* storedSessionTimes(token);
+  it("2 つのうち 1 つの session を消すと、session の一覧に項目が残っても、消していない session だけが出る", function* () {
+    const { user, token: kept } = yield* signedInUser("list-delete");
+    const removed = yield* createSessionFor(user.id);
 
-        expect(response.status).toBe(400);
-        expect(yield* Effect.promise(() => response.json())).toMatchObject({
-          message: "No fields to update",
-        });
-        expect(after.createdAt).toBe(before.createdAt);
-      }),
-    ));
+    const listed = yield* Effect.promise(async () => {
+      const context = await auth.$context;
+      await context.internalAdapter.deleteSession(removed.token);
+      return context.internalAdapter.listSessions(user.id);
+    });
+
+    expect(listed.map(({ token }) => token)).toEqual([kept]);
+  });
+
+  it("作成から 2 日経った session でも list-sessions は 200 を返す (password が無く再認証できないので freshAge を 0 にしている。0 でないと SESSION_NOT_FRESH になる)", function* () {
+    const { token, headers } = yield* signedInUser("fresh-age");
+    yield* ageStoredSession(token, { sinceCreatedMs: TWO_DAYS_MS });
+
+    expect((yield* callAuth("list-sessions", headers)).status).toBe(200);
+  });
+
+  it("better-auth は session を延長しても createdAt を変えない (再認証の時間窓は createdAt から数える)", function* () {
+    const { token, headers } = yield* signedInUser("extend-created-at");
+    yield* issuedTwoDaysAgo(token);
+    const before = yield* storedSession(token);
+
+    const response = yield* callAuth("get-session", headers);
+    const after = yield* storedSession(token);
+
+    expect(response.status).toBe(200);
+    expect(after.updatedAt).not.toBe(before.updatedAt);
+    expect(after.createdAt).toBe(before.createdAt);
+  });
+
+  it("better-auth の update-session は、利用者が送った createdAt を更新の対象から外して拒み、session を書き換えない (再認証の時間窓を利用者が延ばせない)", function* () {
+    const { token, headers } = yield* signedInUser("update-created-at");
+    yield* ageStoredSession(token, { sinceCreatedMs: TWO_DAYS_MS });
+    const before = yield* storedSession(token);
+
+    const response = yield* callAuth("update-session", headers, {
+      createdAt: new Date().toISOString(),
+    });
+
+    expect(response.status).toBe(400);
+    expect(yield* Effect.promise(() => response.json())).toMatchObject({
+      message: "No fields to update",
+    });
+    expect((yield* storedSession(token)).createdAt).toBe(before.createdAt);
+  });
 });

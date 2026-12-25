@@ -1,117 +1,122 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { betterAuth } from "better-auth";
 import { Effect } from "effect";
-import { SentryLive } from "../sentry";
+import { validateSignInRedirect } from "../sign-in-redirect";
+import { envForEachTest } from "./live-runner";
 import { recordSentry } from "./sentry-recorder";
-import { FALLBACK_REDIRECT, validateSignInRedirect as validateEffect } from "../sign-in-redirect";
-import signInRedirectCasesRaw from "./fixtures/sign-in-redirect-cases.json";
-
-type SignInRedirectCase = { name: string; url: string; expected: boolean };
-const signInRedirectCases = signInRedirectCasesRaw as SignInRedirectCase[];
 
 const sentry = recordSentry();
 const captured = sentry.messages;
 
-const validateSignInRedirect = (raw: string | undefined): string =>
-  Effect.runSync(Effect.provide(validateEffect(raw), SentryLive));
-
-const originalTrustedOrigins = process.env.AUTH_TRUSTED_ORIGINS;
+const redirectOf = (raw: string | undefined): string => Effect.runSync(validateSignInRedirect(raw));
 
 const TRUSTED_ORIGINS = "https://app.taimei-code.com,https://auth.taimei-code.com";
 
-const rejectionReasons = (): (string | undefined)[] => captured.map((c) => c.context?.tags?.reason);
+const PASSED = [
+  ["ルートの path", "/"],
+  ["/account", "/account"],
+  ["多階層の path", "/account/security"],
+  ["query を持つ招待の受諾の path", "/auth/signup/company?invitation_token=abcDEF-123"],
+  ["trusted origin の URL", "https://app.taimei-code.com/dashboard?tab=1"],
+  ["大文字の host (URL parser が小文字にする)", "https://APP.TAIMEI-CODE.COM/dashboard"],
+] as const;
+
+const REJECTED_PATHS = [
+  ["protocol 相対の //", "//evil.com/"],
+  ["backslash の path", "/\\evil.com"],
+  ["2 連の backslash", "/\\\\evil.com"],
+  ["encode 済みの slash", "/%2fevil.com"],
+  ["encode 済みの slash (大文字)", "/%2Fevil.com"],
+  ["encode 済みの backslash", "/%5cevil.com"],
+  ["encode 済みの backslash (大文字)", "/%5Cevil.com"],
+  ["CRLF の混入", "/account\r\nSet-Cookie: a=b"],
+  ["空白の混入", "/account /evil"],
+  ["tab の混入", "/account\t/evil"],
+  ["fragment を持つ path", "/account#frag"],
+  ["query と fragment を持つ path", "/account?next=%2F&x=1#frag"],
+] as const;
+
+const REJECTED_URLS = [
+  ["fragment を持つ trusted origin の URL", "https://app.taimei-code.com/#token=xxx"],
+  ["subdomain の前置の攻撃", "https://evil-app.taimei-code.com/"],
+  ["subdomain の後置の攻撃", "https://app.taimei-code.com.evil.com/"],
+  ["apex の host", "https://taimei-code.com/"],
+  ["userinfo で host を偽る攻撃", "https://app.taimei-code.com@evil.com/"],
+  ["password を持つ trusted な host", "https://user:pass@app.taimei-code.com/"],
+  ["Cyrillic の homograph", "https://\u0430pp.taimei-code.com/"],
+  ["punycode の偽装", "https://xn--app-2eb.taimei-code.com/"],
+  ["port の違い", "https://app.taimei-code.com:8443/"],
+  ["http の scheme", "http://app.taimei-code.com/"],
+  ["javascript: の URL", "javascript:alert(1)"],
+  ["data: の URL", "data:text/html,<script>alert(1)</script>"],
+  ["file: の URL", "file:///etc/passwd"],
+  ["ftp: の URL", "ftp://app.taimei-code.com/"],
+  ["IPv4 の loopback", "https://127.0.0.1/"],
+  ["IPv6 の loopback", "https://[::1]/"],
+  ["scheme の無い host", "app.taimei-code.com/"],
+  ["URL でない文字列", "not-a-url"],
+  ["空白だけ", "   "],
+] as const;
 
 describe("validateSignInRedirect", () => {
-  beforeEach(() => {
-    sentry.reset();
-    process.env.AUTH_TRUSTED_ORIGINS = TRUSTED_ORIGINS;
+  envForEachTest({ AUTH_TRUSTED_ORIGINS: TRUSTED_ORIGINS });
+
+  test.each(PASSED)("%s は同じ文字列のまま返し、記録しない", (_, url) => {
+    expect(redirectOf(url)).toBe(url);
+    expect(captured).toEqual([]);
   });
 
-  afterAll(() => {
-    if (originalTrustedOrigins === undefined) delete process.env.AUTH_TRUSTED_ORIGINS;
-    else process.env.AUTH_TRUSTED_ORIGINS = originalTrustedOrigins;
+  test.each([
+    ...REJECTED_PATHS.map(([name, url]) => [name, url, "not_a_same_origin_path"] as const),
+    ...REJECTED_URLS.map(([name, url]) => [name, url, "origin_not_trusted"] as const),
+  ])("%s は /account に置き換え、理由を 1 件記録する", (_, url, reason) => {
+    expect(redirectOf(url)).toBe("/account");
+    expect(captured.map((c) => c.context?.tags?.reason)).toEqual([reason]);
   });
 
-  test("trusted origin の絶対 URL は同じ文字列のまま返す", () => {
-    const consumerRedirect = "https://app.taimei-code.com/dashboard?tab=1";
-    expect(validateSignInRedirect(consumerRedirect)).toBe(consumerRedirect);
-    expect(captured).toHaveLength(0);
+  test("置き換えた時は、拒んだ値を持つ warning を Sentry に残す", () => {
+    expect(redirectOf("https://evil.com/steal")).toBe("/account");
+
+    expect(captured).toEqual([
+      {
+        message: "sign-in: redirect rejected",
+        context: {
+          level: "warning",
+          tags: { component: "sign-in-redirect-guard", reason: "origin_not_trusted" },
+          extra: { rejected: "https://evil.com/steal" },
+        },
+      },
+    ]);
   });
 
-  test("招待の受諾の path は /account に置き換えずにそのまま返す", () => {
-    const invitationRedirect = "/auth/signup/company?invitation_token=abcDEF-123";
-    expect(validateSignInRedirect(invitationRedirect)).toBe(invitationRedirect);
-    expect(captured).toHaveLength(0);
+  test("未指定か空なら /account を返し、記録しない", () => {
+    expect([redirectOf(undefined), redirectOf("")]).toEqual(["/account", "/account"]);
+    expect(captured).toEqual([]);
   });
 
-  test("trusted 外の origin は /account に置き換え、Sentry に 1 件だけ記録する", () => {
-    expect(validateSignInRedirect("https://evil.com/steal")).toBe(FALLBACK_REDIRECT);
-    expect(captured).toHaveLength(1);
-    expect(captured[0]?.message).toBe("sign-in: redirect rejected");
-    expect(captured[0]?.context?.level).toBe("warning");
-    expect(captured[0]?.context?.tags).toEqual({
-      component: "sign-in-redirect-guard",
-      reason: "origin_not_trusted",
-    });
-    expect(captured[0]?.context?.extra).toEqual({ rejected: "https://evil.com/steal" });
-  });
-
-  test.each(
-    signInRedirectCases,
-  )("redirect_url は正規のものを通し、不正なものを置き換える: $name", ({
-    url,
-    expected,
-  }: SignInRedirectCase) => {
-    expect(validateSignInRedirect(url)).toBe(expected ? url : FALLBACK_REDIRECT);
-    expect(captured).toHaveLength(expected ? 0 : 1);
-  });
-
-  test("redirect_url が未指定か空なら /account を返し、Sentry には記録しない", () => {
-    expect(validateSignInRedirect(undefined)).toBe(FALLBACK_REDIRECT);
-    expect(validateSignInRedirect("")).toBe(FALLBACK_REDIRECT);
-    expect(captured).toHaveLength(0);
-  });
-
-  test("wildcard の trusted origin は通過の後の検証では展開せず、配下の origin も /account に置き換える", () => {
+  test("wildcard の trusted origin は展開せず配下の origin を置き換え、相対 path はそのまま通す", () => {
     process.env.AUTH_TRUSTED_ORIGINS = "https://*.taimei-code.com";
 
-    expect(validateSignInRedirect("https://app.taimei-code.com/dashboard")).toBe(FALLBACK_REDIRECT);
-    expect(rejectionReasons()).toEqual(["origin_not_trusted"]);
+    expect(redirectOf("https://app.taimei-code.com/dashboard")).toBe("/account");
+    expect(redirectOf("/account/security")).toBe("/account/security");
+    expect(captured.map((c) => c.context?.tags?.reason)).toEqual(["origin_not_trusted"]);
   });
 
-  test("wildcard の entry を並べても、相対 path は入口と通過の後の検証で同じ判定のまま通る", () => {
-    process.env.AUTH_TRUSTED_ORIGINS = "https://*.taimei-code.com";
-
-    expect(validateSignInRedirect("/account/security")).toBe("/account/security");
-    expect(captured).toHaveLength(0);
-  });
-
-  test("fragment 付きは相対 path も絶対 URL も拒否して /account に置き換える", () => {
-    expect(validateSignInRedirect("/account?next=%2F&x=1#frag")).toBe(FALLBACK_REDIRECT);
-    expect(validateSignInRedirect("https://app.taimei-code.com/dashboard#frag")).toBe(
-      FALLBACK_REDIRECT,
-    );
-    expect(rejectionReasons()).toEqual(["not_a_same_origin_path", "origin_not_trusted"]);
-  });
-});
-
-describe("guard が通す相対 path は、better-auth の callbackURL の判定も通す", () => {
-  test("fixture のどの相対 path でも成り立つ (better-auth は判定の関数を公開しないので、guard は better-auth より狭い判定を自分で持つ)", async () => {
+  test("通す相対 path は better-auth の callbackURL の判定も通る (better-auth は判定の関数を公開しないので、より狭い判定を自分で持つ)", async () => {
     const reference = betterAuth({
       baseURL: "https://auth.taimei-code.com",
       secret: "redirect-guard-reference-secret-0123456789",
       trustedOrigins: TRUSTED_ORIGINS.split(","),
     });
     const context = await reference.$context;
-    const relativeCases = signInRedirectCases.filter(({ url }) => url.startsWith("/"));
-    expect(relativeCases.length).toBeGreaterThan(5);
+    const relative = [...PASSED, ...REJECTED_PATHS].filter(([, url]) => url.startsWith("/"));
 
-    const passedOnlyByGuard = relativeCases.filter(
-      ({ url }) =>
-        validateSignInRedirect(url) === url &&
-        !context.isTrustedOrigin(url, { allowRelativePaths: true }),
+    const passedOnlyByGuard = relative.filter(
+      ([, url]) =>
+        redirectOf(url) === url && !context.isTrustedOrigin(url, { allowRelativePaths: true }),
     );
 
-    expect(passedOnlyByGuard.map(({ name }) => name)).toEqual([]);
+    expect(relative.length).toBeGreaterThan(5);
+    expect(passedOnlyByGuard.map(([name]) => name)).toEqual([]);
   });
 });

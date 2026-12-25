@@ -1,6 +1,6 @@
 # staging の手作業と作り直しの手順
 
-**staging** (定義は [`GLOSSARY.md`](../../GLOSSARY.md)) のうち、IaC の定義 (`infra/alchemy.run.ts`) に載せない資源を人が作る手順と、staging を消して作り直す手順である。何を定義に載せ、何を載せないかの判断は [ADR-0022](../adr/0022-staging-by-alchemy.md) にある。各節の「載せない理由」は ADR の Decision 21 の要約で、判断を変える時は ADR を先に直す。
+**staging** (定義は [`GLOSSARY.md`](../../GLOSSARY.md)) のうち、IaC の定義 (`infra/alchemy.run.ts`) に載せない資源を人が作る手順と、staging を消して作り直す手順である。何を定義に載せ、何を載せないかと、その理由は [ADR-0022](../adr/0022-staging-by-alchemy.md) の Decision 21 にある。判断を変える時は ADR を先に直す。
 
 ## 前提
 
@@ -13,47 +13,26 @@
 ## 1. Cloudflare のアカウント
 
 - staging のアカウントを作り、workers.dev のサブドメインを `taimei-staging` で登録する (作成済み)
-- 載せない理由: アカウントの作成は Cloudflare の API に無い
 
 ## 2. Neon project
 
 1. Neon で staging 用の project を作る (Free の project)
 2. owner の直接接続の接続文字列 (pooler でないもの) を控える。7 節で GitHub の Environment `staging` の `DATABASE_URL` に入れる
 
-- 載せない理由: project を作れる Neon の key は本番の project にも届くので、CI に置かない
-
 ## 3. DB の SQL (Worker の role と本番以外の DB の印)
 
 Worker の role の password を手元で生成する (`openssl rand -hex 24`)。4 節の Hyperdrive でも使う。
 
-2 の project の Neon の SQL Editor (branch `main`、owner の database) で、次の 2 つの SQL を流す。`<owner>` は project の owner の role (Neon の既定は `neondb_owner`)、`<password>` は生成した値に置き換える。
+2 の project の Neon の SQL Editor (branch `main`、owner の database) で、次の 2 つの SQL を流す。
 
-Worker の role の SQL (本番の runbook の「Worker の DB の role」と同じ)。
-
-```sql
-CREATE ROLE taimei_auth_worker LOGIN PASSWORD '<password>';
-GRANT USAGE ON SCHEMA public TO taimei_auth_worker;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO taimei_auth_worker;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO taimei_auth_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO taimei_auth_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO taimei_auth_worker;
-SELECT
-  pg_has_role('taimei_auth_worker', 'neon_superuser', 'MEMBER') AS must_be_false,
-  has_schema_privilege('taimei_auth_worker', 'public', 'CREATE') AS must_be_false_too,
-  has_database_privilege('taimei_auth_worker', current_database(), 'CREATE') AS must_be_false_as_well;
-```
-
-本番以外の DB の印の SQL。staging だけで流し、本番では流さない。
+1. [本番の runbook の「Worker の DB の role」](./production.md#worker-の-db-の-role) の手順 2 の SQL。`<owner>` は project の owner の role (Neon の既定は `neondb_owner`)、`<password>` は生成した値に置き換える。結果の確かめ方と、password と psql の注意も同じである
+2. 本番以外の DB の印の SQL。staging だけで流し、本番では流さない
 
 ```sql
 CREATE TABLE non_production_database (marked_at timestamptz NOT NULL DEFAULT now());
 ```
 
-- role の SQL の最後の `SELECT` が 3 つとも `false` を返すことを確かめる。`pg_has_role` が `true` なら role を消し、Neon の画面や API ではなく SQL で作り直す (Neon の API で作る role は `neon_superuser` に入る)。CREATE の 2 つが `true` なら止める (Postgres 14 以前は `PUBLIC` が schema `public` に CREATE を持ち、Worker の role で table を作れてしまう)
-- password は平文で渡す。Neon は hash した password を受け付けない (`Neon only supports being given plaintext passwords`)。psql の `\password` も手元で hash してから送るので使えない。SQL Editor の履歴に password が残るが、履歴を読めるのは project に入れる人で、その人は owner として DB を操作できるので、この role の password で増える権限は無い
-- psql は、TLS を復号する proxy の内側からは Neon につながらない (proxy が Postgres の TLS の開始を通さない)。SQL Editor は HTTPS なので通る
-- `non_production_database` は本番以外の DB の印である。staging の Worker と表の準備の script は、この表が無い DB では動かない。migration には入れない
-- 載せない理由: 印の表を migration に入れないため。role の password を repo にも CI にも置かないため
+staging の Worker と表の準備の script は、この表が無い DB では動かない。migration には入れない。
 
 ## 4. Hyperdrive
 
@@ -66,7 +45,6 @@ bunx wrangler hyperdrive create taimei-auth-staging \
 ```
 
 - 名前は `infra/stages.ts` の `hyperdriveName` と同じにする。定義は名前で引く (`Cloudflare.Hyperdrive.lookup`)
-- 載せない理由: 定義で作ると role の password が state と GitHub に入る
 
 ## 5. Secrets Store
 
@@ -79,7 +57,6 @@ staging のアカウントに Secrets Store を作り、次の 3 つを `infra/s
 | `MFA_TOTP_ENCRYPTION_KEYS` | `v1:` に続けて 32 byte の base64 (本番と別の値) |
 
 - 名前を `STAGES.staging.secrets` に足した時は、ここにも同じ名前で登録してから deploy する
-- 載せない理由: 値を IaC の定義と state に通さないため
 
 ## 6. Access
 
@@ -88,43 +65,29 @@ Access の application と policy は定義 (`infra/alchemy.run.ts` の `access`
 1. Zero Trust の組織を作り、Free プランを選ぶ。Free でも支払い手段の登録を求められる。表示が Free・0 ドルであることを確かめてから登録する
 2. CI の smoke と consumer の e2e のために service token を 1 本発行する。7 節で GitHub の Environment `staging` に入れる。定義の policy はこの組織の service token をどれでも通すので (ADR-0022 の Decision 10)、ほかの service token は作らない
 
-- smoke は毎回、token の無い request が 302 (`*.cloudflareaccess.com` へ) か 403 で止まることを確かめる (`scripts/preview-smoke.sh` の `access`)。Access を staging の守りにする理由は ADR-0022 の Decision 10 にある
-- smoke は consumer の API 契約の path への probe にも service token を付ける。Access が probe を止めると何も確かめたことにならないので、smoke は落ちる ([consumer の API への probe が落ちた時の手順](./consumer-api-probe.md))
+- smoke で何を確かめるかは ADR-0022 の Decision 10 と `scripts/preview-smoke.sh` の `access` にある。Access が consumer の API への probe を止めると smoke は落ちる ([consumer の API への probe が落ちた時の手順](./consumer-api-probe.md))
 - application を作った直後は、service token の request も数十秒 Access に止められる。smoke の再試行の間に通る
-- Worker の Access タブや Self-hosted の application を手で作らない。Worker の Access タブの application は Worker を作り直すと効かなくなり、hostname を守る application があると、同じ宛先を持てないので、定義の application を作る deploy が `AccessDestinationConflict` で落ちる
-- 載せない理由: ADR-0022 の Decision 21
+- Worker の Access タブや Self-hosted の application を手で作らない。Worker の Access タブの application は Worker を作り直すと効かなくなり、hostname を守る application があると、定義の application を作る deploy が `AccessDestinationConflict` で落ちる
 
 ## 7. GitHub の Environment と secret
 
-次の順で行う。順を守れば本番の deploy は止まらない。
+Environment `staging` と `production` を作り、使える branch を `main` に絞る。repo 全体の secret は置かない (ADR-0022 の Decision 18)。
 
-1. Environment `staging` を作り、使える branch を `main` に絞る。次の secret を入れる
-   - `CLOUDFLARE_API_TOKEN`: staging のアカウントの token (Workers Scripts・Secrets Store・Access の apps と policies・Flagship の Edit、Hyperdrive と Account Settings の Read)
-   - `CLOUDFLARE_ACCOUNT_ID`: staging のアカウントの ID
-   - `DATABASE_URL`: 2 の owner の接続文字列
-   - `ACCESS_CLIENT_ID`・`ACCESS_CLIENT_SECRET`: 6 の service token
-2. Environment `production` を作り (本番の job が参照した時に GitHub が作っていれば、それを開き)、使える branch を `main` に絞る。repo 全体の secret と同じ 3 つ (`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`DATABASE_URL`) を入れる
-3. main で本番の deploy が Environment `production` の secret で通ることを確かめてから、repo 全体の secret を消す
-
-- Environment の secret が無い間は、repo 全体の secret が使われる。そのため 1 と 2 の前に `environment:` を workflow に書いても本番の deploy は落ちない
+- `staging` の secret:
+  - `CLOUDFLARE_API_TOKEN`: staging のアカウントの token (Workers Scripts・Secrets Store・Access の apps と policies・Flagship の Edit、Hyperdrive と Account Settings の Read)
+  - `CLOUDFLARE_ACCOUNT_ID`: staging のアカウントの ID
+  - `DATABASE_URL`: 2 の owner の接続文字列
+  - `ACCESS_CLIENT_ID`・`ACCESS_CLIENT_SECRET`: 6 の service token
+- `production` の secret: `CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`DATABASE_URL`
 - `environment: production` を書いてよい job は `src/__tests__/deploy-environments.test.ts` が固定する
 
 ## 8. 最初の deploy
 
-gate の経路 (0% で upload して smoke する) は、100% の version が無いと動かない。次の順で出す。
-
-1. staging の job を持たない PR を merge する
-2. 1〜7 を終える
-3. main から `Deploy staging at 100%` (`.github/workflows/deploy-staging-full.yml`) を手動で起動し、成功を確かめる
-4. `deploy.yml` に staging の job と `needs: staging` を足す PR を merge する。以後は main の push ごとに staging、本番の順に進む
-
-Durable Object の追加・改名・削除も 0% では出せないので、3 の workflow で出す。
+gate の経路 (0% で upload して smoke する) は、100% の version が無いと動かない。1〜7 を終えたら、main から `Deploy staging at 100%` (`.github/workflows/deploy-staging-full.yml`) を手動で起動し、成功を確かめる。Durable Object の追加・改名・削除も 0% では出せないので、同じ workflow で出す。
 
 ## 9. フィーチャーフラグ
 
 app (`taimei-auth-staging`) と binding は alchemy が作る。flag とルールは staging のアカウントの dashboard で作る。作り方、全体公開、全体を止める手順、取り除く手順は、本番の runbook の「[フィーチャーフラグ](./production.md#フィーチャーフラグ)」と同じである。
-
-- 載せない理由: dashboard で切り替えるため (ADR-0030)
 
 ## 10. 消して作り直す
 

@@ -10,7 +10,7 @@ const Shown = UiSchema.TaggedEnum({ Idle: {}, Copied: {}, NotCopied: {} });
 
 const CopiedText = Schema.Redacted(Schema.String);
 
-export const CopyResultMessage = UiSchema.TaggedEnum({
+const CopyResultMessage = UiSchema.TaggedEnum({
   ClickedCopy: {},
   SucceededCopyText: {},
   FailedCopyText: {},
@@ -19,7 +19,7 @@ export const CopyResultMessage = UiSchema.TaggedEnum({
 
 const COPY_RESULT_DISPLAY = Duration.seconds(3);
 
-export class CopyText extends Command.Service<CopyText>()("mfa/CopyText", {
+class CopyText extends Command.Service<CopyText>()("mfa/CopyText", {
   args: { text: CopiedText },
   success: CopyResultMessage,
 }) {
@@ -31,7 +31,7 @@ export class CopyText extends Command.Service<CopyText>()("mfa/CopyText", {
   );
 }
 
-export class WaitBeforeHidingCopyResult extends Command.Service<WaitBeforeHidingCopyResult>()(
+class WaitBeforeHidingCopyResult extends Command.Service<WaitBeforeHidingCopyResult>()(
   "mfa/WaitBeforeHidingCopyResult",
   { success: CopyResultMessage, mode: "switch" },
 ) {
@@ -42,7 +42,7 @@ export class WaitBeforeHidingCopyResult extends Command.Service<WaitBeforeHiding
   );
 }
 
-export const CopyResultNoDeps = Html.component({
+const CopyResultNoDeps = Html.component({
   name: "CopyResult",
   props: Schema.Struct({ text: CopiedText, label: Schema.String }),
   model: Schema.Struct({ shown: Shown }),

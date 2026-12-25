@@ -34,7 +34,7 @@ consumer app の e2e と手元の確認 (以下、試験の環境) は、taimei-
    - 型の境界: 試験のコードを `src/` の外の `testing/` に置く。root の `tsconfig.json` は composite で `testing/` を含まないので、`src/` から `testing/` を import すると typecheck が TS6307 で落ちる。`testing/` は `testing/tsconfig.json` で typecheck する (`scripts/typecheck.sh`)
      - (2026-10-24 追記 (#330)) この段は [ADR-0021](./0021-production-code-knows-no-environment.md) の除外した tree からの build に置き換えた。`// @ts-ignore` で消えるので、人の過失への対策に数えない。root の `tsconfig.json` は、`src/` の試験が使う `testing/sent-links.ts`・`testing/local-delivery-log.ts` を含む
    - 本番の bundle の検査: `deploy.yml` は upload の前に本番の bundle を `scripts/check-production-bundle.sh` で検査し、試験 API の path があれば deploy を止める
-   - 起動の判定: `testing/server.ts` は boot の前に `APP_ENV` が `development` か `test` かを確かめ、違えば exit 1 する。(2026-10-26 改訂) 2 つの entry の判定は `testing/serve-only-outside-production.ts` の `isOutsideProduction` の 1 本で、`testing/__tests__/containment.test.ts` が `APP_ENV` の直接の比較を止める
+   - 起動の判定: `testing/server.ts` は boot の前に `APP_ENV` が `development` か `test` かを確かめ、違えば exit 1 する。(2026-10-26 改訂) 2 つの entry の判定は `testing/serve-only-outside-production.ts` の `isOutsideProduction` の 1 本で、lint の `taimei/app-env-only-in-outside-production-check` が `APP_ENV` の直接の比較を止める
      - (2026-10-24 追記 (#330)) Bun の server は `testing/bun-server.ts` に移した。`testing/server.ts` は `--preload=./testing/redirect-hosts-plugin.ts` を付けて起動し、付けていなければ exit 1 する。service key と proxy の段数も必須で、断片は `TAIMEI_AUTH_SERVICE_KEY` を求める ([ADR-0021](./0021-production-code-knows-no-environment.md))
      - (2026-11-27 追記 (#616)) 断片は `TAIMEI_AUTH_SERVICE_KEY` を求めず、service key を Decision 3 の file から読む。service key が必須であることは変わらない
      - (2026-12-17 追記 (#698)) 試験用の entry は service key を求めない。proxy の段数は必須のまま
@@ -79,7 +79,7 @@ consumer app の e2e と手元の確認 (以下、試験の環境) は、taimei-
 - ADR-0014 の位置契約 (既定 target は dev) は残る (理由は ADR-0014 の Status)。変わるのは、consumer が Dockerfile を build するという前提だけである
 - QA-MR-09 は consumer の compose からの build ではなく試験用の image の起動と試験 API のログインを確かめる手順になる
 - 本番の `AuthApi` に、試験からしか呼ばない `createUser` が残る。本番の worker の bundle には method として入るので、型の境界では守れない。呼び手が試験の利用者を作る use-case だけであることを lint の `taimei/create-user-only-in-test-user-use-case` が止める
-- 試験の利用者も、consumer が受け取る現在の事業所の契約 (VerifySession と GetSession) を満たす。`testing/` の中で現在の事業所を書き換える呼び手を lint の `taimei/current-company-write-only-in-testing-use-cases` が止める
+- 試験の利用者も、consumer が受け取る現在の事業所の契約 (consumer の API の `session`) を満たす。`testing/` の中で現在の事業所を書き換える呼び手を lint の `taimei/current-company-write-only-in-testing-use-cases` が止める
 - 資格情報なしの session 発行 (`AuthApi.issueSession`) の呼び手の固定 (lint の `taimei/issue-session-only-in-establish-sign-in`) は変えない。試験 API は本物の Magic Link でログインさせる
 - `bun test` の preload は `testing/__tests__/preload.ts` になり、taimei-auth 自身の試験の runtime も Magic Link の URL を記録する
 - (2026-10-21) 試験の環境の Postgres の major を上げると、残った volume を読めずに起動しない。断片の Postgres の image を上げる時は、consumer に `down -v` を求める版の扱いを決めてから上げる

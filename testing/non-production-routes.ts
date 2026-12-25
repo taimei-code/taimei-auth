@@ -5,45 +5,29 @@ import type { FakeFlagship } from "./feature-flags";
 import { featureFlagEvaluationRoutes, featureFlagRoutes, testingApiRoutes } from "./routes";
 import type { NonProductionEmail } from "./sent-links";
 
-export const nonProductionRoutes = ({
-  e2eLoginLinks,
-  recordsEmailTo,
-  featureFlags,
-  localFlagStoreApp,
-  consumerApiOverHttp,
-}: {
-  e2eLoginLinks: boolean;
-  consumerApiOverHttp: Hono | null;
+export type NonProductionRouteOptions = Pick<NonProductionEmail, "recordsEmailTo"> & {
+  consumerApiOverHttp?: Hono;
   featureFlags?: FakeFlagship;
   localFlagStoreApp?: LocalFlagStoreApp;
-} & Pick<NonProductionEmail, "recordsEmailTo">): Hono[] => [
+};
+
+export const nonProductionRoutes = ({
+  e2eLoginLinks,
+  featureFlags,
+  consumerApiOverHttp,
+  ...devHome
+}: NonProductionRouteOptions & { e2eLoginLinks: boolean }): Hono[] => [
   testingApiRoutes(),
-  devHomeRoutes({ recordsEmailTo, localFlagStoreApp }),
+  devHomeRoutes(devHome),
   ...(e2eLoginLinks ? [e2eLoginLinkRoutes()] : []),
   ...(featureFlags ? [featureFlagRoutes(featureFlags)] : []),
-  ...(localFlagStoreApp ? [featureFlagEvaluationRoutes()] : []),
+  ...(devHome.localFlagStoreApp ? [featureFlagEvaluationRoutes()] : []),
   ...(consumerApiOverHttp ? [consumerApiOverHttp] : []),
 ];
 
 export const mountNonProductionRoutes =
-  ({
-    recordsEmailTo,
-    featureFlags,
-    localFlagStoreApp,
-    consumerApiOverHttp,
-  }: Pick<NonProductionEmail, "recordsEmailTo"> & {
-    consumerApiOverHttp: Hono | null;
-    featureFlags?: FakeFlagship;
-    localFlagStoreApp?: LocalFlagStoreApp;
-  }) =>
+  (options: NonProductionRouteOptions) =>
   (app: Hono): void => {
-    for (const routes of nonProductionRoutes({
-      e2eLoginLinks: e2eLoginLinksEnabled(),
-      recordsEmailTo,
-      featureFlags,
-      localFlagStoreApp,
-      consumerApiOverHttp,
-    })) {
-      app.route("/", routes);
-    }
+    const e2eLoginLinks = e2eLoginLinksEnabled();
+    for (const routes of nonProductionRoutes({ ...options, e2eLoginLinks })) app.route("/", routes);
   };

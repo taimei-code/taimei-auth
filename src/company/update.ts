@@ -6,7 +6,7 @@ import { NotFound } from "../failures";
 import type { VerifiedMember } from "../membership/guard";
 import { Transaction } from "../transaction";
 import { isActiveCompany } from "./policy";
-import { CompanyRepo } from "./ports";
+import { CompanyRepo } from "../repositories";
 
 type UpdateCompanyInput = { name: string; orgCode: OrgCode };
 

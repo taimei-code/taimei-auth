@@ -1,7 +1,7 @@
-import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
+import { type FailureMessages, failureTexts } from "../shared/failure-message";
 import type { DeclaredFailure } from "../shared/spa-http-client";
 
-export type MfaFailure =
+type MfaFailure =
   | DeclaredFailure<"mfa", "enroll">
   | DeclaredFailure<"mfa", "activate">
   | DeclaredFailure<"mfa", "disable">
@@ -10,7 +10,7 @@ export type MfaFailure =
 const MFA_GENERIC_FAILURE_MESSAGE =
   "処理に失敗しました。しばらく待ってからもう一度お試しください。";
 
-export const MFA_FAILURE_MESSAGES: FailureMessages<MfaFailure> = {
+const MFA_FAILURE_MESSAGES: FailureMessages<MfaFailure> = {
   InvalidCode: "入力されたコードが正しくありません。",
   ChallengeExpired: "ログインの有効期限が切れました。お手数ですが、もう一度ログインしてください。",
   Locked:
@@ -22,10 +22,10 @@ export const MFA_FAILURE_MESSAGES: FailureMessages<MfaFailure> = {
   MfaNotFound: MFA_GENERIC_FAILURE_MESSAGE,
 };
 
-const MFA_FAILURE_TEXTS = {
-  ...MFA_FAILURE_MESSAGES,
-  ...transportOutcomeTexts(MFA_GENERIC_FAILURE_MESSAGE),
-};
+const MFA_FAILURE_TEXTS = failureTexts<typeof MFA_FAILURE_MESSAGES>(
+  MFA_GENERIC_FAILURE_MESSAGE,
+  MFA_FAILURE_MESSAGES,
+);
 
 export const mfaFailureText = (failure: keyof typeof MFA_FAILURE_TEXTS): string =>
   MFA_FAILURE_TEXTS[failure];

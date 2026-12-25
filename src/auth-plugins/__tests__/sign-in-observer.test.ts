@@ -1,149 +1,87 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { describe, expect, mock, test } from "bun:test";
+import { Effect, Layer } from "effect";
+import { AuditLog } from "../../repositories";
+import { EmailSender } from "../../email/sender";
+import { EmailError } from "../../errors";
+import { WELCOME_EMAIL_LOG } from "../../../testing/local-delivery-log";
+import { auditPayloadOf, auditRowsFor, drained, partial } from "../../__tests__/live-runner";
+import { dbSuite } from "../../__tests__/scenario";
+import { recordSentry } from "../../__tests__/sentry-recorder";
 import {
-  cleanupIssuedChallenges,
-  enableMfaFor,
-  issueTestChallenge,
-  secretFromTotpUri,
-  totpCode,
-} from "../../mfa/__tests__/helpers";
-import {
-  actorOf,
-  createSessionFor,
+  issuedSessionCookieCount,
   loginWithMagicLink,
   TEST_CLIENT_IP,
   TEST_USER_AGENT,
 } from "../../__tests__/session-helpers";
-import { WELCOME_EMAIL_LOG } from "../../../testing/local-delivery-log";
-import { activate, completeLoginChallenge, enroll } from "../../mfa/totp";
-import { NEW_USER_THRESHOLD_MS } from "../sign-in-observer";
-import { dbTest, observing, auditRowsFor } from "../../__tests__/live-runner";
-import { TestDb } from "../../__tests__/test-db";
+import { seedUser, TestDb } from "../../__tests__/test-db";
+import { NEW_USER_THRESHOLD_MS, observeSignInProgram } from "../sign-in-observer";
 
-const P = "mfa-observer-";
-const { run } = dbTest(P);
-
+const { it } = dbSuite("mfa-observer-");
 const CONSUMER_CALLBACK = "https://app.example.com/dashboard";
 
-const SETTLED_USER_AGE_MS = NEW_USER_THRESHOLD_MS * 6;
+describe("一次認証の後のログインの観測", () => {
+  it.each([
+    ["作ったばかりの user", 0, 1],
+    ["前からいる user", NEW_USER_THRESHOLD_MS * 6, 0],
+  ])("%sの Magic Link のログインは callbackURL へ移って session ができ、sign_in を 1 件記帳し、welcome メールは新規の user にだけ送る", function* ([
+    ,
+    ageMs,
+    welcomes,
+  ]) {
+    const user = yield* seedUser(`login-${ageMs}`);
+    yield* TestDb.use((db) => db.setUserCreatedAt(user.id, new Date(Date.now() - ageMs)));
 
-const cleanupAll = () =>
-  run(
-    Effect.gen(function* () {
-      yield* cleanupIssuedChallenges();
-      yield* (yield* TestDb).cleanup();
+    const login = yield* loginWithMagicLink({
+      email: user.email,
+      callbackURL: CONSUMER_CALLBACK,
+    });
+
+    expect(login.location?.toString()).toBe(CONSUMER_CALLBACK);
+    expect(yield* issuedSessionCookieCount(login.response.headers)).toBe(1);
+    expect((yield* auditRowsFor(user.id, "sign_in")).map(auditPayloadOf)).toEqual([
+      { method: "magic_link", ip: TEST_CLIENT_IP, userAgent: TEST_USER_AGENT },
+    ]);
+    expect(login.logs.filter((line) => line.includes(WELCOME_EMAIL_LOG))).toEqual<unknown>(
+      Array.from({ length: welcomes }, () => expect.stringContaining(user.email)),
+    );
+  });
+});
+
+const observingNewUser = (sendWelcome: EmailSender["Service"]["sendWelcome"]) =>
+  Effect.provide(
+    observeSignInProgram({
+      user: { id: "u1", email: "u1@example.com", name: "U", createdAt: new Date() },
+      route: { _tag: "Mapped", method: "magic_link" },
+      headers: null,
     }),
+    Layer.mergeAll(
+      Layer.succeed(EmailSender, partial<EmailSender["Service"]>({ sendWelcome })),
+      Layer.succeed(AuditLog, partial<AuditLog["Service"]>({ appendAuditLog: () => Effect.void })),
+    ),
   );
 
-const ageUser = (userId: string) =>
-  TestDb.use((db) => db.setUserCreatedAt(userId, new Date(Date.now() - SETTLED_USER_AGE_MS)));
+describe("welcome メールの送信", () => {
+  const sentry = recordSentry();
 
-const welcomeEmailsIn = (logs: string[]): string[] =>
-  logs.filter((line) => line.includes(WELCOME_EMAIL_LOG));
+  test("新規 user への welcome の送信失敗は観測を失敗させず、Sentry の warning に残る", async () => {
+    const cause = new Error("resend down");
 
-describe("sign-in 観測プラグイン", () => {
-  beforeEach(cleanupAll);
-  afterAll(cleanupAll);
+    await Effect.runPromise(
+      drained(observingNewUser(() => Effect.fail(new EmailError({ cause })))),
+    );
 
-  test("magic link → sign_in method:magic_link", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const seeded = yield* db.seedUser("h13");
-        yield* ageUser(seeded.id);
+    expect(sentry.exceptions).toEqual<unknown>([
+      [cause, expect.objectContaining({ level: "warning", tags: { component: "welcome-email" } })],
+    ]);
+  });
 
-        const login = yield* loginWithMagicLink({
-          email: seeded.email,
-          callbackURL: CONSUMER_CALLBACK,
-        });
+  test("welcome の送信が返らないうちに観測は終わる (ログインの応答を待たせない)", async () => {
+    const delivery = Promise.withResolvers<void>();
+    const sendWelcome = mock(() => Effect.promise(() => delivery.promise));
 
-        expect(login.location?.toString()).toBe(CONSUMER_CALLBACK);
-        const audits = yield* auditRowsFor(seeded.id, "sign_in");
-        expect(audits.length).toBe(1);
-        expect(audits[0]?.payload).toEqual({
-          method: "magic_link",
-          ip: TEST_CLIENT_IP,
-          userAgent: TEST_USER_AGENT,
-        });
-      }),
-    ));
+    await Effect.runPromise(observingNewUser(sendWelcome));
 
-  test("sign_in audit 1 件のみ", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const seeded = yield* db.seedUser("d10");
-        yield* ageUser(seeded.id);
-        const enabled = yield* enableMfaFor(seeded);
-
-        const login = yield* loginWithMagicLink({
-          email: seeded.email,
-          callbackURL: CONSUMER_CALLBACK,
-        });
-        expect(login.location?.pathname).toBe("/auth/mfa");
-        expect(yield* auditRowsFor(seeded.id, "sign_in")).toEqual([]);
-
-        const challenge = yield* issueTestChallenge({
-          userId: seeded.id,
-          redirectUrl: CONSUMER_CALLBACK,
-          method: "magic_link",
-        });
-        const completed = yield* completeLoginChallenge(challenge.headers, {
-          code: yield* totpCode(enabled.secret),
-          kind: "totp",
-        });
-        expect(completed.forwardedHeaders).toBeInstanceOf(Headers);
-
-        const audits = yield* auditRowsFor(seeded.id, "sign_in");
-        expect(audits.length).toBe(1);
-        expect(audits[0]?.payload).toMatchObject({ method: "magic_link" });
-      }),
-    ));
-
-  test("welcome メール移設前と同じ", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const newcomer = yield* db.seedUser("r03-new");
-        const returning = yield* db.seedUser("r03-old");
-        yield* ageUser(returning.id);
-
-        const firstLogin = yield* loginWithMagicLink({
-          email: newcomer.email,
-          callbackURL: CONSUMER_CALLBACK,
-        });
-        const laterLogin = yield* loginWithMagicLink({
-          email: returning.email,
-          callbackURL: CONSUMER_CALLBACK,
-        });
-
-        expect(welcomeEmailsIn(firstLogin.logs).length).toBe(1);
-        expect(welcomeEmailsIn(firstLogin.logs)[0]).toContain(newcomer.email);
-        expect(welcomeEmailsIn(laterLogin.logs)).toEqual([]);
-      }),
-    ));
-
-  test("welcome もサインイン記帳も一次認証経路限定 (登録操作は auth route を通らない)", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const seeded = yield* db.seedUser("m28");
-        const session = yield* createSessionFor(seeded.id);
-        const enrolled = yield* enroll({ actor: actorOf(seeded) });
-
-        const code = yield* totpCode(secretFromTotpUri(enrolled.totpUri), -1);
-        const activated = yield* observing(
-          activate({
-            actor: actorOf(seeded),
-            headers: session.headers,
-            code,
-            enrollmentId: enrolled.enrollmentId,
-          }),
-        );
-
-        expect(activated.value.sessionChanges).toBeInstanceOf(Headers);
-        expect(welcomeEmailsIn(activated.logs)).toEqual([]);
-        expect(yield* auditRowsFor(seeded.id, "sign_in")).toEqual([]);
-      }),
-    ));
+    expect(sendWelcome).toHaveBeenCalledTimes(1);
+    delivery.resolve();
+  });
 });

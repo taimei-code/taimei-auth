@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { MiddlewareHandler } from "hono";
-import { getAppUrl } from "../src/email/client";
+import { getAppUrl } from "../src/email/settings";
 import { Forbidden } from "../src/failures";
 import { CONTINUE, runMiddleware } from "../src/handlers/run-route";
 

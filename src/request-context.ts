@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { CLIENT_IP_HEADER } from "./client-ip";
 
 export type ClientContext = { ip: string; userAgent: string };
@@ -13,36 +14,10 @@ const UNCONFIGURED: ProxyTrust = { _tag: "Unconfigured" };
 const DIRECT: ProxyTrust = { _tag: "Direct" };
 
 const NON_NEGATIVE_INTEGER = /^\d+$/;
-const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-const HEXTET = /^[0-9a-fA-F]{1,4}$/;
 const BRACKETED_IPV6_WITH_OPTIONAL_PORT = /^\[([^\]]+)\](?::\d+)?$/;
-const IPV4_MAPPED_TAIL_GROUPS = 2;
-const IPV6_GROUPS = 8;
 
-const isIpv4Literal = (value: string): boolean => IPV4.test(value);
-
-function isIpv6Literal(value: string): boolean {
-  const halves = value.split("::");
-  if (halves.length > 2) return false;
-  let groups = 0;
-  for (let h = 0; h < halves.length; h++) {
-    const half = halves[h];
-    if (half === "") continue;
-    const parts = half.split(":");
-    for (let p = 0; p < parts.length; p++) {
-      const part = parts[p];
-      const isTailGroup = h === halves.length - 1 && p === parts.length - 1;
-      if (isTailGroup && part.includes(".")) {
-        if (!isIpv4Literal(part)) return false;
-        groups += IPV4_MAPPED_TAIL_GROUPS;
-        continue;
-      }
-      if (!HEXTET.test(part)) return false;
-      groups += 1;
-    }
-  }
-  return halves.length === 2 ? groups < IPV6_GROUPS : groups === IPV6_GROUPS;
-}
+const isIpLiteralWithoutZoneId = (value: string): boolean =>
+  isIP(value) !== 0 && !value.includes("%");
 
 function stripIpv4Port(value: string): string {
   const parts = value.split(":");
@@ -54,8 +29,7 @@ function parseIpLiteral(value: string | null | undefined): string | null {
   const trimmed = value.trim();
   const bracketed = BRACKETED_IPV6_WITH_OPTIONAL_PORT.exec(trimmed);
   const candidate = bracketed ? bracketed[1] : stripIpv4Port(trimmed);
-  if (!candidate) return null;
-  return isIpv4Literal(candidate) || isIpv6Literal(candidate) ? candidate : null;
+  return isIpLiteralWithoutZoneId(candidate) ? candidate : null;
 }
 
 export function parseProxyTrust(raw: string | undefined): ProxyTrust {

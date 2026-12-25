@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+
 export type MfaKeyRing = { currentVersion: number; keys: ReadonlyMap<number, Uint8Array> };
 
 const KEY_ENTRY = /^v([1-9][0-9]*):([A-Za-z0-9+/]+={0,2})$/;
@@ -21,6 +23,12 @@ export function parseMfaKeyRing(raw: string | undefined): MfaKeyRing {
   }
   return { currentVersion: Math.max(...keys.keys()), keys };
 }
+
+let cachedKeyRing: MfaKeyRing | undefined;
+
+export const mfaKeyRing = Effect.sync(
+  () => (cachedKeyRing ??= parseMfaKeyRing(process.env.MFA_TOTP_ENCRYPTION_KEYS)),
+);
 
 export type EncryptedValue = { ciphertext: string; iv: string; keyVersion: number };
 

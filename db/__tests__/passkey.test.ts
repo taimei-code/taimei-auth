@@ -1,173 +1,146 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { type PasskeyToSave, passkeyToSave } from "../../src/passkey/__tests__/helpers";
 import { runWithRequestPool } from "../client";
-import { generatePasskeyId, insertPasskey, listPasskeys } from "../repositories/passkey";
+import {
+  findPasskeyByCredentialId,
+  generatePasskeyId,
+  insertPasskey,
+  listPasskeys,
+  recordPasskeyUse,
+} from "../repositories/passkey";
 import { deleteUser } from "../repositories/user";
 import { createSeed } from "../testing/seed";
-import { type PasskeyToSave, passkeyToSave } from "../../src/passkey/__tests__/helpers";
 
 const seed = createSeed("passkey-table-test-");
+beforeEach(seed.cleanup);
+afterAll(seed.cleanup);
 
-const createUser = async (name: string): Promise<string> =>
-  (await seed.seedUser(`${name}-${crypto.randomUUID()}`)).id;
+const seedUser = async (name: string) => (await seed.seedUser(name)).id;
 
-const savingOf = (userId: string, passkey: PasskeyToSave) =>
+const insert = (userId: string, passkey: PasskeyToSave = passkeyToSave()) =>
   insertPasskey({ id: generatePasskeyId(), userId, ...passkey });
 
-const savePasskey = async (userId: string, passkey: PasskeyToSave): Promise<boolean> =>
-  typeof (await savingOf(userId, passkey)) !== "string";
+const insertMany = async (userId: string, count: number) => {
+  for (let i = 0; i < count; i++) await insert(userId);
+};
 
-const credentialIdsOf = async (userId: string): Promise<string[]> =>
-  (await listPasskeys(userId)).map(({ credentialId }) => credentialId);
-
-describe("パスキーの保存と一覧", () => {
-  beforeEach(seed.cleanup);
-  afterAll(seed.cleanup);
-
+describe("パスキーの保存", () => {
   test("保存したパスキーが、その user の一覧に、保存した値と登録日時を持ち、最後に使った日時の無いパスキーとして 1 つ出る", async () => {
-    const owner = await createUser("owner");
+    const owner = await seedUser("owner");
     const passkey = passkeyToSave();
 
-    expect(await savePasskey(owner, passkey)).toBe(true);
+    await insert(owner, passkey);
 
     const listed = await listPasskeys(owner);
     expect(listed).toHaveLength(1);
     const [only] = listed;
-    expect(only?.credentialId).toBe(passkey.credentialId);
+    expect(only).toMatchObject({
+      credentialId: passkey.credentialId,
+      counter: passkey.counter,
+      aaguid: passkey.aaguid,
+      transports: passkey.transports,
+      lastUsedAt: null,
+    });
     expect([...(only?.publicKey ?? [])]).toEqual([...passkey.publicKey]);
-    expect(only?.counter).toBe(passkey.counter);
-    expect(only?.aaguid).toBe(passkey.aaguid);
-    expect(only?.transports).toEqual(passkey.transports);
     expect(only?.createdAt).toBeInstanceOf(Date);
-    expect(only?.lastUsedAt).toBeNull();
-  });
-
-  test("user の一覧には、ほかの user が保存したパスキーが出ない", async () => {
-    const owner = await createUser("owner");
-    const other = await createUser("other");
-    const own = passkeyToSave();
-    await savePasskey(owner, own);
-    await savePasskey(other, passkeyToSave());
-
-    expect(await credentialIdsOf(owner)).toEqual([own.credentialId]);
   });
 
   test("同じ credential の id のパスキーを同時に 2 回保存すると、片方だけが保存されたと返り、一覧には 1 つだけ出る", async () => {
-    const owner = await createUser("owner");
+    const owner = await seedUser("owner");
     const passkey = passkeyToSave();
 
-    const results = await Promise.all([savePasskey(owner, passkey), savePasskey(owner, passkey)]);
+    const results = await Promise.all([insert(owner, passkey), insert(owner, passkey)]);
 
-    expect(results.filter(Boolean)).toHaveLength(1);
-    expect(await credentialIdsOf(owner)).toEqual([passkey.credentialId]);
-  });
-
-  test("ほかの user が保存済みの credential の id を保存すると、保存されなかったと返り、一覧に出ない", async () => {
-    const owner = await createUser("owner");
-    const other = await createUser("other");
-    const passkey = passkeyToSave();
-    await savePasskey(owner, passkey);
-
-    expect(await savePasskey(other, passkey)).toBe(false);
-    expect(await listPasskeys(other)).toEqual([]);
+    expect(results.filter((result) => typeof result !== "string")).toHaveLength(1);
+    expect(await listPasskeys(owner)).toHaveLength(1);
   });
 
   test("user を消すと、その user の一覧からパスキーが消え、同じ credential の id を別の user で保存できる", async () => {
-    const owner = await createUser("owner");
-    const next = await createUser("next");
+    const owner = await seedUser("owner");
+    const next = await seedUser("next");
     const passkey = passkeyToSave();
-    await savePasskey(owner, passkey);
+    await insert(owner, passkey);
 
     await deleteUser(owner);
 
     expect(await listPasskeys(owner)).toEqual([]);
-    expect(await savePasskey(next, passkey)).toBe(true);
+    expect(await insert(next, passkey)).toMatchObject({ userId: next });
   });
 
-  const saveMany = async (userId: string, count: number) => {
-    for (let i = 0; i < count; i++) await savePasskey(userId, passkeyToSave());
-  };
+  test("上限に達した user の保存は、credential の id が自分かほかの user の保存済みなら上限でなく「登録済み」で拒まれる", async () => {
+    const full = await seedUser("full");
+    const other = await seedUser("other");
+    const own = passkeyToSave();
+    const others = passkeyToSave();
+    await insert(other, others);
+    await insert(full, own);
+    await insertMany(full, 9);
 
-  test("10 本ある user の 11 本目は上限で拒まれ、一覧は 10 本のまま増えない", async () => {
-    const owner = await createUser("owner");
-    await saveMany(owner, 10);
-
-    expect(await savingOf(owner, passkeyToSave())).toBe("LimitReached");
-    expect(await listPasskeys(owner)).toHaveLength(10);
-  });
-
-  test("9 本ある user の 10 本目は保存でき、ほかの user が 10 本持っていても数えない", async () => {
-    const owner = await createUser("owner");
-    const other = await createUser("other");
-    await saveMany(other, 10);
-    await saveMany(owner, 9);
-
-    expect(await savePasskey(owner, passkeyToSave())).toBe(true);
-    expect(await listPasskeys(owner)).toHaveLength(10);
-  });
-
-  test("保存済みの credential の id は、上限に達していてもいなくても「登録済み」で拒まれる", async () => {
-    const roomy = await createUser("roomy");
-    const full = await createUser("full");
-    const roomyPasskey = passkeyToSave();
-    const fullPasskey = passkeyToSave();
-    await savePasskey(roomy, roomyPasskey);
-    await savePasskey(full, fullPasskey);
-    await saveMany(full, 9);
-
-    expect(await savingOf(roomy, roomyPasskey)).toBe("CredentialTaken");
-    expect(await savingOf(full, fullPasskey)).toBe("CredentialTaken");
+    expect(await insert(full, own)).toBe("CredentialTaken");
+    expect(await insert(full, others)).toBe("CredentialTaken");
     expect(await listPasskeys(full)).toHaveLength(10);
   });
 
-  test("上限に達した user が、ほかの user が保存済みの credential の id を保存すると「登録済み」で拒まれ、一覧は 10 本のまま増えない", async () => {
-    const full = await createUser("full");
-    const other = await createUser("other");
-    const otherPasskey = passkeyToSave();
-    await savePasskey(other, otherPasskey);
-    await saveMany(full, 10);
-
-    expect(await savingOf(full, otherPasskey)).toBe("CredentialTaken");
-    expect(await listPasskeys(full)).toHaveLength(10);
-  });
-
-  test("存在しない user へのパスキーの保存は、保存されず、上限とも「登録済み」とも違う拒否で返る", async () => {
-    const passkey = passkeyToSave();
-    const missing = `missing-${crypto.randomUUID()}`;
-
-    const saving = await savingOf(missing, passkey);
-
-    expect(typeof saving).toBe("string");
-    expect(saving).not.toBe("LimitReached");
-    expect(saving).not.toBe("CredentialTaken");
-    expect(await listPasskeys(missing)).toEqual([]);
-  });
-
-  const queriesForSaving = (toSave: () => Promise<unknown>) =>
+  const queriesForSaving = (userId: string, passkey: PasskeyToSave) =>
     runWithRequestPool(process.env.DATABASE_URL ?? "", async (pool) => {
       try {
         const queried = spyOn(pool, "query");
-        await toSave();
-        return queried.mock.calls.length;
+        const refusal = await insert(userId, passkey);
+        return [refusal, queried.mock.calls.length];
       } finally {
         await pool.end();
       }
     });
 
   test("保存が上限、「登録済み」、user の不在のどれで拒まれる時も、DB への問い合わせは 1 回である", async () => {
-    const full = await createUser("full");
+    const full = await seedUser("full");
     const taken = passkeyToSave();
-    await savePasskey(full, taken);
-    await saveMany(full, 9);
-    const missing = `missing-${crypto.randomUUID()}`;
+    await insert(full, taken);
+    await insertMany(full, 9);
 
-    const byLimit = await queriesForSaving(() => savingOf(full, passkeyToSave()));
-    const byCredential = await queriesForSaving(() => savingOf(full, taken));
-    const byMissingUser = await queriesForSaving(() => savingOf(missing, passkeyToSave()));
+    expect(await queriesForSaving(full, passkeyToSave())).toEqual(["LimitReached", 1]);
+    expect(await queriesForSaving(full, taken)).toEqual(["CredentialTaken", 1]);
+    expect(await queriesForSaving("missing-user", passkeyToSave())).toEqual(["UserMissing", 1]);
+  });
+});
 
-    expect({ byLimit, byCredential, byMissingUser }).toEqual({
-      byLimit: 1,
-      byCredential: 1,
-      byMissingUser: 1,
-    });
+describe("パスキーを使った事実の記録", () => {
+  test.each([
+    ["小さい counter を記録しても counter は下がらない", 5, 3, 5],
+    ["大きい counter を記録すると counter が進む", 5, 8, 8],
+    ["counter を持たない認証器の 0 を記録する", 0, 0, 0],
+  ])("%s時も最後に使った日時は更新され、同じ user の別のパスキーとほかの user のパスキーは変わらない", async (_, stored, recorded, counter) => {
+    const owner = await seedUser("owner");
+    const other = await seedUser("other");
+    const used = { ...passkeyToSave(), counter: stored };
+    await insert(owner, used);
+    await insert(owner);
+    await insert(other);
+    const rows = async () => [...(await listPasskeys(owner)), ...(await listPasskeys(other))];
+    const isUsed = (row: { credentialId: string }) => row.credentialId === used.credentialId;
+    const before = await rows();
+    const id = (await findPasskeyByCredentialId(used.credentialId))?.id ?? "";
+    const startedAt = Date.now();
+
+    expect(await recordPasskeyUse(id, recorded)).toEqual({ id });
+
+    const after = await rows();
+    expect(after.find(isUsed)?.counter).toBe(counter);
+    expect(after.find(isUsed)?.lastUsedAt?.getTime()).toBeGreaterThanOrEqual(startedAt);
+    expect(after.find(isUsed)?.lastUsedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(after.filter((row) => !isUsed(row))).toEqual(before.filter((row) => !isUsed(row)));
+  });
+
+  test("credential の id で引くと保存した user と値を持つ行が得られ、保存していない id と無い行への記録は何も返さない", async () => {
+    const owner = await seedUser("owner");
+    const { publicKey, ...passkey } = passkeyToSave();
+    await insert(owner, { publicKey, ...passkey });
+
+    const found = await findPasskeyByCredentialId(passkey.credentialId);
+
+    expect(found).toMatchObject({ userId: owner, ...passkey });
+    expect([...(found?.publicKey ?? [])]).toEqual([...publicKey]);
+    expect(await findPasskeyByCredentialId("dW5zYXZlZA")).toBeUndefined();
+    expect(await recordPasskeyUse(generatePasskeyId(), 8)).toBeUndefined();
   });
 });

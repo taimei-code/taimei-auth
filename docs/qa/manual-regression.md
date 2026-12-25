@@ -7,7 +7,7 @@
 - **担当**: 該当 PR の作者 (デプロイ後のスモークはデプロイ実施者)
 - **記帳**: 実施したら PR コメントに `QA-MR-xx: PASS/FAIL (日付)` を残す
 
-自動化済みの認証動線 (magic link sign-in / sign-up → 事業所作成 / 招待受諾 / MEMBER 権限 UI / 唯一 OWNER の退会中断 / 使用済み link 拒否 / 多要素認証 (MFA) の有効化 → チャレンジ通過 → リカバリーコード / パスキーの登録 → ログイン → 削除 (browser の virtual authenticator)) は `e2e/*.e2e.ts` (`bun run test:e2e`) がカバーするため、この台帳の対象外である。
+自動化済みの認証動線 (magic link sign-in / sign-up → 事業所作成 / 招待受諾 / 使用済み link 拒否 / 多要素認証 (MFA) の有効化 → チャレンジ通過 / パスキーの登録 → ログイン → 削除 (browser の virtual authenticator)) は `e2e/*.e2e.ts` (`bun run test:e2e`) がカバーするため、この台帳の対象外である。
 
 ---
 
@@ -51,7 +51,7 @@
 
 - **契機**: `src/email/` (テンプレート / sanitize / 差出人) を触る PR
 - **契機の path**: `src/email/**`
-- **前提**: `RESEND_API_KEY` を設定した環境 (local は console 出力のみで実メールが飛ばない)。受信できるテスト用アドレス
+- **前提**: `AUTH_RESEND_KEY` を設定した環境 (local は console 出力のみで実メールが飛ばない)。受信できるテスト用アドレス
 - **手順**:
   1. magic link ログインを実行し、受信メールの件名、本文、リンクを実メールクライアントで確認する。リンクを開いてログインする
   2. 招待メール (事業所名と招待者名入り) を送信し、表示名に日本語や記号を含むケースで崩れないことを確認する
@@ -60,13 +60,13 @@
 ## QA-MR-05: magic link の期限切れ (5 分)
 
 - **契機**: better-auth `magicLink.expiresIn` / verification の保存方式を触る PR
-- **契機の path**: `src/auth.ts`、`src/ttl-store-better-auth.ts`、`src/kv-store.do.ts`
+- **契機の path**: `src/auth.ts`、`src/ttl-store-better-auth.ts`、`src/ttl-rules.ts`、`src/kv-store.do.ts`
 - **前提**: local でよい (使用済み link の拒否は `e2e/auth-flow.e2e.ts` が自動化済み。実時間の経過が必要な期限切れのみ手動で見る)
 - **手順**:
   1. magic link を発行し、クリックせず 5 分以上待つ
   2. 期限切れの link を開く
 - **期待結果**: session は作られず、エラー (EXPIRED_TOKEN 系) 付きで sign-in 画面へ戻される
-- **追加の手順 (本番の TTL store の getAndDelete)**: `wrangler dev` か本番で magic link を発行し、同じ link を 2 つのタブでほぼ同時に開く。確認用の値は DO の input gate が get と delete を 1 つにするので、session ができるのは 1 つのタブだけであること (bun の test の偽の storage には input gate が無く、DO の原子性は見ない。`src/__tests__/kv-store-do.test.ts`、`src/__tests__/ttl-store-get-and-delete.test.ts`)
+- **追加の手順 (本番の TTL store の getAndDelete)**: `wrangler dev` か本番で magic link を発行し、同じ link を 2 つのタブでほぼ同時に開く。確認用の値は DO の input gate が get と delete を 1 つにするので、session ができるのは 1 つのタブだけであること (bun の test の偽の storage には input gate が無く、DO の原子性は見ない。`src/__tests__/kv-store-do.test.ts`、`src/__tests__/kv-store-memory.test.ts`)
 
 ## QA-MR-06: 実機の認証アプリでの TOTP 登録・検証 (QR スキャン)
 
@@ -134,7 +134,7 @@
 
 ## QA-MR-11: Effect runtime と ALS の共存 (remote workerd、ADR-0017)
 
-- **契機**: `effect` の version 変更、ADR-0017 の Stage 完了 PR (runtime / adapter / ports / Guard / Use-case を Effect 様式へ切り替える PR)、および本番デプロイ後
+- **契機**: `effect` の version 変更、runtime / adapter / ports / Guard / Use-case の Effect 様式 (ADR-0017) を切り替える PR、および本番デプロイ後
 - **契機の path**: `package.json`、`src/runtime.ts`
 - **前提**: ALS と Effect scheduler の組み合わせは実 workerd でしか観測できない (local の miniflare では再現しない)。runtime が実 workerd と実 binding で動くことと、guard の failure が client への応答の形に変換されることは、`deploy.yml` の preview smoke (`scripts/preview-smoke.sh`) が毎デプロイ自動で確認する (`/health` を 20 回連続で呼ぶことと、未認証の `GET /api/account/memberships` が 401 `{"_tag":"Unauthorized"}` を返すこと)。認証付き経路は session cookie が要るため自動化せず、デプロイ後のブラウザ確認に留める (runtime の機構は `/health` と同じである。残るリスクには、adapter と SPA の API の ErrorReporter が Sentry に送る 500 で気づき、`wrangler rollback` で戻す)
 - **手順**:

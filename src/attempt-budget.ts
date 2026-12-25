@@ -76,15 +76,7 @@ const spend = Effect.fnUntraced(function* (
   const ttlStore = yield* TtlStore;
   const counted = yield* ttlStore
     .incrementRateWindow(attemptBudgetKey(budget, subject), budget.windowSeconds)
-    .pipe(
-      Effect.filterOrFail(
-        (result) => result.count >= 1,
-        (result) => ({
-          cause: new Error(`incrementRateWindow: 応答が契約に外れる (count=${result.count})`),
-        }),
-      ),
-      Effect.catch(captureCauseAs(null, { tags: { component: budget.component } })),
-    );
+    .pipe(Effect.catch(captureCauseAs(null, { tags: { component: budget.component } })));
   if (!counted) return yield* new AttemptBudgetUnavailable();
   const maxAttempts = budget.maxAttempts();
   if (counted.count > maxAttempts) return yield* new AttemptBudgetExhausted();

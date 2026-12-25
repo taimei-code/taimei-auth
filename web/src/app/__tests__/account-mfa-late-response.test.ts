@@ -1,103 +1,72 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { SIGNED_IN, whileBetterAuthAnswers } from "../../account/__tests__/better-auth-answers";
+import { answer, button, it, refused } from "../../shared/__tests__/screen";
 import {
-  DISABLE_MFA,
-  disableMfa,
-  ENROLL,
-  openScanStep,
-  securityApi,
-} from "../../account/__tests__/security-play";
-import { refused } from "../../shared/__tests__/routed-spa-http-client";
-import {
-  ENROLLMENT_ANSWER,
-  INVALID_CODE_TEXT,
-  QR_STEP_TEXT,
-  type OperatedPlay,
-} from "../../shared/__tests__/mfa-screen";
-import { arrived } from "../../shared/__tests__/held-spa-http-client";
-import { ACCOUNT_PAGES } from "../account/pages";
-import { runAccountAppAt } from "./account-app-play";
+  type AccountApp,
+  accountWire,
+  heading,
+  MFA_STATUS,
+  openAccountApp,
+  SECURITY,
+} from "./account-app";
 
-const SECURITY = "/account/security";
-const PROFILE = "/account";
+const enrolling = ({ ui }: AccountApp) => ui.click(button("有効にする"));
 
-const headingOf = (name: string) => HtmlLocator.role("heading", { name });
+const disabling = ({ ui }: AccountApp) =>
+  Effect.gen(function* () {
+    yield* ui.click(button("無効にする"));
+    yield* ui.type(HtmlLocator.label("確認コード"), "654321");
+    yield* ui.click(Locator.inside(HtmlLocator.role("dialog"), button("無効にする")));
+  });
 
-type Operation = Readonly<{
-  request: string;
-  operate: (play: OperatedPlay) => Effect.Effect<void, unknown>;
-  answer: () => Response;
-  mfa: number | "disabled";
-  label: string;
-}>;
-
-const REQUESTED_BY = { previousPage: 0, currentPage: 1 };
-
-const answeringRebuiltPage = (
-  requestedBy: keyof typeof REQUESTED_BY,
-  { request, operate, answer, mfa, label }: Operation,
-) => {
-  const api = securityApi({ mfa });
-  const held = api.hold(request);
-  return whileBetterAuthAnswers(SIGNED_IN, () =>
-    runAccountAppAt(
-      SECURITY,
-      ({ play, router }) =>
-        Effect.gen(function* () {
-          yield* Effect.addFinalizer(() => api.answerWaiting);
-          yield* arrived;
-          yield* operate(play);
-          yield* router.navigate(PROFILE);
-          yield* play.expect(headingOf("セキュリティ")).toBeAbsent();
-          yield* router.navigate(SECURITY);
-          yield* arrived;
-          yield* operate(play);
-          expect(held).toHaveLength(2);
-          held[REQUESTED_BY[requestedBy]]?.(answer());
-          yield* arrived;
-          yield* play.expect(HtmlLocator.role("dialog")).toExist();
-          const answered = play.expect(Locator.text(label));
-          yield* requestedBy === "currentPage" ? answered.toExist() : answered.toBeAbsent();
-        }),
-      { pages: ACCOUNT_PAGES, spaHttpClient: api.layer },
-    ),
-  );
+const ENROLLMENT = {
+  enrollment_id: "enrollment-1",
+  totp_uri: "otpauth://totp/taimei:me?secret=JBSWY3DPEHPK3PXP",
+  recovery_codes: ["aaaaa-11111"],
 };
 
-const ENROLLING = {
-  request: ENROLL,
-  operate: openScanStep,
-  answer: () => Response.json(ENROLLMENT_ANSWER),
-  mfa: "disabled",
-  label: QR_STEP_TEXT,
-} as const;
-
-const DISABLING = {
-  request: DISABLE_MFA,
-  operate: disableMfa,
-  answer: () => refused(400, "InvalidCode"),
-  mfa: 8,
-  label: INVALID_CODE_TEXT,
-} as const;
-
-describe("MFA の dialog が、作り直す前の page の応答を受けない", () => {
-  test("有効化の要求の後に「戻る」「進む」でセキュリティを作り直し、新しい page で有効化を要求した後に前の page の応答が届いても、新しい dialog は QR コードの段に進まない", async () => {
-    await answeringRebuiltPage("previousPage", ENROLLING);
-  });
-
-  test("同じ page で要求した有効化の応答が届くと、dialog は QR コードの段に進む", async () => {
-    await answeringRebuiltPage("currentPage", ENROLLING);
-  });
-
-  test("無効化を送った後に「戻る」「進む」でセキュリティを作り直し、新しい page で無効化を送った後に前の page の失敗の応答が届いても、新しい dialog に誤りの文言は出ない", async () => {
-    await answeringRebuiltPage("previousPage", DISABLING);
-  });
-
-  test("同じ page で送った無効化の失敗の応答が届くと、dialog に誤りの文言が出る", async () => {
-    await answeringRebuiltPage("currentPage", DISABLING);
+describe("MFA の dialog は、作り直す前の page の応答を受けない", () => {
+  it.each([
+    [
+      "有効化",
+      "POST /api/account/mfa/enroll",
+      false,
+      enrolling,
+      () => Response.json(ENROLLMENT),
+      "認証アプリで QR コードを読み取ってください。読み取れない場合は、次の secret を手入力します。",
+    ],
+    [
+      "無効化の失敗",
+      "POST /api/account/mfa/disable",
+      true,
+      disabling,
+      refused("InvalidCode"),
+      "入力されたコードが正しくありません。",
+    ],
+  ])("%sの応答は、「戻る」「進む」で作り直した page の dialog に出ず、その page の要求の応答は出る", function* ([
+    ,
+    request,
+    enabled,
+    operate,
+    reply,
+    shown,
+  ]) {
+    const status = { enabled, recovery_codes_remaining: enabled ? 8 : 0 };
+    const app = yield* openAccountApp(SECURITY, accountWire({ [MFA_STATUS]: answer(status) }));
+    const sent = app.hold(request);
+    yield* operate(app);
+    yield* app.visit("/account");
+    yield* app.ui.misses(heading("セキュリティ"));
+    yield* app.visit(SECURITY);
+    yield* operate(app);
+    expect(app.api.countOf(request)).toBe(2);
+    yield* sent.answer(reply);
+    yield* app.ui.sees(HtmlLocator.role("dialog"));
+    yield* app.ui.misses(Locator.text(shown));
+    yield* sent.answer(reply);
+    yield* app.ui.sees(Locator.text(shown));
   });
 });

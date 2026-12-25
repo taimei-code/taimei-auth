@@ -7,7 +7,6 @@ import {
 import { requireLocalDatabase } from "@/db/testing/local-database";
 import {
   readCompanyIdsByName,
-  readUser,
   readUserIdsByEmailPrefix,
   readUserIdsByEmails,
 } from "@/db/testing/read";
@@ -16,179 +15,106 @@ import type { ConsumableFixture } from "./fixture-names";
 
 requireLocalDatabase(process.env.DATABASE_URL);
 
-type Role = SeedInvitationOptions["role"];
+type Role = SeedInvitationOptions["role"] | null;
+
+type FixtureSpec = {
+  companies: string[];
+  users: Record<string, [name: string, ...rolePerCompany: Role[]]>;
+  companiesCreatedBySpecs?: string[];
+};
 
 const E2E_PREFIX = "e2e-";
 const fixtureIds = ids(E2E_PREFIX);
 const seed = createSeed(E2E_PREFIX);
-const fixtureEmail = fixtureIds.email;
-const seededUserId = fixtureIds.userId;
-const fixtureCompanyName = fixtureIds.companyName;
 
-const seedUser = (suffix: string, name: string, lastUsedCompanyId?: string): Promise<string> =>
-  seed.seedUser(suffix, { name, lastUsedCompanyId }).then((u) => u.id);
-
-const seedCompany = (suffix: string): Promise<string> => seed.seedCompany(suffix);
-
-const seedMembership = (userId: string, companyId: string, role: Role): Promise<void> =>
-  seed.seedMembership(userId, companyId, role).then(() => undefined);
-
-async function removeFixtureRows(rows: {
-  userSuffixes: string[];
-  companySuffixes?: string[];
-}): Promise<void> {
-  const existing = await readUserIdsByEmails(rows.userSuffixes.map(fixtureEmail));
-  const userIds = [...new Set([...existing, ...rows.userSuffixes.map(seededUserId)])];
+async function removeUsers(suffixes: string[]): Promise<void> {
+  const existing = await readUserIdsByEmails(suffixes.map(fixtureIds.email));
+  const userIds = [...new Set([...existing, ...suffixes.map(fixtureIds.userId)])];
   await deleteAuditByUserIds(userIds);
   await deleteUsersByIds(userIds);
-  if (rows.companySuffixes !== undefined) {
-    await deleteCompaniesByNames(rows.companySuffixes.map(fixtureCompanyName));
-  }
 }
-
-type FixtureSpec = {
-  company: string;
-  members: { suffix: string; name: string; role: Role }[];
-};
 
 async function ensureFixture(spec: FixtureSpec): Promise<void> {
-  await removeFixtureRows({
-    userSuffixes: spec.members.map((m) => m.suffix),
-    companySuffixes: [spec.company],
-  });
-  const companyId = await seedCompany(spec.company);
-  for (const m of spec.members) {
-    await seedMembership(await seedUser(m.suffix, m.name, companyId), companyId, m.role);
+  const { companies, users, companiesCreatedBySpecs = [] } = spec;
+  await removeUsers(Object.keys(users));
+  await deleteCompaniesByNames(
+    [...companies, ...companiesCreatedBySpecs].map(fixtureIds.companyName),
+  );
+  const companyIds: string[] = [];
+  for (const company of companies) companyIds.push(await seed.seedCompany(company));
+  for (const [suffix, [name, ...rolePerCompany]] of Object.entries(users)) {
+    const memberships = rolePerCompany.flatMap((role, index) =>
+      role === null ? [] : [{ role, companyId: companyIds[index] }],
+    );
+    const user = await seed.seedUser(suffix, {
+      name,
+      lastUsedCompanyId: memberships[0]?.companyId,
+    });
+    for (const { companyId, role } of memberships) {
+      await seed.seedMembership(user.id, companyId, role);
+    }
   }
 }
-
-const MAIN_FIXTURE: FixtureSpec = {
-  company: "main",
-  members: [
-    { suffix: "signin", name: "E2E SignIn", role: "OWNER" },
-    { suffix: "member", name: "E2E Member", role: "MEMBER" },
-    { suffix: "admin", name: "E2E Admin", role: "ADMIN" },
-  ],
-};
-
-const LEAVE_FIXTURE: FixtureSpec = {
-  company: "leave",
-  members: [
-    { suffix: "leave-owner", name: "E2E LeaveOwner", role: "OWNER" },
-    { suffix: "leaver", name: "E2E Leaver", role: "MEMBER" },
-  ],
-};
-
-const DANGER_FIXTURE: FixtureSpec = {
-  company: "danger",
-  members: [{ suffix: "danger", name: "E2E Danger", role: "OWNER" }],
-};
-
-const WITHDRAW_FIXTURE: FixtureSpec = {
-  company: "withdraw",
-  members: [
-    { suffix: "withdraw", name: "E2E Withdraw", role: "OWNER" },
-    { suffix: "withdraw-co-owner", name: "E2E WithdrawCoOwner", role: "OWNER" },
-  ],
-};
-
-const DELETE_FIXTURE: FixtureSpec = {
-  company: "delete",
-  members: [{ suffix: "delete", name: "E2E Delete", role: "OWNER" }],
-};
-
-const DELETE_MULTI_USER = "delete-multi";
-const DELETE_MULTI_CURRENT_COMPANY = "delete-multi-current";
-const DELETE_MULTI_OTHER_COMPANY = "delete-multi-other";
-
-async function ensureDeleteMultiFixture(): Promise<void> {
-  await removeFixtureRows({
-    userSuffixes: [DELETE_MULTI_USER],
-    companySuffixes: [DELETE_MULTI_CURRENT_COMPANY, DELETE_MULTI_OTHER_COMPANY],
-  });
-  const userId = await seedUser(DELETE_MULTI_USER, "E2E DeleteMulti");
-  const currentCompanyId = await seedCompany(DELETE_MULTI_CURRENT_COMPANY);
-  await seedMembership(userId, currentCompanyId, "OWNER");
-  await seedMembership(userId, await seedCompany(DELETE_MULTI_OTHER_COMPANY), "OWNER");
-  await seed.setLastUsedCompany(userId, currentCompanyId);
-}
-
-const SWITCH_USER = "switch";
-const SWITCH_COMPANY_A = "switch-a";
-const SWITCH_COMPANY_B = "switch-b";
-const COMPANIES_CREATED_BY_SPECS = ["switch-added", "switch-b-renamed"];
-
-async function ensureSwitchFixture(): Promise<void> {
-  await removeFixtureRows({
-    userSuffixes: [SWITCH_USER, "switch-a-mate", "switch-b-mate"],
-    companySuffixes: [SWITCH_COMPANY_A, SWITCH_COMPANY_B, ...COMPANIES_CREATED_BY_SPECS],
-  });
-  const userId = await seedUser(SWITCH_USER, "E2E Switch");
-  const companyA = await seedCompany(SWITCH_COMPANY_A);
-  const companyB = await seedCompany(SWITCH_COMPANY_B);
-  await seedMembership(userId, companyA, "OWNER");
-  await seedMembership(userId, companyB, "OWNER");
-  await seedMembership(
-    await seedUser("switch-a-mate", "E2E SwitchAMate", companyA),
-    companyA,
-    "MEMBER",
-  );
-  await seedMembership(
-    await seedUser("switch-b-mate", "E2E SwitchBMate", companyB),
-    companyB,
-    "MEMBER",
-  );
-  await seed.setLastUsedCompany(userId, companyA);
-}
-
-const MFA_FIXTURE: FixtureSpec = {
-  company: "mfa",
-  members: [{ suffix: "mfa", name: "E2E Mfa", role: "OWNER" }],
-};
-
-const PASSKEY_FIXTURE: FixtureSpec = {
-  company: "passkey",
-  members: [{ suffix: "passkey", name: "E2E Passkey", role: "OWNER" }],
-};
 
 const INVITATION_TOKEN = "e2e-invitation-token";
 
 async function ensureInvitationFixture(): Promise<void> {
-  const main = await findTheMainCompany();
-  await removeFixtureRows({ userSuffixes: ["invitee"] });
+  const [companyId] = await readCompanyIdsByName(fixtureIds.companyName("main"));
+  if (companyId === undefined) {
+    throw new Error("main の事業所が無い。全体の seed (bun run e2e/seed.ts) を先に実行する");
+  }
+  await removeUsers(["invitee"]);
   await deleteInvitationByToken(INVITATION_TOKEN);
   await seed.seedInvitation({
-    companyId: main.companyId,
-    email: fixtureEmail("invitee"),
+    companyId,
+    email: fixtureIds.email("invitee"),
     role: "MEMBER",
     token: INVITATION_TOKEN,
-    invitedByUserId: main.invitedByUserId,
+    invitedByUserId: fixtureIds.userId("signin"),
   });
 }
 
-async function findTheMainCompany(): Promise<{ companyId: string; invitedByUserId: string }> {
-  const [companies, inviter] = await Promise.all([
-    readCompanyIdsByName(fixtureCompanyName("main")),
-    readUser(seededUserId("signin")),
-  ]);
-  if (companies.length !== 1 || !inviter) {
-    console.error(
-      `[e2e-seed] abort: main fixture が不整合 (e2e-co-main: ${companies.length} 件 / e2e-u-signin: ${inviter ? 1 : 0} 件)。全体 seed (bun run e2e/seed.ts) を先に実行すること`,
-    );
-    process.exit(1);
-  }
-  return { companyId: companies[0], invitedByUserId: inviter.id };
-}
+const SOLE_OWNER_FIXTURES = {
+  main: ["signin", "E2E SignIn"],
+  danger: ["danger", "E2E Danger"],
+  delete: ["delete", "E2E Delete"],
+  mfa: ["mfa", "E2E Mfa"],
+  passkey: ["passkey", "E2E Passkey"],
+} as const;
+
+const ensureSoleOwner = (company: keyof typeof SOLE_OWNER_FIXTURES) => {
+  const [suffix, name] = SOLE_OWNER_FIXTURES[company];
+  return ensureFixture({ companies: [company], users: { [suffix]: [name, "OWNER"] } });
+};
 
 export const consumableFixtures: Record<ConsumableFixture, () => Promise<void>> = {
-  leave: () => ensureFixture(LEAVE_FIXTURE),
-  delete: () => ensureFixture(DELETE_FIXTURE),
-  withdraw: () => ensureFixture(WITHDRAW_FIXTURE),
-  "delete-multi": ensureDeleteMultiFixture,
+  delete: () => ensureSoleOwner("delete"),
+  withdraw: () =>
+    ensureFixture({
+      companies: ["withdraw"],
+      users: {
+        withdraw: ["E2E Withdraw", "OWNER"],
+        "withdraw-co-owner": ["E2E WithdrawCoOwner", "OWNER"],
+      },
+    }),
+  "delete-multi": () =>
+    ensureFixture({
+      companies: ["delete-multi-current", "delete-multi-other"],
+      users: { "delete-multi": ["E2E DeleteMulti", "OWNER", "OWNER"] },
+    }),
   invitation: ensureInvitationFixture,
-  mfa: () => ensureFixture(MFA_FIXTURE),
-  passkey: () => ensureFixture(PASSKEY_FIXTURE),
-  switch: ensureSwitchFixture,
+  mfa: () => ensureSoleOwner("mfa"),
+  passkey: () => ensureSoleOwner("passkey"),
+  switch: () =>
+    ensureFixture({
+      companies: ["switch-a", "switch-b"],
+      users: {
+        switch: ["E2E Switch", "OWNER", "OWNER"],
+        "switch-a-mate": ["E2E SwitchAMate", "MEMBER"],
+        "switch-b-mate": ["E2E SwitchBMate", null, "MEMBER"],
+      },
+      companiesCreatedBySpecs: ["switch-added", "switch-b-renamed"],
+    }),
 };
 
 export async function resetAllFixtures(): Promise<void> {
@@ -197,14 +123,7 @@ export async function resetAllFixtures(): Promise<void> {
   await deleteUsersByIds(staleIds);
   await seed.cleanup();
 
-  await ensureFixture(MAIN_FIXTURE);
-  await ensureFixture(LEAVE_FIXTURE);
-  await ensureFixture(DANGER_FIXTURE);
-  await ensureFixture(DELETE_FIXTURE);
-  await ensureFixture(WITHDRAW_FIXTURE);
-  await ensureDeleteMultiFixture();
-  await ensureFixture(MFA_FIXTURE);
-  await ensureFixture(PASSKEY_FIXTURE);
-  await ensureSwitchFixture();
-  await ensureInvitationFixture();
+  await ensureSoleOwner("main");
+  await ensureSoleOwner("danger");
+  for (const ensureConsumable of Object.values(consumableFixtures)) await ensureConsumable();
 }

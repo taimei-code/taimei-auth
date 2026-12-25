@@ -1,16 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
+import { tempDirs } from "../../src/__tests__/config-invariant-helpers";
 import { buildSpaFallbackHandler } from "../spa-fallback";
 
 const FIXTURE_HTML = "<!DOCTYPE html><html><body>spa-fixture</body></html>";
 
+const newDir = tempDirs();
+
 const buildApp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "spa-fallback-test-"));
-  const indexPath = join(dir, "index.html");
-  writeFileSync(indexPath, FIXTURE_HTML);
+  const indexPath = join(
+    newDir("spa-fallback-test-", { "index.html": FIXTURE_HTML }),
+    "index.html",
+  );
   const app = new Hono();
   app.get("/auth/*", buildSpaFallbackHandler(indexPath));
   app.get("/account/*", buildSpaFallbackHandler(indexPath));
@@ -21,17 +23,15 @@ describe("spa-fallback", () => {
   test("拡張子なし path は index.html の内容を text/html で返す", async () => {
     const res = await buildApp().request("/account/members");
 
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("text/html; charset=UTF-8");
-    expect(await res.text()).toBe(FIXTURE_HTML);
-  });
-
-  test("拡張子あり path (/auth/app.js) は 404 (存在しない asset を HTML で埋めない)", async () => {
-    const res = await buildApp().request("/auth/app.js");
-    expect(res.status).toBe(404);
+    expect([res.status, res.headers.get("content-type"), await res.text()]).toEqual([
+      200,
+      "text/html; charset=UTF-8",
+      FIXTURE_HTML,
+    ]);
   });
 
   test.each([
+    ["存在しない asset (/auth/app.js)", "/auth/app.js"],
     ["dot を含む画面 path の亜種 (末尾が拡張子に見える)", "/account/v1.2"],
     ["相対 traversal", "/account/../secret.txt"],
     [

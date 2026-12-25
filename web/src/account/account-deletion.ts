@@ -3,18 +3,17 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Trash2 } from "lucide";
 
-import { type FailureMessages, transportOutcomeTexts } from "../shared/failure-message";
+import { type FailureMessages, failureTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import type { DeclaredFailure } from "../shared/spa-http-client";
-import { Submission, submissionWhile } from "../shared/submission";
+import { Submission } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
-import { dialogFooterView } from "../shared/ui/dialog-view";
 import { announcedChanges } from "./announced-changes";
 
 const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound", "Unauthorized"]);
 
-export const AccountDeletionMessage = UiSchema.TaggedEnum({
+const AccountDeletionMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ClickedDeleteAccount: {},
   ClickedConfirmDeletion: {},
@@ -27,14 +26,15 @@ export const AccountDeletionEvents = UiSchema.TaggedEnum({ RequiredSignIn: {} })
 
 const DELETE_FAILED = "退会処理に失敗しました";
 
-const DECLARED_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"account", "deleteAccount">> = {
-  LastOwner: "所有者として残っている事業所があります。先に委譲または削除してください。",
-  NotFound: DELETE_FAILED,
-};
+const FAILURE_MESSAGES = failureTexts<FailureMessages<DeclaredFailure<"account", "deleteAccount">>>(
+  DELETE_FAILED,
+  {
+    LastOwner: "所有者として残っている事業所があります。先に委譲または削除してください。",
+    NotFound: DELETE_FAILED,
+  },
+);
 
-const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, ...transportOutcomeTexts(DELETE_FAILED) };
-
-export class DeleteAccount extends Command.Service<DeleteAccount>()("account/DeleteAccount", {
+class DeleteAccount extends Command.Service<DeleteAccount>()("account/DeleteAccount", {
   success: Schema.Union([AccountDeletionMessage, Component.Noop]),
 }) {
   static readonly layer = this.toLayer(
@@ -45,7 +45,6 @@ export class DeleteAccount extends Command.Service<DeleteAccount>()("account/Del
           Effect.as(Component.noop),
           messageOnFailure({
             failure: DeleteAccountFailure,
-            asUnexpected: [],
             toMessage: (failure) => AccountDeletionMessage.FailedDeleteAccount({ failure }),
           }),
         );
@@ -67,30 +66,7 @@ const maybeFailureTextAfterClose = (model: AccountDeletionModel): Option.Option<
     onSome: () => Option.none(),
   });
 
-const confirmFooterView = (
-  h: Html.H<AccountDeletionMessage>,
-  isSubmitting: boolean,
-): View.Element<AccountDeletionMessage> =>
-  dialogFooterView(h, [
-    buttonView(h, {
-      label: "キャンセル",
-      type: "button",
-      look: "outlineInline",
-      submission: Submission.Idle(),
-      isBlocked: isSubmitting,
-      onClick: AccountDeletionMessage.RequestedCloseConfirmation(),
-    }),
-    buttonView(h, {
-      label: "退会を確定する",
-      type: "button",
-      look: "destructive",
-      submission: submissionWhile(isSubmitting),
-      isBlocked: false,
-      onClick: AccountDeletionMessage.ClickedConfirmDeletion(),
-    }),
-  ]);
-
-export const AccountDeletionNoDeps = Html.component({
+const AccountDeletionNoDeps = Html.component({
   name: "AccountDeletion",
   model: AccountDeletionModel,
   message: AccountDeletionMessage,
@@ -147,7 +123,11 @@ export const AccountDeletionNoDeps = Html.component({
           key: "account-deletion",
           title: "退会の確認",
           description: "本当にアカウントを削除しますか? この操作は取り消せません。",
-          body: [confirmFooterView(h, ConfirmationDialog.isSubmitting(model.confirmation))],
+          confirm: {
+            label: "退会を確定する",
+            onClick: AccountDeletionMessage.ClickedConfirmDeletion(),
+            isBlocked: false,
+          },
         }),
       ]),
     ]),

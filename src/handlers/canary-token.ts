@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { Hono } from "hono";
 
-import { SentryService } from "../sentry";
+import { captureMessage } from "../sentry";
 import { runRoute } from "./run-route";
 
 export const canaryToken = new Hono();
@@ -12,14 +12,13 @@ canaryToken.get("/auth/canary-token/:token", (c) =>
   runRoute(
     c,
     Effect.gen(function* () {
-      const sentry = yield* SentryService;
       const tokenParam = c.req.param("token");
       const isFaviconEmbed = tokenParam.endsWith(FAVICON_EMBED_SUFFIX);
       const tokenId = isFaviconEmbed
         ? tokenParam.slice(0, -FAVICON_EMBED_SUFFIX.length)
         : tokenParam;
 
-      yield* sentry.captureMessage("Canary token triggered", {
+      yield* captureMessage("Canary token triggered", {
         level: "warning",
         tags: {
           token_id: tokenId,

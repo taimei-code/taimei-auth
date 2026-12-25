@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { CurrentActor } from "../account/actor-contract";
 import { acceptInvitation } from "../invitation/accept";
@@ -19,7 +19,7 @@ export const InvitationHandlers = HttpApiBuilder.group(SpaApi, "invitation", (ha
           id: inv.id,
           email: inv.email,
           role: inv.role,
-          expires_at: inv.expiresAt.toISOString(),
+          expires_at: DateTime.fromDateUnsafe(inv.expiresAt),
           created_at: inv.createdAt.toISOString(),
         })),
       };

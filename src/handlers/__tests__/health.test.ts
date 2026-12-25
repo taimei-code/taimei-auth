@@ -1,43 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
-import { buildTestApp } from "../../__tests__/test-app";
 import { recordSentry } from "../../__tests__/sentry-recorder";
+import { buildTestApp } from "../../__tests__/test-app";
 import { healthRepoLayer, ttlStorePingLayer } from "../../__tests__/test-layers";
 import { DbError } from "../../errors";
-import type { HealthRepo } from "../../health/ports";
-import { SentryLive } from "../../sentry";
+import type { HealthRepo } from "../../repositories";
 import { healthProgram } from "../health";
 import { runProgramInRoute } from "./run-program-in-route";
 
 recordSentry();
 
-const call = (pingDatabase: HealthRepo["Service"]["pingDatabase"]) =>
-  runProgramInRoute(
-    "/health",
-    "http://localhost/health",
-    healthProgram,
-    Layer.mergeAll(
-      healthRepoLayer(pingDatabase),
-      ttlStorePingLayer(() => Effect.void),
-      SentryLive,
-    ),
-  );
-
 describe("GET /health", () => {
-  test("ok → 200、body は status / checks / version の順 (smoke 互換)", async () => {
-    const res = await call(() => Effect.void);
-    expect(res.status).toBe(200);
-    expect(await res.text()).toMatch(
-      /^\{"status":"ok","checks":\{"db":"ok","ttlStore":"ok"\},"version":/,
+  test.each<readonly [number, HealthRepo["Service"]["pingDatabase"], string]>([
+    [200, () => Effect.void, '{"status":"ok","checks":{"db":"ok","ttlStore":"ok"}'],
+    [
+      503,
+      () => new DbError({ cause: new Error("pg down") }),
+      '{"status":"degraded","checks":{"db":"error","ttlStore":"ok"}',
+    ],
+  ])("%i の body は status・checks・version の順 (smoke 互換)", async (status, pingDatabase, head) => {
+    const res = await runProgramInRoute(
+      "/health",
+      "http://localhost/health",
+      healthProgram,
+      Layer.mergeAll(
+        healthRepoLayer(pingDatabase),
+        ttlStorePingLayer(() => Effect.void),
+      ),
     );
-  });
-
-  test("degraded → 503、checks は probe の値そのまま", async () => {
-    const res = await call(() => new DbError({ cause: new Error("pg down") }));
-    expect(res.status).toBe(503);
-    expect(await res.text()).toMatch(
-      /^\{"status":"degraded","checks":\{"db":"error","ttlStore":"ok"\},"version":/,
-    );
+    expect(res.status).toBe(status);
+    expect(await res.text()).toStartWith(`${head},"version":`);
   });
 
   test("buildApp の catch-all (SPA fallback) より前に登録され JSON を返す", async () => {

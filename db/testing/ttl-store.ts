@@ -1,77 +1,43 @@
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "../client";
 import type { LocalDatabase } from "./local-database";
 
-const firstValue = async (query: SQL): Promise<string | null> =>
-  (await db.execute<{ value: string }>(query)).rows[0]?.value ?? null;
-
-const expiresAtOrNever = (ttlSec: number | undefined) =>
-  sql`now() + make_interval(secs => ${ttlSec ?? null}::double precision)`;
-
-const isLive = sql`(expires_at IS NULL OR expires_at > now())`;
-
-type MergeSessionIndex = (
-  stored: string | null,
-  incoming: string,
+type Entry = { value: string; expiresAt: number | null };
+type Change = (
+  stored: Entry | null,
   now: number,
-) => { readonly value: string; readonly ttlSeconds: number };
+) => { readonly next: Entry | null | "keep"; readonly value: string | null };
+type Transact = (key: string, change: Change) => Promise<string | null>;
 
-export const postgresTtlStore = async (
+export const postgresTtlStore = async <Backend>(
   _database: LocalDatabase,
-  mergeSessionIndex: MergeSessionIndex,
-) => {
-  await db.execute(sql`DELETE FROM testing_ttl_store WHERE NOT ${isLive}`);
+  atomicBackend: (transact: Transact, ping: () => Promise<void>) => Backend,
+): Promise<Backend> => {
+  await db.execute(sql`DELETE FROM testing_ttl_store WHERE expires_at <= now()`);
 
-  return {
-    get: (key: string) =>
-      firstValue(sql`SELECT value FROM testing_ttl_store WHERE key = ${key} AND ${isLive}`),
-    set: async (key: string, value: string, ttlSec?: number): Promise<void> => {
-      await db.execute(sql`
-        INSERT INTO testing_ttl_store (key, value, expires_at)
-        VALUES (${key}, ${value}, ${expiresAtOrNever(ttlSec)})
-        ON CONFLICT (key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`);
-    },
-    delete: async (key: string): Promise<void> => {
-      await db.execute(sql`DELETE FROM testing_ttl_store WHERE key = ${key}`);
-    },
-    getAndDelete: (key: string) =>
-      firstValue(sql`
-        WITH deleted AS (DELETE FROM testing_ttl_store WHERE key = ${key} RETURNING value, expires_at)
-        SELECT value FROM deleted WHERE ${isLive}`),
-    mergeSessionIndex: async (key: string, value: string): Promise<void> => {
-      await db.transaction(async (tx) => {
-        await tx.execute(sql`
-          INSERT INTO testing_ttl_store (key, value, expires_at) VALUES (${key}, '[]', now())
-          ON CONFLICT (key) DO NOTHING`);
-        const stored = (
-          await tx.execute<{ value: string; live: boolean }>(sql`
-            SELECT value, ${isLive} AS live FROM testing_ttl_store WHERE key = ${key} FOR UPDATE`)
-        ).rows[0];
-        const merged = mergeSessionIndex(stored?.live ? stored.value : null, value, Date.now());
-        await tx.execute(sql`
-          UPDATE testing_ttl_store
-          SET value = ${merged.value}, expires_at = ${expiresAtOrNever(merged.ttlSeconds)}
-          WHERE key = ${key}`);
-      });
-    },
-    incrementRateWindow: async (key: string, windowSec: number) => {
-      const count = Number(
-        await firstValue(sql`
-          INSERT INTO testing_ttl_store AS stored (key, value, expires_at)
-          VALUES (${key}, '1', ${expiresAtOrNever(windowSec)})
-          ON CONFLICT (key) DO UPDATE SET
-            value = CASE WHEN stored.expires_at IS NULL OR stored.expires_at > now()
-              THEN (stored.value::bigint + 1)::text ELSE '1' END,
-            expires_at = excluded.expires_at
-          RETURNING value`),
+  const transact: Transact = (key, change) =>
+    db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('testing_ttl_store'), hashtext(${key}))`,
       );
-      if (!Number.isInteger(count) || count < 1) {
-        throw new Error(`incrementRateWindow: count is not a positive integer (${count})`);
+      const stored = (
+        await tx.execute<Entry>(sql`
+          SELECT value, (extract(epoch FROM expires_at) * 1000)::float8 AS "expiresAt"
+          FROM testing_ttl_store WHERE key = ${key}`)
+      ).rows[0];
+      const { next, value } = change(stored ?? null, Date.now());
+      if (next === null) {
+        await tx.execute(sql`DELETE FROM testing_ttl_store WHERE key = ${key}`);
+      } else if (next !== "keep") {
+        await tx.execute(sql`
+          INSERT INTO testing_ttl_store (key, value, expires_at)
+          VALUES (${key}, ${next.value}, to_timestamp(${next.expiresAt}::float8 / 1000))
+          ON CONFLICT (key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`);
       }
-      return { count };
-    },
-    ping: async (): Promise<void> => {
-      await db.execute(sql`SELECT 1`);
-    },
-  };
+      return value;
+    });
+
+  return atomicBackend(transact, async () => {
+    await db.execute(sql`SELECT 1`);
+  });
 };

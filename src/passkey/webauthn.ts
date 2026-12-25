@@ -13,7 +13,8 @@ import {
   PASSKEY_TRANSPORTS,
   type PasskeyTransport,
 } from "@/db/enums";
-import { getAppName, getAppUrl } from "../email/client";
+import type { PasskeyRow } from "@/db/repositories/passkey";
+import { getAppName, getAppUrl } from "../email/settings";
 import { PasskeyRejected } from "./errors";
 import type {
   AuthenticationOptions,
@@ -23,7 +24,7 @@ import type {
 } from "./passkey-contract";
 import { TtlStore } from "../ttl-store-service";
 import { type OwnKeyPrefix, ownKey } from "../ttl-key";
-import { PasskeyRepo } from "./ports";
+import { PasskeyRepo } from "../repositories";
 
 const CHALLENGE_TTL_SECONDS = 5 * 60;
 
@@ -105,11 +106,10 @@ const knownTransports = (received: ReadonlyArray<unknown> | undefined): PasskeyT
 
 const SIGNATURE_ALGORITHMS = [COSEALG.EdDSA, COSEALG.ES256, COSEALG.RS256];
 
-export const registrationOptions = Effect.fnUntraced(function* (user: {
-  readonly userId: string;
-  readonly email: string;
-}) {
-  const registered = yield* PasskeyRepo.use((repo) => repo.listPasskeys(user.userId));
+export const registrationOptions = Effect.fnUntraced(function* (
+  user: { readonly userId: string; readonly email: string },
+  registered: readonly PasskeyRow[],
+) {
   const options: RegistrationOptions = yield* Effect.promise(() =>
     generateRegistrationOptions({
       rpName: getAppName(),
@@ -150,13 +150,11 @@ type FixedByEntry = {
   readonly requireUserVerification: true;
 };
 
-type FixedKeysAbsent = { readonly [Fixed in keyof FixedByEntry]?: never };
-
 const verifiedByLibrary = <Specific, Verified>(
   ceremony: { readonly name: string },
   challenge: string,
   verify: (options: NoInfer<Specific> & FixedByEntry) => Promise<Verified>,
-  specific: Specific & FixedKeysAbsent,
+  specific: Specific,
 ) =>
   Effect.suspend(() => {
     const { origin, hostname } = authHost();

@@ -33,7 +33,6 @@ taimei-auth が変えた時に SDK の版上げで届くよう、taimei-auth の
 
 `@taimei-code/auth-client/consumer-api` は、auth ホストが consumer に提供する API の宣言を配る。`ConsumerApi` は Effect の `HttpApi` で、auth ホストと consumer が同じ宣言を読む。client は `HttpApiClient` で作る。
 
-<!-- typecheck: declare const authBaseUrl: string; -->
 ```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";

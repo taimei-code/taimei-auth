@@ -8,7 +8,7 @@ Accepted (2026-11-16)。判断主体は maintainer。仕様の正本は taimei-c
 
 user は **Magic Link** か GitHub OAuth でログインし、MFA を有効にしている user はさらに **TOTP** のコードを入力する。どちらの手段も偽の画面に入力させて中継する手口 (フィッシング) を構造としては防げない。パスキーは、browser が origin を署名に含めるので、中継された応答は検証で落ちる。
 
-MFA を better-auth の twoFactor plugin の上に作った時は、plugin が 1 つの操作で user の表の flag と行を別々に書き、自前の DB transaction に入れられなかった。途中の失敗が中断した状態として残り、そこから状態機械、遷移の guard、運用の手順書が派生し、自前の実装に置き換えた (ADR-0013 §7、ADR-0016 の Context)。better-auth の passkey plugin (1.7.12) は、登録で passkey の行を 1 回 INSERT するだけで、user の表に flag を書かない。plugin を使っても中断した状態は生まれない。plugin を採らない理由は、状態ではなく、守りたい条件を plugin の外に置くことになる点にある (Considered Options)。
+MFA を better-auth の twoFactor plugin の上に作った時は、plugin が 1 つの操作で user の表の flag と行を別々に書き、自前の DB transaction に入れられなかった。途中の失敗が中断した状態として残り、そこから状態機械、遷移の guard、運用の手順書が派生し、自前の実装に置き換えた (ADR-0016 の Context)。better-auth の passkey plugin (1.7.12) は、登録で passkey の行を 1 回 INSERT するだけで、user の表に flag を書かない。plugin を使っても中断した状態は生まれない。plugin を採らない理由は状態ではなく、守りたい条件を plugin の外に置くことになる点にある (Considered Options)。
 
 PoC (#482) では、`@simplewebauthn/server` 14.1.0 がこの repo と同じ compatibility の設定の workerd で、bundle、登録の検証、認証の検証、生体か PIN の確認の無い応答の拒否を通した。開発環境の host (`auth.taimei-code.localhost`) と e2e の host (`localhost`) でも、登録と認証が通った。
 

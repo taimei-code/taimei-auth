@@ -31,7 +31,7 @@ const CredentialDescriptor = Schema.Struct({
   transports: Schema.optionalKey(StringList),
 });
 
-export const RegistrationOptions = Schema.Struct({
+const RegistrationOptions = Schema.Struct({
   rp: Schema.Struct({ name: Schema.String, id: Schema.optionalKey(Schema.String) }),
   user: Schema.Struct({ id: Schema.String, name: Schema.String, displayName: Schema.String }),
   challenge: Schema.String,

@@ -1,24 +1,18 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { setEnv } from "./live-runner";
 import { buildTestApp } from "./test-app";
 
-describe("/health の version (deploy の smoke が version override の反映をこの値で照合する)", () => {
-  const original = process.env.CF_VERSION_ID;
-  afterEach(() => {
-    if (original === undefined) delete process.env.CF_VERSION_ID;
-    else process.env.CF_VERSION_ID = original;
-  });
+test.each([
+  ["CF_VERSION_ID 未設定 (Bun) は null", undefined, null],
+  [
+    "CF_VERSION_ID があればその値",
+    "11111111-2222-3333-4444-555555555555",
+    "11111111-2222-3333-4444-555555555555",
+  ],
+])("/health の version (deploy の smoke が version override の反映をこの値で照合する) は、%s", async (_, env, version) => {
+  using _env = setEnv({ CF_VERSION_ID: env });
 
-  test("CF_VERSION_ID 未設定 (Bun) は null", async () => {
-    delete process.env.CF_VERSION_ID;
-    const res = await buildTestApp().request("http://localhost/health");
-    expect((await res.json<{ version: unknown }>()).version).toBeNull();
-  });
+  const res = await buildTestApp().request("http://localhost/health");
 
-  test("CF_VERSION_ID があればその値", async () => {
-    process.env.CF_VERSION_ID = "11111111-2222-3333-4444-555555555555";
-    const res = await buildTestApp().request("http://localhost/health");
-    expect((await res.json<{ version: unknown }>()).version).toBe(
-      "11111111-2222-3333-4444-555555555555",
-    );
-  });
+  expect((await res.json<{ version: unknown }>()).version).toBe(version);
 });

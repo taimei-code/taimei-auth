@@ -3,7 +3,7 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { checkSession } from "../../auth/sign-in-client";
-import { type FailureMessages, transportOutcomeTexts } from "../../shared/failure-message";
+import { type FailureMessages, failureTexts } from "../../shared/failure-message";
 import { ACCOUNT_HOME_PATH } from "@core/account-paths";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
@@ -24,7 +24,7 @@ const Phase = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
-export const AcceptInvitationPageMessage = UiSchema.TaggedEnum({
+const AcceptInvitationPageMessage = UiSchema.TaggedEnum({
   SucceededAcceptInvitation: {},
   FailedAcceptInvitation: { failure: AcceptFailure },
 });
@@ -38,22 +38,20 @@ const ACCEPT_FAILED = "招待の受諾に失敗しました。";
 
 const TOKEN_MISSING = "招待トークンが見つかりません。";
 
-const DECLARED_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"invitation", "accept">> = {
-  EmailMismatch:
-    "この招待は別のメールアドレス宛です。招待されたアドレスでログインし直してください。",
-  ExpiredOrUsed: "この招待は期限切れか、既に使用されています。",
-  NotFound: "招待が見つかりません。",
-};
-
-const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, ...transportOutcomeTexts(ACCEPT_FAILED) };
-
-export class AcceptInvitation extends Command.Service<AcceptInvitation>()(
-  "invitation/AcceptInvitation",
+const FAILURE_MESSAGES = failureTexts<FailureMessages<DeclaredFailure<"invitation", "accept">>>(
+  ACCEPT_FAILED,
   {
-    args: { invitationToken: Schema.String },
-    success: AcceptInvitationPageMessage,
+    EmailMismatch:
+      "この招待は別のメールアドレス宛です。招待されたアドレスでログインし直してください。",
+    ExpiredOrUsed: "この招待は期限切れか、既に使用されています。",
+    NotFound: "招待が見つかりません。",
   },
-) {
+);
+
+class AcceptInvitation extends Command.Service<AcceptInvitation>()("invitation/AcceptInvitation", {
+  args: { invitationToken: Schema.String },
+  success: AcceptInvitationPageMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
@@ -109,7 +107,7 @@ const failedView = <M>(h: Html.H<M>, message: string): View.Element<M> =>
     ],
   );
 
-export const AcceptInvitationPageNoDeps = Html.component({
+const AcceptInvitationPageNoDeps = Html.component({
   name: "AcceptInvitationPage",
   props: Schema.Struct({
     invitationToken: Schema.UndefinedOr(Schema.String),

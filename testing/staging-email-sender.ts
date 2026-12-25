@@ -1,7 +1,6 @@
 import { Layer } from "effect";
 import { UNDELIVERABLE_EMAIL_DOMAIN } from "../db/testing/dev-accounts";
-import { EmailSender } from "../src/email/ports";
-import { emailSenderLive } from "../src/email/wiring";
+import { EmailSender, emailSenderLive } from "../src/email/sender";
 import { type NonProductionEmail, recordingEmailSenderService } from "./sent-links";
 
 type EmailSenderService = EmailSender["Service"];

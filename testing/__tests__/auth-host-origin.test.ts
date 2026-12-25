@@ -25,8 +25,6 @@ describe("AUTH_SERVICE_URL から http の origin を作れない時も、Origin
   });
 
   test("URL として読めない AUTH_SERVICE_URL では、POST を通さず 500 を返し、Sentry に記録する", async () => {
-    sentry.reset();
-
     const response = await postWith("not a url", { origin: "null" });
 
     expect(response.status).toBe(500);
@@ -36,25 +34,21 @@ describe("AUTH_SERVICE_URL から http の origin を作れない時も、Origin
 
 describe("Origin の検査で拒んだ POST は、受け取った Origin と期待した Origin を warn の log に出す", () => {
   test("別の origin から送られた POST の log に、両方の origin が出る", async () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const expected = authHostOrigin();
-      const response = await postWith(expected, { origin: "https://evil.example" });
+    using warn = spyOn(console, "warn").mockImplementation(() => {});
+    const expected = authHostOrigin();
+    const response = await postWith(expected, { origin: "https://evil.example" });
 
-      expect(response.status).toBe(403);
-      expect(warn.mock.calls).toEqual([
-        [
-          ORIGIN_REJECTED_LOG,
-          JSON.stringify({
-            method: "POST",
-            path: "/x",
-            received: "https://evil.example",
-            expected,
-          }),
-        ],
-      ]);
-    } finally {
-      warn.mockRestore();
-    }
+    expect(response.status).toBe(403);
+    expect(warn.mock.calls).toEqual([
+      [
+        ORIGIN_REJECTED_LOG,
+        JSON.stringify({
+          method: "POST",
+          path: "/x",
+          received: "https://evil.example",
+          expected,
+        }),
+      ],
+    ]);
   });
 });

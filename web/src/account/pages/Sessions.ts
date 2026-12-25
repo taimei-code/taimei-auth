@@ -28,9 +28,8 @@ const SessionList = UiSchema.TaggedEnum({
 });
 type SessionList = typeof SessionList.Type;
 
-export const SessionsMessage = UiSchema.TaggedEnum({
-  SucceededLoadSessions: { sessions: Schema.Array(SessionRow) },
-  FailedLoadSessions: {},
+const SessionsMessage = UiSchema.TaggedEnum({
+  CompletedLoadSessions: { list: SessionList },
 });
 
 const expiresAtFormatter = new Intl.DateTimeFormat("ja-JP", {
@@ -38,13 +37,13 @@ const expiresAtFormatter = new Intl.DateTimeFormat("ja-JP", {
   timeStyle: "short",
 });
 
-export class LoadSessions extends Command.Service<LoadSessions>()("account/LoadSessions", {
+class LoadSessions extends Command.Service<LoadSessions>()("account/LoadSessions", {
   success: SessionsMessage,
 }) {
   static readonly layer = this.toLayer(() =>
     listSessions.pipe(
       Effect.map((sessions) =>
-        SessionsMessage.SucceededLoadSessions({
+        SessionList.Loaded({
           sessions: sessions.map((session) => ({
             id: session.id,
             userAgent: session.userAgent ?? "",
@@ -53,17 +52,11 @@ export class LoadSessions extends Command.Service<LoadSessions>()("account/LoadS
           })),
         }),
       ),
-      Effect.catchTag("AuthClientReadFailed", () =>
-        Effect.succeed(SessionsMessage.FailedLoadSessions()),
-      ),
+      Effect.catchTag("AuthClientReadFailed", () => Effect.succeed(SessionList.Failed())),
+      Effect.map((list) => SessionsMessage.CompletedLoadSessions({ list })),
     ),
   );
 }
-
-const whileLoading = <Next>(
-  model: { readonly list: SessionList },
-  next: () => Next,
-): Next | typeof model => (SessionList.guards.Loading(model.list) ? next() : model);
 
 const sessionRowView = <M>(h: Html.H<M>, session: SessionRow): View.Element<M> =>
   View.build(h.li.key(session.id).class("flex items-start gap-4 py-4"), [
@@ -100,7 +93,7 @@ const listView = <M>(h: Html.H<M>, list: SessionList): View.Element<M> =>
       }),
   });
 
-export const SessionsNoDeps = Html.component({
+const SessionsNoDeps = Html.component({
   name: "Sessions",
   props: SessionsPage.props,
   model: Schema.Struct({ list: SessionList }),
@@ -109,10 +102,7 @@ export const SessionsNoDeps = Html.component({
 }).make({
   init: ($) => $.set({ list: SessionList.Loading() }).run(LoadSessions.make()),
   update: {
-    SucceededLoadSessions: ($, { sessions }) =>
-      whileLoading($.model, () => $.evolve({ list: SessionList.Loaded({ sessions }) })),
-    FailedLoadSessions: ($) =>
-      whileLoading($.model, () => $.evolve({ list: SessionList.Failed() })),
+    CompletedLoadSessions: ($, { list }) => $.evolve({ list }),
   },
   view: (h, model) =>
     View.build(h.div, [

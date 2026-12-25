@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Match } from "effect";
 import type { Effect } from "effect";
 import type { UnverifiedMfaRegistrationState } from "../policy";
-import type { MfaTotpRepo } from "../totp/ports";
+import type { MfaTotpRepo } from "../../repositories";
 
 type Found = Effect.Success<ReturnType<MfaTotpRepo["Service"]["findMfaTotp"]>>;
 type Enabled = Extract<Found, { readonly _tag: "Enabled" }>;

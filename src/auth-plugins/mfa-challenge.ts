@@ -2,9 +2,9 @@ import { Cause, Clock, Data, Effect, Match, Ref } from "effect";
 import { AuthApi } from "../auth-service";
 import { FALLBACK_REDIRECT } from "../sign-in-redirect";
 import { MFA_CHALLENGE_SWITCH_ENV, type MfaChallengeSwitch } from "../mfa/kill-switch";
-import { mfaChallengeRequired } from "../mfa/totp/challenge-required";
+import { mfaChallengeRequired } from "../mfa/totp/registration";
 import { type LoginChallengeCookie, openLoginChallenge } from "../mfa/totp/login-challenge";
-import { captureCause, SentryService } from "../sentry";
+import { captureCause, captureMessage } from "../sentry";
 import type { PrimaryAuthRoute, UnmappedRoute } from "./primary-auth-routes";
 
 export const MFA_CHALLENGE_PAGE = "/auth/mfa";
@@ -45,10 +45,8 @@ class UnmappedPrimaryAuthRoute extends Data.TaggedError("UnmappedPrimaryAuthRout
   }
 }
 
-const bestEffort = Effect.ignoreCause({ log: "Error" });
-
 const reportFailure = (cause: Cause.Cause<unknown>) =>
-  bestEffort(captureCause({ tags: SENTRY_TAGS })({ cause: Cause.squash(cause) }));
+  captureCause({ tags: SENTRY_TAGS })({ cause: Cause.squash(cause) });
 
 const reportPeriodically = (message: string) => {
   const reportedAt = Ref.makeUnsafe(0);
@@ -58,11 +56,7 @@ const reportPeriodically = (message: string) => {
       now - last < KILL_SWITCH_REPORT_INTERVAL_MS ? [false, last] : [true, now],
     );
     if (!due) return;
-    yield* bestEffort(
-      SentryService.use((sentry) =>
-        sentry.captureMessage(message, { level: "warning", tags: SENTRY_TAGS }),
-      ),
-    );
+    yield* captureMessage(message, { level: "warning", tags: SENTRY_TAGS });
   });
 };
 

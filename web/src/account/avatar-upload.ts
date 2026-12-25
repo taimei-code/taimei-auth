@@ -89,7 +89,6 @@ export class UploadAvatar extends Command.Service<UploadAvatar>()("account/Uploa
             ),
             messageOnFailure({
               failure: NotSentFailure,
-              asUnexpected: [],
               toMessage: (failure) => AvatarUploadOutcome.NotSent({ failure }),
             }),
             latest.run,

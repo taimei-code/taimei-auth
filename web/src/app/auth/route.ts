@@ -56,7 +56,7 @@ const lastValues = (search: RawSearch): Readonly<Record<string, string | undefin
   );
 
 const checkedOrRejected = <A>(
-  path: string,
+  { path }: { readonly path: string },
   decode: (search: unknown) => Option.Option<A>,
   toRoute: (search: A) => AuthRoute,
 ) =>
@@ -73,14 +73,18 @@ const decodeAcceptInvitationSearch = Schema.decodeUnknownSync(AcceptInvitationSe
 
 export const AuthRoute: Route.Union<typeof authRoutes> = Route.union(
   authRoutes,
-  checkedOrRejected("/auth", decodeSignInParams, (search) => AuthRoute.SignIn({ search })),
-  checkedOrRejected("/auth/signup", decodeSignInParams, (search) => AuthRoute.SignUp({ search })),
+  checkedOrRejected(authRoutes.SignIn, decodeSignInParams, (search) =>
+    AuthRoute.SignIn({ search }),
+  ),
+  checkedOrRejected(authRoutes.SignUp, decodeSignInParams, (search) =>
+    AuthRoute.SignUp({ search }),
+  ),
   checkedOrRejected(
-    "/auth/reauthenticate",
+    authRoutes.Reauthenticate,
     Schema.decodeUnknownOption(ReauthenticationSearch),
     (search) => AuthRoute.Reauthenticate({ search }),
   ),
-  Route.redirect("/auth/signup/company", (_, search) =>
+  Route.redirect(authRoutes.SignUpCompany.path, (_, search) =>
     AuthRoute.SignUpCompany({
       search: Option.match(decodeSignInParams(lastValues(search)), {
         onNone: () => COMPANY_SIGNUP_FALLBACK,
@@ -88,10 +92,10 @@ export const AuthRoute: Route.Union<typeof authRoutes> = Route.union(
       }),
     }),
   ),
-  Route.redirect("/auth/error", (_, search) =>
+  Route.redirect(authRoutes.Error.path, (_, search) =>
     AuthRoute.Error({ search: { reason: decodeErrorPageReason(lastValues(search)["reason"]) } }),
   ),
-  Route.redirect("/auth/signup/accept-invitation", (_, search) => {
+  Route.redirect(authRoutes.AcceptInvitation.path, (_, search) => {
     const { invitation_token, ...target } = decodeAcceptInvitationSearch(lastValues(search));
     return AuthRoute.AcceptInvitation({
       search: { invitation_token, ...parseRedirectTarget(target) },

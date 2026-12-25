@@ -1,178 +1,108 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Deferred, Effect, Exit, Layer } from "effect";
-import { UserRepo } from "../../account/ports";
-import { switchCurrentCompany } from "../../membership/current-company";
-import { UserRepoLive } from "../../account/wiring";
-import { dbTest, expectFailure } from "../../__tests__/live-runner";
-import { TestDb } from "../../__tests__/test-db";
-import { LastOwner } from "../errors";
-import { Forbidden } from "../../failures";
-import { MembershipRepo } from "../ports";
+import { expect } from "bun:test";
+import { Deferred, Effect, Exit } from "effect";
+import type { Role } from "@/db/repositories/membership";
+import { dbSuite, world } from "../../__tests__/scenario";
+import { switchCurrentCompany } from "../current-company";
 import { removeMember } from "../remove";
-import { MembershipRepoLive } from "../wiring";
 import { removalGrantForTest } from "./verified-for-test";
+import { membershipRepoWith, userRepoWith } from "../../__tests__/test-layers";
 
-const P = "race-test-";
-const { run, cleanup } = dbTest(P);
+const { it } = dbSuite("race-test-");
 
-const slowDelete = Layer.effect(
-  MembershipRepo,
-  Effect.map(MembershipRepo, (live) =>
-    MembershipRepo.of({
-      ...live,
-      deleteMembership: (...args) =>
-        Effect.sleep("100 millis").pipe(Effect.andThen(live.deleteMembership(...args))),
-    }),
-  ),
-).pipe(Layer.provide(MembershipRepoLive));
+const removal = (actorUserId: string, targetUserId: string, companyId: string, targetRole: Role) =>
+  removeMember(removalGrantForTest({ actorUserId, targetUserId, companyId, targetRole }));
 
-describe("OWNER race", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
+const slowDelete = membershipRepoWith((live) => ({
+  deleteMembership: (...args) =>
+    Effect.sleep("100 millis").pipe(Effect.andThen(live.deleteMembership(...args))),
+}));
 
-  for (let i = 1; i <= 5; i++) {
-    test(`iteration ${i}: 2 OWNER の同時退会は片方だけ成功し、もう片方は last_owner で OWNER が 1 名残る`, () =>
-      run(
-        Effect.gen(function* () {
-          const db = yield* TestDb;
-          const co = yield* db.seedCompany(`race-${i}`);
-          const owners = [yield* db.seedUser(`owner-${i}-1`), yield* db.seedUser(`owner-${i}-2`)];
-          for (const o of owners) yield* db.seedMembership(o.id, co, "OWNER");
+it.each([
+  [1],
+  [2],
+  [3],
+  [4],
+  [5],
+])("%i 回目: OWNER 2 人の同時の離脱は片方だけが成功し、もう片方は LastOwner で、OWNER が 1 人残る", function* ([
+  round,
+]) {
+  const w = yield* world(`race-${round}`);
+  const second = yield* w.join("second", "OWNER");
 
-          const leave = (userId: string) =>
-            Effect.exit(
-              removeMember(
-                removalGrantForTest({
-                  actorUserId: userId,
-                  targetUserId: userId,
-                  companyId: co,
-                  targetRole: "OWNER",
-                }),
-              ),
-            );
-          const results = yield* Effect.forEach(owners, (o) => leave(o.id), {
-            concurrency: "unbounded",
-          }).pipe(Effect.provide(slowDelete));
+  const results = yield* Effect.forEach(
+    [w.owner, second],
+    ({ id }) => Effect.exit(removal(id, id, w.co, "OWNER")),
+    { concurrency: "unbounded" },
+  ).pipe(Effect.provide(slowDelete));
 
-          const failed = results.filter(Exit.isFailure);
-          expect(failed.length).toBe(1);
-          expectFailure(yield* Effect.flip(failed[0] ?? Exit.void), LastOwner);
-
-          const remaining = yield* db.readMembershipsOfCompany(co);
-          expect(remaining.map((r) => r.role)).toEqual(["OWNER"]);
-        }),
-      ));
-  }
+  const failed = results.filter(Exit.isFailure);
+  expect(failed).toHaveLength(1);
+  expect((yield* Effect.flip(failed[0] ?? Exit.void))._tag).toBe("LastOwner");
+  const remaining = yield* w.db.readMembershipsOfCompany(w.co);
+  expect(remaining.map((row) => row.role)).toEqual(["OWNER"]);
 });
 
 const holdTxOpenAfterReassign = (
   reassigned: Deferred.Deferred<void>,
   until: Deferred.Deferred<void>,
 ) =>
-  Layer.effect(
-    UserRepo,
-    Effect.map(UserRepo, (live) =>
-      UserRepo.of({
-        ...live,
-        reassignLastUsedCompanyAfterLeaving: (...args) =>
-          live.reassignLastUsedCompanyAfterLeaving(...args).pipe(
-            Effect.tap(() => Deferred.succeed(reassigned, undefined)),
-            Effect.tap(() => Deferred.await(until).pipe(Effect.timeoutOption("500 millis"))),
-          ),
-      }),
-    ),
-  ).pipe(Layer.provide(UserRepoLive));
+  userRepoWith((live) => ({
+    reassignLastUsedCompanyAfterLeaving: (...args) =>
+      live.reassignLastUsedCompanyAfterLeaving(...args).pipe(
+        Effect.tap(() => Deferred.succeed(reassigned, undefined)),
+        Effect.tap(() => Deferred.await(until).pipe(Effect.timeoutOption("500 millis"))),
+      ),
+  }));
 
-describe("除名と current 事業所の切替の競合", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
+it("除名の commit 前に始めた、除名する事業所への切り替えは Forbidden で、その事業所は現在に残らない", function* () {
+  const w = yield* world("sw");
+  const other = yield* w.db.seedCompany("sw-other");
+  const member = yield* w.join("member", "MEMBER");
+  yield* w.db.seedMembership(member.id, other, "MEMBER");
+  yield* w.db.setLastUsedCompany(member.id, other);
+  const reassigned = yield* Deferred.make<void>();
+  const switchFinished = yield* Deferred.make<void>();
 
-  test("除名の付け替えの後に始めた切替は forbidden になり、除名した事業所は current に残らない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const left = yield* db.seedCompany("sw-left");
-        const other = yield* db.seedCompany("sw-other");
-        const owner = yield* db.seedUser("sw-owner");
-        const member = yield* db.seedUser("sw-member", { lastUsedCompanyId: other });
-        yield* db.seedMembership(owner.id, left, "OWNER");
-        yield* db.seedMembership(member.id, left, "MEMBER");
-        yield* db.seedMembership(member.id, other, "MEMBER");
+  const removing = removal(w.owner.id, member.id, w.co, "MEMBER").pipe(
+    Effect.provide(holdTxOpenAfterReassign(reassigned, switchFinished)),
+  );
+  const switching = Deferred.await(reassigned).pipe(
+    Effect.andThen(switchCurrentCompany({ userId: member.id, companyId: w.co })),
+    Effect.exit,
+    Effect.tap(() => Deferred.succeed(switchFinished, undefined)),
+  );
+  const [removed, switched] = yield* Effect.all([removing, switching], {
+    concurrency: "unbounded",
+  });
 
-        const reassigned = yield* Deferred.make<void>();
-        const switchFinished = yield* Deferred.make<void>();
-        const holdRemovalOpen = holdTxOpenAfterReassign(reassigned, switchFinished);
-
-        const removal = removeMember(
-          removalGrantForTest({
-            actorUserId: owner.id,
-            targetUserId: member.id,
-            companyId: left,
-            targetRole: "MEMBER",
-          }),
-        ).pipe(Effect.provide(holdRemovalOpen));
-        const switching = Deferred.await(reassigned).pipe(
-          Effect.andThen(switchCurrentCompany({ userId: member.id, companyId: left })),
-          Effect.exit,
-          Effect.tap(() => Deferred.succeed(switchFinished, undefined)),
-        );
-        const [removed, switched] = yield* Effect.all([removal, switching], {
-          concurrency: "unbounded",
-        });
-
-        expect(removed).toEqual({ accountDeleted: false });
-        expect(Exit.isFailure(switched)).toBe(true);
-        expectFailure(yield* Effect.flip(switched), Forbidden);
-        expect((yield* db.readUser(member.id))?.lastUsedCompanyId).toBe(other);
-      }),
-    ));
+  expect(removed).toEqual({ accountDeleted: false });
+  expect((yield* Effect.flip(switched))._tag).toBe("Forbidden");
+  expect((yield* w.db.readUser(member.id))?.lastUsedCompanyId).toBe(other);
 });
 
-describe("同じ user の別々の事業所からの同時除名", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
+it("先の除名の commit 前に別の事業所の除名が現在を付け替えても、除名した事業所は現在に残らない", function* () {
+  const w = yield* world("both");
+  const second = yield* w.db.seedCompany("both-second");
+  const remaining = yield* w.db.seedCompany("both-remaining");
+  const secondOwner = yield* w.db.seedUser("both-second-owner");
+  yield* w.db.seedMembership(secondOwner.id, second, "OWNER");
+  const member = yield* w.join("member", "MEMBER");
+  for (const co of [second, remaining]) yield* w.db.seedMembership(member.id, co, "MEMBER");
+  yield* w.db.setLastUsedCompany(member.id, w.co);
+  const secondReassigned = yield* Deferred.make<void>();
+  const firstFinished = yield* Deferred.make<void>();
 
-  test("先の除名が commit する前に次の除名が付け替えても、current は除名済みの事業所に残らない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const first = yield* db.seedCompany("both-first");
-        const second = yield* db.seedCompany("both-second");
-        const remaining = yield* db.seedCompany("both-remaining");
-        const firstOwner = yield* db.seedUser("both-owner-first");
-        const secondOwner = yield* db.seedUser("both-owner-second");
-        const member = yield* db.seedUser("both-member", { lastUsedCompanyId: first });
-        yield* db.seedMembership(firstOwner.id, first, "OWNER");
-        yield* db.seedMembership(secondOwner.id, second, "OWNER");
-        for (const co of [first, second, remaining]) {
-          yield* db.seedMembership(member.id, co, "MEMBER");
-        }
+  const removedFromSecond = removal(secondOwner.id, member.id, second, "MEMBER").pipe(
+    Effect.provide(holdTxOpenAfterReassign(secondReassigned, firstFinished)),
+  );
+  const removedFromFirst = Deferred.await(secondReassigned).pipe(
+    Effect.andThen(removal(w.owner.id, member.id, w.co, "MEMBER")),
+    Effect.tap(() => Deferred.succeed(firstFinished, undefined)),
+  );
+  const results = yield* Effect.all([removedFromSecond, removedFromFirst], {
+    concurrency: "unbounded",
+  });
 
-        const secondReassigned = yield* Deferred.make<void>();
-        const firstFinished = yield* Deferred.make<void>();
-        const removeFrom = (companyId: string, actorUserId: string) =>
-          removeMember(
-            removalGrantForTest({
-              actorUserId,
-              targetUserId: member.id,
-              companyId,
-              targetRole: "MEMBER",
-            }),
-          );
-
-        const removedFromSecond = removeFrom(second, secondOwner.id).pipe(
-          Effect.provide(holdTxOpenAfterReassign(secondReassigned, firstFinished)),
-        );
-        const removedFromFirst = Deferred.await(secondReassigned).pipe(
-          Effect.andThen(removeFrom(first, firstOwner.id)),
-          Effect.tap(() => Deferred.succeed(firstFinished, undefined)),
-        );
-        const results = yield* Effect.all([removedFromSecond, removedFromFirst], {
-          concurrency: "unbounded",
-        });
-
-        expect(results).toEqual([{ accountDeleted: false }, { accountDeleted: false }]);
-        expect((yield* db.readUser(member.id))?.lastUsedCompanyId).toBe(remaining);
-      }),
-    ));
+  expect(results).toEqual([{ accountDeleted: false }, { accountDeleted: false }]);
+  expect((yield* w.db.readUser(member.id))?.lastUsedCompanyId).toBe(remaining);
 });

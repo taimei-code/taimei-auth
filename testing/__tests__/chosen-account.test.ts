@@ -19,19 +19,15 @@ const account = (lastUsedCompanyId: string | null): Parameters<typeof pageAccoun
 });
 
 describe("画面に渡す利用者は、ACTIVE の事業所だけを持ち、現在の事業所に印を付ける", () => {
-  test("ACTIVE でない事業所は渡さない", () => {
-    expect(pageAccountOf(account("cmp-active")).companies.map(({ name }) => name)).toEqual([
-      "使う事業所",
-    ]);
-  });
-
-  test("現在の事業所の行だけに印を付ける", () => {
+  test("ACTIVE でない事業所は渡さず、現在の事業所の行に印を付ける", () => {
     expect(pageAccountOf(account("cmp-active")).companies).toEqual([
       { id: "cmp-active", name: "使う事業所", role: "OWNER", isCurrent: true },
     ]);
   });
 
   test("現在の事業所が無い利用者は、どの行にも印を付けない", () => {
-    expect(pageAccountOf(account(null)).companies.some(({ isCurrent }) => isCurrent)).toBe(false);
+    expect(pageAccountOf(account(null)).companies.map(({ isCurrent }) => isCurrent)).toEqual([
+      false,
+    ]);
   });
 });

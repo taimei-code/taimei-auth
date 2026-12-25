@@ -15,7 +15,7 @@ if (root === null) {
 Layer.launch(
   BrowserHost.mount(AccountApp, Router.props(AccountRoute), root, { fallback: crashView }).pipe(
     Layer.provide([
-      BrowserRouter.layer({ ...ACCOUNT_ROUTER, announce: false }),
+      BrowserRouter.layer(ACCOUNT_ROUTER),
       SpaHttpClient.layer(window.location.origin),
     ]),
   ),

@@ -4,13 +4,12 @@ import type { AcceptGrant } from "../membership/guard";
 import type { InviterSeen } from "@/db/repositories/membership";
 import type { DbTx } from "@/db/transaction";
 import { appendAuditBestEffort, appendAuditInTx } from "../audit/append";
-import { IdGenerator } from "../id-generator";
+import { generateMembershipId } from "../id-generator";
 import { applyJoin } from "../membership/apply-change";
 import { verifyInviter } from "../membership/policy";
 import { ExpiredOrUsed } from "./errors";
-import { MembershipRepo } from "../membership/ports";
+import { InvitationRepo, MembershipRepo } from "../repositories";
 import { Transaction } from "../transaction";
-import { InvitationRepo } from "./ports";
 
 const ACCEPT_REJECTED_LOG = "invitation_accept_rejected" as const;
 
@@ -29,7 +28,6 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
   const { actor, invitation } = grant;
   const invitations = yield* InvitationRepo;
   const memberships = yield* MembershipRepo;
-  const ids = yield* IdGenerator;
   const tx = yield* Transaction;
   const now = new Date(yield* Clock.currentTimeMillis);
 
@@ -45,7 +43,7 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
     }
 
     yield* applyJoin(t, {
-      id: ids.membershipId(),
+      id: generateMembershipId(),
       userId: actor.id,
       companyId: invitation.companyId,
       role: invitation.role,

@@ -1,9 +1,9 @@
-import { and, asc, eq, exists, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, getTableColumns, inArray, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { activeCompanyOfMembership } from "../active-company";
 import { db } from "../client";
-import { company, membership, type OrgCode, type Role, user } from "../schema";
-import type { DbOrTx, DbTx } from "../transaction";
+import { company, membership, type Role, user } from "../schema";
+import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
 
 export const generateMembershipId = (): string => `mbr_${nanoid(24)}`;
 
@@ -26,6 +26,9 @@ export const lockOwnerMembershipsOfUserCompanies = (tx: DbTx, userId: string): P
     sql`company_id IN (SELECT company_id FROM membership WHERE user_id = ${userId})`,
   );
 
+const membershipOf = (userId: string, companyId: string) =>
+  and(eq(membership.userId, userId), eq(membership.companyId, companyId));
+
 export const oldestJoinedFirst = [asc(membership.joinedAt), asc(membership.id)] as const;
 
 export type MembershipRow = typeof membership.$inferSelect;
@@ -37,24 +40,10 @@ export type InviterSeen =
 
 export type CurrentCompany = { readonly companyId: string; readonly role: Role };
 
-export type MembershipWithCompany = MembershipRow & {
-  companyName: string;
-  companyOrgCode: OrgCode;
-};
-
-export async function findActiveMembershipsByUserId(
-  userId: string,
-  txOrDb: DbOrTx = db,
-): Promise<MembershipWithCompany[]> {
-  return txOrDb
+export const findActiveMembershipsByUserId = async (userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
     .select({
-      id: membership.id,
-      userId: membership.userId,
-      companyId: membership.companyId,
-      role: membership.role,
-      joinedAt: membership.joinedAt,
-      createdAt: membership.createdAt,
-      updatedAt: membership.updatedAt,
+      ...getTableColumns(membership),
       companyName: company.name,
       companyOrgCode: company.orgCode,
     })
@@ -62,79 +51,57 @@ export async function findActiveMembershipsByUserId(
     .innerJoin(company, activeCompanyOfMembership)
     .where(eq(membership.userId, userId))
     .orderBy(...oldestJoinedFirst);
-}
 
-export async function countActiveMembershipsByUserId(
-  userId: string,
-  txOrDb: DbOrTx = db,
-): Promise<number> {
-  const rows = await txOrDb
-    .select({ count: sql<number>`count(*)::int` })
+const rowCount = { count: sql<number>`count(*)::int` };
+const countedIn = (rows: { count: number }[]) => rows.at(0)?.count ?? 0;
+
+export const countActiveMembershipsByUserId = async (userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
+    .select(rowCount)
     .from(membership)
     .innerJoin(company, activeCompanyOfMembership)
-    .where(eq(membership.userId, userId));
-  return rows.at(0)?.count ?? 0;
-}
+    .where(eq(membership.userId, userId))
+    .then(countedIn);
 
-export async function removeMembershipsOfCompany(
-  companyId: string,
-  txOrDb: DbOrTx = db,
-): Promise<MembershipRow[]> {
-  return txOrDb.delete(membership).where(eq(membership.companyId, companyId)).returning();
-}
+export const removeMembershipsOfCompany = async (companyId: string, txOrDb: DbOrTx = db) =>
+  txOrDb.delete(membership).where(eq(membership.companyId, companyId)).returning();
 
-export type MemberRow = {
-  membershipId: string;
-  userId: string;
-  userName: string;
-  userEmail: string;
-  role: Role;
-  joinedAt: Date;
+const memberColumns = {
+  membershipId: membership.id,
+  userId: membership.userId,
+  userName: user.name,
+  userEmail: user.email,
+  role: membership.role,
+  joinedAt: membership.joinedAt,
 };
 
-export async function findMembersByCompanyId(
-  companyId: string,
-  txOrDb: DbOrTx = db,
-): Promise<MemberRow[]> {
-  return txOrDb
-    .select({
-      membershipId: membership.id,
-      userId: membership.userId,
-      userName: user.name,
-      userEmail: user.email,
-      role: membership.role,
-      joinedAt: membership.joinedAt,
-    })
+export const findMembersByCompanyId = async (companyId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
+    .select(memberColumns)
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
     .where(eq(membership.companyId, companyId))
     .orderBy(...oldestJoinedFirst);
-}
 
-export async function findCurrentCompanyMembers(
+export type MemberRow = Awaited<ReturnType<typeof findMembersByCompanyId>>[number];
+
+export const findCurrentCompanyMembers = async (
   userId: string,
   companyId: string,
   txOrDb: DbOrTx = db,
-): Promise<MemberRow[]> {
+) => {
   const callerIsMember = txOrDb
     .select({ one: sql`1` })
     .from(membership)
-    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)));
+    .where(membershipOf(userId, companyId));
   return txOrDb
-    .select({
-      membershipId: membership.id,
-      userId: membership.userId,
-      userName: user.name,
-      userEmail: user.email,
-      role: membership.role,
-      joinedAt: membership.joinedAt,
-    })
+    .select(memberColumns)
     .from(membership)
     .innerJoin(company, activeCompanyOfMembership)
     .innerJoin(user, eq(user.id, membership.userId))
     .where(and(eq(membership.companyId, companyId), exists(callerIsMember)))
     .orderBy(...oldestJoinedFirst);
-}
+};
 
 type MembershipsSeenWithCompany = {
   readonly activationStatus: (typeof company.$inferSelect)["activationStatus"];
@@ -164,94 +131,53 @@ export async function findMembershipsSeenWithCompany(
   };
 }
 
-export async function findMembership(
-  userId: string,
-  companyId: string,
-  txOrDb: DbOrTx = db,
-): Promise<MembershipRow | undefined> {
-  return txOrDb
-    .select()
-    .from(membership)
-    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
-    .limit(1)
-    .then((rows) => rows.at(0));
-}
+export const findMembership = async (userId: string, companyId: string, txOrDb: DbOrTx = db) =>
+  txOrDb.select().from(membership).where(membershipOf(userId, companyId)).limit(1).then(firstRow);
 
-export async function lockMembershipForShare(
-  tx: DbTx,
-  userId: string,
-  companyId: string,
-): Promise<{ role: Role } | undefined> {
-  return tx
+export const lockMembershipForShare = async (tx: DbTx, userId: string, companyId: string) =>
+  tx
     .select({ role: membership.role })
     .from(membership)
     .innerJoin(company, activeCompanyOfMembership)
-    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
+    .where(membershipOf(userId, companyId))
     .limit(1)
     .for("share")
-    .then((rows) => rows.at(0));
-}
+    .then(firstRow);
 
-export async function insertMembership(
+export const insertMembership = async (
   params: { id: string; userId: string; companyId: string; role: Role },
   txOrDb: DbOrTx = db,
-): Promise<MembershipRow> {
-  return txOrDb
+) =>
+  txOrDb
     .insert(membership)
-    .values({
-      id: params.id,
-      userId: params.userId,
-      companyId: params.companyId,
-      role: params.role,
-    })
+    .values(params)
     .returning()
-    .then((rows) => {
-      const row = rows.at(0);
-      if (!row) {
-        throw new Error("membership INSERT returned no row");
-      }
-      return row;
-    });
-}
+    .then((rows) => insertedRow(rows, "membership"));
 
-export async function updateMembershipRole(
+export const updateMembershipRole = async (
   userId: string,
   companyId: string,
   role: Role,
   txOrDb: DbOrTx = db,
-): Promise<MembershipRow | undefined> {
-  return txOrDb
+) =>
+  txOrDb
     .update(membership)
     .set({ role })
-    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
+    .where(membershipOf(userId, companyId))
     .returning()
-    .then((rows) => rows.at(0));
-}
+    .then(firstRow);
 
-export async function deleteMembership(
-  userId: string,
-  companyId: string,
-  txOrDb: DbOrTx = db,
-): Promise<MembershipRow | undefined> {
-  return txOrDb
-    .delete(membership)
-    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
-    .returning()
-    .then((rows) => rows.at(0));
-}
+export const deleteMembership = async (userId: string, companyId: string, txOrDb: DbOrTx = db) =>
+  txOrDb.delete(membership).where(membershipOf(userId, companyId)).returning().then(firstRow);
 
-export async function countOwnerMemberships(tx: DbTx, companyId: string): Promise<number> {
-  const rows = await tx
-    .select({ count: sql<number>`count(*)::int` })
+export const countOwnerMemberships = async (tx: DbTx, companyId: string) =>
+  tx
+    .select(rowCount)
     .from(membership)
-    .where(and(eq(membership.companyId, companyId), eq(membership.role, "OWNER")));
-  return rows.at(0)?.count ?? 0;
-}
+    .where(and(eq(membership.companyId, companyId), eq(membership.role, "OWNER")))
+    .then(countedIn);
 
-export async function findCompaniesBlockingUserDeletion(
-  userId: string,
-  tx: DbTx,
-): Promise<{ companyId: string }[]> {
+export async function findCompaniesBlockingUserDeletion(userId: string, tx: DbTx) {
   const ownerCountByCompany = tx
     .select({
       companyId: membership.companyId,

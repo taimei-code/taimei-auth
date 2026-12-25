@@ -2,27 +2,16 @@ import { and, eq, inArray, lt, notExists, sql } from "drizzle-orm";
 import { activeCompanyOfMembership } from "../active-company";
 import { db } from "../client";
 import { company, membership, user } from "../schema";
-import type { DbOrTx, DbTx } from "../transaction";
+import { type DbOrTx, type DbTx, firstRow } from "../transaction";
 import { oldestJoinedFirst } from "./membership";
 
 export type UserRow = typeof user.$inferSelect;
 
-export async function findUserById(id: string): Promise<UserRow | undefined> {
-  return db
-    .select()
-    .from(user)
-    .where(eq(user.id, id))
-    .limit(1)
-    .then((rows) => rows.at(0));
-}
+export const findUserById = async (id: string) =>
+  db.select().from(user).where(eq(user.id, id)).limit(1).then(firstRow);
 
-export async function deleteUser(id: string, txOrDb: DbOrTx = db): Promise<UserRow | undefined> {
-  return txOrDb
-    .delete(user)
-    .where(eq(user.id, id))
-    .returning()
-    .then((rows) => rows.at(0));
-}
+export const deleteUser = async (id: string, txOrDb: DbOrTx = db) =>
+  txOrDb.delete(user).where(eq(user.id, id)).returning().then(firstRow);
 
 export async function updateUserLastUsedCompany(
   userId: string,
@@ -32,23 +21,16 @@ export async function updateUserLastUsedCompany(
   await txOrDb.update(user).set({ lastUsedCompanyId: companyId }).where(eq(user.id, userId));
 }
 
-export async function lockCurrentCompanyOf(
-  tx: DbTx,
-  userId: string,
-): Promise<{ lastUsedCompanyId: string | null } | undefined> {
-  return tx
+export const lockCurrentCompanyOf = async (tx: DbTx, userId: string) =>
+  tx
     .select({ lastUsedCompanyId: user.lastUsedCompanyId })
     .from(user)
     .where(eq(user.id, userId))
     .for("no key update")
-    .then((rows) => rows.at(0));
-}
+    .then(firstRow);
 
-export async function findAbandonedSignupUserIds(
-  olderThan: Date,
-  txOrDb: DbOrTx = db,
-): Promise<string[]> {
-  const rows = await txOrDb
+export const findAbandonedSignupUserIds = async (olderThan: Date, txOrDb: DbOrTx = db) =>
+  txOrDb
     .select({ id: user.id })
     .from(user)
     .where(
@@ -62,9 +44,8 @@ export async function findAbandonedSignupUserIds(
             .where(eq(membership.userId, user.id)),
         ),
       ),
-    );
-  return rows.map((r) => r.id);
-}
+    )
+    .then((rows) => rows.map((r) => r.id));
 
 export async function lockUsers(tx: DbTx, userIds: readonly string[]): Promise<void> {
   await tx

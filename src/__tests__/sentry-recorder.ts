@@ -1,19 +1,18 @@
-import { afterAll, beforeAll } from "bun:test";
+import { afterAll, beforeAll, beforeEach } from "bun:test";
 import { type CaptureContext, consoleSentryBackend, setSentryBackend } from "../sentry";
 
-export type SentryMessage = { message: string; context?: CaptureContext };
+type SentryMessage = { message: string; context?: CaptureContext };
 
-export function recordSentry(): {
-  exceptions: Array<[unknown, CaptureContext | undefined]>;
-  messages: SentryMessage[];
-  auditFailureEvents(): unknown[];
-  warnings(): Array<[unknown, CaptureContext | undefined]>;
-  failNextCapture(error: unknown): void;
-  reset(): void;
-} {
+export function recordSentry() {
   const exceptions: Array<[unknown, CaptureContext | undefined]> = [];
   const messages: SentryMessage[] = [];
   const failures: unknown[] = [];
+  const reset = () => {
+    exceptions.length = 0;
+    messages.length = 0;
+    failures.length = 0;
+  };
+  beforeEach(reset);
   beforeAll(() => {
     setSentryBackend({
       captureException: (error, context) => {
@@ -34,13 +33,9 @@ export function recordSentry(): {
         .filter(([, context]) => context?.tags?.component === "audit-log")
         .map(([, context]) => context?.tags?.event),
     warnings: () => exceptions.filter(([, context]) => context?.level === "warning"),
-    failNextCapture: (error) => {
+    failNextCapture: (error: unknown) => {
       failures.push(error);
     },
-    reset: () => {
-      exceptions.length = 0;
-      messages.length = 0;
-      failures.length = 0;
-    },
+    reset,
   };
 }

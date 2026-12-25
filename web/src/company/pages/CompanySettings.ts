@@ -21,7 +21,7 @@ import {
 } from "../../account/current-company";
 import { CompanySettingsPage, CompanySettingsPageEvents } from "../../account/page-contracts";
 import { PageOperations } from "../../account/page-operations";
-import { type FailureMessages, transportOutcomeTexts } from "../../shared/failure-message";
+import { type FailureMessages, failureTexts } from "../../shared/failure-message";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
@@ -31,7 +31,7 @@ import { buttonView } from "../../shared/ui/button-view";
 import { formView } from "../../shared/ui/form-view";
 import { inputView } from "../../shared/ui/input-view";
 import { radioFieldsetView } from "../../shared/ui/radio-fieldset-view";
-import { NoticeTone } from "../../shared/ui/toast-view";
+import { NoticeTone } from "../../shared/notice-tone";
 import { CompanyDeletion } from "../company-deletion";
 import { orgCodeOptionsIn } from "../org-code-options";
 
@@ -45,7 +45,7 @@ type CompanySettingsModel = typeof CompanySettingsModel.Type;
 
 const UpdateCompanyFailure = contractFailure(["Forbidden", "NotFound", "Unauthorized"]);
 
-export const CompanySettingsMessage = UiSchema.TaggedEnum({
+const CompanySettingsMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
   SelectedOrgCode: { orgCode: OrgCodeSchema },
   SubmittedCompanyForm: {},
@@ -59,12 +59,10 @@ type CompanySettingsMessage = typeof CompanySettingsMessage.Type;
 
 const UPDATE_FAILED = "更新に失敗しました。";
 
-const DECLARED_FAILURE_MESSAGES: FailureMessages<DeclaredFailure<"company", "update">> = {
-  Forbidden: "編集する権限がありません。",
-  NotFound: UPDATE_FAILED,
-};
-
-const FAILURE_MESSAGES = { ...DECLARED_FAILURE_MESSAGES, ...transportOutcomeTexts(UPDATE_FAILED) };
+const FAILURE_MESSAGES = failureTexts<FailureMessages<DeclaredFailure<"company", "update">>>(
+  UPDATE_FAILED,
+  { Forbidden: "編集する権限がありません。", NotFound: UPDATE_FAILED },
+);
 
 const AFTER_UPDATE: RefreshTexts = {
   maybeDoneText: Option.some("事業所情報を更新しました。"),
@@ -77,7 +75,7 @@ const focusCompanyName = focusField(NAME_FIELD.id);
 
 const ORG_CODE_OPTIONS = orgCodeOptionsIn(OrgCodeSchema.literals);
 
-export class UpdateCompany extends Command.Service<UpdateCompany>()("company/UpdateCompany", {
+class UpdateCompany extends Command.Service<UpdateCompany>()("company/UpdateCompany", {
   args: { companyId: Schema.String, name: Schema.String, orgCode: OrgCodeSchema },
   success: CompanySettingsMessage,
 }) {
@@ -91,7 +89,6 @@ export class UpdateCompany extends Command.Service<UpdateCompany>()("company/Upd
             Effect.as(CompanySettingsMessage.SucceededUpdateCompany()),
             messageOnFailure({
               failure: UpdateCompanyFailure,
-              asUnexpected: [],
               toMessage: (failure) => CompanySettingsMessage.FailedUpdateCompany({ failure }),
             }),
           );
@@ -171,7 +168,7 @@ const companyFormView = (
     ],
   });
 
-export const CompanySettingsNoDeps = Html.component({
+const CompanySettingsNoDeps = Html.component({
   name: "CompanySettings",
   props: CompanySettingsPage.props,
   model: CompanySettingsModel,

@@ -28,19 +28,18 @@ const LinkedAccountList = UiSchema.TaggedEnum({
 });
 type LinkedAccountList = typeof LinkedAccountList.Type;
 
-export const ConnectionsMessage = UiSchema.TaggedEnum({
-  SucceededLoadLinkedAccounts: { accounts: Schema.Array(LinkedAccountRow) },
-  FailedLoadLinkedAccounts: {},
+const ConnectionsMessage = UiSchema.TaggedEnum({
+  CompletedLoadLinkedAccounts: { list: LinkedAccountList },
 });
 
-export class LoadLinkedAccounts extends Command.Service<LoadLinkedAccounts>()(
+class LoadLinkedAccounts extends Command.Service<LoadLinkedAccounts>()(
   "account/LoadLinkedAccounts",
   { success: ConnectionsMessage },
 ) {
   static readonly layer = this.toLayer(() =>
     listLinkedAccounts.pipe(
       Effect.map((accounts) =>
-        ConnectionsMessage.SucceededLoadLinkedAccounts({
+        LinkedAccountList.Loaded({
           accounts: accounts.map(({ id, providerId, accountId }) => ({
             id,
             providerId,
@@ -48,17 +47,11 @@ export class LoadLinkedAccounts extends Command.Service<LoadLinkedAccounts>()(
           })),
         }),
       ),
-      Effect.catchTag("AuthClientReadFailed", () =>
-        Effect.succeed(ConnectionsMessage.FailedLoadLinkedAccounts()),
-      ),
+      Effect.catchTag("AuthClientReadFailed", () => Effect.succeed(LinkedAccountList.Failed())),
+      Effect.map((list) => ConnectionsMessage.CompletedLoadLinkedAccounts({ list })),
     ),
   );
 }
-
-const whileLoading = <Next>(
-  model: { readonly list: LinkedAccountList },
-  next: () => Next,
-): Next | typeof model => (LinkedAccountList.guards.Loading(model.list) ? next() : model);
 
 const providerIconView = <M>(h: Html.H<M>, providerId: string): View.Element<M> =>
   providerId === "github"
@@ -101,7 +94,7 @@ const listView = <M>(h: Html.H<M>, list: LinkedAccountList): View.Element<M> =>
       }),
   });
 
-export const ConnectionsNoDeps = Html.component({
+const ConnectionsNoDeps = Html.component({
   name: "Connections",
   props: ConnectionsPage.props,
   model: Schema.Struct({ list: LinkedAccountList }),
@@ -110,10 +103,7 @@ export const ConnectionsNoDeps = Html.component({
 }).make({
   init: ($) => $.set({ list: LinkedAccountList.Loading() }).run(LoadLinkedAccounts.make()),
   update: {
-    SucceededLoadLinkedAccounts: ($, { accounts }) =>
-      whileLoading($.model, () => $.evolve({ list: LinkedAccountList.Loaded({ accounts }) })),
-    FailedLoadLinkedAccounts: ($) =>
-      whileLoading($.model, () => $.evolve({ list: LinkedAccountList.Failed() })),
+    CompletedLoadLinkedAccounts: ($, { list }) => $.evolve({ list }),
   },
   view: (h, model) =>
     View.build(h.div, [

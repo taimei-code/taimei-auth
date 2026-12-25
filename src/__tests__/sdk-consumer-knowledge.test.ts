@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { REPO_ROOT, repoFiles } from "./source-scan";
+import { readRepoFile, repoFiles } from "./source-scan";
 
 const CONSUMER_KNOWLEDGE = [/\btaimei\b(?!-)/, /app\.taimei-code\./, /callbackUrl/];
 
@@ -16,7 +14,7 @@ describe("auth-client は taimei-auth の決めごとだけを持ち、consumer 
     expect(files.length).toBeGreaterThan(10);
 
     const hits = files.flatMap((file) =>
-      readFileSync(join(REPO_ROOT, file), "utf8")
+      readRepoFile(file)
         .split("\n")
         .flatMap((line, index) => (mentionsConsumer(line) ? [`${file}:${index + 1}`] : [])),
     );

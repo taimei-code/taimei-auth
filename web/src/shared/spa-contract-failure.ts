@@ -38,11 +38,11 @@ export const UndistinguishedFailure = contractFailure([]);
 export const messageOnFailure =
   <
     const Distinguished extends ReadonlyArray<string>,
-    const AsUnexpected extends ReadonlyArray<string>,
     M extends { readonly failure: Distinguished[number] | TransportOutcome },
+    const AsUnexpected extends ReadonlyArray<string> = [],
   >(settling: {
     readonly failure: Schema.Literals<readonly [...Distinguished, ...typeof TRANSPORT_OUTCOMES]>;
-    readonly asUnexpected: AsUnexpected &
+    readonly asUnexpected?: AsUnexpected &
       ReadonlyArray<Exclude<AsUnexpected[number], Distinguished[number] | TransportFailureTag>>;
     readonly toMessage: (failure: Distinguished[number] | TransportOutcome) => M &
       ([Distinguished[number] | TransportOutcome] extends [M["failure"]]
@@ -73,7 +73,7 @@ export const messageOnFailure =
   > => {
     const failureByTag = new Map<string, Distinguished[number] | TransportOutcome>([
       ...Object.entries(TRANSPORT_FAILURES),
-      ...settling.asUnexpected.map((tag): [string, Unexpected] => [tag, UNEXPECTED]),
+      ...(settling.asUnexpected ?? []).map((tag): [string, Unexpected] => [tag, UNEXPECTED]),
       ...settling.failure.literals
         .filter((failure) => !isTransportOutcome(failure))
         .map((failure): [string, typeof failure] => [failure, failure]),

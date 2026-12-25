@@ -10,37 +10,32 @@ import {
 import { ChallengeStateBudget, ChallengeVerifyBudget, MfaChangeBudget } from "../mfa/mfa-contract";
 import { PasskeyChangeBudget, PasskeySignInBudget } from "../passkey/passkey-contract";
 import { getClientContext } from "../request-context";
-import type { SentryService } from "../sentry";
 import type { TtlStore } from "../ttl-store-service";
 import { headersOf } from "./request-http-api";
 
 const perIpBudget = (
   budget: AttemptBudget<"allow">,
   subjectOf: (ip: string, endpoint: string) => string,
-): Effect.Effect<ChallengeVerifyBudget["Service"], never, TtlStore | SentryService> =>
-  Effect.gen(function* () {
-    const services = yield* Effect.context<TtlStore | SentryService>();
-    return Effect.fnUntraced(function* (httpEffect, { endpoint }) {
+) =>
+  Effect.map(Effect.context<TtlStore>(), (services): ChallengeVerifyBudget["Service"] =>
+    Effect.fnUntraced(function* (httpEffect, { endpoint }) {
       const headers = headersOf(yield* HttpServerRequest.HttpServerRequest);
       const subject = subjectOf(getClientContext(headers).ip, endpoint.identifier);
       yield* spendAttemptBudgetOrRateLimited(budget, subject).pipe(Effect.provideContext(services));
       return yield* httpEffect;
-    });
-  });
+    }),
+  );
 
-const perSessionBudget = (
-  budget: AttemptBudget<"allow">,
-): Effect.Effect<MfaChangeBudget["Service"], never, TtlStore | SentryService> =>
-  Effect.gen(function* () {
-    const services = yield* Effect.context<TtlStore | SentryService>();
-    return Effect.fnUntraced(function* (httpEffect) {
+const perSessionBudget = (budget: AttemptBudget<"allow">) =>
+  Effect.map(Effect.context<TtlStore>(), (services): MfaChangeBudget["Service"] =>
+    Effect.fnUntraced(function* (httpEffect) {
       const session = yield* CurrentSession;
       yield* spendAttemptBudgetOrRateLimited(budget, `session:${session.id}`).pipe(
         Effect.provideContext(services),
       );
       return yield* httpEffect.pipe(Effect.provideService(WithinSessionAttemptBudget, true));
-    });
-  });
+    }),
+  );
 
 export const AttemptBudgetsLive = Layer.mergeAll(
   Layer.effect(

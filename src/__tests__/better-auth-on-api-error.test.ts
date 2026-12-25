@@ -7,33 +7,29 @@ import { DbError } from "../errors";
 import { recordSentry } from "./sentry-recorder";
 
 const thrown = new Error("boom");
-const contextOptions: BetterAuthOptions = {
+
+const memoryOptions = (): BetterAuthOptions => ({
   baseURL: "http://localhost:3000",
   secret: "test-secret-test-secret-test-secret-1234",
   database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
-};
-const authContext = await betterAuth(contextOptions).$context;
+});
 
-function buildThrowingAuth(phase: "hook" | "onRequest" | "endpoint-5xx" = "hook") {
+function buildThrowingAuth(phase: "hook" | "onRequest" | "endpoint-5xx") {
   const calls: unknown[] = [];
+  const throwIt = async () => {
+    throw thrown;
+  };
   const throwing: BetterAuthPlugin = {
     id: "throwing",
     hooks: {
       before: [
         {
           matcher: (ctx) => phase === "hook" && ctx.path === "/get-session",
-          handler: createAuthMiddleware(async () => {
-            throw thrown;
-          }),
+          handler: createAuthMiddleware(throwIt),
         },
       ],
     },
-    onRequest:
-      phase === "onRequest"
-        ? async () => {
-            throw thrown;
-          }
-        : undefined,
+    onRequest: phase === "onRequest" ? throwIt : undefined,
     endpoints: {
       boom: createAuthEndpoint("/boom", { method: "GET" }, async () => {
         throw new APIError("INTERNAL_SERVER_ERROR", { message: "internal" });
@@ -41,9 +37,7 @@ function buildThrowingAuth(phase: "hook" | "onRequest" | "endpoint-5xx" = "hook"
     },
   };
   const instance = betterAuth({
-    baseURL: "http://localhost:3000",
-    secret: "test-secret-test-secret-test-secret-1234",
-    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    ...memoryOptions(),
     plugins: [throwing],
     onAPIError: {
       onError: (error) => {
@@ -51,93 +45,67 @@ function buildThrowingAuth(phase: "hook" | "onRequest" | "endpoint-5xx" = "hook"
       },
     },
   });
-  return { instance, calls };
+  const send = (path: string) =>
+    instance.handler(new Request(`http://localhost:3000/api/auth/${path}`));
+  return { instance, calls, send };
 }
 
 describe("better-auth の router は hook の throw を onAPIError.onError に渡す (機構の固定)", () => {
-  test("hook が throw する request は 500 になり onError が同じ Error で 1 回呼ばれる", async () => {
-    const { instance, calls } = buildThrowingAuth();
-    const res = await instance.handler(new Request("http://localhost:3000/api/auth/get-session"));
-    expect(res.status).toBe(500);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toBe(thrown);
-  });
+  test.each([
+    ["hook が throw する request", "hook", "get-session", 500, [thrown]],
+    ["hook が throw しない request", "hook", "ok", 200, []],
+    ["endpoint が 5xx の APIError を throw する request", "endpoint-5xx", "boom", 500, []],
+  ] as const)("%s の status と、onError に渡る Error", async (_, phase, path, status, passed) => {
+    const { calls, send } = buildThrowingAuth(phase);
 
-  test("hook が throw しない request では onError は呼ばれず 500 でもない", async () => {
-    const { instance, calls } = buildThrowingAuth();
-    const res = await instance.handler(new Request("http://localhost:3000/api/auth/ok"));
-    expect(res.status).not.toBe(500);
-    expect(calls).toHaveLength(0);
+    expect((await send(path)).status).toBe(status);
+
+    expect(calls).toHaveLength(passed.length);
+    expect(calls[0]).toBe(passed[0]);
   });
 
   test("auth.api の直呼びは onError を通らず caller に reject する (adapter と二重報告にならない)", async () => {
-    const { instance, calls } = buildThrowingAuth();
+    const { instance, calls } = buildThrowingAuth("hook");
     await expect(instance.api.getSession({ headers: new Headers() })).rejects.toBe(thrown);
     expect(calls).toHaveLength(0);
   });
 
   test("onRequest 段の throw は onError に来ず auth.handler が reject する", async () => {
-    const { instance, calls } = buildThrowingAuth("onRequest");
-    await expect(
-      instance.handler(new Request("http://localhost:3000/api/auth/get-session")),
-    ).rejects.toBe(thrown);
-    expect(calls).toHaveLength(0);
-  });
-
-  test("endpoint 内で throw した 5xx APIError は 500 応答になるが onError には来ない", async () => {
-    const { instance, calls } = buildThrowingAuth("endpoint-5xx");
-    const res = await instance.handler(new Request("http://localhost:3000/api/auth/boom"));
-    expect(res.status).toBe(500);
+    const { calls, send } = buildThrowingAuth("onRequest");
+    await expect(send("get-session")).rejects.toBe(thrown);
     expect(calls).toHaveLength(0);
   });
 });
 
-describe("src/auth.ts の onAPIError.onError", () => {
-  const { exceptions: captured } = recordSentry();
-  const ctx = authContext;
-  const onAPIError = (auth.options as BetterAuthOptions).onAPIError;
-  const onError = (error: unknown): unknown => {
-    if (!onAPIError?.onError) throw new Error("src/auth.ts に onAPIError.onError が無い");
-    return onAPIError.onError(error, ctx);
-  };
+const context = await betterAuth(memoryOptions()).$context;
 
-  test("onAPIError.onError が結線されている (未結線を describe の本体で throw すると、Bun は describe ごと落として件数が減るだけで fail にしないので、test の中で確かめる)", () => {
-    expect(onAPIError?.onError).toBeDefined();
-  });
+describe("src/auth.ts の onAPIError.onError", () => {
+  const sentry = recordSentry();
+  const onAPIError = (auth.options as BetterAuthOptions).onAPIError;
+  const sentFor = (error: unknown) => {
+    sentry.reset();
+    if (!onAPIError?.onError) throw new Error("src/auth.ts に onAPIError.onError が無い");
+    expect(onAPIError.onError(error, context)).toBeUndefined();
+    return sentry.exceptions.map(([sent, hint]) => [sent, hint?.level, hint?.tags?.component]);
+  };
 
   test("boundary error は cause を warning、component=better-auth で送る", () => {
     const cause = new Error("pg down");
-    const n = captured.length;
-    onError(new DbError({ cause }));
-    expect(captured.length - n).toBe(1);
-    expect(captured[n]?.[0]).toBe(cause);
-    expect(captured[n]?.[1]?.level).toBe("warning");
-    expect(captured[n]?.[1]?.tags?.component).toBe("better-auth");
+    expect(sentFor(new DbError({ cause }))).toEqual([[cause, "warning", "better-auth"]]);
   });
 
-  test("4xx の APIError は意図した client-facing failure なので送らない", () => {
-    const n = captured.length;
-    onError(new APIError("BAD_REQUEST"));
-    expect(captured.length - n).toBe(0);
-  });
-
-  test("5xx の APIError は better-auth 内部の失敗なので error で送る", () => {
-    const n = captured.length;
-    onError(new APIError("INTERNAL_SERVER_ERROR"));
-    expect(captured.length - n).toBe(1);
-    expect(captured[n]?.[1]?.level).toBe("error");
-  });
-
-  test("境界は statusCode 500: 500 は送り 499 は送らない", () => {
-    const n = captured.length;
-    onError(new APIError("INTERNAL_SERVER_ERROR"));
-    expect(captured.length - n).toBe(1);
-    onError(new APIError("BAD_REQUEST", undefined, undefined, 499));
-    expect(captured.length - n).toBe(1);
-  });
-
-  test("onError は同期で完結する (戻り値は undefined)", () => {
-    expect(onError(new Error("x"))).toBeUndefined();
+  test.each([
+    ["4xx の APIError は意図した client-facing failure なので送らない", "BAD_REQUEST", 400, []],
+    ["statusCode 499 の APIError は送らない", "BAD_REQUEST", 499, []],
+    [
+      "statusCode 500 以上の APIError は better-auth 内部の失敗なので error で送る",
+      "INTERNAL_SERVER_ERROR",
+      500,
+      ["error"],
+    ],
+  ] as const)("%s", (_, status, statusCode, levels) => {
+    const sent = sentFor(new APIError(status, undefined, undefined, statusCode));
+    expect(sent.map(([, level]) => level)).toEqual([...levels]);
   });
 
   test("throw: true は使わない (Hono まで上げると Sentry に届かず Set-Cookie も失う)", () => {

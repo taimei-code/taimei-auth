@@ -1,31 +1,32 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { sentryOptions } from "../sentry-options";
+import { setEnv } from "./live-runner";
 
-const savedDsn = process.env.SENTRY_DSN;
+const secretsStore = { get: async () => "unused" };
+const RESOLVED = "https://public@example.com/4";
+const PLAIN_SECRET = "https://public@example.com/5";
 
-afterEach(() => {
-  if (savedDsn === undefined) delete process.env.SENTRY_DSN;
-  else process.env.SENTRY_DSN = savedDsn;
-});
+test.each([
+  [
+    "env が Secrets Store の binding でも、それを DSN に渡さず、解いた後の文字列",
+    RESOLVED,
+    secretsStore,
+    RESOLVED,
+  ],
+  [
+    "DSN を解く前の isolate (Worker と別の isolate の Durable Object など) では渡さず (Sentry は送らない)",
+    undefined,
+    secretsStore,
+    undefined,
+  ],
+  [
+    "env が文字列 (wrangler secret put の secret) なら、secret を解かない Durable Object の isolate でもその値",
+    undefined,
+    PLAIN_SECRET,
+    PLAIN_SECRET,
+  ],
+])("Sentry の DSN は、%s", (_, resolved, binding, dsn) => {
+  using _env = setEnv({ SENTRY_DSN: resolved });
 
-test("env の SENTRY_DSN が Secrets Store の binding でも、それを DSN に渡さず、解いた後の文字列を渡す", () => {
-  process.env.SENTRY_DSN = "https://public@example.com/4";
-
-  const options = sentryOptions({ SENTRY_DSN: { get: async () => "unused" } });
-
-  expect(options.dsn).toBe("https://public@example.com/4");
-});
-
-test("DSN を解く前の isolate (Worker と別の isolate の Durable Object など) では DSN を渡さず、Sentry は送らない", () => {
-  delete process.env.SENTRY_DSN;
-
-  expect(sentryOptions({ SENTRY_DSN: { get: async () => "unused" } }).dsn).toBeUndefined();
-});
-
-test("env の SENTRY_DSN が文字列 (wrangler secret put の secret) なら、secret を解かない Durable Object の isolate でもその DSN を渡す", () => {
-  delete process.env.SENTRY_DSN;
-
-  expect(sentryOptions({ SENTRY_DSN: "https://public@example.com/5" }).dsn).toBe(
-    "https://public@example.com/5",
-  );
+  expect(sentryOptions({ SENTRY_DSN: binding }).dsn).toBe(dsn);
 });

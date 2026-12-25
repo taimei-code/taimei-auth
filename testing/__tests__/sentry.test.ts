@@ -2,32 +2,29 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Effect, Exit } from "effect";
 import {
   captureCauseAs,
+  captureException,
+  captureMessage,
   consoleSentryBackend,
-  SentryLive,
-  SentryService,
   type SentryEvent,
   setSentryBackend,
   withoutRequestSecrets,
 } from "../../src/sentry";
 import { captureThrown } from "../../src/handlers/client-facing-error";
 import { initBunSentry } from "../sentry-bun";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { REPO_ROOT } from "../../src/__tests__/config-invariant-helpers";
-import { grepFiles } from "../../src/__tests__/source-scan";
+import { grepFiles, readRepoFile } from "../../src/__tests__/source-scan";
 import { recordSentry } from "../../src/__tests__/sentry-recorder";
+import { setEnv } from "../../src/__tests__/live-runner";
 
 const optionsPassedToWorkerSentry = () =>
   [
-    ...readFileSync(join(REPO_ROOT, "src/worker.ts"), "utf8").matchAll(
+    ...readRepoFile("src/worker.ts").matchAll(
       /Sentry\.(?:withSentry|instrumentDurableObjectWithSentry)(?:<[^>]*>)?\(\s*(\w+)/g,
     ),
   ].map(([, options]) => options);
 
 describe("captureCauseAs", () => {
   const { exceptions: captured } = recordSentry();
-  const run = <A>(program: Effect.Effect<A, never, SentryService>) =>
-    Effect.runPromise(Effect.exit(program).pipe(Effect.provide(SentryLive)));
+  const run = <A>(program: Effect.Effect<A>) => Effect.runPromiseExit(program);
 
   test("cause を warning + tags で記録してから渡した値で成功する", async () => {
     const cause = new Error("boom");
@@ -51,7 +48,7 @@ describe("captureCauseAs", () => {
   });
 });
 
-describe("SentryLive", () => {
+describe("captureException と captureMessage", () => {
   const originalError = console.error;
   const logged: unknown[][] = [];
   beforeAll(() => {
@@ -74,9 +71,7 @@ describe("SentryLive", () => {
 
   test("backend が throw しても captureException / captureMessage は成功で終わる (観測が業務を落とさない)", async () => {
     const exit = await Effect.runPromiseExit(
-      SentryService.use((s) =>
-        Effect.all([s.captureException(new Error("e")), s.captureMessage("m")]),
-      ).pipe(Effect.provide(SentryLive)),
+      Effect.all([captureException(new Error("e")), captureMessage("m")]),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(logged.length).toBe(2);
@@ -96,34 +91,25 @@ describe("captureThrown は観測自体の失敗を握る", () => {
   afterAll(() => setSentryBackend(consoleSentryBackend));
 
   test("backend が throw しても captureThrown は throw せず、元の error と観測失敗を console.error に残す", () => {
-    const spy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const original = new Error("x");
-      expect(() => captureThrown(original, "better-auth")).not.toThrow();
-      expect(spy).toHaveBeenCalledTimes(2);
-      expect(spy.mock.calls[0]).toEqual(["[better-auth]", original]);
-      expect(spy.mock.calls[1]?.[1]).toBe(sentryFailure);
-    } finally {
-      spy.mockRestore();
-    }
+    using spy = spyOn(console, "error").mockImplementation(() => {});
+    const original = new Error("x");
+    expect(() => captureThrown(original, "better-auth")).not.toThrow();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[0]).toEqual(["[better-auth]", original]);
+    expect(spy.mock.calls[1]?.[1]).toBe(sentryFailure);
   });
 });
 
 describe("initBunSentry", () => {
   test("SENTRY_DSN が無いと SDK に差し替えず console の記録を残す (DSN 無しで初期化した SDK は例外を捨てる)", () => {
-    const originalDsn = process.env.SENTRY_DSN;
-    delete process.env.SENTRY_DSN;
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      initBunSentry();
+    using _env = setEnv({ SENTRY_DSN: undefined });
+    using warn = spyOn(console, "warn").mockImplementation(() => {});
 
-      expect(warn.mock.calls.map(([message]: unknown[]) => message)).toContain(
-        "[sentry] SENTRY_DSN is not set, using console fallback",
-      );
-    } finally {
-      warn.mockRestore();
-      if (originalDsn !== undefined) process.env.SENTRY_DSN = originalDsn;
-    }
+    initBunSentry();
+
+    expect(warn.mock.calls.map(([message]: unknown[]) => message)).toContain(
+      "[sentry] SENTRY_DSN is not set, using console fallback",
+    );
   });
 });
 

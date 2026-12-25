@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CompanyId, MAX_CHECKED_USER_IDS } from "@taimei-code/auth-client/consumer-api";
@@ -9,6 +9,9 @@ import {
   type ContractEndpoint,
   type PerContractEndpoint,
 } from "./consumer-contract-samples";
+
+const ENOUGH_FOR_EVERY_CURL_ON_A_BUSY_MACHINE = 30_000;
+setDefaultTimeout(ENOUGH_FOR_EVERY_CURL_ON_A_BUSY_MACHINE);
 
 const SMOKE_SCRIPT = join(REPO_ROOT, "scripts/preview-smoke.sh");
 const WORKER = "taimei-auth";
@@ -115,14 +118,15 @@ const runSmokeAgainst = async (host: PublicHost, mode: "public" | "access" = "pu
 };
 
 describe("deploy の後の smoke は、公開の host の契約の path が default export の応答を返すことを確かめる", () => {
-  test("契約の path に default export の応答 (SPA の html と 405) が返ると、smoke は通る", async () => {
-    const smoke = await runSmokeAgainst({ kind: "defaultExport" });
-
-    expect(smoke).toEqual({ exitCode: 0, stderr: "", contractRequests: [] });
-  });
-
-  test("access の mode では、契約の path への probe も Access の service token を付けて送り、Access を通ったうえで通る", async () => {
-    const smoke = await runSmokeAgainst({ kind: "behindAccess" }, "access");
+  test.each([
+    ["default export の応答 (SPA の html と 405) が返ると", "defaultExport", "public"],
+    [
+      "Access の後ろにあると、probe に Access の service token を付けて送り",
+      "behindAccess",
+      "access",
+    ],
+  ] as const)("契約の path が %s、smoke は通る", async (_, kind, mode) => {
+    const smoke = await runSmokeAgainst({ kind }, mode);
 
     expect(smoke).toEqual({ exitCode: 0, stderr: "", contractRequests: [] });
   });

@@ -32,7 +32,7 @@ type Draft = typeof Draft.Type;
 
 const AddCompanyFailure = contractFailure(["Unauthorized"]);
 
-export const CompanyAdditionMessage = UiSchema.TaggedEnum({
+const CompanyAdditionMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ClickedAddCompany: {},
   UpdatedName: { value: Schema.String },
@@ -41,14 +41,14 @@ export const CompanyAdditionMessage = UiSchema.TaggedEnum({
   SucceededAddCompany: { companyName: Schema.String },
   FailedAddCompany: { failure: AddCompanyFailure },
 });
-export type CompanyAdditionMessage = typeof CompanyAdditionMessage.Type;
+type CompanyAdditionMessage = typeof CompanyAdditionMessage.Type;
 
 export const CompanyAdditionEvents = UiSchema.TaggedEnum({
   AddedCompany: { companyName: Schema.String },
   RequiredSignIn: {},
 });
 
-export class AddCompany extends Command.Service<AddCompany>()("company/AddCompany", {
+class AddCompany extends Command.Service<AddCompany>()("company/AddCompany", {
   args: { name: Schema.String, orgCode: OrgCodeSchema },
   success: CompanyAdditionMessage,
 }) {
@@ -60,7 +60,6 @@ export class AddCompany extends Command.Service<AddCompany>()("company/AddCompan
           Effect.as(CompanyAdditionMessage.SucceededAddCompany({ companyName: name })),
           messageOnFailure({
             failure: AddCompanyFailure,
-            asUnexpected: [],
             toMessage: (failure) => CompanyAdditionMessage.FailedAddCompany({ failure }),
           }),
         );
@@ -140,7 +139,7 @@ const addCompanyFormView = (
   });
 };
 
-export const CompanyAdditionNoDeps = Html.component({
+const CompanyAdditionNoDeps = Html.component({
   name: "CompanyAddition",
   model: CompanyAdditionModel,
   message: CompanyAdditionMessage,

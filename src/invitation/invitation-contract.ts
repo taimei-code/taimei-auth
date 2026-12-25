@@ -4,7 +4,7 @@ import { Authenticated } from "../account/actor-contract";
 import { EmailMismatch, ExpiredOrUsed } from "./errors";
 import { Forbidden, NotFound, RateLimited } from "../failures";
 import { RoleSchema } from "../membership/membership-contract";
-import { CompanyParams, Ok } from "../spa-contract-schemas";
+import { CompanyParams, IsoDateTime, Ok } from "../spa-contract-schemas";
 import { InvitationToken, RedirectTarget } from "../sign-in-params";
 import { NotFoundOrNotPending } from "./errors";
 
@@ -12,7 +12,7 @@ const PendingInvitation = Schema.Struct({
   id: Schema.String,
   email: Schema.String,
   role: RoleSchema,
-  expires_at: Schema.String,
+  expires_at: IsoDateTime,
   created_at: Schema.String,
 });
 

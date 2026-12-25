@@ -28,9 +28,11 @@ export const tokensIn = (stored: string | null) =>
     .sort();
 
 export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlStoreUnderRule>) => {
+  const rule = (title: string, body: (store: TtlStoreUnderRule) => Promise<void>) =>
+    test(title, async () => body(await open()));
+
   describe(`TTL store の規則: ${adapter}`, () => {
-    test("置いた値は key ごとに読め、置いていない key は null", async () => {
-      const { backend } = await open();
+    rule("置いた値は key ごとに読め、置いていない key は null", async ({ backend }) => {
       await backend.set(k("a"), "1", 60);
       await backend.set(k("b"), "2", 60);
 
@@ -39,8 +41,7 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.get(k("missing"))).toBeNull();
     });
 
-    test("delete した key は null になり、ほかの key は残る", async () => {
-      const { backend } = await open();
+    rule("delete した key は null になり、ほかの key は残る", async ({ backend }) => {
       await backend.set(k("deleted"), "1");
       await backend.set(k("kept"), "2");
 
@@ -50,8 +51,7 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.get(k("kept"))).toBe("2");
     });
 
-    test("TTL の内側では値を読め、TTL を過ぎると null", async () => {
-      const { backend, elapse } = await open();
+    rule("TTL の内側では値を読め、TTL を過ぎると null", async ({ backend, elapse }) => {
       await backend.set(k("ttl"), "v", 60);
 
       await elapse(50);
@@ -69,8 +69,7 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.getAndDelete(k("born-expired"))).toBeNull();
     });
 
-    test("TTL を省いた値は無期限", async () => {
-      const { backend, elapse } = await open();
+    rule("TTL を省いた値は無期限", async ({ backend, elapse }) => {
       await backend.set(k("forever"), "v");
 
       await elapse(TEN_YEARS);
@@ -78,8 +77,7 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.get(k("forever"))).toBe("v");
     });
 
-    test("同じ key に置き直すと、値と期限の両方が置き換わる", async () => {
-      const { backend, elapse } = await open();
+    rule("同じ key に置き直すと、値と期限の両方が置き換わる", async ({ backend, elapse }) => {
       await backend.set(k("overwrite"), "first", 60);
       await backend.set(k("overwrite"), "second", 600);
       await elapse(120);
@@ -94,8 +92,7 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.get(k("overwrite"))).toBeNull();
     });
 
-    test("getAndDelete は値を 1 回だけ返し、その後は get も null", async () => {
-      const { backend } = await open();
+    rule("getAndDelete は値を 1 回だけ返し、その後は get も null", async ({ backend }) => {
       await backend.set(k("once"), "token", 60);
 
       expect(await backend.getAndDelete(k("once"))).toBe("token");
@@ -103,38 +100,39 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.get(k("once"))).toBeNull();
     });
 
-    test("getAndDelete は、期限の切れた値と置いていない key に null を返す", async () => {
-      const { backend, elapse } = await open();
-      await backend.set(k("expired-once"), "token", 60);
-      await elapse(61);
+    rule(
+      "getAndDelete は、期限の切れた値と置いていない key に null を返す",
+      async ({ backend, elapse }) => {
+        await backend.set(k("expired-once"), "token", 60);
+        await elapse(61);
 
-      expect(await backend.getAndDelete(k("expired-once"))).toBeNull();
-      expect(await backend.getAndDelete(k("missing"))).toBeNull();
-    });
+        expect(await backend.getAndDelete(k("expired-once"))).toBeNull();
+        expect(await backend.getAndDelete(k("missing"))).toBeNull();
+      },
+    );
 
-    test("試行枠の計数は key ごとに 1 ずつ増える", async () => {
-      const { backend } = await open();
-
+    rule("試行枠の計数は key ごとに 1 ずつ増える", async ({ backend }) => {
       expect(await backend.incrementRateWindow(k("count-a"), 60)).toEqual({ count: 1 });
       expect(await backend.incrementRateWindow(k("count-a"), 60)).toEqual({ count: 2 });
       expect(await backend.incrementRateWindow(k("count-b"), 60)).toEqual({ count: 1 });
     });
 
-    test("試行枠の計数は数えるたびに TTL を延ばし、最後に数えてから window が過ぎると 1 から数え直す", async () => {
-      const { backend, elapse } = await open();
-      expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 1 });
-      await elapse(40);
-      expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 2 });
-      await elapse(40);
-      expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 3 });
+    rule(
+      "試行枠の計数は数えるたびに TTL を延ばし、最後に数えてから window が過ぎると 1 から数え直す",
+      async ({ backend, elapse }) => {
+        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 1 });
+        await elapse(40);
+        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 2 });
+        await elapse(40);
+        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 3 });
 
-      await elapse(61);
+        await elapse(61);
 
-      expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 1 });
-    });
+        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 1 });
+      },
+    );
 
-    test("数でない値の上には数えずに失敗し、値を残す", async () => {
-      const { backend } = await open();
+    rule("数でない値の上には数えずに失敗し、値を残す", async ({ backend }) => {
       await backend.set(k("not-a-count"), "value", 60);
 
       await expect(backend.incrementRateWindow(k("not-a-count"), 60)).rejects.toThrow();
@@ -142,39 +140,44 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.get(k("not-a-count"))).toBe("value");
     });
 
-    test("session の一覧の合わせ込みは、置いてある session と書く session の両方を残す", async () => {
-      const { backend } = await open();
-      await backend.set(k("list"), sessionsLivingFor(["s0", 60]), 60);
+    rule(
+      "session の一覧の合わせ込みは、置いてある session と書く session の両方を残す",
+      async ({ backend }) => {
+        await backend.set(k("list"), sessionsLivingFor(["s0", 60]), 60);
 
-      await backend.mergeSessionIndex(k("list"), sessionsLivingFor(["s1", 120]));
+        await backend.mergeSessionIndex(k("list"), sessionsLivingFor(["s1", 120]));
 
-      expect(tokensIn(await backend.get(k("list")))).toEqual(["s0", "s1"]);
-    });
+        expect(tokensIn(await backend.get(k("list")))).toEqual(["s0", "s1"]);
+      },
+    );
 
-    test("合わせ込んだ一覧の期限は、書いた session より遅く切れる置いてあった session に合う", async () => {
-      const { backend, elapse } = await open();
-      await backend.set(k("list-ttl"), sessionsLivingFor(["s0", 600]), 600);
-      await backend.mergeSessionIndex(k("list-ttl"), sessionsLivingFor(["s1", 30]));
+    rule(
+      "合わせ込んだ一覧の期限は、書いた session より遅く切れる置いてあった session に合う",
+      async ({ backend, elapse }) => {
+        await backend.set(k("list-ttl"), sessionsLivingFor(["s0", 600]), 600);
+        await backend.mergeSessionIndex(k("list-ttl"), sessionsLivingFor(["s1", 30]));
 
-      await elapse(590);
-      expect(await backend.get(k("list-ttl"))).not.toBeNull();
+        await elapse(590);
+        expect(await backend.get(k("list-ttl"))).not.toBeNull();
 
-      await elapse(20);
-      expect(await backend.get(k("list-ttl"))).toBeNull();
-    });
+        await elapse(20);
+        expect(await backend.get(k("list-ttl"))).toBeNull();
+      },
+    );
 
-    test("期限の切れた一覧への合わせ込みは、前の session を戻さない", async () => {
-      const { backend, elapse } = await open();
-      await backend.set(k("expired-list"), sessionsLivingFor(["s0", 3600]), 60);
-      await elapse(61);
+    rule(
+      "期限の切れた一覧への合わせ込みは、前の session を戻さない",
+      async ({ backend, elapse }) => {
+        await backend.set(k("expired-list"), sessionsLivingFor(["s0", 3600]), 60);
+        await elapse(61);
 
-      await backend.mergeSessionIndex(k("expired-list"), sessionsLivingFor(["s1", 600]));
+        await backend.mergeSessionIndex(k("expired-list"), sessionsLivingFor(["s1", 600]));
 
-      expect(tokensIn(await backend.get(k("expired-list")))).toEqual(["s1"]);
-    });
+        expect(tokensIn(await backend.get(k("expired-list")))).toEqual(["s1"]);
+      },
+    );
 
-    test("合わせ込んで生きた session が 1 つも残らない一覧は、読めない", async () => {
-      const { backend } = await open();
+    rule("合わせ込んで生きた session が 1 つも残らない一覧は、読めない", async ({ backend }) => {
       await backend.set(k("emptied-list"), sessionsLivingFor(["s0", -1]), 60);
 
       await backend.mergeSessionIndex(k("emptied-list"), "[]");

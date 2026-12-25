@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { UserRepo } from "../src/account/ports";
+import { UserRepo } from "../src/repositories";
 import { switchCurrentCompany } from "../src/membership/current-company";
 import { InvalidArgument, NotFound } from "../src/failures";
 

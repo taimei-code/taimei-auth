@@ -1,16 +1,19 @@
 import { Option, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
-export const Submission = UiSchema.TaggedEnum({
+const SubmissionUnion = UiSchema.TaggedEnum({
   Idle: {},
   Submitting: {},
   Rejected: { message: Schema.String },
 });
-export type Submission = typeof Submission.Type;
+export type Submission = typeof SubmissionUnion.Type;
 
-export const isSubmitting = Submission.is("Submitting");
+export const Submission: Schema.Codec<Submission> &
+  Pick<typeof SubmissionUnion, "Idle" | "Submitting" | "Rejected"> = SubmissionUnion;
 
-const isRejected = Submission.is("Rejected");
+export const isSubmitting = SubmissionUnion.is("Submitting");
+
+const isRejected = SubmissionUnion.is("Rejected");
 
 export const submissionWhile = (submitting: boolean): Submission =>
   submitting ? Submission.Submitting() : Submission.Idle();

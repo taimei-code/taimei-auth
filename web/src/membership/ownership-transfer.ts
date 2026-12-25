@@ -41,7 +41,7 @@ const Submitted = Schema.Struct({ userId: Schema.String });
 
 const RequestFailure = contractFailure(["Unauthorized"]);
 
-export const OwnershipTransferMessage = UiSchema.TaggedEnum({
+const OwnershipTransferMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ShowedOpener: {},
   ClickedTransferOwnership: {},
@@ -51,14 +51,14 @@ export const OwnershipTransferMessage = UiSchema.TaggedEnum({
   SucceededTransferOwnership: { memberLabel: Schema.String },
   FailedTransferOwnership: { failure: RequestFailure },
 });
-export type OwnershipTransferMessage = typeof OwnershipTransferMessage.Type;
+type OwnershipTransferMessage = typeof OwnershipTransferMessage.Type;
 
 export const OwnershipTransferEvents = UiSchema.TaggedEnum({
   TransferredOwnership: { memberLabel: Schema.String },
   RequiredSignIn: {},
 });
 
-export class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadCandidates", {
+class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadCandidates", {
   args: { companyId: Schema.String, selfUserId: Schema.String },
   success: OwnershipTransferMessage,
   mode: "switch",
@@ -85,7 +85,7 @@ export class LoadCandidates extends Command.Service<LoadCandidates>()("membershi
   );
 }
 
-export class TransferOwnership extends Command.Service<TransferOwnership>()(
+class TransferOwnership extends Command.Service<TransferOwnership>()(
   "membership/TransferOwnership",
   {
     args: { companyId: Schema.String, candidate: Candidate },
@@ -180,7 +180,7 @@ const candidatesView = (
       }),
   });
 
-export const OwnershipTransferNoDeps = Html.component({
+const OwnershipTransferNoDeps = Html.component({
   name: "OwnershipTransfer",
   props: Schema.Struct({
     companyId: Schema.String,
@@ -267,11 +267,8 @@ export const OwnershipTransferNoDeps = Html.component({
       ConfirmationDialog.view(h, confirmation, {
         key: "ownership-transfer",
         title: "オーナーを委譲",
-        description: Option.match(ConfirmationDialog.contextOf(confirmation), {
-          onNone: () => "",
-          onSome: ({ target }) =>
-            `「${target.companyName}」のオーナーを別のメンバーに委譲します。あなたは管理者になります。`,
-        }),
+        description: ({ companyName }) =>
+          `「${companyName}」のオーナーを別のメンバーに委譲します。あなたは管理者になります。`,
         body: Option.match(ConfirmationDialog.contextOf(confirmation), {
           onNone: () => [],
           onSome: ({ draft, maybeSubmitted }) => [

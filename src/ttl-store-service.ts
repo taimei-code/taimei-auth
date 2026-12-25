@@ -1,22 +1,14 @@
 import { Context, Effect, Layer, Schedule } from "effect";
 import { TtlStoreError, timeoutAsBoundary, tryTtlStore } from "./errors";
-import type { RateWindowResult, TtlStoreBackend } from "./ttl-store";
-import type { TtlKey } from "./ttl-key";
+import type { TtlStoreBackend } from "./ttl-store";
+
+type AsEffect<Method> = Method extends (...args: infer Args) => Promise<infer A>
+  ? (...args: Args) => Effect.Effect<A, TtlStoreError>
+  : never;
 
 export class TtlStore extends Context.Service<
   TtlStore,
-  {
-    get(key: TtlKey): Effect.Effect<string | null, TtlStoreError>;
-    set(key: TtlKey, value: string, ttl?: number): Effect.Effect<void, TtlStoreError>;
-    delete(key: TtlKey): Effect.Effect<void, TtlStoreError>;
-    getAndDelete(key: TtlKey): Effect.Effect<string | null, TtlStoreError>;
-    mergeSessionIndex(key: TtlKey, value: string): Effect.Effect<void, TtlStoreError>;
-    incrementRateWindow(
-      key: TtlKey,
-      windowSec: number,
-    ): Effect.Effect<RateWindowResult, TtlStoreError>;
-    ping(): Effect.Effect<void, TtlStoreError>;
-  }
+  { [Method in keyof TtlStoreBackend]: AsEffect<TtlStoreBackend[Method]> }
 >()("taimei/TtlStore") {}
 
 const TTL_STORE_TIMEOUT = "2 seconds";

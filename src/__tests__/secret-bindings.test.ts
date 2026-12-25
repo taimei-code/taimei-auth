@@ -31,12 +31,33 @@ describe("Secrets Store の binding は、最初の request の前に process.en
     ]);
   });
 
-  test("一覧にある名前の get を持つ binding は、get の値が process.env に入る", async () => {
-    delete process.env.AUTH_SECRET;
+  test.each([
+    [
+      "get を持つ binding は、get の値",
+      "AUTH_SECRET",
+      secretStoreBinding("from-secrets-store"),
+      "from-secrets-store",
+    ],
+    [
+      "文字列の binding (Sentry が読む前に写る)",
+      "SENTRY_DSN",
+      "https://a@b.example/1",
+      "https://a@b.example/1",
+    ],
+  ])("一覧にある名前の%sが process.env に入る", async (_, name, binding, value) => {
+    delete process.env[name];
 
-    await resolveSecretBindings({ AUTH_SECRET: secretStoreBinding("from-secrets-store") });
+    await resolveSecretBindings({ [name]: binding });
 
-    expect(envValue("AUTH_SECRET")).toBe("from-secrets-store");
+    expect(envValue(name)).toBe(value);
+  });
+
+  test("文字列の binding (wrangler secret put の secret) が process.env に既にある時も、値は変えない", async () => {
+    process.env.AUTH_SECRET = "plain-secret";
+
+    await resolveSecretBindings({ AUTH_SECRET: "plain-secret" });
+
+    expect(envValue("AUTH_SECRET")).toBe("plain-secret");
   });
 
   test("一覧に無い名前の get を持つ値 (Durable Object の namespace など) は呼ばない", async () => {
@@ -53,52 +74,23 @@ describe("Secrets Store の binding は、最初の request の前に process.en
     expect(calls).toBe(0);
     expect(envValue("KV_STORE")).toBeUndefined();
   });
-
-  test("文字列の binding (wrangler secret put の secret) の値は変えない", async () => {
-    process.env.AUTH_SECRET = "plain-secret";
-
-    await resolveSecretBindings({ AUTH_SECRET: "plain-secret" });
-
-    expect(envValue("AUTH_SECRET")).toBe("plain-secret");
-  });
-
-  test("一覧にある名前の文字列の binding は、Sentry が読む前に process.env に写る", async () => {
-    delete process.env.SENTRY_DSN;
-
-    await resolveSecretBindings({ SENTRY_DSN: "https://public@example.com/1" });
-
-    expect(envValue("SENTRY_DSN")).toBe("https://public@example.com/1");
-  });
-
-  test("SENTRY_DSN の Secrets Store の binding は、get の値の文字列になる", async () => {
-    delete process.env.SENTRY_DSN;
-
-    await resolveSecretBindings({ SENTRY_DSN: secretStoreBinding("https://public@example.com/2") });
-
-    expect(envValue("SENTRY_DSN")).toBe("https://public@example.com/2");
-  });
 });
 
 describe("secret を解いてから中の handler を呼ぶ (Sentry の options は中の handler が呼ばれる時に DSN を読む)", () => {
   const request = new Request("https://auth.example.com/health");
+  const answering = (name: string) => ({ fetch: async () => new Response(envValue(name)) });
 
   test("中の handler が呼ばれる時には、一覧の secret が process.env にある", async () => {
     delete process.env.SENTRY_DSN;
-    let seen: string | undefined;
-    const handler = resolvingSecretsOnce()({
-      fetch: async () => {
-        seen = envValue("SENTRY_DSN");
-        return new Response("ok");
-      },
-    });
+    const handler = resolvingSecretsOnce()(answering("SENTRY_DSN"));
 
-    await handler.fetch(
+    const response = await handler.fetch(
       request,
       { SENTRY_DSN: secretStoreBinding("https://public@example.com/3") },
       {},
     );
 
-    expect(seen).toBe("https://public@example.com/3");
+    expect(await response.text()).toBe("https://public@example.com/3");
   });
 
   test("解決に失敗した request の次の request で、解決をやり直してから中の handler を呼ぶ", async () => {
@@ -111,9 +103,7 @@ describe("secret を解いてから中の handler を呼ぶ (Sentry の options 
         return "resolved-on-retry";
       },
     };
-    const handler = resolvingSecretsOnce()({
-      fetch: async () => new Response(envValue("AUTH_SECRET")),
-    });
+    const handler = resolvingSecretsOnce()(answering("AUTH_SECRET"));
 
     await expect(handler.fetch(request, { AUTH_SECRET: flaky }, {})).rejects.toThrow();
     const response = await handler.fetch(request, { AUTH_SECRET: flaky }, {});
@@ -130,9 +120,8 @@ describe("secret を解いてから中の handler を呼ぶ (Sentry の options 
       },
     };
     const resolving = resolvingSecretsOnce();
-    const answer = { fetch: async () => new Response(envValue("AUTH_SECRET")) };
-    const publicRoutes = resolving(answer);
-    const consumerApi = resolving(answer);
+    const publicRoutes = resolving(answering("AUTH_SECRET"));
+    const consumerApi = resolving(answering("AUTH_SECRET"));
 
     const first = await publicRoutes.fetch(request, { AUTH_SECRET: counted }, {});
     const second = await consumerApi.fetch(request, { AUTH_SECRET: counted }, {});

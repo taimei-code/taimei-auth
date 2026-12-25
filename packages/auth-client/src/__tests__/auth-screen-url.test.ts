@@ -1,11 +1,43 @@
-import { test, expect, describe } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   AUTH_ERROR_REASONS,
   buildAccountUrl,
   buildAuthErrorUrl,
+  buildAuthLoginUrl,
   buildCompanySignupUrl,
   buildMembersUrl,
 } from "../index";
+
+const screenOptions = {
+  authBaseUrl: "https://auth.example",
+  service: "example-service",
+  returnTo: "https://app.example/x",
+};
+
+describe("buildAuthLoginUrl", () => {
+  test("必須の引数だけなら、ログイン画面の URL に service_name と redirect_url だけを付ける", () => {
+    const url = new URL(buildAuthLoginUrl(screenOptions));
+
+    expect(url.origin).toBe("https://auth.example");
+    expect(url.pathname).toBe("/auth/");
+    expect([...url.searchParams.keys()]).toEqual(["service_name", "redirect_url"]);
+    expect(url.searchParams.get("service_name")).toBe("example-service");
+    expect(url.searchParams.get("redirect_url")).toBe("https://app.example/x");
+  });
+
+  test("signUpUrl は sign_up_url の query に、hash は fragment に入る", () => {
+    const url = new URL(
+      buildAuthLoginUrl({
+        ...screenOptions,
+        signUpUrl: "https://app.example/welcome",
+        hash: "magic-link",
+      }),
+    );
+
+    expect(url.searchParams.get("sign_up_url")).toBe("https://app.example/welcome");
+    expect(url.hash).toBe("#magic-link");
+  });
+});
 
 describe("buildAuthErrorUrl", () => {
   test.each([
@@ -30,12 +62,6 @@ describe("buildAuthErrorUrl", () => {
   });
 });
 
-const screenOptions = {
-  authBaseUrl: "https://auth.example",
-  service: "example-service",
-  returnTo: "https://app.example/x",
-};
-
 describe("service から移る画面の URL", () => {
   test.each([
     ["事業所作成画面", buildCompanySignupUrl, "/auth/signup/company"],
@@ -59,6 +85,10 @@ describe("buildAccountUrl", () => {
 
 describe("auth ホストの画面の URL は authBaseUrl の末尾の / に左右されない", () => {
   test.each([
+    [
+      "buildAuthLoginUrl",
+      (authBaseUrl: string) => buildAuthLoginUrl({ ...screenOptions, authBaseUrl }),
+    ],
     [
       "buildAuthErrorUrl",
       (authBaseUrl: string) => buildAuthErrorUrl({ authBaseUrl, reason: "signin_failed" }),

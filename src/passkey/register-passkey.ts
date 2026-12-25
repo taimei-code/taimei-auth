@@ -2,12 +2,12 @@ import { Effect } from "effect";
 import type { PasskeySavingRefusal } from "@/db/repositories/passkey";
 import type { Actor } from "../account/actor-contract";
 import { appendAuditBestEffort, passkeyEntry } from "../audit/append";
-import { IdGenerator } from "../id-generator";
+import { generatePasskeyId } from "../id-generator";
 import { PasskeyAlreadyRegistered, PasskeyLimitReached, PasskeyRejected } from "./errors";
 import type { RegistrationResponse } from "./passkey-contract";
 import { notifyPasskeyChanged } from "./notify-passkey-change";
 import { isPasskeyLimitReached } from "./policy";
-import { PasskeyRepo } from "./ports";
+import { PasskeyRepo } from "../repositories";
 import { registrationOptions, verifyRegistration } from "./webauthn";
 
 export const issueRegistrationOptions = Effect.fnUntraced(function* (
@@ -15,7 +15,7 @@ export const issueRegistrationOptions = Effect.fnUntraced(function* (
 ) {
   const owned = yield* PasskeyRepo.use((repo) => repo.listPasskeys(actor.id));
   if (isPasskeyLimitReached(owned.length)) return yield* new PasskeyLimitReached();
-  return yield* registrationOptions({ userId: actor.id, email: actor.email });
+  return yield* registrationOptions({ userId: actor.id, email: actor.email }, owned);
 });
 
 const FAILURE_BY_SAVING_REFUSAL = {
@@ -30,7 +30,7 @@ export const registerPasskey = Effect.fnUntraced(function* (
   headers: Headers,
 ) {
   const verified = yield* verifyRegistration({ userId: actor.id, response });
-  const id = (yield* IdGenerator).passkeyId();
+  const id = generatePasskeyId();
   const saved = yield* PasskeyRepo.use((repo) =>
     repo.insertPasskey({
       id,

@@ -3,7 +3,8 @@ import { createOTP } from "@better-auth/utils/otp";
 import { Effect } from "effect";
 import { TtlStore } from "../../ttl-store-service";
 import { resetDisableAttempts } from "../disable-attempt-budget";
-import { activate, enroll } from "../totp";
+import { activate } from "../totp/activate-mfa";
+import { enroll } from "../totp/enroll-mfa";
 import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from "../totp/totp-parameters";
 import {
   attemptsKey,
@@ -11,14 +12,8 @@ import {
   type ChallengeMethod,
   openLoginChallenge,
 } from "../totp/login-challenge";
-import { TestDb } from "../../__tests__/test-db";
-import type { Actor } from "../../account/actor-contract";
-import {
-  actorOf,
-  createSessionFor,
-  requestHeaders,
-  type TestSession,
-} from "../../__tests__/session-helpers";
+import { seedUser, TestDb } from "../../__tests__/test-db";
+import { actorOf, createSessionFor, requestHeaders } from "../../__tests__/session-helpers";
 
 export function secretFromTotpUri(totpUri: string): string {
   const encoded = new URL(totpUri).searchParams.get("secret");
@@ -56,14 +51,6 @@ export const countMfaTotpRows = (userId: string) =>
 export const countRecoveryCodeRows = (userId: string) =>
   TestDb.use((db) => db.readRecoveryCodes(userId)).pipe(Effect.map((rows) => rows.length));
 
-type EnabledMfaUser = {
-  actor: Pick<Actor, "id" | "email">;
-  secret: string;
-  recoveryCodes: string[];
-  enrollmentId: string;
-  session: TestSession;
-};
-
 const PREVIOUS_TIMESTEP_LEAVES_CURRENT_FOR_LATER_CHECKS = -1;
 
 export const enableMfaFor = (user: { id: string; email: string }) =>
@@ -79,21 +66,14 @@ export const enableMfaFor = (user: { id: string; email: string }) =>
       enrollmentId: enrolled.enrollmentId,
     });
     yield* resetDisableAttempts(user.id);
-    return {
-      actor,
-      secret,
-      recoveryCodes: enrolled.recoveryCodes,
-      enrollmentId: enrolled.enrollmentId,
-      session,
-    } satisfies EnabledMfaUser;
+    const { recoveryCodes, enrollmentId } = enrolled;
+    return { actor, secret, recoveryCodes, enrollmentId, session };
   });
 
-type IssuedChallenge = {
-  challengeId: string;
-  cookieName: string;
-  headers: Headers;
-  signedValue: string;
-};
+export const seedMfaUser = Effect.fnUntraced(function* (name: string) {
+  const user = yield* seedUser(name);
+  return { ...(yield* enableMfaFor(user)), user };
+});
 
 const issuedChallengeIds: string[] = [];
 
@@ -103,7 +83,7 @@ export const issueTestChallenge = (challenge: {
   method: ChallengeMethod;
 }) =>
   openLoginChallenge(challenge).pipe(
-    Effect.map((cookie): IssuedChallenge => {
+    Effect.map((cookie) => {
       const challengeId = cookie.value.slice(0, cookie.value.lastIndexOf("."));
       issuedChallengeIds.push(challengeId);
       return {

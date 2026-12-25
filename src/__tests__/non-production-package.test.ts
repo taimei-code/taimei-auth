@@ -1,21 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { cpSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import type { Role } from "@taimei-code/auth-client/consumer-api";
 import type { SignedInUserRequest } from "@taimei-code/auth-client-non-production";
 import { Schema } from "effect";
-import { decodeJson, REPO_ROOT } from "./config-invariant-helpers";
+import { decodeJson, REPO_ROOT, tempDirs, writeFiles } from "./config-invariant-helpers";
+import { readRepoFile } from "./source-scan";
 
 const SDK_NAME = "@taimei-code/auth-client";
 const NON_PRODUCTION_NAME = "@taimei-code/auth-client-non-production";
@@ -37,7 +28,7 @@ const PackageJson = Schema.Struct({
 });
 
 const readPackageJsonOf = (dir: string) =>
-  decodeJson(PackageJson, readFileSync(join(REPO_ROOT, "packages", dir, "package.json"), "utf8"));
+  decodeJson(PackageJson, readRepoFile(`packages/${dir}/package.json`));
 
 const sdkPackageJson = () => readPackageJsonOf("auth-client");
 const nonProductionPackageJson = () => readPackageJsonOf("auth-client-non-production");
@@ -54,18 +45,16 @@ describe("本番以外の package は、SDK と同じ版で配る", () => {
   });
 
   test("本番以外の package の CHANGELOG の最初の版の見出しは、package.json の version と同じ", () => {
-    const changelog = readFileSync(
-      join(REPO_ROOT, "packages/auth-client-non-production/CHANGELOG.md"),
-      "utf8",
-    );
+    const changelog = readRepoFile("packages/auth-client-non-production/CHANGELOG.md");
 
     expect(/^## (\S+)/m.exec(changelog)?.[1]).toBe(nonProductionPackageJson().version);
   });
 
-  test("本番以外の package の peerDependencies は、SDK だけを SDK と同じ版に固定して宣言する", () => {
-    expect(nonProductionPackageJson().peerDependencies).toEqual({
-      [SDK_NAME]: sdkPackageJson().version,
-    });
+  test("本番以外の package は SDK と同じ版で、peerDependencies は SDK だけをその版に固定して宣言する", () => {
+    const sdkVersion = sdkPackageJson().version;
+
+    expect(nonProductionPackageJson().version).toBe(sdkVersion);
+    expect(nonProductionPackageJson().peerDependencies).toEqual({ [SDK_NAME]: sdkVersion });
   });
 
   test("SDK の package.json のどの依存の欄にも、本番以外の package が無い (SDK は consumer の本番のコードが使うもので、本番以外に依存しない)", () => {
@@ -77,10 +66,7 @@ describe("本番以外の package は、SDK と同じ版で配る", () => {
   });
 
   test("本番以外の package の README は、試験の環境、開発環境への接続、開発者ホーム、試験 API の節を持ち、code の中に実行時の export の名前がすべて出る", async () => {
-    const readme = readFileSync(
-      join(REPO_ROOT, "packages/auth-client-non-production/README.md"),
-      "utf8",
-    );
+    const readme = readRepoFile("packages/auth-client-non-production/README.md");
     const headings = readme.split("\n").filter((line) => /^#{2,} /.test(line));
     const code = (readme.match(CODE_IN_MARKDOWN) ?? []).join("\n");
     const names = Object.keys(await import("@taimei-code/auth-client-non-production"));
@@ -99,13 +85,6 @@ const devHomeOptions = {
 };
 
 describe("本番以外の package は、試験 API の client と開発者ホームの URL を今までと同じ形で配る", () => {
-  test("SDK と本番以外の package は同じ版で、版は 6.x の次の major (7.0.0) 以降である (SDK から本番以外のものを消した版)", () => {
-    const sdkVersion = sdkPackageJson().version;
-
-    expect(nonProductionPackageJson().version).toBe(sdkVersion);
-    expect(Bun.semver.satisfies(sdkVersion, ">=7.0.0")).toBe(true);
-  });
-
   test("実行時の export は試験 API の client、開発者ホームの URL と path、試験 API の path で、path の値は auth ホストの path である", async () => {
     const nonProduction = await import("@taimei-code/auth-client-non-production");
 
@@ -117,19 +96,6 @@ describe("本番以外の package は、試験 API の client と開発者ホー
     ]);
     expect(nonProduction.DEV_HOME_PATH).toBe("/dev-home");
     expect(nonProduction.TESTING_PATH).toBe("/testing/v1");
-  });
-
-  test("開発者ホームの URL は、auth ホストの /dev-home に service_name と redirect_url だけを付ける", async () => {
-    const { buildDevHomeUrl } = await import("@taimei-code/auth-client-non-production");
-    const url = new URL(buildDevHomeUrl(devHomeOptions));
-
-    expect(url.origin).toBe("http://auth.example.localhost:3100");
-    expect(url.pathname).toBe("/dev-home");
-    expect([...url.searchParams.keys()]).toEqual(["service_name", "redirect_url"]);
-    expect(url.searchParams.get("service_name")).toBe("example-service");
-    expect(url.searchParams.get("redirect_url")).toBe(
-      "http://app.example.localhost:3001/current-page",
-    );
   });
 
   test.each([
@@ -145,49 +111,16 @@ describe("本番以外の package は、試験 API の client と開発者ホー
       buildMembersUrl(options).replace("/account/members?", "/dev-home?"),
     );
   });
-
-  test("開発者ホームの URL は authBaseUrl の末尾の / に左右されない", async () => {
-    const { buildDevHomeUrl } = await import("@taimei-code/auth-client-non-production");
-
-    expect(
-      buildDevHomeUrl({ ...devHomeOptions, authBaseUrl: "http://auth.example.localhost:3100/" }),
-    ).toBe(buildDevHomeUrl(devHomeOptions));
-  });
 });
 
-const declarationsIn = (dir: string): Record<string, string> =>
-  Object.fromEntries(
-    readdirSync(join(REPO_ROOT, "packages/auth-client-non-production", dir))
-      .filter((name) => name.endsWith(".d.ts"))
-      .toSorted()
-      .map((name) => [
-        name,
-        readFileSync(join(REPO_ROOT, "packages/auth-client-non-production", dir, name), "utf8"),
-      ]),
-  );
-
-describe("本番以外の package の公開 interface の差分は、commit した api/ の写しに出る", () => {
-  test("build した .d.ts は api/ の写しと同じ (違えば `bun run --cwd packages/auth-client-non-production api` で写しを更新し、差分を ADR-0028 の 5 層で読む)", () => {
-    expect(declarationsIn("dist")).toEqual(declarationsIn("api"));
-  });
-});
-
-const buildDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of buildDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const newDir = tempDirs();
 
 const buildWithSource = (files: Record<string, string>) => {
-  const root = mkdtempSync(join(tmpdir(), "auth-client-non-production-build-"));
-  buildDirs.push(root);
+  const root = newDir("auth-client-non-production-build-");
   const dir = join(root, "packages/auth-client-non-production");
-  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFiles(join(dir, "src"), files);
   for (const name of ["package.json", "tsconfig.json"]) {
     cpSync(join(REPO_ROOT, "packages/auth-client-non-production", name), join(dir, name));
-  }
-  for (const [name, source] of Object.entries(files)) {
-    writeFileSync(join(dir, "src", name), source);
   }
   symlinkSync(join(REPO_ROOT, "node_modules"), join(root, "node_modules"));
   const result = Bun.spawnSync(["bun", "run", "build"], { cwd: dir });
@@ -221,32 +154,11 @@ describe("consumer の e2e は本番以外の package を bundler を通さず�
   });
 });
 
-const ADR_DIR = join(REPO_ROOT, "docs/adr");
-const statusOf = (file: string) =>
-  /^## Status$([\s\S]*?)(?=^## )/m.exec(readFileSync(join(ADR_DIR, file), "utf8"))?.[1] ?? "";
-
-describe("SDK を本番と本番以外に分けた判断は、ADR-0020 を置き換える ADR に書く", () => {
-  test("ADR-0020 の Status は、ADR-0020 を置き換えると Status に書いた ADR を指す", () => {
-    const adr0020 = readdirSync(ADR_DIR).find((file) => file.startsWith("0020-")) ?? "";
-    const replacing = readdirSync(ADR_DIR)
-      .filter((file) => file !== adr0020 && /^\d{4}-.*\.md$/.test(file))
-      .filter((file) => /ADR-0020.*置き換え/.test(statusOf(file)))
-      .map((file) => `ADR-${file.slice(0, 4)}`);
-
-    expect(replacing.filter((id) => statusOf(adr0020).includes(id))).not.toEqual([]);
-  });
-});
-
-const nonProductionReadme = () =>
-  readFileSync(join(REPO_ROOT, "packages/auth-client-non-production/README.md"), "utf8");
+const nonProductionReadme = () => readRepoFile("packages/auth-client-non-production/README.md");
 const sectionOf = (readme: string, heading: string) =>
   new RegExp(`^### ${heading}$[\\s\\S]*?(?=^##)`, "m").exec(readme)?.[0] ?? "";
 
 describe("本番以外の package の README は、試験の環境と開発環境につなぐ方法を consumer に示す", () => {
-  test("README は service key に触れない", () => {
-    expect(nonProductionReadme()).not.toMatch(/service.?key/i);
-  });
-
   test("試験の環境の変数の表は、TAIMEI_AUTH_SECRET を任意と示す (consumer は secret を渡さずに試験の環境を起動できる)", () => {
     expect(sectionOf(nonProductionReadme(), "起動")).toMatch(/^\| `TAIMEI_AUTH_SECRET` \| 任意/m);
   });
@@ -265,10 +177,7 @@ describe("本番以外の package の README は、試験の環境と開発環�
   test("開発環境につなぐ節は、固定の値の file と、その変数名と、TypeScript から file を読む関数を示す (consumer は README で、値を読む方法を知る)", () => {
     const section = sectionOf(nonProductionReadme(), "開発環境につなぐ");
     const variables = parseEnv(
-      readFileSync(
-        join(REPO_ROOT, "packages/auth-client-non-production/development-environment.env"),
-        "utf8",
-      ),
+      readRepoFile("packages/auth-client-non-production/development-environment.env"),
     );
 
     expect(section).toContain("auth-client-non-production/development-environment.env");

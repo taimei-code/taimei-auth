@@ -20,20 +20,17 @@ const shell = async () =>
   );
 
 describe("本番以外の画面の HTML は、web の build が本番以外の時に出す CSS と script を読み、画面は browser で描く", () => {
-  test("web の build が本番以外の時に出す stylesheet と module script を読む", async () => {
+  test("stylesheet、module script、描く先の要素、viewport の meta、開発者ホームの title を持つ", async () => {
     const body = await shell();
 
-    expect(body).toContain(`<link rel="stylesheet" href="${NON_PRODUCTION_STYLESHEET_HREF}" />`);
-    expect(body).toContain(`<script type="module" src="${NON_PRODUCTION_SCRIPT_HREF}"></script>`);
-    expect(body).toContain('<div id="root"></div>');
-  });
-
-  test("viewport の meta と、開発者ホームの title を持つ", async () => {
-    const body = await shell();
-
-    expect(body).toContain(
+    for (const fragment of [
+      `<link rel="stylesheet" href="${NON_PRODUCTION_STYLESHEET_HREF}" />`,
+      `<script type="module" src="${NON_PRODUCTION_SCRIPT_HREF}"></script>`,
+      '<div id="root"></div>',
       '<meta name="viewport" content="width=device-width, initial-scale=1" />',
-    );
-    expect(body).toContain("<title>開発者ホーム</title>");
+      "<title>開発者ホーム</title>",
+    ]) {
+      expect(body).toContain(fragment);
+    }
   });
 });
