@@ -17,4 +17,7 @@ export const testDbLayer = (prefix: string): Layer.Layer<TestDb> =>
     ids: ids(prefix),
   });
 
+export const seedUser = (...args: Parameters<TestDb["Service"]["seedUser"]>) =>
+  TestDb.use((db) => db.seedUser(...args));
+
 export const testDbMigrations = liftAll(migrationStatus);

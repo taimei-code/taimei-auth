@@ -3,59 +3,30 @@ import { databaseTarget, requireLocalDatabase } from "../testing/local-database"
 import { prepareNonProductionTables } from "../testing/non-production-tables";
 import { postgresTtlStore } from "../testing/ttl-store";
 
-describe("DATABASE_URL の向き先", () => {
-  test.each([undefined, ""])("未設定 (%p) は Unset", (url) => {
-    expect(databaseTarget(url)).toEqual({ _tag: "Unset" });
-  });
+const local = (hostname: string) => ({ _tag: "Local", hostname }) as const;
+const remote = (hostname: string | null) => ({ _tag: "Remote", hostname }) as const;
+const at = (host: string, query = "") => `postgres://u:p@${host}:5432/auth${query}`;
 
-  test.each([
-    "localhost",
-    "127.0.0.1",
-    "[::1]",
-    "auth-postgres",
-    "taimei-auth-postgres",
-  ])("host が %s なら Local", (hostname) => {
-    expect(databaseTarget(`postgres://u:p@${hostname}:5432/auth`)).toEqual({
-      _tag: "Local",
-      hostname,
-    });
-  });
-
-  test("local でない host は Remote", () => {
-    expect(databaseTarget("postgres://u:p@db.example.com:5432/auth")).toEqual({
-      _tag: "Remote",
-      hostname: "db.example.com",
-    });
-  });
-
-  test("host は大文字と小文字を区別しない", () => {
-    expect(databaseTarget("postgres://u:p@LOCALHOST:5432/auth")).toEqual({
-      _tag: "Local",
-      hostname: "localhost",
-    });
-  });
-
-  test("pg は query の host を URL の host より優先するので、query の host で判定する", () => {
-    expect(databaseTarget("postgres://u:p@localhost:5432/auth?host=db.example.com")).toEqual({
-      _tag: "Remote",
-      hostname: "db.example.com",
-    });
-    expect(databaseTarget("postgres://u:p@db.example.com:5432/auth?host=localhost")).toEqual({
-      _tag: "Local",
-      hostname: "localhost",
-    });
-  });
-
-  test("query の host が空なら URL の host で判定する", () => {
-    expect(databaseTarget("postgres://u:p@db.example.com:5432/auth?host=")).toEqual({
-      _tag: "Remote",
-      hostname: "db.example.com",
-    });
-  });
-
-  test("URL として読めない値は host の無い Remote", () => {
-    expect(databaseTarget("not a url")).toEqual({ _tag: "Remote", hostname: null });
-  });
+test.each([
+  ["未設定", undefined, { _tag: "Unset" }],
+  ["空文字", "", { _tag: "Unset" }],
+  ["localhost", at("localhost"), local("localhost")],
+  ["127.0.0.1", at("127.0.0.1"), local("127.0.0.1")],
+  ["[::1]", at("[::1]"), local("[::1]")],
+  ["compose の service の名前", at("auth-postgres"), local("auth-postgres")],
+  ["compose の container の名前", at("taimei-auth-postgres"), local("taimei-auth-postgres")],
+  ["大文字の host", at("LOCALHOST"), local("localhost")],
+  ["local でない host", at("db.example.com"), remote("db.example.com")],
+  [
+    "query の host が local でない (pg は query の host を優先する)",
+    at("localhost", "?host=db.example.com"),
+    remote("db.example.com"),
+  ],
+  ["query の host が local", at("db.example.com", "?host=localhost"), local("localhost")],
+  ["query の host が空", at("db.example.com", "?host="), remote("db.example.com")],
+  ["URL として読めない値", "not a url", remote(null)],
+])("DATABASE_URL の向き先の判定: %s", (_, url, target) => {
+  expect<unknown>(databaseTarget(url)).toEqual(target);
 });
 
 describe("本番以外の DB への書き込みは、local と確かめた値を受け取ってからにする", () => {
@@ -64,19 +35,11 @@ describe("本番以外の DB への書き込みは、local と確かめた値を
     "auth-postgres",
     "taimei-auth-postgres",
   ])("host が %s の URL は受ける", (hostname) => {
-    expect(requireLocalDatabase(`postgres://u@${hostname}:5432/auth`)).toEqual({
-      _tag: "Local",
-      hostname,
-    });
+    expect(requireLocalDatabase(at(hostname))).toEqual(local(hostname));
   });
 
-  test("local でない host は、host を message に含めて throw する", () => {
-    expect(() => requireLocalDatabase("postgres://u@db.example.com:5432/auth")).toThrow(
-      "db.example.com",
-    );
-  });
-
-  test("未設定は throw する", () => {
+  test("local でない host は host を message に含めて、未設定はそのまま throw する", () => {
+    expect(() => requireLocalDatabase(at("db.example.com"))).toThrow("db.example.com");
     expect(() => requireLocalDatabase(undefined)).toThrow();
   });
 

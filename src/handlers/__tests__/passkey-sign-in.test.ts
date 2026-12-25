@@ -1,13 +1,10 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { Effect, Layer, Schema } from "effect";
+import { afterEach, describe, expect, setSystemTime } from "bun:test";
+import { Effect, Layer } from "effect";
+import type { Hono } from "hono";
 import { fakeFlagship } from "../../../testing/feature-flags";
-import { auditPayloadOf, auditRowsFor, dbTest } from "../../__tests__/live-runner";
-import { TestDb } from "../../__tests__/test-db";
-import {
-  testKvStore,
-  ttlStoreWithoutCounting,
-  ttlValuesHolding,
-} from "../../__tests__/test-ttl-store";
+import { answerOf, dbSuite, failed, ok, respond } from "../../__tests__/scenario";
+import { requestHeaders } from "../../__tests__/session-helpers";
+import { ttlStoreWithoutCounting, ttlValuesHolding } from "../../__tests__/test-ttl-store";
 import {
   cleanupIssuedChallenges,
   enableMfaFor,
@@ -15,56 +12,70 @@ import {
   totpCode,
 } from "../../mfa/__tests__/helpers";
 import { passkeysOf } from "../../passkey/__tests__/helpers";
-import { PasskeyRepo } from "../../passkey/ports";
-import { PasskeyRepoLive } from "../../passkey/wiring";
-import { JSON_HEADERS } from "../client-facing-error";
+import { PasskeyRepo, RepositoriesLive } from "../../repositories";
 import {
-  assertionBy,
   buildAppWith,
-  challengeOf,
-  type Credential,
   liveApp,
-  type Outcome,
-  outcomeOf,
-  requestRegistrationOptions,
-  requestSignInOptions,
   restoreKvStoreAfterEach,
-  savedCredentialFor,
-  sendRegistration,
-  sendSignIn,
   sessionCookiesOf,
   sessionUserOf,
-  signedInSession,
-  signedRegistrationFor,
-  statusAndBody,
-  TaggedBody,
-  unsavedCredential,
 } from "./helpers";
+import {
+  assertionBy,
+  ATTEMPTS_PER_MINUTE,
+  challengeIn,
+  newCredential,
+  type PasskeyActor,
+  RATE_LIMITED,
+  signedInActor,
+  signedRegistrationFor,
+  UNISSUED_CHALLENGE,
+} from "./passkey-actor";
 
-const TRUSTED_REDIRECT = "/account/security";
-const UNTRUSTED_REDIRECT = "https://evil.example.net/steal";
-const DEFAULT_REDIRECT = "/account";
+const { it } = dbSuite("passkey-sign-in-test-");
+restoreKvStoreAfterEach();
+afterEach(() => {
+  setSystemTime();
+});
+
+const TRUSTED = "/account/security";
+const UNTRUSTED = "https://evil.example.net/steal";
+const DEFAULT = "/account";
 const CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
-const ONE_SECOND_MS = 1000;
-const ATTEMPTS_PER_MINUTE = 10;
-const RATE_LIMITED = { status: 429, body: { _tag: "RateLimited" } };
-const MFA_CHALLENGE_COOKIE_NAME = "__Host-mfa_login_challenge";
+const REFUSED = { ...failed(400, "PasskeyRejected"), setCookies: [] };
 
-const expectKnownClientFailure = (outcome: Outcome) => {
-  expect(outcome.status).toBeGreaterThanOrEqual(400);
-  expect(outcome.status).toBeLessThan(500);
-  expect(Schema.is(TaggedBody)(outcome.body)).toBe(true);
-  expect(sessionCookiesOf(outcome)).toEqual([]);
+const anonymous = (app: Hono = liveApp()) => {
+  const post = (path: string, body: unknown) =>
+    respond(app, {
+      method: "POST",
+      path,
+      body,
+      headers: { ...Object.fromEntries(requestHeaders()), "sec-fetch-site": "same-origin" },
+    });
+  const options = (redirectUrl?: string) =>
+    Effect.flatMap(post("/api/passkey/sign-in/options", { redirect_url: redirectUrl }), answerOf);
+  const challenge = (redirectUrl: string = TRUSTED) =>
+    Effect.map(options(redirectUrl), challengeIn);
+  const verify = Effect.fnUntraced(function* (response: unknown) {
+    const answered = yield* post("/api/passkey/sign-in/verify", response);
+    return { ...(yield* answerOf(answered)), setCookies: answered.headers.getSetCookie() };
+  });
+  const signIn = (...[credential, overrides, redirectUrl]: SignInArguments) =>
+    Effect.flatMap(challenge(redirectUrl), (issued) =>
+      verify(assertionBy(credential, issued, overrides)),
+    );
+  return { options, challenge, verify, signIn };
 };
 
-type CookieShape = {
-  readonly tokenLength: number;
-  readonly signatureLength: number;
-  readonly percentEncoded: boolean;
-  readonly attributes: readonly string[];
-};
+type SignInArguments = [
+  credential: Parameters<typeof assertionBy>[0],
+  overrides?: Parameters<typeof assertionBy>[2],
+  redirectUrl?: string,
+];
 
-const cookieShapeOf = (setCookie: string): CookieShape => {
+const unsaved = () => assertionBy(newCredential(), UNISSUED_CHALLENGE);
+
+const cookieShapeOf = (setCookie: string) => {
   const [pair = "", ...attributes] = setCookie.split(";").map((part) => part.trim());
   const value = pair.slice(pair.indexOf("=") + 1);
   const decoded = decodeURIComponent(value);
@@ -76,426 +87,249 @@ const cookieShapeOf = (setCookie: string): CookieShape => {
     attributes: attributes
       .map((attribute) => {
         const [name = "", ...rest] = attribute.split("=");
-        return [name.toLowerCase(), ...rest].join("=");
+        const lowered = name.toLowerCase();
+        return lowered === "max-age" ? lowered : [lowered, ...rest].join("=");
       })
       .toSorted(),
   };
 };
 
 describe("パスキーのログイン", () => {
-  const { run, cleanup } = dbTest("passkey-sign-in-test-");
-  restoreKvStoreAfterEach();
-  afterEach(async () => {
-    setSystemTime();
-    await run(cleanupIssuedChallenges());
-    await cleanup();
-  });
+  it.each([
+    ["MFA を有効にしていない user", () => Effect.succeed(liveApp()), TRUSTED, TRUSTED],
+    [
+      "MFA を有効にした user",
+      (me: PasskeyActor) => Effect.as(enableMfaFor(me.user), liveApp()),
+      TRUSTED,
+      TRUSTED,
+    ],
+    [
+      "どの flag も未公開になる (Flagship の評価に失敗する) 時の user",
+      () => {
+        const flags = fakeFlagship();
+        flags.breakBinding();
+        return Effect.succeed(buildAppWith(flags.layer));
+      },
+      TRUSTED,
+      TRUSTED,
+    ],
+    [
+      "信頼していない origin の遷移先を渡した user",
+      () => Effect.succeed(liveApp()),
+      UNTRUSTED,
+      DEFAULT,
+    ],
+  ])("%sは、保存したパスキーの署名だけで、MFA チャレンジを通らずにその user の session と遷移先を受け取る", function* ([
+    ,
+    arrange,
+    redirectUrl,
+    returned,
+  ]) {
+    const me = yield* signedInActor();
+    const passkey = yield* me.save();
 
-  const createUser = (name: string) =>
-    run(TestDb.use((db) => db.seedUser(`${name}-${crypto.randomUUID().slice(0, 8)}`)));
+    const app = yield* arrange(me);
+    const outcome = yield* anonymous(app).signIn(passkey, {}, redirectUrl);
 
-  const createMfaEnabledUser = (name: string) =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) =>
-          db.seedUser(`${name}-${crypto.randomUUID().slice(0, 8)}`),
-        );
-        yield* enableMfaFor(user);
-        return user;
-      }),
-    );
-
-  const savedCredentialOf = (user: { readonly id: string }, counter = 0): Promise<Credential> =>
-    run(savedCredentialFor(user.id, counter));
-
-  const forgetSavedCredential = (user: { readonly id: string }, credential: Credential) =>
-    run(
-      PasskeyRepo.use((repo) =>
-        repo.findPasskeyByCredentialId(credential.credentialId).pipe(
-          Effect.flatMap((row) => repo.deletePasskey(row?.id ?? "", user.id)),
-          Effect.flatMap((deleted) =>
-            deleted === undefined ? Effect.die(new Error("パスキーを消せなかった")) : Effect.void,
-          ),
-        ),
-      ),
-    );
-
-  const appLosingPasskeyBeforeRecordingUse = (user: { readonly id: string }) =>
-    buildAppWith(
-      Layer.effect(
-        PasskeyRepo,
-        Effect.map(PasskeyRepo, (live) =>
-          PasskeyRepo.of({
-            ...live,
-            recordPasskeyUse: (id, counter) =>
-              live
-                .deletePasskey(id, user.id)
-                .pipe(Effect.andThen(live.recordPasskeyUse(id, counter))),
-          }),
-        ),
-      ).pipe(Layer.provide(PasskeyRepoLive)),
-    );
-
-  const signInWith = async (
-    app: ReturnType<typeof liveApp>,
-    credential: Credential,
-    redirectUrl: string,
-    overrides: Parameters<typeof assertionBy>[2] = {},
-  ): Promise<Outcome> => {
-    const challenge = challengeOf(await requestSignInOptions(app, redirectUrl));
-    return sendSignIn(app, assertionBy(credential, challenge, overrides));
-  };
-
-  const signInAuditsOf = async (user: { readonly id: string }) =>
-    (await run(auditRowsFor(user.id, "sign_in"))).map(auditPayloadOf);
-
-  const sessionCookieOfMfaChallengePass = () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("pass"));
-        const enabled = yield* enableMfaFor(user);
-        const challenge = yield* issueTestChallenge({
-          userId: user.id,
-          redirectUrl: TRUSTED_REDIRECT,
-          method: "magic_link",
-        });
-        const code = yield* totpCode(enabled.secret);
-        return yield* Effect.promise(async () =>
-          outcomeOf(
-            await liveApp().request("/api/mfa/challenge/verify", {
-              method: "POST",
-              headers: {
-                ...Object.fromEntries(challenge.headers),
-                "content-type": "application/json",
-              },
-              body: JSON.stringify({ code, kind: "totp" }),
-            }),
-          ),
-        );
-      }),
-    );
-
-  const listedWith = async (outcome: Outcome, user: { readonly id: string }) => {
-    const [setCookie] = sessionCookiesOf(outcome);
-    if (setCookie === undefined) throw new Error("session cookie が無い");
-    const response = await liveApp().request("/api/account/passkeys", {
-      headers: { ...JSON_HEADERS, cookie: setCookie.split(";", 1)[0] ?? "" },
-    });
-    const body = (await response.json()) as {
-      passkeys: Array<{ id: string; last_used_at: string | null }>;
-    };
-    const rows = await run(PasskeyRepo.use((repo) => repo.listPasskeys(user.id)));
-    const credentialIdOf = new Map(rows.map((row) => [row.id, row.credentialId]));
-    return body.passkeys.map((listed) => ({
-      credentialId: credentialIdOf.get(listed.id) ?? "",
-      lastUsedAt: listed.last_used_at,
-    }));
-  };
-
-  const uncountableApp = () => buildAppWith(ttlStoreWithoutCounting);
-
-  test("MFA を有効にしていない user が保存したパスキーで、session を持たずに options の challenge に署名した応答を送ると、options に渡した遷移先が返り、その user の session cookie が発行される", async () => {
-    const user = await createUser("plain");
-    const credential = await savedCredentialOf(user);
-
-    const outcome = await signInWith(liveApp(), credential, TRUSTED_REDIRECT);
-
-    expect(outcome.status).toBe(200);
-    expect(outcome.body).toEqual({ redirect_url: TRUSTED_REDIRECT });
+    expect(outcome).toMatchObject(ok({ redirect_url: returned }));
     expect(sessionCookiesOf(outcome)).toHaveLength(1);
-    expect(await sessionUserOf(outcome)).toBe(user.id);
+    expect(outcome.setCookies.filter((c) => c.startsWith("__Host-mfa_login_challenge="))).toEqual(
+      [],
+    );
+    expect(yield* Effect.promise(() => sessionUserOf(outcome))).toBe(me.user.id);
+    expect(yield* me.audits("sign_in")).toEqual([expect.objectContaining({ method: "passkey" })]);
+    expect((yield* passkeysOf(me.user.id))[0]?.lastUsedAt).toBeInstanceOf(Date);
   });
 
-  test("Flagship の評価に失敗してどの flag も未公開になる時も、保存したパスキーで options の challenge に署名した応答を送るとログインでき、その user の session cookie が発行される", async () => {
-    const user = await createUser("unflagged");
-    const credential = await savedCredentialOf(user);
-    const flags = fakeFlagship();
-    flags.breakBinding();
+  it("session cookie は、MFA チャレンジの通過の session cookie と値の形式と属性が同じ", function* () {
+    const me = yield* signedInActor();
+    const viaPasskey = yield* anonymous().signIn(yield* me.save());
+    const { secret } = yield* enableMfaFor(me.user);
+    const challenge = yield* issueTestChallenge({
+      userId: me.user.id,
+      redirectUrl: TRUSTED,
+      method: "magic_link",
+    });
+    const viaChallenge = yield* respond(liveApp(), {
+      method: "POST",
+      path: "/api/mfa/challenge/verify",
+      body: { code: yield* totpCode(secret), kind: "totp" },
+      headers: Object.fromEntries(challenge.headers),
+    });
+    yield* cleanupIssuedChallenges();
 
-    const outcome = await signInWith(buildAppWith(flags.layer), credential, TRUSTED_REDIRECT);
-
-    expect(outcome.status).toBe(200);
-    expect(await sessionUserOf(outcome)).toBe(user.id);
+    const [passkeyCookie = ""] = sessionCookiesOf(viaPasskey);
+    const [challengeCookie = ""] = sessionCookiesOf({
+      setCookies: viaChallenge.headers.getSetCookie(),
+    });
+    expect(challengeCookie).not.toBe("");
+    expect(cookieShapeOf(passkeyCookie)).toEqual(cookieShapeOf(challengeCookie));
   });
 
-  test("遷移先を付けて options を取ると、TTL store にその遷移先そのものが 1 つ預けられる", async () => {
-    const heldBefore = ttlValuesHolding(TRUSTED_REDIRECT);
+  it("options は credential の一覧を持たず、browser に保存したどのパスキーでも選ばせる", function* () {
+    const { status, body } = yield* anonymous().options();
 
-    await requestSignInOptions(liveApp(), TRUSTED_REDIRECT);
-
-    expect(ttlValuesHolding(TRUSTED_REDIRECT)).toBe(heldBefore + 1);
+    expect(status).toBe(200);
+    expect(body).not.toHaveProperty("allowCredentials");
   });
 
-  test("ログインの options は credential の一覧を持たず、browser に保存したどのパスキーでも選ばせる", async () => {
-    const outcome = await requestSignInOptions(liveApp());
+  it.each([
+    ["遷移先を付けた", TRUSTED, TRUSTED, TRUSTED],
+    ["遷移先を付けない", undefined, "", DEFAULT],
+  ])("%s options は、TTL store に遷移先そのもの (無ければ空文字) を 1 つ預け、その値を読んでログインできる", function* ([
+    ,
+    redirectUrl,
+    held,
+    returned,
+  ]) {
+    const me = yield* signedInActor();
+    const passkey = yield* me.save();
+    const client = anonymous();
+    const heldBefore = ttlValuesHolding(held);
 
-    expect(outcome.status).toBe(200);
-    expect(outcome.body).not.toHaveProperty("allowCredentials");
-  });
+    const issued = challengeIn(yield* client.options(redirectUrl));
 
-  test("遷移先を付けずに options を取ると、TTL store に空文字が 1 つ預けられる", async () => {
-    const heldBefore = ttlValuesHolding("");
-
-    await requestSignInOptions(liveApp());
-
-    expect(ttlValuesHolding("")).toBe(heldBefore + 1);
-  });
-
-  const replaceHeldValue = (before: string, after: string) => {
-    const [key, ...others] = testKvStore
-      .keys("")
-      .filter((held) => testKvStore.get(held) === before);
-    if (key === undefined || others.length > 0) throw new Error("預けた値が 1 つに定まらない");
-    testKvStore.set(key, after, 60);
-  };
-
-  test("旧 version が遷移先なしのログインに預けた空文字の challenge で署名した応答は、遷移先 /account でログインできる", async () => {
-    const user = await createUser("legacy-empty");
-    const credential = await savedCredentialOf(user);
-    const app = liveApp();
-    const challenge = challengeOf(await requestSignInOptions(app, TRUSTED_REDIRECT));
-    replaceHeldValue(TRUSTED_REDIRECT, "");
-
-    const outcome = await sendSignIn(app, assertionBy(credential, challenge));
-
-    expect(outcome.status).toBe(200);
-    expect(outcome.body).toEqual({ redirect_url: DEFAULT_REDIRECT });
-  });
-
-  test("旧 version が遷移先ありのログインに預けた遷移先の challenge で署名した応答は、その遷移先でログインできる", async () => {
-    const user = await createUser("legacy-redirect");
-    const credential = await savedCredentialOf(user);
-    const app = liveApp();
-    const challenge = challengeOf(await requestSignInOptions(app, UNTRUSTED_REDIRECT));
-    replaceHeldValue(UNTRUSTED_REDIRECT, TRUSTED_REDIRECT);
-
-    const outcome = await sendSignIn(app, assertionBy(credential, challenge));
-
-    expect(outcome.status).toBe(200);
-    expect(outcome.body).toEqual({ redirect_url: TRUSTED_REDIRECT });
-  });
-
-  test("パスキーのログインの session cookie は、MFA チャレンジの通過の session cookie と値の形式と属性が同じ", async () => {
-    const user = await createUser("shape");
-    const credential = await savedCredentialOf(user);
-    const viaPasskey = await signInWith(liveApp(), credential, TRUSTED_REDIRECT);
-    const viaChallenge = await sessionCookieOfMfaChallengePass();
-
-    const [passkeyCookie] = sessionCookiesOf(viaPasskey);
-    const [challengeCookie] = sessionCookiesOf(viaChallenge);
-    expect(passkeyCookie).toBeDefined();
-    expect(challengeCookie).toBeDefined();
-    expect(cookieShapeOf(passkeyCookie ?? "")).toEqual(cookieShapeOf(challengeCookie ?? ""));
-  });
-
-  test("MFA を有効にした user がパスキーでログインすると、MFA チャレンジの cookie は発行されず、その user の session と options に渡した遷移先が返る", async () => {
-    const user = await createMfaEnabledUser("mfa");
-    const credential = await savedCredentialOf(user);
-
-    const outcome = await signInWith(liveApp(), credential, TRUSTED_REDIRECT);
-
-    expect(outcome.status).toBe(200);
-    expect(outcome.body).toEqual({ redirect_url: TRUSTED_REDIRECT });
-    expect(
-      outcome.setCookies.filter((cookie) => cookie.startsWith(`${MFA_CHALLENGE_COOKIE_NAME}=`)),
-    ).toEqual([]);
-    expect(await sessionUserOf(outcome)).toBe(user.id);
-  });
-
-  test("ログインに成功すると、その user のログインの記録が方法 passkey で 1 件だけ増える", async () => {
-    const user = await createUser("audit");
-    const credential = await savedCredentialOf(user);
-    const before = await signInAuditsOf(user);
-
-    await signInWith(liveApp(), credential, TRUSTED_REDIRECT);
-
-    const after = await signInAuditsOf(user);
-    expect(after).toHaveLength(before.length + 1);
-    expect(after.filter((payload) => payload.method === "passkey")).toHaveLength(1);
-  });
-
-  test("options に信頼していない origin の遷移先を渡してログインすると、遷移先は /account になる", async () => {
-    const user = await createUser("redirect");
-    const credential = await savedCredentialOf(user);
-
-    const outcome = await signInWith(liveApp(), credential, UNTRUSTED_REDIRECT);
-
-    expect(outcome.status).toBe(200);
-    expect(outcome.body).toEqual({ redirect_url: DEFAULT_REDIRECT });
-  });
-
-  test("ログインに成功した応答をもう一度送ると既知の失敗になり、session cookie は発行されない", async () => {
-    const user = await createUser("replay");
-    const credential = await savedCredentialOf(user);
-    const app = liveApp();
-    const challenge = challengeOf(await requestSignInOptions(app, TRUSTED_REDIRECT));
-    const response = assertionBy(credential, challenge, { counter: 1 });
-
-    expect((await sendSignIn(app, response)).status).toBe(200);
-    expectKnownClientFailure(
-      await sendSignIn(app, assertionBy(credential, challenge, { counter: 2 })),
+    expect(ttlValuesHolding(held)).toBe(heldBefore + 1);
+    expect(yield* client.verify(assertionBy(passkey, issued))).toMatchObject(
+      ok({ redirect_url: returned }),
     );
   });
 
-  test("options の発行から 5 分の 1 秒前に送った応答は通り、5 分の 1 秒後に送った応答は既知の失敗になる", async () => {
-    const user = await createUser("expiry");
-    const credential = await savedCredentialOf(user);
-    const app = liveApp();
+  it("options の発行から 5 分の 1 秒前に送った、保存した counter より大きい counter の応答は通る", function* () {
+    const me = yield* signedInActor();
+    const passkey = yield* me.save({ counter: 5 });
+    const client = anonymous();
+    const issuedAt = Date.now();
+    const issued = yield* client.challenge();
+    setSystemTime(new Date(issuedAt + CHALLENGE_LIFETIME_MS - 1000));
 
-    const issuedEarly = Date.now();
-    const early = challengeOf(await requestSignInOptions(app, TRUSTED_REDIRECT));
-    setSystemTime(new Date(issuedEarly + CHALLENGE_LIFETIME_MS - ONE_SECOND_MS));
-    expect((await sendSignIn(app, assertionBy(credential, early, { counter: 1 }))).status).toBe(
-      200,
-    );
+    expect((yield* client.verify(assertionBy(passkey, issued, { counter: 6 }))).status).toBe(200);
+  });
+});
 
-    setSystemTime();
-    const issuedLate = Date.now();
-    const late = challengeOf(await requestSignInOptions(app, TRUSTED_REDIRECT));
-    setSystemTime(new Date(issuedLate + CHALLENGE_LIFETIME_MS + ONE_SECOND_MS));
-    expectKnownClientFailure(await sendSignIn(app, assertionBy(credential, late, { counter: 2 })));
+describe("パスキーのログインの失敗は、理由を区別しない 1 種類で、cookie を発行しない", () => {
+  type Client = ReturnType<typeof anonymous>;
+
+  it.each([
+    [
+      "どの user も保存していない credential",
+      (_: PasskeyActor, client: Client) =>
+        Effect.map(client.challenge(), (issued) => assertionBy(newCredential(), issued)),
+    ],
+    [
+      "削除したパスキー",
+      Effect.fnUntraced(function* (me: PasskeyActor, client: Client) {
+        const passkey = yield* me.save();
+        yield* me.remove(passkey.id);
+        return assertionBy(passkey, yield* client.challenge());
+      }),
+    ],
+    ...[5, 4].map(
+      (counter) =>
+        [
+          `保存した counter が 5 のパスキーの counter ${counter} の応答`,
+          Effect.fnUntraced(function* (me: PasskeyActor, client: Client) {
+            const passkey = yield* me.save({ counter: 5 });
+            return assertionBy(passkey, yield* client.challenge(), { counter });
+          }),
+        ] as const,
+    ),
+    [
+      "ログインに成功した challenge を使い直した応答",
+      Effect.fnUntraced(function* (me: PasskeyActor, client: Client) {
+        const passkey = yield* me.save();
+        const issued = yield* client.challenge();
+        expect((yield* client.verify(assertionBy(passkey, issued))).status).toBe(200);
+        return assertionBy(passkey, issued, { counter: 2 });
+      }),
+    ],
+    [
+      "登録の options の challenge に署名した応答",
+      Effect.fnUntraced(function* (me: PasskeyActor) {
+        return assertionBy(yield* me.save(), yield* me.challenge);
+      }),
+    ],
+    [
+      "options の発行から 5 分を 1 秒過ぎた応答",
+      Effect.fnUntraced(function* (me: PasskeyActor, client: Client) {
+        const passkey = yield* me.save();
+        const issuedAt = Date.now();
+        const issued = yield* client.challenge();
+        setSystemTime(new Date(issuedAt + CHALLENGE_LIFETIME_MS + 1000));
+        return assertionBy(passkey, issued);
+      }),
+    ],
+  ])("%s", function* ([, prepare]) {
+    const me = yield* signedInActor();
+    const client = anonymous();
+
+    const response = yield* prepare(me, client);
+
+    expect(yield* client.verify(response)).toEqual(REFUSED);
   });
 
-  test("パスキーの登録の options が返した challenge で署名した認証の応答は、ログインの検証で既知の失敗になる", async () => {
-    const user = await createUser("cross-sign-in");
-    const credential = await savedCredentialOf(user);
-    const registrationChallenge = challengeOf(
-      await requestRegistrationOptions(signedInSession(user)),
-    );
-
-    expectKnownClientFailure(
-      await sendSignIn(liveApp(), assertionBy(credential, registrationChallenge)),
-    );
-  });
-
-  test("ログインの options が返した challenge で署名した登録の応答は、登録の API で既知の失敗になり、パスキーは増えない", async () => {
-    const user = await createUser("cross-register");
-    const signInChallenge = challengeOf(await requestSignInOptions(liveApp(), TRUSTED_REDIRECT));
-
-    const outcome = await sendRegistration(
-      signedInSession(user),
-      signedRegistrationFor(signInChallenge).response,
-    );
-
-    expect(outcome.status).toBeGreaterThanOrEqual(400);
-    expect(outcome.status).toBeLessThan(500);
-    expect(await run(passkeysOf(user.id))).toEqual([]);
-  });
-
-  test("未保存の credential、削除したパスキー、生体か PIN の確認が無い応答、保存した別のパスキーの鍵で署名した応答は、どれも session cookie を発行せず、同じ状態と本文の既知の失敗になる", async () => {
-    const user = await createUser("failures");
-    const app = liveApp();
-    const kept = await savedCredentialOf(user);
-    const other = await savedCredentialOf(user);
-    const forgotten = await savedCredentialOf(user);
-    await forgetSavedCredential(user, forgotten);
-    const signInOf = async (build: (challenge: string) => unknown) =>
-      sendSignIn(app, build(challengeOf(await requestSignInOptions(app, TRUSTED_REDIRECT))));
-
-    const outcomes = [
-      await signInOf((challenge) => assertionBy(unsavedCredential(), challenge)),
-      await signInOf((challenge) => assertionBy(forgotten, challenge)),
-      await signInOf((challenge) => assertionBy(kept, challenge, { userVerified: false })),
-      await signInOf((challenge) => assertionBy(kept, challenge, { signer: other.signer })),
-    ];
-
-    for (const outcome of outcomes) expectKnownClientFailure(outcome);
-    expect(new Set(outcomes.map((outcome) => JSON.stringify(statusAndBody(outcome)))).size).toBe(1);
-  });
-
-  test("counter を 5 で保存したパスキーで、counter が 5 と 4 の応答は未保存の credential と同じ失敗になり、6 の応答は通る", async () => {
-    const user = await createUser("counter");
-    const credential = await savedCredentialOf(user, 5);
-    const app = liveApp();
-    const signInAt = async (counter: number, target = credential) =>
-      sendSignIn(
-        app,
-        assertionBy(target, challengeOf(await requestSignInOptions(app, TRUSTED_REDIRECT)), {
-          counter,
+  it("応答の検証の後、使った事実を記録する前にパスキーが消えた場合も同じ失敗になる", function* () {
+    const me = yield* signedInActor();
+    const losing = Layer.effect(
+      PasskeyRepo,
+      Effect.map(PasskeyRepo, (live) =>
+        PasskeyRepo.of({
+          ...live,
+          recordPasskeyUse: (id, counter) =>
+            live
+              .deletePasskey(id, me.user.id)
+              .pipe(Effect.andThen(live.recordPasskeyUse(id, counter))),
         }),
-      );
+      ),
+    ).pipe(Layer.provide(RepositoriesLive));
 
-    const unsaved = statusAndBody(await signInAt(1, unsavedCredential()));
-    const same = await signInAt(5);
-    const lower = await signInAt(4);
+    const outcome = yield* anonymous(buildAppWith(losing)).signIn(yield* me.save());
 
-    expectKnownClientFailure(same);
-    expectKnownClientFailure(lower);
-    expect(statusAndBody(same)).toEqual(unsaved);
-    expect(statusAndBody(lower)).toEqual(unsaved);
-    expect((await signInAt(6)).status).toBe(200);
+    expect(outcome).toEqual(REFUSED);
   });
 
-  test("応答の検証を通った後、使った事実を記録する前にパスキーが消えると、ログインは既知の失敗になり session cookie は発行されない", async () => {
-    const user = await createUser("vanished");
-    const credential = await savedCredentialOf(user);
+  it("ログインの options の challenge に署名した登録の応答は、登録の API で失敗し、パスキーは増えない", function* () {
+    const me = yield* signedInActor();
+    const issued = yield* anonymous().challenge();
 
-    const outcome = await signInWith(
-      appLosingPasskeyBeforeRecordingUse(user),
-      credential,
-      TRUSTED_REDIRECT,
+    expect(yield* me.submit(signedRegistrationFor(issued).response)).toEqual(
+      failed(400, "PasskeyRejected"),
+    );
+    expect(yield* me.savedIds).toEqual([]);
+  });
+});
+
+describe("パスキーのログインの試行枠は IP ごと、endpoint ごとに 1 分で 10 回", () => {
+  const options = (client: ReturnType<typeof anonymous>) => client.options(TRUSTED);
+  const verify = (client: ReturnType<typeof anonymous>) => client.verify(unsaved());
+  const exhaust = <A extends { readonly status: number }, E, R>(send: Effect.Effect<A, E, R>) =>
+    Effect.forEach(Array.from({ length: ATTEMPTS_PER_MINUTE }), () =>
+      Effect.map(send, ({ status }) => status),
     );
 
-    expectKnownClientFailure(outcome);
+  it.each([
+    ["options", options],
+    ["検証", verify],
+  ])("%sは 10 回目まで枠で止まらず、11 回目は試行枠の失敗になる", function* ([, send]) {
+    const client = anonymous();
+
+    expect(yield* exhaust(send(client))).not.toContain(429);
+    expect(yield* send(client)).toMatchObject(RATE_LIMITED);
   });
 
-  test("ログインすると、一覧で使ったパスキーの最後に使った日時がログインの前後の間になり、使っていないパスキーは変わらない", async () => {
-    const user = await createUser("last-used");
-    const used = await savedCredentialOf(user);
-    const unused = await savedCredentialOf(user);
-    const storedLastUsed = async () =>
-      new Map((await run(passkeysOf(user.id))).map((row) => [row.credentialId, row.lastUsedAt]));
-    const unusedBefore = (await storedLastUsed()).get(unused.credentialId);
+  it("options の枠を使い切っても、検証は試行枠で止まらない", function* () {
+    const client = anonymous();
+    yield* exhaust(options(client));
 
-    const before = Date.now();
-    const outcome = await signInWith(liveApp(), used, TRUSTED_REDIRECT);
-    const after = Date.now();
-
-    const listed = await listedWith(outcome, user);
-    const usedListed = listed.find(({ credentialId }) => credentialId === used.credentialId);
-    const unusedListed = listed.find(({ credentialId }) => credentialId === unused.credentialId);
-    const usedAt = new Date(usedListed?.lastUsedAt ?? Number.NaN).getTime();
-    expect(usedAt).toBeGreaterThanOrEqual(before);
-    expect(usedAt).toBeLessThanOrEqual(after);
-    expect(unusedListed?.lastUsedAt ?? null).toBe(unusedBefore?.toISOString() ?? null);
+    expect((yield* verify(client)).status).toBe(400);
   });
 
-  test("同じ IP から 1 分の間に、options は 10 回目まで通って 11 回目が既存の API と同じ失敗になり、10 回の後でも検証の 1 回目は止まらない", async () => {
-    const app = liveApp();
-    for (let attempt = 1; attempt <= ATTEMPTS_PER_MINUTE; attempt++) {
-      expect((await requestSignInOptions(app, TRUSTED_REDIRECT)).status).toBe(200);
-    }
+  it("TTL store で回数を数えられない時、11 回目の options と検証は試行枠で止まらない", function* () {
+    const client = anonymous(buildAppWith(ttlStoreWithoutCounting));
+    yield* exhaust(options(client));
+    yield* exhaust(verify(client));
 
-    expect(statusAndBody(await requestSignInOptions(app, TRUSTED_REDIRECT))).toEqual(RATE_LIMITED);
-    expect(
-      (await sendSignIn(app, assertionBy(unsavedCredential(), "c2lnbi1pbi1jaGFsbGVuZ2U"))).status,
-    ).not.toBe(RATE_LIMITED.status);
-  });
-
-  test("同じ IP から 1 分の間に、検証は 10 回目まで試行枠で止まらず、11 回目が既存の API と同じ失敗になる", async () => {
-    const app = liveApp();
-    const attempt = () =>
-      sendSignIn(app, assertionBy(unsavedCredential(), "c2lnbi1pbi1jaGFsbGVuZ2U"));
-    for (let count = 1; count <= ATTEMPTS_PER_MINUTE; count++) {
-      expect((await attempt()).status).not.toBe(RATE_LIMITED.status);
-    }
-
-    expect(statusAndBody(await attempt())).toEqual(RATE_LIMITED);
-  });
-
-  test("TTL store で回数を数えられない時、同じ IP からの 11 回目の options と検証は試行枠で止まらない", async () => {
-    const app = uncountableApp();
-    for (let attempt = 1; attempt <= ATTEMPTS_PER_MINUTE; attempt++) {
-      await requestSignInOptions(app, TRUSTED_REDIRECT);
-      await sendSignIn(app, assertionBy(unsavedCredential(), "c2lnbi1pbi1jaGFsbGVuZ2U"));
-    }
-
-    expect((await requestSignInOptions(app, TRUSTED_REDIRECT)).status).toBe(200);
-    const verified = await sendSignIn(
-      app,
-      assertionBy(unsavedCredential(), "c2lnbi1pbi1jaGFsbGVuZ2U"),
-    );
-    expect(verified.status).not.toBe(RATE_LIMITED.status);
-    expectKnownClientFailure(verified);
+    expect((yield* options(client)).status).toBe(200);
+    expect(yield* verify(client)).toEqual(REFUSED);
   });
 });

@@ -14,6 +14,7 @@ import { Authenticated } from "${contract("src/account/actor-contract")}";
 import { Reauthenticated } from "${contract("src/account/reauthentication-contract")}";
 import { MfaChangeBudget, MfaGroup } from "${contract("src/mfa/mfa-contract")}";
 import { PasskeyGroup, PasskeyChangeBudget } from "${contract("src/passkey/passkey-contract")}";
+import type { EndpointsBreakingSessionMiddleware } from "${contract("src/account/reauthentication-contract")}";
 `;
 
 const requiresNothingOutside = (group: string) =>
@@ -72,27 +73,28 @@ const DECLARATIONS: ReadonlyArray<{
   },
 ];
 
-describe("再認証を求める endpoint は、session ごとの試行枠を数えた後に評価する並びでなければ型検査で落ちる", () => {
-  for (const { name, declaration, passes } of DECLARATIONS) {
-    test(
-      name,
-      () => {
-        const result = typecheckFixture({
-          prefix: "reauthentication-budget-order-",
-          fileName: "fixture.ts",
-          source: `${IMPORTS}${declaration}`,
-        });
+const typecheckTest = ({ name, declaration, passes }: (typeof DECLARATIONS)[number]) =>
+  test(
+    name,
+    () => {
+      const result = typecheckFixture({
+        prefix: "reauthentication-budget-order-",
+        fileName: "fixture.ts",
+        source: `${IMPORTS}${declaration}`,
+      });
 
-        if (passes) {
-          expect(result).toEqual({ exitCode: 0, output: "" });
-        } else {
-          expect(result.exitCode).not.toBe(0);
-          expect(result.output).toContain("TS2322");
-        }
-      },
-      TYPECHECK_TIMEOUT_MS,
-    );
-  }
+      if (passes) {
+        expect(result).toEqual({ exitCode: 0, output: "" });
+      } else {
+        expect(result.exitCode).not.toBe(0);
+        expect(result.output).toContain("TS2322");
+      }
+    },
+    TYPECHECK_TIMEOUT_MS,
+  );
+
+describe("再認証を求める endpoint は、session ごとの試行枠を数えた後に評価する並びでなければ型検査で落ちる", () => {
+  DECLARATIONS.forEach(typecheckTest);
 });
 
 const SESSION_MIDDLEWARE_PROBES = BUDGETS.flatMap(({ budgetName, budget }) => [
@@ -126,24 +128,13 @@ const SESSION_MIDDLEWARE_PROBES = BUDGETS.flatMap(({ budgetName, budget }) => [
 
 describe("ログインを求める群は、GET 以外の endpoint だけが session ごとの試行枠を持たなければ型検査で落ちる", () => {
   for (const { name, budget, group } of SESSION_MIDDLEWARE_PROBES) {
-    test(
+    typecheckTest({
       name,
-      () => {
-        const result = typecheckFixture({
-          prefix: "session-middleware-guard-",
-          fileName: "fixture.ts",
-          source: `${IMPORTS}
-import type { EndpointsBreakingSessionMiddleware } from "${contract("src/account/reauthentication-contract")}";
-class Probed extends ${group} {}
+      declaration: `class Probed extends ${group} {}
 export const complete: [EndpointsBreakingSessionMiddleware<typeof Probed, ${budget}>] extends [never] ? true : false = true;
 `,
-        });
-
-        expect(result.exitCode).not.toBe(0);
-        expect(result.output).toContain("TS2322");
-      },
-      TYPECHECK_TIMEOUT_MS,
-    );
+      passes: false,
+    });
   }
 });
 

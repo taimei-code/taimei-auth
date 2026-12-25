@@ -42,18 +42,21 @@ describe("TTL store の key の接頭辞", () => {
       "verification:abc-_123",
       "revoked-sessions-before-user-1",
     ];
-    expect<(string | null)[]>(accepted.map((key) => betterAuthKey(key))).toEqual(accepted);
+    const rejected = [
+      SESSION_TOKEN.slice(1),
+      `${SESSION_TOKEN}a`,
+      `${SESSION_TOKEN.slice(1)}:`,
+      "rate-limit:magic-link:ip:1.2.3.4",
+      "active-sessions-",
+      "verification:",
+      "revoked-sessions-before-",
+    ];
 
-    expect(betterAuthKey(SESSION_TOKEN.slice(1))).toBeNull();
-    expect(betterAuthKey(`${SESSION_TOKEN}a`)).toBeNull();
-    expect(betterAuthKey(`${SESSION_TOKEN.slice(1)}:`)).toBeNull();
-    expect(betterAuthKey("rate-limit:magic-link:ip:1.2.3.4")).toBeNull();
-    expect(betterAuthKey("active-sessions-")).toBeNull();
-    expect(betterAuthKey("verification:")).toBeNull();
-    expect(betterAuthKey("revoked-sessions-before-")).toBeNull();
+    expect<(string | null)[]>(accepted.map((key) => betterAuthKey(key))).toEqual(accepted);
+    expect(rejected.filter((key) => betterAuthKey(key) !== null)).toEqual([]);
   });
 
-  test("deploy の前後で MFA チャレンジと /health の確認が続くよう、key の文字列は変えない (試行枠の key は attempt-budget.test.ts が固定する)", () => {
+  test("deploy の前後で MFA チャレンジと /health の確認が続くよう、key の文字列は変えない (試行枠の key は試行枠の表が固定する)", () => {
     expect(String(challengeKey("x"))).toBe("mfa:login-challenge:x");
     expect(String(HEALTH_PING_KEY)).toBe("health:ping");
   });

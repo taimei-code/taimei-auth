@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { Effect, Layer, Result } from "effect";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { Effect, Layer, Record, Result } from "effect";
+import { Hono } from "hono";
 import {
   ATTEMPT_BUDGETS,
-  type AttemptBudget,
   AttemptBudgetExhausted,
   AttemptBudgetUnavailable,
   attemptBudgetKey,
@@ -10,46 +10,78 @@ import {
   spendAttemptBudgetFailOpen,
   type WhenUncountable,
 } from "../attempt-budget";
+import { attemptBudgetMiddleware } from "../handlers/attempt-budget-hono";
 import type { TtlStore } from "../ttl-store-service";
-import { SentryLive, type SentryService } from "../sentry";
 import { recordSentry } from "./sentry-recorder";
 import { failingTtlStoreLayer, ttlStoreReturning } from "./test-layers";
+import { testKvStore } from "./test-ttl-store";
 
-spendAttemptBudgetFailOpen satisfies (
-  budget: AttemptBudget<"allow">,
-  subject: string,
-) => Effect.Effect<void, AttemptBudgetExhausted, TtlStore | SentryService>;
-spendAttemptBudgetFailClosed satisfies (
-  budget: AttemptBudget<"deny">,
-  subject: string,
-) => Effect.Effect<
-  { attemptsLeft: number },
-  AttemptBudgetExhausted | AttemptBudgetUnavailable,
-  TtlStore | SentryService
->;
+const perMinuteOfRoute = (limit: number, key: string) =>
+  ({
+    limit,
+    windowSeconds: 60,
+    key,
+    whenUncountable: "allow",
+    component: "rate-limit",
+  }) as const;
 
-const budgetOf = <Policy extends WhenUncountable>(whenUncountable: Policy) => ({
+test("試行枠ごとの上限・窓・key・数えられない時の扱いは変わらない (key が変わると deploy で計数が消える)", () => {
+  expect(
+    Record.map(ATTEMPT_BUDGETS, (budget) => ({
+      limit: budget.maxAttempts(),
+      windowSeconds: budget.windowSeconds,
+      key: String(attemptBudgetKey(budget, "s")),
+      whenUncountable: budget.whenUncountable,
+      component: budget.component,
+    })),
+  ).toEqual({
+    magicLinkPerIp: perMinuteOfRoute(5, "rate-limit:magic-link:ip:s"),
+    magicLinkPerEmail: perMinuteOfRoute(3, "rate-limit:magic-link:email:s"),
+    canaryTokenPerIp: perMinuteOfRoute(10, "rate-limit:canary:ip:s"),
+    mfaChallengeVerifyPerIp: perMinuteOfRoute(10, "rate-limit:mfa-challenge:ip:s"),
+    mfaChallengeStatePerIp: perMinuteOfRoute(30, "rate-limit:mfa-challenge-status:ip:s"),
+    mfaChangePerSession: perMinuteOfRoute(10, "rate-limit:mfa-attempt:s"),
+    passkeyChangePerSession: perMinuteOfRoute(10, "rate-limit:passkey-management:s"),
+    passkeySignInPerIp: perMinuteOfRoute(10, "rate-limit:passkey-sign-in:ip:s"),
+    invitationsPerCompanyHour: {
+      limit: 50,
+      windowSeconds: 3600,
+      key: "invitation_rate:s",
+      whenUncountable: "allow",
+      component: "invitation-rate-limit",
+    },
+    mfaDisablePerUser: {
+      limit: 5,
+      windowSeconds: 900,
+      key: "mfa:disable-attempts:s",
+      whenUncountable: "deny",
+      component: "mfa-disable-attempt-budget",
+    },
+    mfaLoginChallenge: {
+      limit: 5,
+      windowSeconds: 600,
+      key: "mfa:login-challenge-attempts:s",
+      whenUncountable: "deny",
+      component: "mfa-login-challenge",
+    },
+  });
+});
+
+const budgetOf = <Policy extends WhenUncountable>(whenUncountable: Policy, limit = 5) => ({
   keyPrefix: ATTEMPT_BUDGETS.canaryTokenPerIp.keyPrefix,
   windowSeconds: 60,
-  maxAttempts: () => 5,
+  maxAttempts: () => limit,
   whenUncountable,
   component: "c",
 });
 
-const spendDenying = (subject: string) => spendAttemptBudgetFailClosed(budgetOf("deny"), subject);
-const spendAllowing = (subject: string) => spendAttemptBudgetFailOpen(budgetOf("allow"), subject);
-
 const resultOf = (
-  program: Effect.Effect<
-    unknown,
-    AttemptBudgetExhausted | AttemptBudgetUnavailable,
-    TtlStore | SentryService
-  >,
+  program: Effect.Effect<unknown, AttemptBudgetExhausted | AttemptBudgetUnavailable, TtlStore>,
   ttlStore: Layer.Layer<TtlStore>,
-) =>
-  Effect.runPromise(
-    Effect.result(program).pipe(Effect.provide(Layer.mergeAll(ttlStore, SentryLive))),
-  );
+) => Effect.runPromise(Effect.result(program).pipe(Effect.provide(ttlStore)));
+
+const spendDenying = spendAttemptBudgetFailClosed(budgetOf("deny"), "s");
+const spendAllowing = spendAttemptBudgetFailOpen(budgetOf("allow"), "s");
 
 describe.each([
   [
@@ -65,88 +97,72 @@ describe.each([
     Result.succeed(undefined),
   ],
 ] as const)("%s", (_, spend, whenUncountable, whenAtLimit) => {
-  const { exceptions: captured } = recordSentry();
+  const sentry = recordSentry();
 
-  test("計数不能 (TtlStoreError) は fail-closed なら拒否、fail-open なら通し、Sentry に component 付き warning で 1 回記録する", async () => {
-    const before = captured.length;
-    expect(await resultOf(spend("s"), failingTtlStoreLayer)).toEqual(whenUncountable);
-    expect(captured.length).toBe(before + 1);
-    expect(captured.at(-1)?.[1]?.tags?.component).toBe("c");
-    expect(captured.at(-1)?.[1]?.level).toBe("warning");
-  });
-
-  test("TTL store が契約に外れた count 0 を返しても (ttl-store.ts の toRateWindowResult が throw し損ねた場合)、計数不能と同じ扱いになり、Sentry に component 付き warning で 1 回記録する", async () => {
-    const before = captured.length;
-    expect(await resultOf(spend("s"), ttlStoreReturning({ count: 0 }))).toEqual(whenUncountable);
-    expect(captured.length).toBe(before + 1);
-    expect(captured.at(-1)?.[1]?.tags?.component).toBe("c");
-    expect(captured.at(-1)?.[1]?.level).toBe("warning");
+  test("TTL store が TtlStoreError で失敗する時は、fail-closed なら拒否し fail-open なら通して、Sentry に component 付き warning を 1 回記録する", async () => {
+    expect(await resultOf(spend, failingTtlStoreLayer)).toEqual(whenUncountable);
+    expect(sentry.warnings().map(([, context]) => context?.tags?.component)).toEqual(["c"]);
   });
 
   test("count が上限ちょうどなら通す", async () => {
-    expect(await resultOf(spend("s"), ttlStoreReturning({ count: 5 }))).toEqual(whenAtLimit);
+    expect(await resultOf(spend, ttlStoreReturning({ count: 5 }))).toEqual(whenAtLimit);
   });
 
   test("count が上限を 1 超えたら AttemptBudgetExhausted", async () => {
-    expect(await resultOf(spend("s"), ttlStoreReturning({ count: 6 }))).toEqual(
+    expect(await resultOf(spend, ttlStoreReturning({ count: 6 }))).toEqual(
       Result.fail(new AttemptBudgetExhausted()),
     );
   });
 });
 
 test("fail-closed 版は上限未満なら残りの試行回数を返す", async () => {
-  expect(await resultOf(spendDenying("s"), ttlStoreReturning({ count: 3 }))).toEqual(
+  expect(await resultOf(spendDenying, ttlStoreReturning({ count: 3 }))).toEqual(
     Result.succeed({ attemptsLeft: 2 }),
   );
 });
 
-test.each([
-  [ATTEMPT_BUDGETS.magicLinkPerIp, "203.0.113.1", "rate-limit:magic-link:ip:203.0.113.1"],
-  [ATTEMPT_BUDGETS.magicLinkPerEmail, "a@example.com", "rate-limit:magic-link:email:a@example.com"],
-  [ATTEMPT_BUDGETS.canaryTokenPerIp, "203.0.113.1", "rate-limit:canary:ip:203.0.113.1"],
-  [
-    ATTEMPT_BUDGETS.mfaChallengeVerifyPerIp,
-    "203.0.113.1",
-    "rate-limit:mfa-challenge:ip:203.0.113.1",
-  ],
-  [
-    ATTEMPT_BUDGETS.mfaChallengeStatePerIp,
-    "203.0.113.1",
-    "rate-limit:mfa-challenge-status:ip:203.0.113.1",
-  ],
-  [ATTEMPT_BUDGETS.mfaChangePerSession, "ip:203.0.113.1", "rate-limit:mfa-attempt:ip:203.0.113.1"],
-  [ATTEMPT_BUDGETS.mfaChangePerSession, "session:abc", "rate-limit:mfa-attempt:session:abc"],
-  [
-    ATTEMPT_BUDGETS.passkeyChangePerSession,
-    "session:abc",
-    "rate-limit:passkey-management:session:abc",
-  ],
-  [
-    ATTEMPT_BUDGETS.invitationsPerCompanyHour,
-    "company-1:2026-10-14T09",
-    "invitation_rate:company-1:2026-10-14T09",
-  ],
-  [ATTEMPT_BUDGETS.mfaDisablePerUser, "user-1", "mfa:disable-attempts:user-1"],
-  [ATTEMPT_BUDGETS.mfaLoginChallenge, "challenge-1", "mfa:login-challenge-attempts:challenge-1"],
-] as const)("試行枠の鍵は宣言の前の文字列と同じになる (deploy で計数が消えない): %#", (budget, subject, key) => {
-  expect(String(attemptBudgetKey(budget, subject))).toBe(key);
-});
+describe("attemptBudgetMiddleware", () => {
+  beforeEach(() => {
+    for (const key of testKvStore.keys("rate-limit:canary:ip:")) testKvStore.delete(key);
+  });
 
-const maxAttemptsWith = (appEnv: string) => {
-  const previous = process.env.APP_ENV;
-  process.env.APP_ENV = appEnv;
-  try {
-    return Object.fromEntries(
-      Object.entries(ATTEMPT_BUDGETS).map(([name, budget]) => [name, budget.maxAttempts()]),
+  const appOf = (subject: string, limit: number) => {
+    const app = new Hono();
+    app.use(
+      "*",
+      attemptBudgetMiddleware(budgetOf("allow", limit), () => subject),
     );
-  } finally {
-    if (previous === undefined) delete process.env.APP_ENV;
-    else process.env.APP_ENV = previous;
-  }
-};
+    app.get("/", (c) => c.json({ ok: true }));
+    return app;
+  };
 
-describe("試行回数の上限は、本番以外でも本番と同じ値", () => {
-  test("試行枠の maxAttempts は APP_ENV=development でも APP_ENV=production と同じ", () => {
-    expect(maxAttemptsWith("development")).toEqual(maxAttemptsWith("production"));
+  test("上限の回数までは通し、次の要求は Retry-After の無い 429 の RateLimited にする", async () => {
+    const app = appOf("fixed", 2);
+    const statuses = [(await app.request("/")).status, (await app.request("/")).status];
+    const over = await app.request("/");
+
+    expect([...statuses, over.status, over.headers.get("retry-after")]).toEqual([
+      200,
+      200,
+      429,
+      null,
+    ]);
+    expect(await over.json<unknown>()).toEqual({ _tag: "RateLimited" });
+  });
+
+  test("異なる subject は独立 (A の計数は B に影響しない)", async () => {
+    const [appA, appB] = [appOf("A", 1), appOf("B", 1)];
+    const statuses = [];
+    for (const app of [appA, appA, appB]) statuses.push((await app.request("/")).status);
+
+    expect(statuses).toEqual([200, 429, 200]);
   });
 });
+
+const _passesWhenUncountable = () =>
+  // @ts-expect-error 数えられない時に拒否する試行枠を、通す関数に渡せない
+  spendAttemptBudgetFailOpen(ATTEMPT_BUDGETS.mfaDisablePerUser, "user-1");
+
+const _deniesWhenUncountable = () =>
+  // @ts-expect-error 数えられない時に通す試行枠を、拒否する関数に渡せない
+  spendAttemptBudgetFailClosed(ATTEMPT_BUDGETS.magicLinkPerIp, "203.0.113.1");

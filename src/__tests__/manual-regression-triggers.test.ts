@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { NON_PRODUCTION_DIRS } from "./config-invariant-helpers";
-import { REPO_ROOT, repoFiles } from "./source-scan";
+import { readRepoFile, repoFiles } from "./source-scan";
 
 const MANUAL_REGRESSION = "docs/qa/manual-regression.md";
 const TRIGGER_PATHS_LINE = /^- \*\*契機の path\*\*: (.+)$/m;
@@ -42,7 +40,7 @@ const globsMatchingNothing = (cases: readonly Case[], files: readonly string[]) 
     .flatMap(({ globs }) => globs)
     .filter((glob) => !files.some((file) => matchesAny([glob], file)));
 
-const cases = casesIn(readFileSync(join(REPO_ROOT, MANUAL_REGRESSION), "utf8"));
+const cases = casesIn(readRepoFile(MANUAL_REGRESSION));
 const trackedFiles = repoFiles();
 const nonProductionFiles = repoFiles(...NON_PRODUCTION_PATHS).filter(
   (file) => !file.includes("/__tests__/"),
@@ -154,14 +152,14 @@ const unresolvedCodeNames = (document: string) =>
       ({ path, name }) =>
         !trackedFiles.includes(path) ||
         !new RegExp(`\\b(?:const|type|function|class|interface)\\s+${name}\\b`).test(
-          readFileSync(join(REPO_ROOT, path), "utf8"),
+          readRepoFile(path),
         ),
     )
     .map(({ path, name }) => `${path} の ${name}`);
 
 describe("手動回帰の手順が名指す code の名前は、その file に定義があり、改名で古びない", () => {
   test("手順の「`path` の `名前`」は、どれもその file で定義されている", () => {
-    const document = readFileSync(join(REPO_ROOT, MANUAL_REGRESSION), "utf8");
+    const document = readRepoFile(MANUAL_REGRESSION);
     expect([...document.matchAll(CODE_NAME_REFERENCE)].length).toBeGreaterThan(0);
     expect(unresolvedCodeNames(document)).toEqual([]);
   });

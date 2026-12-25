@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 const ResendDelivery = Schema.Struct({
+  from: Schema.String,
   to: Schema.Union([Schema.String, Schema.mutable(Schema.Array(Schema.String))]),
   subject: Schema.String,
   html: Schema.String,

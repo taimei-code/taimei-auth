@@ -49,69 +49,22 @@ const CONTRACT: PerContractEndpoint<string> = {
 const STATIC = Record.map(CONTRACT, () => "static");
 const OUTSIDE_PRODUCTION_ONLY = Record.map(CONTRACT, () => "outside-production-only");
 
-type EntryRow = {
-  readonly name: string;
-  readonly entry: string;
-  readonly appEnv: "test" | "production";
-  readonly redirectHostsPlugin: boolean;
-  readonly consumerEntrypoint: PerContractEndpoint<string>;
-  readonly publicRoutes: PerContractEndpoint<string>;
-  readonly assetsSawClientIp: typeof EDGE_CONNECTING_IP | null;
-};
+const ENTRIES = [
+  ["本番の入口", "src/worker.ts", CONTRACT, STATIC],
+  ["staging の入口", "testing/staging-worker.ts", CONTRACT, STATIC],
+  ["taimei-auth 自身の e2e の入口", "testing/worker.ts", CONTRACT, STATIC],
+  ["開発環境の入口", "testing/dev-worker.ts", CONTRACT, CONTRACT],
+] as const;
 
-const ROWS: EntryRow[] = [
-  {
-    name: "本番の入口 src/worker.ts",
-    entry: "src/worker.ts",
-    appEnv: "test",
-    redirectHostsPlugin: false,
-    consumerEntrypoint: CONTRACT,
-    publicRoutes: STATIC,
-    assetsSawClientIp: EDGE_CONNECTING_IP,
-  },
-  {
-    name: "staging の入口 testing/staging-worker.ts",
-    entry: "testing/staging-worker.ts",
-    appEnv: "test",
-    redirectHostsPlugin: true,
-    consumerEntrypoint: CONTRACT,
-    publicRoutes: STATIC,
-    assetsSawClientIp: EDGE_CONNECTING_IP,
-  },
-  {
-    name: "taimei-auth 自身の e2e の入口 testing/worker.ts",
-    entry: "testing/worker.ts",
-    appEnv: "test",
-    redirectHostsPlugin: true,
-    consumerEntrypoint: CONTRACT,
-    publicRoutes: STATIC,
-    assetsSawClientIp: EDGE_CONNECTING_IP,
-  },
-  {
-    name: "開発環境の入口 testing/dev-worker.ts",
-    entry: "testing/dev-worker.ts",
-    appEnv: "test",
-    redirectHostsPlugin: true,
-    consumerEntrypoint: CONTRACT,
-    publicRoutes: CONTRACT,
-    assetsSawClientIp: EDGE_CONNECTING_IP,
-  },
-  ...["testing/staging-worker.ts", "testing/worker.ts", "testing/dev-worker.ts"].map(
-    (entry): EntryRow => ({
-      name: `本番の値 (APP_ENV=production) で動いた本番以外の入口 ${entry}`,
-      entry,
-      appEnv: "production",
-      redirectHostsPlugin: true,
-      consumerEntrypoint: OUTSIDE_PRODUCTION_ONLY,
-      publicRoutes: OUTSIDE_PRODUCTION_ONLY,
-      assetsSawClientIp: null,
-    }),
-  ),
+const NON_PRODUCTION_ENTRIES = [
+  "testing/staging-worker.ts",
+  "testing/worker.ts",
+  "testing/dev-worker.ts",
 ];
 
 const PROBE_TIMEOUT_MS = 20_000;
 
-const probeEntry = async ({ entry, appEnv, redirectHostsPlugin }: EntryRow) => {
+const probeEntry = async (entry: string, appEnv: "test" | "production") => {
   const reportDir = mkdtempSync(join(tmpdir(), "worker-entry-report-"));
   const reportPath = join(reportDir, "report.json");
   try {
@@ -119,7 +72,7 @@ const probeEntry = async ({ entry, appEnv, redirectHostsPlugin }: EntryRow) => {
       [
         process.execPath,
         `--preload=${CLOUDFLARE_WORKERS_STUB}`,
-        ...(redirectHostsPlugin ? [`--preload=${REDIRECT_HOSTS_PLUGIN}`] : []),
+        ...(entry.startsWith("testing/") ? [`--preload=${REDIRECT_HOSTS_PLUGIN}`] : []),
         PROBE,
         join(REPO_ROOT, entry),
         reportPath,
@@ -145,51 +98,40 @@ const probeEntry = async ({ entry, appEnv, redirectHostsPlugin }: EntryRow) => {
   }
 };
 
-const probesByRow = new Map<EntryRow, ReturnType<typeof probeEntry>>();
-
-const probeEntryOnce = (row: EntryRow) => {
-  const probing = probesByRow.get(row) ?? probeEntry(row);
-  probesByRow.set(row, probing);
-  return probing;
-};
-
 beforeAll(markNonProductionDatabase);
 afterAll(unmarkNonProductionDatabase);
 
-describe("consumer の API 契約は、4 つの入口の名前付き entrypoint だけが受ける", () => {
-  test.each(ROWS)(
-    "$name: 名前付き entrypoint を先に、公開の default export を後に、契約のすべての endpoint の要求を送ると、それぞれ決まった答えを返す",
-    async (row) => {
-      const report = await probeEntryOnce(row);
+describe("入口は、consumer の API 契約を名前付き entrypoint だけで受け、client が書いた IP の header を捨てて cf-connecting-ip を渡す", () => {
+  test.each(ENTRIES)(
+    "%s %s: 名前付き entrypoint と公開の default export は、契約の要求と偽の x-taimei-client-ip を付けた要求に、決まった答えを返す",
+    async (_, entry, consumerEntrypoint, publicRoutes) => {
+      const report = await probeEntry(entry, "test");
 
       expect({
         consumerEntrypoint: answersOf(report.consumerEntrypoint),
         publicRoutes: answersOf(report.publicRoutes),
-      }).toEqual({ consumerEntrypoint: row.consumerEntrypoint, publicRoutes: row.publicRoutes });
+        assetsSawClientIp: report.assetsSawClientIp,
+      }).toEqual({ consumerEntrypoint, publicRoutes, assetsSawClientIp: EDGE_CONNECTING_IP });
     },
     PROBE_TIMEOUT_MS + 5_000,
   );
-});
 
-describe("本番の値で動いた本番以外の入口は、boot も secret の解決も DB の pool も始めずに断る", () => {
-  test.each(ROWS.filter((row) => row.appEnv === "production"))(
-    "$name: 名前付き entrypoint と公開の default export が env から読むのは APP_ENV だけである",
-    async (row) => {
-      const report = await probeEntryOnce(row);
+  test.each(NON_PRODUCTION_ENTRIES)(
+    "本番の値 (APP_ENV=production) で動いた %s は、boot も secret の解決も DB の pool も始めずに断り、env から読むのは APP_ENV だけである",
+    async (entry) => {
+      const report = await probeEntry(entry, "production");
 
-      expect(report.envKeysRead).toEqual(["APP_ENV"]);
-    },
-    PROBE_TIMEOUT_MS + 5_000,
-  );
-});
-
-describe("公開の default export は、client が書いた IP の header を捨て、cf-connecting-ip を app と静的 file の配信に渡す", () => {
-  test.each(ROWS)(
-    "$name: 偽の x-taimei-client-ip と cf-connecting-ip を付けた契約外の path の要求で、assets の binding が受けた IP は決まった値になる",
-    async (row) => {
-      const report = await probeEntryOnce(row);
-
-      expect(report.assetsSawClientIp).toBe(row.assetsSawClientIp);
+      expect({
+        consumerEntrypoint: answersOf(report.consumerEntrypoint),
+        publicRoutes: answersOf(report.publicRoutes),
+        assetsSawClientIp: report.assetsSawClientIp,
+        envKeysRead: report.envKeysRead,
+      }).toEqual({
+        consumerEntrypoint: OUTSIDE_PRODUCTION_ONLY,
+        publicRoutes: OUTSIDE_PRODUCTION_ONLY,
+        assetsSawClientIp: null,
+        envKeysRead: ["APP_ENV"],
+      });
     },
     PROBE_TIMEOUT_MS + 5_000,
   );

@@ -1,40 +1,58 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import {
-  REPO_ROOT,
-  usesLines,
-  workflowFileNames,
-  workflowPinViolations,
-} from "./config-invariant-helpers";
+import { REPO_ROOT, workflowFileNames } from "./config-invariant-helpers";
+import { compositeAction, stepsOf, workflowFile } from "./workflow-file";
+import { readRepoFile } from "./source-scan";
 
-describe("GitHub Actions の action pin invariant", () => {
-  test("workflow の uses は全て 40 桁 SHA + version コメント", () => {
-    const names = workflowFileNames();
-    expect(names.length).toBeGreaterThanOrEqual(3);
+const actionNames = readdirSync(join(REPO_ROOT, ".github/actions"));
 
-    let total = 0;
-    for (const name of names) {
-      const text = readFileSync(join(REPO_ROOT, ".github/workflows", name), "utf8");
-      total += usesLines(text).length;
-      expect(workflowPinViolations(text, name)).toEqual([]);
-    }
-    expect(total).toBeGreaterThan(0);
+const ACTIONS_IN_THIS_REPO = /uses:\s*\.{1,2}\//;
 
-    expect(workflowPinViolations("      - uses: actions/checkout@v4\n", "fixture").length).toBe(1);
+const PINNED_BY_COMMIT = /^\s*-?\s*uses:\s*\S+@[0-9a-f]{40}\s+#\s*v\S+/;
 
-    expect(
-      workflowPinViolations(
-        "      - uses: actions/checkout@DE0FAC2E4500DABE0009E67214FF5F5447CE83DD # v6.0.2\n",
-        "fixture",
-      ),
-    ).toEqual([]);
-    expect(
-      workflowPinViolations(
-        "      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (pinned)\n",
-        "fixture",
-      ),
-    ).toEqual([]);
-    expect(workflowPinViolations("      - uses: ./.github/actions/setup\n", "fixture")).toEqual([]);
+const isPinned = (line: string) => ACTIONS_IN_THIS_REPO.test(line) || PINNED_BY_COMMIT.test(line);
+
+test("CI と image の bun install は、install script を走らせない (ADR-0009 §C)", () => {
+  const installs = [
+    "Dockerfile",
+    "scripts/build-production-tree.sh",
+    ...workflowFileNames().map((name) => `.github/workflows/${name}`),
+    ...actionNames.map((name) => `.github/actions/${name}/action.yml`),
+  ].flatMap((path) => readRepoFile(path).match(/^(?!\s*#).*\bbun install (?=-).*$/gm) ?? []);
+  expect(installs.length).toBeGreaterThan(5);
+  expect(installs.filter((line) => !line.includes("--ignore-scripts"))).toEqual([]);
+});
+
+describe("GitHub Actions が使う物の版", () => {
+  test("action は、40 桁の commit と版の comment で固定する (ADR-0009 §A)", () => {
+    const uses = [
+      ...workflowFileNames().map((name) => `.github/workflows/${name}`),
+      ...actionNames.map((name) => `.github/actions/${name}/action.yml`),
+    ].flatMap((path) =>
+      readRepoFile(path)
+        .split("\n")
+        .filter((line) => /^\s*-?\s*uses:/.test(line)),
+    );
+    expect(uses.length).toBeGreaterThan(20);
+    expect(uses.filter((line) => !isPinned(line))).toEqual([]);
+    expect(isPinned("      - uses: actions/checkout@v4")).toBe(false);
+  });
+
+  test("Bun の版は、setup-bun を呼ぶどの step も、Dockerfile の版と同じ文字列で書き、手元の Bun もその版である (引用符で囲まないと、YAML が 1.10 を 1.1 と読む)", () => {
+    const [, pinned = ""] =
+      /^FROM .*oven\/bun:(\d+\.\d+)\b/m.exec(readRepoFile("Dockerfile")) ?? [];
+    const setups = [
+      ...workflowFileNames().flatMap((name) => stepsOf(workflowFile(name))),
+      ...actionNames.flatMap((name) => compositeAction(name).runs.steps),
+    ].filter(({ uses }) => uses?.startsWith("oven-sh/setup-bun@"));
+    expect(setups.length).toBeGreaterThan(5);
+    expect(new Set(setups.map((step) => step.with?.["bun-version"]))).toEqual(new Set([pinned]));
+    expect(`${Bun.version}.`).toStartWith(`${pinned}.`);
+  });
+
+  test("ci.yml の shellcheck は、対象の dir を列挙しない (新しい dir の script が検査から漏れる)", () => {
+    const runs = stepsOf(workflowFile("ci.yml")).flatMap(({ run }) => run ?? []);
+    expect(runs.filter((run) => /shellcheck .*scripts\/\*\.sh/.test(run))).toEqual([]);
   });
 });

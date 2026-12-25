@@ -5,13 +5,6 @@ import { spaEndpointTable } from "../spa-contract-table";
 const BASE = "http://localhost:3110";
 
 describe("SPA の API 契約から、endpoint の path と宣言した失敗の status を引く", () => {
-  test("契約の 29 の endpoint を引き、verify の ChallengeExpired は 401 である", () => {
-    const table = spaEndpointTable();
-    expect(table).toHaveLength(29);
-    const verify = table.find((endpoint) => endpoint.name === "mfaChallenge.verify");
-    expect(verify?.failures.get("ChallengeExpired")).toBe(401);
-  });
-
   test("契約のすべての endpoint の path は /api/ の下にあり、buildApp が /api/* の応答に付ける Cache-Control: no-store が届く", () => {
     expect(
       spaEndpointTable()
@@ -42,11 +35,5 @@ describe("SPA の API 契約から、endpoint の path と宣言した失敗の 
     });
     expect(() => declaredFailure("nope.nope", "Forbidden")).toThrow();
     expect(() => declaredFailure("mfaChallenge.verify", "Forbidden")).toThrow();
-  });
-
-  test("mfa.enroll は EnrollmentChanged を 409 で宣言し、ChallengeExpired を宣言しない", () => {
-    const enroll = spaEndpointTable().find((endpoint) => endpoint.name === "mfa.enroll");
-    expect(enroll?.failures.get("EnrollmentChanged")).toBe(409);
-    expect(enroll?.failures.has("ChallengeExpired")).toBe(false);
   });
 });

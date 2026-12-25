@@ -1,69 +1,48 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { Effect, Schema } from "effect";
-import { SpaHttpClient } from "../../web/src/shared/spa-http-client";
-import { createPasskey } from "../../web/src/passkey/webauthn";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { Effect } from "effect";
 import {
   PASSKEY_FAILURE_MESSAGES,
   passkeyFailureText,
 } from "../../web/src/passkey/passkey-failure-messages";
 import { registerPasskey } from "../../web/src/passkey/passkey-registration";
+import { SpaHttpClient } from "../../web/src/shared/spa-http-client";
+import { restoreKvStoreAfterEach } from "../handlers/__tests__/helpers";
 import {
-  type SignedInSession,
-  requestRegistrationOptions,
-  restoreKvStoreAfterEach,
-  sendRegistration,
-  signedInSession,
+  type PasskeyActor,
+  signedInActor,
   signedRegistrationFor,
-  listedPasskeyIds,
-} from "../handlers/__tests__/helpers";
-import { RegistrationOptions } from "../passkey/passkey-contract";
-import { passkeysOf } from "../passkey/__tests__/helpers";
+} from "../handlers/__tests__/passkey-actor";
+import type { RegistrationOptions } from "../passkey/passkey-contract";
 import { spaEndpointTable } from "../spa-contract-table";
-import { dbTest, fetchStub } from "./live-runner";
-import { TestDb } from "./test-db";
+import { fetchStub, withSpy } from "./live-runner";
+import { dbSuite } from "./scenario";
 
-const CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
-const ONE_SECOND_MS = 1000;
-const OPTIONS_REQUEST = "POST /api/account/passkeys/registration-options";
-const REGISTER_REQUEST = "POST /api/account/passkeys";
-
-type Answer = (publicKey: { readonly parsedFrom: RegistrationOptions }) => Promise<unknown>;
-
-const cancelledAnswer: Answer = () =>
-  Promise.reject(
-    new DOMException("The operation either timed out or was not allowed.", "NotAllowedError"),
-  );
+const { it } = dbSuite("passkey-spa-registration-test-");
+restoreKvStoreAfterEach();
 
 const originalCredentials = Object.getOwnPropertyDescriptor(globalThis.navigator, "credentials");
-const originalFetch = globalThis.fetch;
+afterEach(() => {
+  setSystemTime();
+  Reflect.deleteProperty(globalThis, "PublicKeyCredential");
+  Reflect.deleteProperty(globalThis.navigator, "credentials");
+  if (originalCredentials !== undefined) {
+    Object.defineProperty(globalThis.navigator, "credentials", originalCredentials);
+  }
+});
 
-const installBrowser = (answer: Answer | "sign" | { readonly signAfterMs: number }) => {
-  const answeredCredentialIds: string[] = [];
-  const sign: Answer = ({ parsedFrom }) => {
-    const signed = signedRegistrationFor(parsedFrom.challenge).response;
-    answeredCredentialIds.push(signed.id);
-    return Promise.resolve(signed);
-  };
-  const respond: Answer =
-    answer === "sign"
-      ? sign
-      : typeof answer === "function"
-        ? answer
-        : (publicKey) => {
-            setSystemTime(new Date(Date.now() + answer.signAfterMs));
-            return sign(publicKey);
-          };
+type Dialog = (options: RegistrationOptions) => Promise<unknown>;
 
+const installBrowser = (dialog: Dialog) => {
   class StubPublicKeyCredential {
     constructor(readonly json: unknown) {}
     toJSON() {
       return this.json;
     }
     static parseCreationOptionsFromJSON(json: RegistrationOptions) {
-      return { parsedFrom: json };
+      return json;
     }
     static parseRequestOptionsFromJSON(json: unknown) {
-      return { parsedFrom: json };
+      return json;
     }
   }
   Object.defineProperty(globalThis, "PublicKeyCredential", {
@@ -74,156 +53,105 @@ const installBrowser = (answer: Answer | "sign" | { readonly signAfterMs: number
   Object.defineProperty(globalThis.navigator, "credentials", {
     configurable: true,
     value: {
-      create: async (options: {
-        readonly publicKey: { readonly parsedFrom: RegistrationOptions };
-      }) => new StubPublicKeyCredential(await respond(options.publicKey)),
+      create: async ({ publicKey }: { readonly publicKey: RegistrationOptions }) =>
+        new StubPublicKeyCredential(await dialog(publicKey)),
       get: () => Promise.resolve(null),
     },
   });
-  return { answeredCredentialIds };
-};
-
-const restoreBrowser = (): void => {
-  active = undefined;
-  Reflect.deleteProperty(globalThis, "PublicKeyCredential");
-  if (originalCredentials === undefined) {
-    Reflect.deleteProperty(globalThis.navigator, "credentials");
-  } else {
-    Object.defineProperty(globalThis.navigator, "credentials", originalCredentials);
-  }
-  globalThis.fetch = originalFetch;
 };
 
 const MESSAGE_BY_TAG: { readonly [tag: string]: string | undefined } = PASSKEY_FAILURE_MESSAGES;
 
-type RegistrationOutcome =
-  | { readonly kind: "registered" }
-  | { readonly kind: "cancelled" }
-  | { readonly kind: "failed"; readonly tag: string; readonly text: string };
-
-let active: { readonly session: SignedInSession; readonly requested: string[] } | undefined;
-
-const fetchToActiveApp = fetchStub(async (input, init) => {
-  if (active === undefined) throw new Error("登録の手順を走らせていない");
-  const request = new Request(input, init);
-  const url = new URL(request.url);
-  active.requested.push(`${request.method} ${url.pathname}`);
-  const headers = new Headers(request.headers);
-  headers.set("cookie", active.session.cookie);
-  headers.set("sec-fetch-site", "same-origin");
-  return active.session.app.request(`${url.pathname}${url.search}`, {
-    method: request.method,
-    headers,
-    ...(request.method === "GET" ? {} : { body: await request.text() }),
-  });
-});
-
-const registrationThroughSpa = async (session: SignedInSession) => {
+const registrationThroughSpa = (me: PasskeyActor) => {
   const requested: string[] = [];
-  active = { session, requested };
-  globalThis.fetch = fetchToActiveApp;
-
-  const outcome = await Effect.runPromise(
-    Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
-      return yield* registerPasskey(client.passkey);
-    }).pipe(
-      Effect.map(
-        (registration): RegistrationOutcome =>
-          registration._tag === "Registered" ? { kind: "registered" } : { kind: "cancelled" },
+  const toApp = fetchStub(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    requested.push(`${request.method} ${url.pathname}`);
+    const headers = new Headers(request.headers);
+    headers.set("cookie", me.cookie);
+    headers.set("sec-fetch-site", "same-origin");
+    return me.app.request(`${url.pathname}${url.search}`, {
+      method: request.method,
+      headers,
+      ...(request.method === "GET" ? {} : { body: await request.text() }),
+    });
+  });
+  return withSpy(
+    () => spyOn(globalThis, "fetch").mockImplementation(toApp),
+    () =>
+      Effect.gen(function* () {
+        const client = yield* SpaHttpClient;
+        return yield* registerPasskey(client.passkey);
+      }).pipe(
+        Effect.map((registration) => ({ kind: registration._tag, text: "" })),
+        Effect.catch((failure) =>
+          Effect.succeed({ kind: "Failed", text: MESSAGE_BY_TAG[failure._tag] }),
+        ),
+        Effect.provide(SpaHttpClient.layer("http://localhost:3100")),
+        Effect.map((outcome) => ({ ...outcome, requested })),
       ),
-      Effect.catch((failure) => {
-        const tag = "_tag" in failure ? String(failure._tag) : "";
-        const text = MESSAGE_BY_TAG[tag] ?? passkeyFailureText("Unexpected");
-        return Effect.succeed<RegistrationOutcome>({ kind: "failed", tag, text });
-      }),
-      Effect.provide(SpaHttpClient.layer("http://localhost:3100")),
-    ),
   );
-  return { ...outcome, requested };
 };
 
-describe("画面の登録の手順を、実際の登録の API につなげる", () => {
-  const { run, cleanup } = dbTest("passkey-spa-registration-test-");
-  restoreKvStoreAfterEach();
-  afterEach(async () => {
-    setSystemTime();
-    restoreBrowser();
-    await cleanup();
+const OPTIONS_REQUEST = "POST /api/account/passkeys/registration-options";
+const REGISTER_REQUEST = "POST /api/account/passkeys";
+
+it("画面の登録の手順は、server の options で browser が作った応答を登録の API に送り、本人の credential が保存される", function* () {
+  const me = yield* signedInActor();
+  const answered: string[] = [];
+  installBrowser(async ({ challenge }) => {
+    const { response } = signedRegistrationFor(challenge);
+    answered.push(response.id);
+    return response;
   });
 
-  const createUser = (name: string) =>
-    run(TestDb.use((db) => db.seedUser(`${name}-${crypto.randomUUID().slice(0, 8)}`)));
+  const outcome = yield* registrationThroughSpa(me);
 
-  const savedCredentialIdsOf = async (user: { readonly id: string }) =>
-    (await run(passkeysOf(user.id))).map(({ credentialId }) => credentialId);
+  expect(outcome).toEqual({
+    kind: "Registered",
+    text: "",
+    requested: [OPTIONS_REQUEST, REGISTER_REQUEST],
+  });
+  expect(yield* me.savedIds).toEqual(answered);
+  expect(yield* me.listed).toHaveLength(1);
+});
 
-  test("server の options を渡すと browser が作った JSON が返り、それを登録の API に送ると本人の credential が保存される", async () => {
-    const owner = await createUser("creator");
-    const session = signedInSession(owner);
-    const options = Schema.decodeUnknownSync(RegistrationOptions)(
-      (await requestRegistrationOptions(session)).body,
-    );
-    const browser = installBrowser("sign");
+it("dialog を取り消すと結果は取り消しになり、登録の API に要求を送らず、本人の credential は増えない", function* () {
+  const me = yield* signedInActor();
+  installBrowser(() =>
+    Promise.reject(new DOMException("timed out or was not allowed", "NotAllowedError")),
+  );
 
-    const created = await Effect.runPromise(createPasskey(options));
+  const outcome = yield* registrationThroughSpa(me);
 
-    expect(created._tag).toBe("Created");
-    if (created._tag !== "Created") return;
-    expect((await sendRegistration(session, created.response)).status).toBe(200);
-    expect(await savedCredentialIdsOf(owner)).toEqual(browser.answeredCredentialIds);
+  expect(outcome).toEqual({ kind: "Cancelled", text: "", requested: [OPTIONS_REQUEST] });
+  expect(yield* me.savedIds).toEqual([]);
+});
+
+it("options を取ってから 5 分を 1 秒過ぎて応答を送ると失敗になり、想定外の失敗とは別の文言が出る", function* () {
+  const me = yield* signedInActor();
+  installBrowser(async ({ challenge }) => {
+    setSystemTime(new Date(Date.now() + 5 * 60 * 1000 + 1000));
+    return signedRegistrationFor(challenge).response;
   });
 
-  test("dialog を取り消すと結果は取り消しになり、登録の API に要求を送らず、本人の credential は増えない", async () => {
-    const owner = await createUser("spa-canceller");
-    installBrowser(cancelledAnswer);
+  const { kind, text } = yield* registrationThroughSpa(me);
 
-    const outcome = await registrationThroughSpa(signedInSession(owner));
-
-    expect(outcome.kind).toBe("cancelled");
-    expect(outcome.requested).toEqual([OPTIONS_REQUEST]);
-    expect(await savedCredentialIdsOf(owner)).toEqual([]);
-  });
-
-  test("browser が作った応答を送ると結果は登録の成功になり、一覧の API に 1 行出る", async () => {
-    const owner = await createUser("spa-registrant");
-    const session = signedInSession(owner);
-    const browser = installBrowser("sign");
-
-    const outcome = await registrationThroughSpa(session);
-
-    expect(outcome.kind).toBe("registered");
-    expect(outcome.requested).toEqual([OPTIONS_REQUEST, REGISTER_REQUEST]);
-    expect(await listedPasskeyIds(session)).toHaveLength(1);
-    expect(await savedCredentialIdsOf(owner)).toEqual(browser.answeredCredentialIds);
-  });
-
-  test("options を取ってから 5 分を 1 秒過ぎて応答を送ると失敗になり、想定外の失敗とは別の文言が出る", async () => {
-    const owner = await createUser("spa-late");
-    installBrowser({ signAfterMs: CHALLENGE_LIFETIME_MS + ONE_SECOND_MS });
-
-    const outcome = await registrationThroughSpa(signedInSession(owner));
-
-    expect(outcome.kind).toBe("failed");
-    if (outcome.kind !== "failed") return;
-    expect(outcome.text).not.toBe("");
-    expect(outcome.text).not.toBe(passkeyFailureText("Unexpected"));
-    expect(await savedCredentialIdsOf(owner)).toEqual([]);
-  });
+  expect(kind).toBe("Failed");
+  expect(text ?? "").not.toBe("");
+  expect(text).not.toBe(passkeyFailureText("Unexpected"));
+  expect(yield* me.savedIds).toEqual([]);
 });
 
 test("SPA の API 契約がパスキーの API に宣言する失敗の種類 (未ログインと再認証が要る失敗を除く) のそれぞれに、空でない文言がある", () => {
-  const tags = [
-    ...new Set(
-      spaEndpointTable()
-        .filter(({ name }) => name.startsWith("passkey."))
-        .flatMap(({ failures }) => [...failures.keys()]),
-    ),
-  ]
-    .filter((tag) => tag !== "Unauthorized" && tag !== "ReauthenticationRequired")
-    .toSorted();
-  expect(tags.length).toBeGreaterThan(0);
-  for (const tag of tags) {
-    expect({ tag, text: (MESSAGE_BY_TAG[tag] ?? "").length > 0 }).toEqual({ tag, text: true });
-  }
+  const tags = new Set(
+    spaEndpointTable()
+      .filter(({ name }) => name.startsWith("passkey."))
+      .flatMap(({ failures }) => [...failures.keys()])
+      .filter((tag) => tag !== "Unauthorized" && tag !== "ReauthenticationRequired"),
+  );
+
+  expect(tags.size).toBeGreaterThan(0);
+  expect([...tags].filter((tag) => !MESSAGE_BY_TAG[tag])).toEqual([]);
 });

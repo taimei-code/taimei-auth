@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Schema } from "effect";
-import { decodeJson, decodeJsonc, REPO_ROOT } from "./config-invariant-helpers";
+import { decodeJson, decodeJsonc } from "./config-invariant-helpers";
+import { readRepoFile } from "./source-scan";
 
 const Ranges = Schema.Record(Schema.String, Schema.String);
 
@@ -37,8 +36,8 @@ const OVERRIDE_RANGE_EXCEPTIONS: Readonly<Record<string, string>> = {
 const nameOf = (id: string) => id.slice(0, id.indexOf("@", 1));
 
 const overridesOutsideDependentRanges = () => {
-  const { overrides } = decodeJson(Manifest, readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
-  const { packages } = decodeJsonc(Lockfile, readFileSync(join(REPO_ROOT, "bun.lock"), "utf8"));
+  const { overrides } = decodeJson(Manifest, readRepoFile("package.json"));
+  const { packages } = decodeJsonc(Lockfile, readRepoFile("bun.lock"));
   const pairs = new Set<string>();
   for (const name of Object.keys(overrides)) {
     const version = String(packages[name]?.[0]).slice(name.length + 1);

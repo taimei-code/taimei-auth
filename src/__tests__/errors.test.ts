@@ -1,52 +1,62 @@
 import { describe, expect, test } from "bun:test";
-import { Effect } from "effect";
-import { AuthApiError, DbError, TtlStoreError, tryAuthApi, tryDb, tryTtlStore } from "../errors";
+import { Cause, Effect } from "effect";
+import {
+  AuthApiError,
+  type BoundaryError,
+  DbError,
+  timeoutAsBoundary,
+  TtlStoreError,
+  tryAuthApi,
+  tryDb,
+  tryTtlStore,
+} from "../errors";
+import { InvalidArgument } from "../failures";
 
-describe("boundary errors", () => {
-  test("DbError は _tag と cause を own property に持ち、cause の identity を保つ", () => {
-    const cause = new Error("db timeout");
-    const e = new DbError({ cause });
-    expect(Object.hasOwn(e, "_tag")).toBe(true);
-    expect(e._tag).toBe("DbError");
-    expect(e.cause).toBe(cause);
+const boom = new Error("boom");
+
+describe("tryDb / tryAuthApi / tryTtlStore (Promise → boundary error)", () => {
+  test.each<
+    [
+      string,
+      (thunk: () => Promise<never>) => Effect.Effect<never, BoundaryError>,
+      () => Promise<never>,
+      new (args: { cause: unknown }) => BoundaryError,
+    ]
+  >([
+    ["tryDb の reject", tryDb, () => Promise.reject(boom), DbError],
+    [
+      "tryDb の同期 throw (fail-open にならない)",
+      tryDb,
+      () => {
+        throw boom;
+      },
+      DbError,
+    ],
+    ["tryTtlStore の reject", tryTtlStore, () => Promise.reject(boom), TtlStoreError],
+    ["tryAuthApi の reject", tryAuthApi, () => Promise.reject(boom), AuthApiError],
+  ])("%s は、cause の identity を保った boundary error になる", async (_, wrap, thunk, Class) => {
+    const failure = await Effect.runPromise(Effect.flip(wrap(thunk)));
+
+    expect(failure).toBeInstanceOf(Class);
+    expect(Object.hasOwn(failure, "_tag")).toBe(true);
+    expect(failure.cause).toBe(boom);
+  });
+
+  test("期限内に終わらない境界呼び出しは boundary error (cause = TimeoutError) になる", async () => {
+    const wrap = timeoutAsBoundary(TtlStoreError, "10 millis");
+
+    const failure = await Effect.runPromise(
+      Effect.flip(wrap(tryTtlStore(() => new Promise<never>(() => {})))),
+    );
+
+    expect(failure).toBeInstanceOf(TtlStoreError);
+    expect(Cause.isTimeoutError(failure.cause)).toBe(true);
   });
 });
 
-describe("tryDb / tryAuthApi (Promise → boundary error)", () => {
-  test("resolve した Promise は値を返す", async () => {
-    expect(await Effect.runPromise(tryDb(() => Promise.resolve(42)))).toBe(42);
-  });
+test("InvalidArgument は details を指定しなければ持たず、指定すれば同一 object を持つ", () => {
+  const details = { formErrors: [], fieldErrors: { email: ["x"] } };
 
-  test("reject した Promise は DbError に包まれ cause の identity を保つ", async () => {
-    const boom = new Error("db timeout");
-    const e = await Effect.runPromise(Effect.flip(tryDb(() => Promise.reject(boom))));
-    expect(e).toBeInstanceOf(DbError);
-    expect(e.cause).toBe(boom);
-  });
-
-  test("同期 throw も DbError に包まれる (fail-open にならない)", async () => {
-    const boom = new Error("sync");
-    const e = await Effect.runPromise(
-      Effect.flip(
-        tryDb(() => {
-          throw boom;
-        }),
-      ),
-    );
-    expect(e.cause).toBe(boom);
-  });
-
-  test("tryTtlStore は TtlStoreError に包む", async () => {
-    const boom = new Error("upstash 1016");
-    const e = await Effect.runPromise(Effect.flip(tryTtlStore(() => Promise.reject(boom))));
-    expect(e).toBeInstanceOf(TtlStoreError);
-    expect(e.cause).toBe(boom);
-  });
-
-  test("tryAuthApi は AuthApiError に包む", async () => {
-    const boom = new Error("auth");
-    const e = await Effect.runPromise(Effect.flip(tryAuthApi(() => Promise.reject(boom))));
-    expect(e).toBeInstanceOf(AuthApiError);
-    expect(e.cause).toBe(boom);
-  });
+  expect(new InvalidArgument({}).details).toBeUndefined();
+  expect(new InvalidArgument({ details }).details).toBe(details);
 });

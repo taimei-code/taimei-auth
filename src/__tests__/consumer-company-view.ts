@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { Effect } from "effect";
 import { authLayer, sessionOf } from "../membership/__tests__/test-layers";
 import { consumerSessionOf } from "../membership/consumer-session";
-import { MembershipRepo } from "../membership/ports";
+import { MembershipRepo } from "../repositories";
 
 const signedInAs = (prefix: string, userId: string) =>
   authLayer(() => sessionOf(userId, { id: `${prefix}s-${userId}` }));

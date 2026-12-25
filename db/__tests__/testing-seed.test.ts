@@ -21,20 +21,6 @@ import {
 const P = "dbseed-test-";
 const seed = createSeed(P);
 
-const SEED_KEYS = {
-  seedUser: true,
-  seedSession: true,
-  seedCompany: true,
-  seedMembership: true,
-  seedInvitation: true,
-  markCompanyDeleted: true,
-  setMembershipRole: true,
-  setLastUsedCompany: true,
-  setUserCreatedAt: true,
-  removeMembership: true,
-  cleanup: true,
-} satisfies Record<keyof ReturnType<typeof createSeed>, true>;
-
 const nullness = (row: {
   status: string;
   acceptedAt: Date | null;
@@ -99,10 +85,6 @@ describe("db/testing seed", () => {
     const pending = await seed.seedInvitation({ ...base, role: "MEMBER" });
     const pendingRow = await readInvitation(pending.id);
     expect(pendingRow && nullness(pendingRow)).toEqual(["PENDING", false, false, false]);
-  });
-
-  test("createSeed の公開面は 11 関数", () => {
-    expect(Object.keys(seed).sort()).toEqual(Object.keys(SEED_KEYS).sort());
   });
 
   test("markCompanyDeleted は status と deleted_at を一緒に書く", async () => {

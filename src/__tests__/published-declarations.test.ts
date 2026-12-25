@@ -1,18 +1,15 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { decodeJson, REPO_ROOT, UnknownRecord } from "./config-invariant-helpers";
+import {
+  decodeJson,
+  REPO_ROOT,
+  tempDirs,
+  UnknownRecord,
+  writeFiles,
+} from "./config-invariant-helpers";
+import { readRepoFile } from "./source-scan";
 
 const PACKAGE_DIRS = ["auth-client", "auth-client-non-production"] as const;
 const SUBPATH_THAT_NEEDS_EFFECT = "./consumer-api";
@@ -23,7 +20,7 @@ const PackageJson = Schema.Struct({
 });
 
 const packageJsonOf = (dir: string) =>
-  decodeJson(PackageJson, readFileSync(join(REPO_ROOT, "packages", dir, "package.json"), "utf8"));
+  decodeJson(PackageJson, readRepoFile(`packages/${dir}/package.json`));
 
 const specifiersOf = (dir: string) => {
   const { name, exports } = packageJsonOf(dir);
@@ -33,15 +30,10 @@ const specifiersOf = (dir: string) => {
   }));
 };
 
-const consumers: string[] = [];
-
-afterAll(() => {
-  for (const consumer of consumers) rmSync(consumer, { recursive: true, force: true });
-});
+const newDir = tempDirs();
 
 const typecheckConsumer = (specifiers: readonly string[], installsEffect: boolean) => {
-  const consumer = mkdtempSync(join(tmpdir(), "published-declarations-"));
-  consumers.push(consumer);
+  const consumer = newDir("published-declarations-");
   for (const dir of PACKAGE_DIRS) {
     const installed = join(consumer, "node_modules", packageJsonOf(dir).name);
     mkdirSync(installed, { recursive: true });
@@ -54,13 +46,11 @@ const typecheckConsumer = (specifiers: readonly string[], installsEffect: boolea
       join(consumer, "node_modules", "effect"),
     );
   }
-  writeFileSync(
-    join(consumer, "consumer.ts"),
-    specifiers.map((specifier, index) => `export * as m${index} from "${specifier}";`).join("\n"),
-  );
-  writeFileSync(
-    join(consumer, "tsconfig.json"),
-    JSON.stringify({
+  writeFiles(consumer, {
+    "consumer.ts": specifiers
+      .map((specifier, index) => `export * as m${index} from "${specifier}";`)
+      .join("\n"),
+    "tsconfig.json": JSON.stringify({
       compilerOptions: {
         strict: true,
         skipLibCheck: false,
@@ -73,7 +63,7 @@ const typecheckConsumer = (specifiers: readonly string[], installsEffect: boolea
       },
       files: ["consumer.ts"],
     }),
-  );
+  });
   const result = Bun.spawnSync([join(REPO_ROOT, "node_modules", ".bin", "tsc"), "-p", consumer]);
   return { exitCode: result.exitCode, output: result.stdout.toString() };
 };
@@ -92,5 +82,31 @@ describe("配る .d.ts は、consumer が入れる package だけで、skipLibCh
     const specifiers = PACKAGE_DIRS.flatMap(specifiersOf).map(({ specifier }) => specifier);
 
     expect(typecheckConsumer(specifiers, true)).toEqual({ exitCode: 0, output: "" });
+  });
+});
+
+const declarationsIn = (...path: ReadonlyArray<string>): Record<string, string> => {
+  const dir = join(REPO_ROOT, "packages", ...path);
+  return Object.fromEntries(
+    readdirSync(dir)
+      .filter((name) => name.endsWith(".d.ts"))
+      .toSorted()
+      .map((name) => [name, readFileSync(join(dir, name), "utf8")]),
+  );
+};
+
+describe("公開 interface の差分は、commit した api/ の写しに出る", () => {
+  test.each([
+    ...PACKAGE_DIRS,
+  ])("%s の build した .d.ts は api/ の写しと同じ (違えば `bun run --cwd packages/<この名前> api` で写しを更新し、差分を ADR-0028 の 5 層で読む)", (dir) => {
+    expect(declarationsIn(dir, "dist")).toEqual(declarationsIn(dir, "api"));
+  });
+
+  test("SDK の公開の型は never を返す関数を持たない (consumer の framework が throw で遷移する前提を持ち込まない)", () => {
+    expect(
+      Object.entries(declarationsIn("auth-client", "api"))
+        .filter(([, declarations]) => /(=>|\)\s*:)\s*never\b/.test(declarations))
+        .map(([name]) => name),
+    ).toEqual([]);
   });
 });

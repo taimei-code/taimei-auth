@@ -1,26 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { resolveCrossSubDomainCookies } from "../cookie-domain";
 
-describe("resolveCrossSubDomainCookies", () => {
-  test.each([
-    ["未指定 (undefined)", undefined, { enabled: false, domain: "taimei-code.com" }],
-    ["空文字", "", { enabled: false, domain: "taimei-code.com" }],
-    [
-      "localhost (明示設定でも disable の double-guard)",
-      "localhost",
-      { enabled: false, domain: "localhost" },
-    ],
-    [
-      "taimei-code.local (local の cross-subdomain)",
-      "taimei-code.local",
-      { enabled: true, domain: "taimei-code.local" },
-    ],
-    [
-      "taimei-code.com (production)",
-      "taimei-code.com",
-      { enabled: true, domain: "taimei-code.com" },
-    ],
-  ])("AUTH_COOKIE_DOMAIN=%s → %j", (_name, input, expected) => {
-    expect(resolveCrossSubDomainCookies(input)).toEqual(expected);
-  });
+test.each([
+  [undefined, false, "taimei-code.com"],
+  ["", false, "taimei-code.com"],
+  ["localhost", false, "localhost"],
+  ["taimei-code.local", true, "taimei-code.local"],
+  ["taimei-code.com", true, "taimei-code.com"],
+])("AUTH_COOKIE_DOMAIN=%p なら、subdomain をまたぐ cookie は %p で domain は %s", (input, enabled, domain) => {
+  expect(resolveCrossSubDomainCookies(input)).toEqual({ enabled, domain });
 });

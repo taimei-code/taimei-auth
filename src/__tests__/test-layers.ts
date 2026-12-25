@@ -1,10 +1,8 @@
-import { Deferred, Effect, Layer, Ref } from "effect";
-import { AuditLog } from "../audit/ports";
-import { AuditLogLive } from "../audit/wiring";
+import { type Context, Deferred, Effect, Layer, Ref } from "effect";
+import { AuditLog, HealthRepo, MembershipRepo, RepositoriesLive, UserRepo } from "../repositories";
 import { AuthApi } from "../auth-service";
 import { authApiLive } from "../auth-wiring";
 import { AuthApiError, DbError, TtlStoreError } from "../errors";
-import { HealthRepo } from "../health/ports";
 import type { RateWindowResult } from "../ttl-store";
 import { TtlStore } from "../ttl-store-service";
 import { partial } from "./live-runner";
@@ -43,13 +41,17 @@ export const auditFailingLayer = (cause: unknown): Layer.Layer<AuditLog> =>
     }),
   );
 
-export const auditLogWith = (
-  override: (live: AuditLog["Service"]) => Partial<AuditLog["Service"]>,
-) =>
-  Layer.effect(
-    AuditLog,
-    Effect.map(AuditLog, (live) => AuditLog.of({ ...live, ...override(live) })),
-  ).pipe(Layer.provide(AuditLogLive));
+const overriding =
+  <Self, Service extends object>(repository: Context.Key<Self, Service>) =>
+  (override: (live: Service) => Partial<Service>) =>
+    Layer.effect(
+      repository,
+      Effect.map(repository, (live) => ({ ...live, ...override(live) })),
+    ).pipe(Layer.provide(RepositoriesLive));
+
+export const auditLogWith = overriding(AuditLog);
+export const membershipRepoWith = overriding(MembershipRepo);
+export const userRepoWith = overriding(UserRepo);
 
 export const holdBeforeCommit =
   (written: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>

@@ -1,8 +1,7 @@
-import { beforeEach, describe, expect, test } from "bun:test";
-import { buildAccountUrl } from "@taimei-code/auth-client";
+import { describe, expect, test } from "bun:test";
 import { Layer } from "effect";
 import { Hono } from "hono";
-import type { UserRepo } from "../account/ports";
+import type { UserRepo } from "../repositories";
 import type { AuthApi } from "../auth-service";
 import { SESSION_COOKIE_HEADER } from "../handlers/__tests__/helpers";
 import { runProgramInRoute } from "../handlers/__tests__/run-program-in-route";
@@ -15,11 +14,11 @@ import {
   userRepoFailing,
   userRepoLayer,
 } from "../membership/__tests__/test-layers";
-import { SentryLive } from "../sentry";
 import { recordSentry } from "./sentry-recorder";
 
 const ORIGIN = "http://auth.taimei-code.com";
-const ACCOUNT_URL = buildAccountUrl({ authBaseUrl: ORIGIN });
+const ACCOUNT_URL = `${ORIGIN}/account`;
+const LOGIN_URL = `${ORIGIN}/auth/?service_name=accounts&redirect_url=http%3A%2F%2Fauth.taimei-code.com%2Faccount`;
 
 const app = new Hono().route("/", loginShortcut);
 
@@ -28,138 +27,68 @@ const runProgram = (path: string, auth: Layer.Layer<AuthApi | UserRepo>, cookie 
     path,
     `${ORIGIN}${path}`,
     loginShortcutProgram,
-    Layer.mergeAll(auth, SentryLive),
+    auth,
     cookie ? { headers: SESSION_COOKIE_HEADER } : undefined,
   );
 
-describe("loginShortcut (未認証)", () => {
-  test("GET /login → /auth/ に 302 リダイレクト + 必須クエリ付与", async () => {
-    const res = await app.request(`${ORIGIN}/login`);
+const redirection = (response: Response) => [
+  response.status,
+  response.headers.get("location"),
+  response.headers.get("cache-control"),
+  response.headers.get("vary"),
+];
+const toLogin = (location = LOGIN_URL) => [302, location, "private, no-store", "Cookie"];
 
-    expect(res.status).toBe(302);
-    const location = new URL(res.headers.get("location") ?? "");
-    expect(location.pathname).toBe("/auth/");
-    expect(location.searchParams.get("service_name")).toBe("accounts");
-    expect(location.searchParams.get("redirect_url")).toBe(ACCOUNT_URL);
-  });
+const down = new Error("store down");
 
-  test("GET / → /login と同等の 302 + 必須クエリ付与", async () => {
-    const res = await app.request(`${ORIGIN}/`);
-
-    expect(res.status).toBe(302);
-    const location = new URL(res.headers.get("location") ?? "");
-    expect(location.pathname).toBe("/auth/");
-    expect(location.searchParams.get("service_name")).toBe("accounts");
-    expect(location.searchParams.get("redirect_url")).toBe(ACCOUNT_URL);
-  });
-
-  test("error クエリは passthrough する (/login)", async () => {
-    const res = await app.request(`${ORIGIN}/login?error=signin_failed`);
-    const location = new URL(res.headers.get("location") ?? "");
-    expect(location.searchParams.get("error")).toBe("signin_failed");
-  });
-
-  test("error クエリは passthrough する (/)", async () => {
-    const res = await app.request(`${ORIGIN}/?error=signin_failed`);
-    const location = new URL(res.headers.get("location") ?? "");
-    expect(location.searchParams.get("error")).toBe("signin_failed");
-  });
-
-  test("未知のクエリは破棄される (allowlist 方式)", async () => {
-    const res = await app.request(`${ORIGIN}/login?evil=injection&service_name=overridden`);
-    const location = new URL(res.headers.get("location") ?? "");
-    expect(location.searchParams.get("evil")).toBe(null);
-    expect(location.searchParams.get("service_name")).toBe("accounts");
-  });
-});
-
-describe("loginShortcut (認証済み)", () => {
-  test("GET /login で session 有り → /account に 302", async () => {
-    const res = await runProgram("/login", signedIn());
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(ACCOUNT_URL);
-  });
-
-  test("GET / で session 有り → /account に 302、cache headers 付き", async () => {
-    const res = await runProgram("/", signedIn());
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(ACCOUNT_URL);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("vary")).toBe("Cookie");
-  });
-});
-
-describe("loginShortcut (削除済みの user)", () => {
-  test("user 行の無い session は session が無いとみなし、/account ではなくログインの流れへ 302", async () => {
-    const deletedUser = Layer.mergeAll(
-      authLayer(() => sessionOf("u1")),
-      userRepoLayer([]),
-    );
-
-    const res = await runProgram("/login", deletedUser);
-
-    expect(res.status).toBe(302);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/auth/");
-  });
-});
-
-describe("loginShortcut (fail-open)", () => {
+describe("loginShortcut", () => {
   const { exceptions: captured } = recordSentry();
-  beforeEach(() => {
-    captured.length = 0;
+  test.each([
+    ["/login", LOGIN_URL],
+    ["/", LOGIN_URL],
+    ["/login?error=signin_failed", `${LOGIN_URL}&error=signin_failed`],
+    ["/?error=signin_failed", `${LOGIN_URL}&error=signin_failed`],
+    ["/login?evil=injection&service_name=overridden", LOGIN_URL],
+  ])("cookie の無い GET %s は、cache を禁じてログインの画面へ移し、error だけを引き継ぐ", async (path, location) => {
+    expect(redirection(await app.request(`${ORIGIN}${path}`))).toEqual(toLogin(location));
   });
 
-  test("AuthApi が AuthApiError → fail-open で /auth/ に 302、Sentry warning 1 件", async () => {
-    const cause = new Error("ttl store down");
-    const res = await runProgram("/login", Layer.mergeAll(authFailing(cause), userRepoLayer([])));
-
-    expect(res.status).toBe(302);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/auth/");
-    expect(captured.length).toBe(1);
-    expect(captured[0]?.[0]).toBe(cause);
-    expect(captured[0]?.[1]).toMatchObject({
-      level: "warning",
-      tags: { handler: "loginShortcut" },
-    });
+  test.each([
+    "/login",
+    "/",
+  ])("session のある GET %s は、cache を禁じて /account へ移す", async (path) => {
+    expect(redirection(await runProgram(path, signedIn()))).toEqual(toLogin(ACCOUNT_URL));
   });
 
-  test("user 行の読み出しが DbError → fail-open で /auth/ に 302、Sentry warning 1 件", async () => {
-    const cause = new Error("db down");
-    const res = await runProgram(
-      "/login",
+  test("cookie が無ければ AuthApi に触れない", async () => {
+    const auth = Layer.mergeAll(authFailing(down), userRepoLayer([]));
+
+    expect(redirection(await runProgram("/login", auth, false))).toEqual(toLogin());
+    expect(captured).toEqual([]);
+  });
+
+  test.each([
+    [
+      "user 行の無い session",
       Layer.mergeAll(
         authLayer(() => sessionOf("u1")),
-        userRepoFailing(cause),
+        userRepoLayer([]),
       ),
+      [],
+    ],
+    ["AuthApi の失敗", Layer.mergeAll(authFailing(down), userRepoLayer([])), [down]],
+    [
+      "user 行の読み出しの失敗",
+      Layer.mergeAll(
+        authLayer(() => sessionOf("u1")),
+        userRepoFailing(down),
+      ),
+      [down],
+    ],
+  ])("%sはログインの画面へ移し、失敗だけを Sentry に warning で残す", async (_, auth, failures) => {
+    expect(redirection(await runProgram("/login", auth))).toEqual(toLogin());
+    expect(captured).toMatchObject(
+      failures.map((cause) => [cause, { level: "warning", tags: { handler: "loginShortcut" } }]),
     );
-
-    expect(res.status).toBe(302);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/auth/");
-    expect(captured.length).toBe(1);
-    expect(captured[0]?.[0]).toBe(cause);
-    expect(captured[0]?.[1]).toMatchObject({
-      level: "warning",
-      tags: { handler: "loginShortcut" },
-    });
-  });
-
-  test("cookie 無しなら AuthApi に触れず /auth/ に 302 (Sentry 0 件)", async () => {
-    const res = await runProgram(
-      "/login",
-      Layer.mergeAll(authFailing(new Error("must not be called")), userRepoLayer([])),
-      false,
-    );
-
-    expect(res.status).toBe(302);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/auth/");
-    expect(captured.length).toBe(0);
-  });
-});
-
-describe("loginShortcut (cache headers)", () => {
-  test("Cache-Control: private, no-store + Vary: Cookie が付与される", async () => {
-    const res = await app.request(`${ORIGIN}/login`);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("vary")).toBe("Cookie");
   });
 });

@@ -1,76 +1,27 @@
 import { execFileSync } from "node:child_process";
-import { Predicate } from "effect";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TSCONFIG_PATH_ALIASES } from "../../lint/oxlint-plugin.mjs";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-type TestFiles = "include" | "exclude";
-
 type ScanOptions = {
   readonly include?: readonly string[];
-  readonly tests?: TestFiles;
+  readonly tests?: "include" | "exclude";
 };
 
-const TS_SOURCES = ["*.ts", "*.tsx"];
-
-const GREP_FOUND_NOTHING = 1;
-
 const absolute = (path: string): string => (isAbsolute(path) ? path : join(REPO_ROOT, path));
+
+export const readRepoFile = (path: string): string => readFileSync(absolute(path), "utf8");
 
 const fromRepoRoot = (path: string): string =>
   path.startsWith(`${REPO_ROOT}/`) ? path.slice(REPO_ROOT.length + 1) : path;
 
-const isTestPath = (path: string): boolean => `/${path}`.includes("/__tests__/");
-
-const keepsPath = (tests: TestFiles, path: string): boolean =>
-  tests === "include" || !isTestPath(path);
-
-const grep =
-  (output: "files" | "lines") =>
-  (
-    pattern: string,
-    target: string | readonly string[],
-    { include = TS_SOURCES, tests = "include" }: ScanOptions = {},
-  ) => {
-    const flags = [
-      output === "files" ? "-rEl" : "-rE",
-      ...include.map((glob) => `--include=${glob}`),
-      ...(tests === "exclude" ? ["--exclude-dir=__tests__"] : []),
-    ];
-    try {
-      const targets = typeof target === "string" ? [target] : target;
-      return execFileSync("grep", [...flags, "--", pattern, ...targets.map(absolute)], {
-        encoding: "utf8",
-      })
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map(fromRepoRoot)
-        .filter((hit) => keepsPath(tests, hit))
-        .sort();
-    } catch (error) {
-      if (Predicate.hasProperty(error, "status") && error.status === GREP_FOUND_NOTHING) return [];
-      throw error;
-    }
-  };
-
-export const grepFiles = grep("files");
-
-export const grepLines = grep("lines");
-
-const transpilers = {
-  ts: new Bun.Transpiler({ loader: "ts" }),
-  tsx: new Bun.Transpiler({ loader: "tsx" }),
-};
-
-const valueImportsInSource = (file: string, source: string): string[] =>
-  transpilers[file.endsWith(".tsx") ? "tsx" : "ts"].scanImports(source).map((entry) => entry.path);
+const transpiler = new Bun.Transpiler({ loader: "ts" });
 
 export const valueImportsOf = (file: string): string[] =>
-  valueImportsInSource(file, readFileSync(absolute(file), "utf8"));
+  transpiler.scanImports(readFileSync(absolute(file), "utf8")).map(({ path }) => path);
 
 const aliasOf = (specifier: string) =>
   TSCONFIG_PATH_ALIASES.find(({ prefix }) => specifier.startsWith(prefix));
@@ -99,7 +50,7 @@ export const disallowedImportsReachableFrom = (
   const seen = new Set(queue);
   const violations: ImportViolation[] = [];
   for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
-    for (const specifier of valueImportsOf(file)) {
+    for (const specifier of valueImportsOf(file).filter((each) => !each.endsWith(".json"))) {
       if (!isSourceImport(specifier)) {
         if (!isAllowedPackage(specifier)) violations.push({ file: fromRepoRoot(file), specifier });
         continue;
@@ -128,10 +79,25 @@ export const repoFiles = (...pathspecs: string[]): string[] =>
     .split("\n")
     .filter((file) => file !== "" && existsSync(join(REPO_ROOT, file)));
 
-type FileFilter = Pick<ScanOptions, "tests">;
-
-export const sourceFiles = (target: string, { tests = "include" }: FileFilter = {}): string[] =>
-  [...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: absolute(target) })]
-    .filter((path) => keepsPath(tests, path))
-    .map((path) => fromRepoRoot(join(absolute(target), path)))
+export const sourceFiles = (
+  target: string | readonly string[],
+  { include = ["*.ts", "*.tsx"], tests = "include" }: ScanOptions = {},
+): string[] => {
+  const names = include.map((glob) => new Bun.Glob(glob));
+  return repoFiles(...[target].flat())
+    .filter(
+      (path) =>
+        (tests === "include" || !path.includes("__tests__/")) &&
+        names.some((name) => name.match(basename(path))),
+    )
     .sort();
+};
+
+export const grepFiles = (
+  pattern: string,
+  target: string | readonly string[],
+  options?: ScanOptions,
+): string[] =>
+  sourceFiles(target, options).filter((path) =>
+    new RegExp(pattern, "m").test(readFileSync(absolute(path), "utf8")),
+  );

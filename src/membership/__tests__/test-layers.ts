@@ -1,23 +1,17 @@
-import { Duration, Effect, Layer } from "effect";
+import { type Deferred, Duration, Effect, Layer } from "effect";
+import type { AuditLogEntry } from "@/db/repositories/audit-log";
 import type { InvitationRow } from "@/db/repositories/invitation";
 import type { MemberRow, MembershipRow, Role } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
-import { UserRepo } from "../../account/ports";
+import { InvitationRepo, MembershipRepo, UserRepo } from "../../repositories";
 import type { Session } from "../../auth";
 import { AuthApi } from "../../auth-service";
 import { AuthApiError, DbError } from "../../errors";
-import { InvitationRepo } from "../../invitation/ports";
-import { MembershipRepo } from "../ports";
 import { partial } from "../../__tests__/live-runner";
-import { authApiWith } from "../../__tests__/test-layers";
-import { SentryLive, type SentryService } from "../../sentry";
+import { auditLogWith, authApiWith, holdBeforeCommit } from "../../__tests__/test-layers";
 import { sessionCookieOf } from "../../session-cookie";
 
-export const run = <A, E>(p: Effect.Effect<A, E, SentryService>) =>
-  Effect.runPromise(Effect.flip(Effect.provide(p, SentryLive)));
-
-export const runOk = <A, E>(p: Effect.Effect<A, E, SentryService>) =>
-  Effect.runPromise(Effect.provide(p, SentryLive));
+export const runOk = <A, E>(p: Effect.Effect<A, E>) => Effect.runPromise(p);
 
 export type Membership = {
   userId: string;
@@ -198,3 +192,28 @@ export const signedOut = () =>
     authLayer(() => null),
     userRepoLayer([]),
   );
+
+type EventType = AuditLogEntry["eventType"];
+
+const records = (entries: AuditLogEntry[], eventType: EventType) =>
+  entries.some((entry) => entry.eventType === eventType);
+
+export const auditFailingOn = (eventType: EventType) =>
+  auditLogWith((live) => ({
+    appendAuditLogs: (entries, tx) =>
+      records(entries, eventType)
+        ? Effect.fail(new DbError({ cause: "audit store down" }))
+        : live.appendAuditLogs(entries, tx),
+  }));
+
+export const auditHeldOn = (
+  eventType: EventType,
+  written: Deferred.Deferred<void>,
+  release: Deferred.Deferred<void>,
+) =>
+  auditLogWith((live) => ({
+    appendAuditLogs: (entries, tx) =>
+      records(entries, eventType)
+        ? holdBeforeCommit(written, release)(live.appendAuditLogs(entries, tx))
+        : live.appendAuditLogs(entries, tx),
+  }));

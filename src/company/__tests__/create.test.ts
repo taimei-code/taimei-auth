@@ -1,160 +1,77 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { Effect } from "effect";
-import { auditPayloadOf, auditRowsFor, dbTest, expectFailure } from "../../__tests__/live-runner";
+import type { OrgCode } from "@/db/enums";
+import { dbSuite } from "../../__tests__/scenario";
 import { TestDb } from "../../__tests__/test-db";
 import { addCompany, createSignupCompany } from "../create";
-import { AlreadyExists } from "../errors";
+import { auditPayloadsOf } from "../../__tests__/live-runner";
 
-const P = "create-test-";
-const { run, cleanup } = dbTest(P);
-const seedUser = (suffix: string) =>
-  TestDb.use((db) => db.seedUser(suffix, { emailVerified: false })).pipe(Effect.map((u) => u.id));
+const { it } = dbSuite("create-test-");
 
-const countCompanyCreatedAudit = (userId: string, companyId: string) =>
-  auditRowsFor(userId, "company_created").pipe(
-    Effect.map((rows) => rows.filter((r) => auditPayloadOf(r).company_id === companyId).length),
-  );
-
-const activeMemberships = (userId: string) =>
-  Effect.gen(function* () {
-    const db = yield* TestDb;
-    const rows = yield* db.readMemberships(userId);
-    const active = [];
-    for (const m of rows) {
-      if ((yield* db.readCompany(m.companyId))?.activationStatus === "ACTIVE") active.push(m);
-    }
-    return active;
-  });
-
-describe("createSignupCompany", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
-
-  test("membership 0 件なら作成し OWNER + last_used + audit を残す", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const userId = yield* seedUser("signup-ok");
-        const result = yield* createSignupCompany(userId, {
-          name: db.ids.companyName("signup"),
-          orgCode: "CORPORATE",
-        });
-
-        expect(result.membership.role).toBe("OWNER");
-        expect(result.company.activationStatus).toBe("ACTIVE");
-
-        const userRow = yield* db.readUser(userId);
-        expect(userRow?.lastUsedCompanyId).toBe(result.company.id);
-        expect(yield* countCompanyCreatedAudit(userId, result.company.id)).toBe(1);
-        expect((yield* auditRowsFor(userId, "company_created")).map((r) => r.payload)).toEqual([
-          {
-            company_id: result.company.id,
-            name: result.company.name,
-            org_code: "CORPORATE",
-            created_by_user_id: userId,
-          },
-        ]);
-      }),
-    ));
-
-  test("既に membership があれば already_exists を返し新規作成しない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const userId = yield* seedUser("signup-dup");
-        yield* createSignupCompany(userId, {
-          name: db.ids.companyName("first"),
-          orgCode: "PERSONAL",
-        });
-
-        const e = yield* Effect.flip(
-          createSignupCompany(userId, { name: db.ids.companyName("second"), orgCode: "PERSONAL" }),
-        );
-        expectFailure(e, AlreadyExists);
-
-        const memberships = yield* db.readMemberships(userId);
-        expect(memberships.length).toBe(1);
-      }),
-    ));
-
-  test("所属事業所を全削除した後は ACTIVE 0 件として再作成できる", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const userId = yield* seedUser("signup-after-delete");
-        const first = yield* createSignupCompany(userId, {
-          name: db.ids.companyName("first"),
-          orgCode: "PERSONAL",
-        });
-
-        yield* db.markCompanyDeleted(first.company.id);
-
-        const second = yield* createSignupCompany(userId, {
-          name: db.ids.companyName("second"),
-          orgCode: "CORPORATE",
-        });
-        expect(second.membership.role).toBe("OWNER");
-        expect(second.company.activationStatus).toBe("ACTIVE");
-
-        const active = yield* activeMemberships(userId);
-        expect(active.length).toBe(1);
-        expect(active.at(0)?.companyId).toBe(second.company.id);
-      }),
-    ));
+const scene = Effect.fnUntraced(function* (key: string) {
+  const db = yield* TestDb;
+  const user = yield* db.seedUser(key);
+  const input = (name: string, orgCode: OrgCode) => ({ name: db.ids.companyName(name), orgCode });
+  const current = Effect.map(db.readUser(user.id), (row) => row?.lastUsedCompanyId);
+  const audits = auditPayloadsOf(user.id, "company_created");
+  return { db, userId: user.id, input, current, audits };
 });
 
-describe("addCompany", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
+it("所属の無い user の最初の作成は、本人を OWNER にして現在の事業所にし、company_created を記帳する", function* () {
+  const s = yield* scene("signup");
+  const input = s.input("signup", "CORPORATE");
 
-  test("既存 membership があっても作成し OWNER + last_used 更新 + audit を残す", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const userId = yield* seedUser("add-existing");
-        yield* createSignupCompany(userId, {
-          name: db.ids.companyName("base"),
-          orgCode: "CORPORATE",
-        });
+  const { company, membership } = yield* createSignupCompany(s.userId, input);
 
-        const added = yield* addCompany(userId, {
-          name: db.ids.companyName("added"),
-          orgCode: "CORPORATE",
-        });
-        expect(added.membership.role).toBe("OWNER");
+  expect([company.activationStatus, membership.role]).toEqual(["ACTIVE", "OWNER"]);
+  expect(yield* s.current).toBe(company.id);
+  expect(yield* s.audits).toEqual([
+    {
+      company_id: company.id,
+      name: input.name,
+      org_code: "CORPORATE",
+      created_by_user_id: s.userId,
+    },
+  ]);
+});
 
-        const userRow = yield* db.readUser(userId);
-        expect(userRow?.lastUsedCompanyId).toBe(added.company.id);
-        expect(yield* countCompanyCreatedAudit(userId, added.company.id)).toBe(1);
+it("使える所属があれば、最初の作成は AlreadyExists で何も作らない", function* () {
+  const s = yield* scene("duplicate");
+  yield* createSignupCompany(s.userId, s.input("first", "PERSONAL"));
 
-        const memberships = yield* db.readMemberships(userId);
-        expect(memberships.length).toBe(2);
-      }),
-    ));
+  const failure = yield* Effect.flip(createSignupCompany(s.userId, s.input("second", "PERSONAL")));
 
-  test("個人事業主を 2 つ作れる (制限なし)", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const userId = yield* seedUser("add-personal-dup");
-        const one = yield* addCompany(userId, {
-          name: db.ids.companyName("personal-1"),
-          orgCode: "PERSONAL",
-        });
-        const two = yield* addCompany(userId, {
-          name: db.ids.companyName("personal-2"),
-          orgCode: "PERSONAL",
-        });
+  expect(failure._tag).toBe("AlreadyExists");
+  expect(yield* s.db.readMemberships(s.userId)).toHaveLength(1);
+});
 
-        expect(one.company.id).not.toBe(two.company.id);
-        expect(one.company.orgCode).toBe("PERSONAL");
-        expect(two.company.orgCode).toBe("PERSONAL");
+it("所属する事業所がすべて削除済みなら、最初の作成をもう一度できる", function* () {
+  const s = yield* scene("after-delete");
+  const first = yield* createSignupCompany(s.userId, s.input("first", "PERSONAL"));
+  yield* s.db.markCompanyDeleted(first.company.id);
 
-        const memberships = yield* db.readMemberships(userId);
-        expect(memberships.length).toBe(2);
+  const second = yield* createSignupCompany(s.userId, s.input("second", "CORPORATE"));
 
-        const userRow = yield* db.readUser(userId);
-        expect(userRow?.lastUsedCompanyId).toBe(two.company.id);
-      }),
-    ));
+  expect(second.membership.role).toBe("OWNER");
+  expect(yield* s.current).toBe(second.company.id);
+});
+
+it("事業所の追加は所属があってもでき、個人事業主も 2 つ持てて、追加した方が現在の事業所になる", function* () {
+  const s = yield* scene("add");
+  const first = yield* createSignupCompany(s.userId, s.input("first", "PERSONAL"));
+  const input = s.input("added", "PERSONAL");
+
+  const added = yield* addCompany(s.userId, input);
+
+  expect([added.membership.role, added.company.orgCode]).toEqual(["OWNER", "PERSONAL"]);
+  expect(added.company.id).not.toBe(first.company.id);
+  expect(yield* s.db.readMemberships(s.userId)).toHaveLength(2);
+  expect(yield* s.current).toBe(added.company.id);
+  const expected = {
+    company_id: added.company.id,
+    name: input.name,
+    org_code: "PERSONAL",
+    created_by_user_id: s.userId,
+  };
+  expect<unknown>(yield* s.audits).toEqual(expect.arrayContaining([expected]));
 });

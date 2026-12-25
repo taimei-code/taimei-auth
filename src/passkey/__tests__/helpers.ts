@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
 import { Effect } from "effect";
 import type { PasskeyTransport } from "../../../db/enums";
-import { PasskeyRepo } from "../ports";
+import { PasskeyRepo } from "../../repositories";
 
 type CborValue = number | string | Uint8Array | ReadonlyMap<CborValue, CborValue>;
 

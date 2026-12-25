@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { db } from "../client";
-import { mergeSessionIndex } from "../../src/session-index";
+import { atomicBackend } from "../../src/ttl-store";
 import {
   describeTtlStoreRules,
   tokensIn,
@@ -15,7 +15,7 @@ import { prepareNonProductionTables } from "../testing/non-production-tables";
 const P = "ttl-store-test-";
 const database = requireLocalDatabase(process.env.DATABASE_URL);
 
-const openStore = () => postgresTtlStore(database, mergeSessionIndex);
+const openStore = () => postgresTtlStore(database, atomicBackend);
 
 beforeAll(() => prepareNonProductionTables(database));
 
@@ -75,6 +75,18 @@ describe("試験用の entry の TTL store は、container を作り直しても
 
   test("ping は DB に届けば成功する", async () => {
     expect(await (await openStore()).ping()).toBeUndefined();
+  });
+
+  test("同時に数えると計数は重ならず、同時に取り出すと値は 1 回だけ返る", async () => {
+    const store = await openStore();
+    const ten = Array.from({ length: 10 }, (_, i) => i + 1);
+
+    const counted = await Promise.all(ten.map(() => store.incrementRateWindow(`${P}count`, 60)));
+    await store.set(`${P}once`, "token", 60);
+    const taken = await Promise.all(ten.map(() => store.getAndDelete(`${P}once`)));
+
+    expect(counted.map(({ count }) => count).sort((a, b) => a - b)).toEqual(ten);
+    expect(taken.filter((value) => value !== null)).toEqual(["token"]);
   });
 
   test("利用者ごとの session の一覧への 2 つの書き込みを合わせると、両方の session を残す", async () => {

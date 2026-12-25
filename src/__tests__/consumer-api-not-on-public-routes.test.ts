@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CONTRACT_ENDPOINT_IDS, sampleRequestOf } from "./consumer-contract-samples";
 import { buildTestApp } from "./test-app";
+import { jsonPost } from "./scenario";
 
 const STATIC_FALLBACK = "static fallback";
 const ORIGIN = "http://localhost";
@@ -27,11 +28,7 @@ describe("consumer の API 契約は、公開の route に載っていない", (
   });
 
   test("公開の route に /rpc の path の POST を送ると、RPC の handler ではなく静的な配信に落ちる (Connect の RPC を公開の host から呼べない)", async () => {
-    const rpc = await publicRoutes().request("/rpc/auth.v1.AuthService/GetSession", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
-    });
+    const rpc = await publicRoutes().request("/rpc/auth.v1.AuthService/GetSession", jsonPost({}));
 
     expect([rpc.status, await rpc.text()]).toEqual([404, STATIC_FALLBACK]);
   });

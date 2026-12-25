@@ -46,31 +46,29 @@ const evaluate = async (
   return { value, warnings };
 };
 
-describe("actor から評価の context を作る", () => {
-  test("actor が無い時と、現在の事業所が無い actor は、空の context になる", () => {
-    expect([flagContextOf(undefined), flagContextOf({ lastUsedCompanyId: null })]).toEqual([
-      {},
-      {},
-    ]);
-  });
-
-  test("現在の事業所がある actor は、companyId だけを持つ context になる", () => {
-    expect(flagContextOf({ lastUsedCompanyId: "c1" })).toEqual({ companyId: "c1" });
-  });
+test.each([
+  ["actor が無い時は、空", undefined, {}],
+  ["現在の事業所が無い actor は、空", { lastUsedCompanyId: null }, {}],
+  [
+    "現在の事業所がある actor は、companyId だけを持つもの",
+    { lastUsedCompanyId: "c1" },
+    { companyId: "c1" },
+  ],
+])("評価の context は、%sになる", (_, actor, context) => {
+  expect(flagContextOf(actor)).toEqual(context);
 });
 
 describe("Flagship での評価", () => {
-  test("評価の context をそのまま binding に渡す", async () => {
+  test("評価の context をそのまま、呼び出し側の既定の値は常に off で binding に渡す (無効にした flag が on に倒れない)", async () => {
     const { calls, env } = bindingAnswering(async () => ({ value: true }));
+
     await evaluate(env);
     await evaluate(env, { companyId: "c1" });
-    expect(calls.map(({ context }) => context)).toEqual([{}, { companyId: "c1" }]);
-  });
 
-  test("呼び出し側の既定の値は常に off で渡す (無効にした flag が on に倒れない)", async () => {
-    const { calls, env } = bindingAnswering(async () => ({ value: true }));
-    await evaluate(env);
-    expect(calls.map(({ defaultValue }) => defaultValue)).toEqual([false]);
+    expect(calls).toEqual([
+      { defaultValue: false, context: {} },
+      { defaultValue: false, context: { companyId: "c1" } },
+    ]);
   });
 
   test.each([
@@ -81,18 +79,15 @@ describe("Flagship での評価", () => {
     expect(await evaluate(env)).toEqual({ value: false, warnings: 0 });
   });
 
-  test("binding の呼び出しが失敗すると、off にして warning を出す", async () => {
-    const { env } = bindingAnswering(() => Promise.reject(new Error("flagship is down")));
-    expect(await evaluate(env)).toEqual({ value: false, warnings: 1 });
-  });
-
-  test("binding の評価が 2 秒たっても終わらないと、off にして warning を出す", async () => {
-    const { env } = bindingAnswering(() => new Promise(() => {}));
-    expect(await evaluate(env)).toEqual({ value: false, warnings: 1 });
-  });
-
-  test("FLAG_NOT_FOUND 以外の errorCode が返ると、off にして warning を出す", async () => {
-    const { env } = bindingAnswering(async () => ({ value: true, errorCode: "TYPE_MISMATCH" }));
+  test.each([
+    ["binding の呼び出しが失敗する", () => Promise.reject(new Error("flagship is down"))],
+    ["binding の評価が 2 秒たっても終わらない", () => new Promise<never>(() => {})],
+    [
+      "FLAG_NOT_FOUND 以外の errorCode が返る",
+      async () => ({ value: true, errorCode: "TYPE_MISMATCH" }),
+    ],
+  ])("%sと、off にして warning を出す", async (_, answer) => {
+    const { env } = bindingAnswering(answer);
     expect(await evaluate(env)).toEqual({ value: false, warnings: 1 });
   });
 });

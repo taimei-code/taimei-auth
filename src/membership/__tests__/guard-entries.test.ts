@@ -1,278 +1,175 @@
 import { describe, expect, test } from "bun:test";
+import type { InvitationRow } from "@/db/repositories/invitation";
 import type { Role } from "@/db/repositories/membership";
 import { Effect, Layer } from "effect";
 import { DbError } from "../../errors";
+import type { InvitationRepo, MembershipRepo } from "../../repositories";
 import {
-  type Actor,
   requireInvitationAccept,
   requireInvite,
   requireRemoval,
   requireRoleChange,
   requireTransferOwnership,
 } from "../guard";
-import {
-  invitationRepoLayer,
-  membershipRepoFailing,
-  membershipRepoLayer,
-  run,
-  runOk,
-} from "./test-layers";
+import { invitationRepoLayer, membershipRepoFailing, membershipRepoLayer } from "./test-layers";
 import { invitationRowOf } from "./verified-for-test";
 
-const actorOf = (id = "u1", email = "u1@example.com"): Actor => ({
-  id,
-  email,
-  lastUsedCompanyId: null,
-});
+const actor = { id: "u1", email: "u1@example.com", lastUsedCompanyId: null };
+const on = { actor, companyId: "c1" };
 
-const actor = actorOf();
+const roleChange = (targetUserId: string, nextRole: Role) =>
+  requireRoleChange({ ...on, targetUserId, nextRole });
+const removal = (targetUserId: string) => requireRemoval({ ...on, targetUserId });
+const transfer = (toUserId: string) => requireTransferOwnership({ ...on, toUserId });
+const invite = (role: Role) => requireInvite({ ...on, body: { email: "x@x.jp", role } });
 
-const members = (...rows: Array<[string, string, Role]>) =>
-  membershipRepoLayer(rows.map(([userId, companyId, role]) => ({ userId, companyId, role })));
+type Roles = { readonly u1?: Role; readonly t?: Role };
 
-describe("requireRoleChange (403 → 404 → 403)", () => {
-  test("MEMBER (ADMIN 未満) → 403 (target 不在でも 404 に先立つ)", async () => {
-    const e = await run(
-      requireRoleChange({ actor, companyId: "c1", targetUserId: "t", nextRole: "ADMIN" }).pipe(
-        Effect.provide(members(["u1", "c1", "MEMBER"])),
-      ),
-    );
-    expect(e._tag).toBe("Forbidden");
+const outcomeOf = (
+  entry: Effect.Effect<unknown, { readonly _tag: string }, MembershipRepo | InvitationRepo>,
+  { u1, t }: Roles,
+  invitations: InvitationRow[] = [],
+) => {
+  const rows = [
+    ...(u1 ? [{ userId: "u1", companyId: "c1", role: u1 }] : []),
+    ...(t ? [{ userId: "t", companyId: "c1", role: t }] : []),
+  ];
+  return Effect.runPromise(
+    entry.pipe(
+      Effect.match({ onFailure: (e) => e._tag, onSuccess: (grant) => grant }),
+      Effect.provide(Layer.merge(membershipRepoLayer(rows), invitationRepoLayer(invitations))),
+    ),
+  );
+};
+
+const target = (targetRole: Role) => ({ ...on, targetUserId: "t", targetRole });
+const self = (targetRole: Role) => ({ ...on, targetUserId: "u1", targetRole });
+
+describe("操作ごとの入口の権限と判定の順", () => {
+  test.each([
+    [
+      "role の変更は、ADMIN 未満を相手の有無を見ずに拒む",
+      roleChange("t", "ADMIN"),
+      { u1: "MEMBER" },
+      "Forbidden",
+    ],
+    [
+      "role の変更は、相手が居なければ NotFound",
+      roleChange("t", "ADMIN"),
+      { u1: "ADMIN" },
+      "NotFound",
+    ],
+    [
+      "ADMIN は OWNER の role を変えられない",
+      roleChange("t", "MEMBER"),
+      { u1: "ADMIN", t: "OWNER" },
+      "Forbidden",
+    ],
+    [
+      "ADMIN は相手を OWNER にできない",
+      roleChange("t", "OWNER"),
+      { u1: "ADMIN", t: "MEMBER" },
+      "Forbidden",
+    ],
+    [
+      "ADMIN は MEMBER を ADMIN にできる",
+      roleChange("t", "ADMIN"),
+      { u1: "ADMIN", t: "MEMBER" },
+      { ...target("MEMBER"), nextRole: "ADMIN" },
+    ],
+    [
+      "OWNER は OWNER を降格できる",
+      roleChange("t", "MEMBER"),
+      { u1: "OWNER", t: "OWNER" },
+      { ...target("OWNER"), nextRole: "MEMBER" },
+    ],
+    ["招待は ADMIN 未満を拒む", invite("MEMBER"), { u1: "MEMBER" }, "Forbidden"],
+    ["ADMIN は OWNER を招待できない", invite("OWNER"), { u1: "ADMIN" }, "Forbidden"],
+    [
+      "ADMIN は MEMBER を招待できる",
+      invite("MEMBER"),
+      { u1: "ADMIN" },
+      { ...on, email: "x@x.jp", role: "MEMBER", redirectTarget: undefined },
+    ],
+    [
+      "OWNER は OWNER を招待できる",
+      invite("OWNER"),
+      { u1: "OWNER" },
+      { ...on, email: "x@x.jp", role: "OWNER", redirectTarget: undefined },
+    ],
+    ["除名は、所属の無い人を拒む", removal("t"), {}, "Forbidden"],
+    ["MEMBER は他人を、相手の有無を見ずに外せない", removal("t"), { u1: "MEMBER" }, "Forbidden"],
+    ["除名は、相手が居なければ NotFound", removal("t"), { u1: "ADMIN" }, "NotFound"],
+    ["ADMIN は OWNER を外せない", removal("t"), { u1: "ADMIN", t: "OWNER" }, "Forbidden"],
+    ["ADMIN は MEMBER を外せる", removal("t"), { u1: "ADMIN", t: "MEMBER" }, target("MEMBER")],
+    ["OWNER は OWNER を外せる", removal("t"), { u1: "OWNER", t: "OWNER" }, target("OWNER")],
+    ["MEMBER は自分で抜けられる", removal("u1"), { u1: "MEMBER" }, self("MEMBER")],
+    [
+      "自分への委譲は、権限より先に InvalidArgument",
+      transfer("u1"),
+      { u1: "MEMBER" },
+      "InvalidArgument",
+    ],
+    ["委譲は、OWNER 未満を相手の有無を見ずに拒む", transfer("t"), { u1: "ADMIN" }, "Forbidden"],
+    ["委譲は、相手が居なければ NotFound", transfer("t"), { u1: "OWNER" }, "NotFound"],
+    [
+      "OWNER である相手への委譲は AlreadyOwner",
+      transfer("t"),
+      { u1: "OWNER", t: "OWNER" },
+      "AlreadyOwner",
+    ],
+    [
+      "OWNER は MEMBER へ委譲できる",
+      transfer("t"),
+      { u1: "OWNER", t: "MEMBER" },
+      { ...on, toUserId: "t" },
+    ],
+  ] as const)("%s", async (_, entry, roles, expected) => {
+    expect(await outcomeOf(entry, roles)).toEqual(expected);
   });
 
-  test("ADMIN + target 不在 → 404", async () => {
-    const e = await run(
-      requireRoleChange({ actor, companyId: "c1", targetUserId: "t", nextRole: "ADMIN" }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"])),
-      ),
-    );
-    expect(e._tag).toBe("NotFound");
-  });
+  const member: Roles = { u1: "MEMBER" };
+  const expired = { expiresAt: new Date(Date.now() - 60_000) };
+  const valid = invitationRowOf();
+  const accept = (invitation: InvitationRow, roles: Roles, email = actor.email) =>
+    outcomeOf(requireInvitationAccept({ actor: { ...actor, email }, token: "tok" }), roles, [
+      invitation,
+    ]);
 
-  test("ADMIN が OWNER に触れる変更 → 403 (canChangeRole)", async () => {
-    const e = await run(
-      requireRoleChange({ actor, companyId: "c1", targetUserId: "t", nextRole: "MEMBER" }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"], ["t", "c1", "OWNER"])),
-      ),
-    );
-    expect(e._tag).toBe("Forbidden");
-  });
-
-  test("ADMIN が MEMBER を ADMIN に → ok { actor, targetRole, nextRole }", async () => {
-    const r = await runOk(
-      requireRoleChange({ actor, companyId: "c1", targetUserId: "t", nextRole: "ADMIN" }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"], ["t", "c1", "MEMBER"])),
-      ),
-    );
-    expect(r).toMatchObject({ actor: { id: "u1" }, targetRole: "MEMBER", nextRole: "ADMIN" });
-  });
-});
-
-describe("requireInvite (403 (ADMIN) → 403 (canInviteRole))", () => {
-  test("ADMIN + role=OWNER 招待 → 403 (canInviteRole)", async () => {
-    const e = await run(
-      requireInvite({ actor, companyId: "c1", body: { email: "x@x.jp", role: "OWNER" } }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"])),
-      ),
-    );
-    expect(e._tag).toBe("Forbidden");
-  });
-
-  test("MEMBER (ADMIN 未満) → 403", async () => {
-    const e = await run(
-      requireInvite({ actor, companyId: "c1", body: { email: "x@x.jp", role: "MEMBER" } }).pipe(
-        Effect.provide(members(["u1", "c1", "MEMBER"])),
-      ),
-    );
-    expect(e._tag).toBe("Forbidden");
-  });
-
-  test("ADMIN + role=MEMBER 招待 → ok { actor, email, role }", async () => {
-    const r = await runOk(
-      requireInvite({ actor, companyId: "c1", body: { email: "x@x.jp", role: "MEMBER" } }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"])),
-      ),
-    );
-    expect(r).toMatchObject({ actor: { id: "u1" }, email: "x@x.jp", role: "MEMBER" });
-  });
-});
-
-describe("requireRemoval (403 (membership) → 403 (canAttemptRemoval) → 404 → 403 (canRemoveTarget))", () => {
-  test("非所属 → 403 (canAttemptRemoval に先立つ)", async () => {
-    const e = await run(
-      requireRemoval({ actor, companyId: "c1", targetUserId: "t" }).pipe(Effect.provide(members())),
-    );
-    expect(e._tag).toBe("Forbidden");
-  });
-
-  test("MEMBER が他者除名 (isSelf=false, ADMIN 未満) → 403 (canAttemptRemoval)", async () => {
-    const e = await run(
-      requireRemoval({ actor, companyId: "c1", targetUserId: "t" }).pipe(
-        Effect.provide(members(["u1", "c1", "MEMBER"], ["t", "c1", "MEMBER"])),
-      ),
-    );
-    expect(e._tag).toBe("Forbidden");
-  });
-
-  test("ADMIN + target 不在 → 404", async () => {
-    const e = await run(
-      requireRemoval({ actor, companyId: "c1", targetUserId: "t" }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"])),
-      ),
-    );
-    expect(e._tag).toBe("NotFound");
-  });
-
-  test("ADMIN が他 OWNER 除名 → 403 (canRemoveTarget)", async () => {
-    const e = await run(
-      requireRemoval({ actor, companyId: "c1", targetUserId: "t" }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"], ["t", "c1", "OWNER"])),
-      ),
-    );
-    expect(e._tag).toBe("Forbidden");
-  });
-
-  test("MEMBER の自己離脱 → ok", async () => {
-    const r = await runOk(
-      requireRemoval({ actor, companyId: "c1", targetUserId: "u1" }).pipe(
-        Effect.provide(members(["u1", "c1", "MEMBER"])),
-      ),
-    );
-    expect(r).toMatchObject({ actor: { id: "u1" }, targetUserId: "u1", targetRole: "MEMBER" });
-  });
-});
-
-describe("requireTransferOwnership (400 self → 403 → 404 → 400 already_owner)", () => {
-  test("self 委譲 → 400 invalid_argument", async () => {
-    const e = await run(
-      requireTransferOwnership({ actor, companyId: "c1", toUserId: "u1" }).pipe(
-        Effect.provide(members(["u1", "c1", "OWNER"])),
-      ),
-    );
-    expect(e._tag).toBe("InvalidArgument");
-  });
-
-  test("非 OWNER の self 委譲 → 403 に先立って 400 invalid_argument", async () => {
-    const e = await run(
-      requireTransferOwnership({ actor, companyId: "c1", toUserId: "u1" }).pipe(
-        Effect.provide(members(["u1", "c1", "MEMBER"])),
-      ),
-    );
-    expect(e._tag).toBe("InvalidArgument");
-  });
-
-  test("非 OWNER → 403", async () => {
-    const e = await run(
-      requireTransferOwnership({ actor, companyId: "c1", toUserId: "t" }).pipe(
-        Effect.provide(members(["u1", "c1", "ADMIN"])),
-      ),
-    );
-    expect(e._tag).toBe("Forbidden");
-  });
-
-  test("target 不在 → 404", async () => {
-    const e = await run(
-      requireTransferOwnership({ actor, companyId: "c1", toUserId: "t" }).pipe(
-        Effect.provide(members(["u1", "c1", "OWNER"])),
-      ),
-    );
-    expect(e._tag).toBe("NotFound");
-  });
-
-  test("target 既に OWNER → 400 already_owner", async () => {
-    const e = await run(
-      requireTransferOwnership({ actor, companyId: "c1", toUserId: "t" }).pipe(
-        Effect.provide(members(["u1", "c1", "OWNER"], ["t", "c1", "OWNER"])),
-      ),
-    );
-    expect(e._tag).toBe("AlreadyOwner");
-  });
-
-  test("OWNER が MEMBER へ委譲 → ok { actor, toUserId }", async () => {
-    const r = await runOk(
-      requireTransferOwnership({ actor, companyId: "c1", toUserId: "t" }).pipe(
-        Effect.provide(members(["u1", "c1", "OWNER"], ["t", "c1", "MEMBER"])),
-      ),
-    );
-    expect(r).toMatchObject({ actor: { id: "u1" }, toUserId: "t" });
-  });
-});
-
-describe("requireInvitationAccept (404 (token) → 403 (email) → reused → 410)", () => {
-  const accept = (token: string, who: Actor = actor) =>
-    requireInvitationAccept({ actor: who, token });
-
-  test("token 不在 → 404", async () => {
-    const e = await run(
-      accept("nope").pipe(Effect.provide(Layer.mergeAll(members(), invitationRepoLayer([])))),
-    );
-    expect(e._tag).toBe("NotFound");
-  });
-
-  test("token を持っていても招待先と別の email の人は受諾できない → 403 email_mismatch (大文字小文字は区別しない)", async () => {
-    const layer = Layer.mergeAll(
-      members(),
-      invitationRepoLayer([invitationRowOf({ email: "other@example.com" })]),
-    );
-    const e = await run(accept("tok", actorOf("u1", "U1@example.com")).pipe(Effect.provide(layer)));
-    expect(e._tag).toBe("EmailMismatch");
-  });
-
-  test("email が大文字小文字だけ違う → 一致とみなし先へ進む", async () => {
-    const layer = Layer.mergeAll(
-      members(["u1", "c1", "MEMBER"]),
-      invitationRepoLayer([invitationRowOf({})]),
-    );
-    const r = await runOk(
-      accept("tok", actorOf("u1", "U1@EXAMPLE.com")).pipe(Effect.provide(layer)),
-    );
-    expect(r).toEqual({ mode: "reused", companyId: "c1" });
-  });
-
-  test("既所属短絡 (期限切れ invitation でも既所属なら reused=200)", async () => {
-    const expired = invitationRowOf({ expiresAt: new Date(Date.now() - 60_000) });
-    const layer = Layer.mergeAll(members(["u1", "c1", "MEMBER"]), invitationRepoLayer([expired]));
-    const r = await runOk(accept("tok").pipe(Effect.provide(layer)));
-    expect(r).toEqual({ mode: "reused", companyId: "c1" });
+  test.each([
+    ["大文字と小文字だけが違う email の招待", {}, "U1@EXAMPLE.com"],
+    ["期限切れの招待", expired, actor.email],
+    ["受諾済みの招待", { status: "ACCEPTED" }, actor.email],
+    ["取消済みの招待", { status: "REVOKED" }, actor.email],
+  ] as const)("受諾の入口は、所属している人の%sを受諾済みとして返す", async (_, over, email) => {
+    const outcome = await accept(invitationRowOf(over), member, email);
+    expect(outcome).toEqual({ mode: "reused", companyId: "c1" });
   });
 
   test.each([
-    "ACCEPTED",
-    "REVOKED",
-  ] as const)("既所属短絡 (%s の invitation でも既所属なら reused=200)", async (status) => {
-    const layer = Layer.mergeAll(
-      members(["u1", "c1", "MEMBER"]),
-      invitationRepoLayer([invitationRowOf({ status })]),
-    );
-    const r = await runOk(accept("tok").pipe(Effect.provide(layer)));
-    expect(r).toEqual({ mode: "reused", companyId: "c1" });
+    ["token の招待が無ければ NotFound", { ...valid, token: "other" }, {}, "NotFound"],
+    [
+      "招待先と email が違えば、所属していても EmailMismatch",
+      { ...valid, email: "other@example.com" },
+      member,
+      "EmailMismatch",
+    ],
+    ["招待が期限切れで所属が無ければ ExpiredOrUsed", { ...valid, ...expired }, {}, "ExpiredOrUsed"],
+    [
+      "招待が有効で所属が無ければ受諾に進む",
+      valid,
+      {},
+      { mode: "proceed", actor, invitation: valid },
+    ],
+  ] as const)("受諾の入口は、%s", async (_, invitation, roles, expected) => {
+    expect(await accept(invitation, roles)).toEqual(expected);
   });
 
-  test("期限切れ + 未所属 → 410 (isAcceptable の最後)", async () => {
-    const expired = invitationRowOf({ expiresAt: new Date(Date.now() - 60_000) });
-    const layer = Layer.mergeAll(members(), invitationRepoLayer([expired]));
-    const e = await run(accept("tok").pipe(Effect.provide(layer)));
-    expect(e._tag).toBe("ExpiredOrUsed");
-  });
-
-  test("valid + 未所属 → proceed", async () => {
-    const inv = invitationRowOf({});
-    const layer = Layer.mergeAll(members(), invitationRepoLayer([inv]));
-    const r = await runOk(accept("tok").pipe(Effect.provide(layer)));
-    expect(r).toMatchObject({ mode: "proceed", actor: { id: "u1" }, invitation: inv });
-  });
-});
-
-describe("MembershipRepo の DbError は伝播する (fail-closed の対象は session のみ)", () => {
-  test("operation 単位 entry も DbError を捕捉しない", async () => {
+  test("所属の読み出しの DbError は、権限の失敗に変えずに伝える", async () => {
     const cause = new Error("db timeout");
-    const e = await run(
-      requireRemoval({ actor, companyId: "c1", targetUserId: "t" }).pipe(
-        Effect.provide(membershipRepoFailing(cause)),
-      ),
+    const failure = await Effect.runPromise(
+      Effect.flip(removal("t")).pipe(Effect.provide(membershipRepoFailing(cause))),
     );
-    expect(e).toBeInstanceOf(DbError);
-    if (!(e instanceof DbError)) throw new Error("expected DbError");
-    expect(e.cause).toBe(cause);
+    expect(failure).toEqual(new DbError({ cause }));
   });
 });

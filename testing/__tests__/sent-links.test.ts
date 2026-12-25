@@ -1,9 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
-import type { InvitationEmailParams } from "../../src/email/send-invitation";
-import { EmailSender } from "../../src/email/ports";
+import { type InvitationEmailParams, EmailSender, emailSenderLive } from "../../src/email/sender";
 import { toDisplayText } from "../../src/email/sanitize";
-import { emailSenderLive } from "../../src/email/wiring";
 import { recordingEmailSender, takeSentLink } from "../sent-links";
 
 const EMAIL = "sent-links-test@example.com";

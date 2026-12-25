@@ -2,16 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { once } from "node:events";
 import { connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
+import { unusedPort } from "./unused-port";
 
 const RELAY_ENTRY = join(import.meta.dir, "../dev-environment-relay.ts");
-
-const unusedPort = () => {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
-  const { port } = probe;
-  void probe.stop(true);
-  if (port === undefined) throw new Error("Bun.serve did not bind a TCP port");
-  return port;
-};
 
 const listeningPort = async (server: Server) => {
   server.listen(0, "127.0.0.1");

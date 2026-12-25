@@ -1,17 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { orgCodeLabelJa } from "../org-code";
 
-import { orgCodeLabelJa, type OrgCode } from "../org-code";
-
-describe("orgCodeLabelJa", () => {
-  test("PERSONAL は個人事業主を返す", () => {
-    const code: OrgCode = "PERSONAL";
-
-    expect(orgCodeLabelJa(code)).toBe("個人事業主");
-  });
-
-  test("CORPORATE は法人を返す", () => {
-    const code: OrgCode = "CORPORATE";
-
-    expect(orgCodeLabelJa(code)).toBe("法人");
-  });
+test.each([
+  ["PERSONAL", "個人事業主"],
+  ["CORPORATE", "法人"],
+] as const)("事業所の区分 %s は %s と表示する", (orgCode, label) => {
+  expect(orgCodeLabelJa(orgCode)).toBe(label);
 });

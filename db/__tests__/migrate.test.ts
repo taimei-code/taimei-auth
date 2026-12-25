@@ -27,24 +27,23 @@ const appliedMigrationCount = async () =>
   ).rows[0]?.n;
 
 describe("bun run db:migrate", () => {
-  test("DB に接続できない時は、0 以外で終わり接続の失敗の code を出す", () => {
-    const { exitCode, output } = runMigrate("postgres://postgres@127.0.0.1:1/auth");
-    expect(exitCode).not.toBe(0);
-    expect(output).toContain("ECONNREFUSED");
-  });
-
-  test("DATABASE_URL が空の時は、0 以外で終わり DATABASE_URL を名指す", () => {
-    const { exitCode, output } = runMigrate("");
-    expect(exitCode).not.toBe(0);
-    expect(output).toContain("set DATABASE_URL");
-  });
-
-  test("DB が無い時は、0 以外で終わり Postgres の error code を出す", () => {
-    const { exitCode, output } = runMigrate(
+  test.each([
+    [
+      "DB に接続できない時は、接続の失敗の code",
+      "postgres://postgres@127.0.0.1:1/auth",
+      "ECONNREFUSED",
+    ],
+    ["DATABASE_URL が空の時は、DATABASE_URL を名指した文言", "", "set DATABASE_URL"],
+    [
+      "DB が無い時は、Postgres の error code",
       withDatabaseName(localDatabaseUrl, "migrate_test_no_such_database"),
-    );
+      "3D000",
+    ],
+  ])("%sを出して、0 以外で終わる", (_, url, expected) => {
+    const { exitCode, output } = runMigrate(url);
+
     expect(exitCode).not.toBe(0);
-    expect(output).toContain("3D000");
+    expect(output).toContain(expected);
   });
 
   test("適用済みの DB に流すと、何も適用せず 0 で終わる", async () => {

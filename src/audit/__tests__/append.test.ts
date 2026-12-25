@@ -4,9 +4,8 @@ import type { AuditLogEntry } from "@/db/repositories/audit-log";
 import { partial } from "../../__tests__/live-runner";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { DbError } from "../../errors";
-import { SentryLive } from "../../sentry";
-import { appendAuditBestEffort, signInEntry } from "../append";
-import { AuditLog } from "../ports";
+import { appendAuditBestEffort } from "../append";
+import { AuditLog } from "../../repositories";
 
 const entry: AuditLogEntry = { eventType: "account_delete", userId: "u1", payload: {} };
 
@@ -16,9 +15,7 @@ const auditLogWhere = (appendAuditLog: AuditLog["Service"]["appendAuditLog"]) =>
 describe("appendAuditBestEffort", () => {
   const { exceptions: captured } = recordSentry();
   const run = (layer: Layer.Layer<AuditLog>) =>
-    Effect.runPromise(
-      Effect.exit(appendAuditBestEffort(entry)).pipe(Effect.provide([layer, SentryLive])),
-    );
+    Effect.runPromise(Effect.exit(appendAuditBestEffort(entry)).pipe(Effect.provide([layer])));
 
   test("記帳に成功すると undefined で終わり、Sentry に送らない", async () => {
     const before = captured.length;
@@ -36,17 +33,6 @@ describe("appendAuditBestEffort", () => {
     expect(captured.at(-1)?.[1]).toMatchObject({
       level: "error",
       tags: { component: "audit-log", event: "account_delete" },
-    });
-  });
-});
-
-describe("signInEntry", () => {
-  test("request の IP と User-Agent を payload に載せる", () => {
-    const headers = new Headers({ "user-agent": "ua/1" });
-    expect(signInEntry("u1", "magic_link", headers)).toEqual({
-      eventType: "sign_in",
-      userId: "u1",
-      payload: { method: "magic_link", ip: "unknown", userAgent: "ua/1" },
     });
   });
 });

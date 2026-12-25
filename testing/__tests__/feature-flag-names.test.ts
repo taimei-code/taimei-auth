@@ -83,33 +83,33 @@ const errorCodesByCall = (calls: readonly string[]) => {
 };
 
 describe("フィーチャーフラグの名前を受ける関数は、registry に登録した名前だけを受ける", () => {
-  test("偽物の全体 on、全体 off、事業所だけ on、flag を無くす関数に、登録していない名前を渡すと、呼び出しごとに型検査で落ちる", () => {
-    const calls = fakeSwitches(UNREGISTERED_FLAG);
-
-    expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, ["TS2345"]]));
-  }, 60_000);
-
-  test("E2E の fixture の全体 on、全体 off、事業所だけ on に、本番の registry に無い名前を渡すと、呼び出しごとに型検査で落ちる", () => {
-    const calls = helperSwitches(UNREGISTERED_FLAG);
-
-    expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, ["TS2345"]]));
-  }, 60_000);
-
-  test("endpoint を守る宣言に、登録していない名前を渡すと型検査で落ちる", () => {
-    const calls = gates(UNREGISTERED_FLAG);
-
-    expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, ["TS2769"]]));
-  }, 60_000);
-
-  test("registry にあるどの名前も、偽物の切り替えの関数と endpoint を守る宣言に渡すと、型検査を通る", () => {
-    const calls = REGISTERED_FLAGS.flatMap((flag) => [...fakeSwitches(flag), ...gates(flag)]);
-
-    expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, []]));
-  }, 60_000);
-
-  test("本番の registry にあるどの名前も、E2E の fixture の切り替えに渡すと型検査を通る", () => {
-    const calls = PRODUCTION_FLAGS.flatMap(helperSwitches);
-
-    expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, []]));
-  }, 60_000);
+  test.each([
+    [
+      "偽物の全体 on、全体 off、事業所だけ on、flag を無くす関数に、登録していない名前",
+      fakeSwitches(UNREGISTERED_FLAG),
+      ["TS2345"],
+    ],
+    [
+      "E2E の fixture の切り替えに、本番の registry に無い名前",
+      helperSwitches(UNREGISTERED_FLAG),
+      ["TS2345"],
+    ],
+    ["endpoint を守る宣言に、登録していない名前", gates(UNREGISTERED_FLAG), ["TS2769"]],
+    [
+      "偽物の切り替えの関数と endpoint を守る宣言に、registry にあるどの名前",
+      REGISTERED_FLAGS.flatMap((flag) => [...fakeSwitches(flag), ...gates(flag)]),
+      [],
+    ],
+    [
+      "E2E の fixture の切り替えに、本番の registry にあるどの名前",
+      PRODUCTION_FLAGS.flatMap(helperSwitches),
+      [],
+    ],
+  ])(
+    "%sを渡した時の型検査の結果は、呼び出しごとに決まった error code になる",
+    (_, calls, codes) => {
+      expect(errorCodesByCall(calls)).toEqual(calls.map((call) => [call, codes]));
+    },
+    60_000,
+  );
 });

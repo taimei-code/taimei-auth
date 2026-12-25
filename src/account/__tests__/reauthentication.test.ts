@@ -1,54 +1,33 @@
-import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import { Effect } from "effect";
-import { dbTest } from "../../__tests__/live-runner";
-import { TestDb } from "../../__tests__/test-db";
+import { afterEach, describe, expect, setSystemTime } from "bun:test";
+import { Effect, Exit } from "effect";
+import { dbSuite } from "../../__tests__/scenario";
+import { ReauthenticationRequired } from "../../failures";
 import { requireRecentSignIn } from "../reauthentication";
+import { seedUser } from "../../__tests__/test-db";
 
-const { run, cleanup } = dbTest("reauthentication-test-");
+const { it } = dbSuite("reauthentication-test-");
 
 const ISSUED_AT = new Date("2026-11-24T00:00:00.000Z");
-const TEN_MINUTES_MS = 10 * 60 * 1000;
 
-const requireAt = (userId: string, elapsedMs: number) =>
-  Effect.gen(function* () {
+describe("再認証の時間窓", () => {
+  afterEach(() => setSystemTime());
+
+  it.each([
+    ["ちょうど 10 分は通す", 600_000, Exit.void],
+    ["10 分と 1 ミリ秒は拒む", 600_001, Exit.fail(new ReauthenticationRequired())],
+  ] as const)("session の発行から%s", function* ([, elapsedMs, expected]) {
+    const user = yield* seedUser(`boundary-${elapsedMs}`);
     setSystemTime(new Date(ISSUED_AT.getTime() + elapsedMs));
-    return yield* Effect.exit(
+
+    const exit = yield* Effect.exit(
       requireRecentSignIn({
-        actor: { id: userId },
+        actor: { id: user.id },
         session: { issuedAt: ISSUED_AT },
         operation: "mfa_enroll",
         headers: new Headers(),
       }),
     );
+
+    expect(exit).toEqual<unknown>(expected);
   });
-
-describe("再認証の時間窓", () => {
-  beforeEach(cleanup);
-  afterEach(() => setSystemTime());
-  afterAll(cleanup);
-
-  test("session の発行からちょうど 10 分は再認証を済んだものとして通す", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("boundary-in"));
-
-        const exit = yield* requireAt(user.id, TEN_MINUTES_MS);
-
-        expect(exit._tag).toBe("Success");
-      }),
-    ));
-
-  test("session の発行から 10 分と 1 ミリ秒経つと ReauthenticationRequired で拒む", () =>
-    run(
-      Effect.gen(function* () {
-        const user = yield* TestDb.use((db) => db.seedUser("boundary-out"));
-
-        const failure = yield* requireAt(user.id, TEN_MINUTES_MS + 1).pipe(
-          Effect.flatten,
-          Effect.flip,
-        );
-
-        expect(failure._tag).toBe("ReauthenticationRequired");
-      }),
-    ));
 });

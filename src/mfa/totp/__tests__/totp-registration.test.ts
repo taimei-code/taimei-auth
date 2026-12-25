@@ -1,25 +1,33 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { CLIENT_IP_HEADER } from "../../../client-ip";
+import { describe, expect } from "bun:test";
 import { Effect, Exit, Layer } from "effect";
-import { auditRowsFor, dbTest, drained, expectFailure } from "../../../__tests__/live-runner";
-import { TestDb } from "../../../__tests__/test-db";
+import {
+  auditPayloadOf,
+  auditRowsFor,
+  drained,
+  envForEachTest,
+  partial,
+} from "../../../__tests__/live-runner";
+import { dbSuite } from "../../../__tests__/scenario";
+import { recordSentry } from "../../../__tests__/sentry-recorder";
+import { actorOf } from "../../../__tests__/session-helpers";
+import { seedUser, TestDb } from "../../../__tests__/test-db";
+import { auditFailingLayer, authApiWith } from "../../../__tests__/test-layers";
+import { testKvStore } from "../../../__tests__/test-ttl-store";
+import { SessionRejected } from "../../../auth-service";
+import { CLIENT_IP_HEADER } from "../../../client-ip";
+import { EmailSender } from "../../../email/sender";
+import { AuthApiError, TtlStoreError } from "../../../errors";
+import { Unauthorized } from "../../../failures";
+import { TtlStore } from "../../../ttl-store-service";
 import {
   countMfaTotpRows,
   countRecoveryCodeRows,
+  enableMfaFor,
   findMfaTotpRow,
   secretFromTotpUri,
   totpCode,
   wrongTotpCode,
 } from "../../__tests__/helpers";
-import { SessionRejected } from "../../../auth-service";
-import { AuthApiError } from "../../../errors";
-import { Unauthorized } from "../../../failures";
-import {
-  auditFailingLayer,
-  mfaMailRecorderLayer,
-  revokeRecordingLayer,
-} from "../../__tests__/test-layers";
-import type { MfaCodeKind } from "../../mfa-contract";
 import { disableAttemptsKey } from "../../disable-attempt-budget";
 import {
   AlreadyEnabled,
@@ -29,569 +37,325 @@ import {
   MfaNotFound,
   NotEnabled,
 } from "../../errors";
+import type { MfaCodeKind } from "../../mfa-contract";
 import { activate } from "../activate-mfa";
+import { mfaChallengeRequired, readOwnedMfaStatus } from "../registration";
 import { disable } from "../disable-mfa";
 import { enroll } from "../enroll-mfa";
-import { MfaTotpRepo } from "../ports";
-import { readOwnedMfaStatus } from "../read-status";
-import { mfaChallengeRequired } from "../challenge-required";
+import { MfaTotpRepo } from "../../../repositories";
 import { consumeMatchedCode, matchOwnedCode } from "../verify-code";
-import { testKvStore } from "../../../__tests__/test-ttl-store";
-import { recordSentry } from "../../../__tests__/sentry-recorder";
 
-const P = "mfa-totp-reg-";
-const ISSUER = "taimei-test";
-const { run, cleanup } = dbTest(P);
-const sentry = recordSentry();
+const { it } = dbSuite("mfa-totp-reg-");
 
-function buildOps(overrides?: {
-  auditFails?: boolean;
-  revoke?: Effect.Effect<Headers, SessionRejected | AuthApiError>;
-}) {
-  const recorded = { revokes: [] as Headers[], mailed: [] as string[] };
+const CLIENT = { ip: "203.0.113.9", userAgent: "totp-reg-test" };
+const headers = new Headers({ "user-agent": CLIENT.userAgent, [CLIENT_IP_HEADER]: CLIENT.ip });
+const REVOKED = ["revoked=stub"];
+
+type Stubs = {
+  readonly revoke?: Effect.Effect<Headers, SessionRejected | AuthApiError>;
+  readonly auditFails?: boolean;
+};
+
+const account = Effect.fnUntraced(function* (name: string, stubs: Stubs = {}) {
+  const user = yield* seedUser(name);
+  const actor = actorOf(user);
+  const revokes: Headers[] = [];
+  const mailed: string[] = [];
+  const revoke =
+    stubs.revoke ?? Effect.sync(() => new Headers(REVOKED.map((cookie) => ["set-cookie", cookie])));
   const layers = Layer.mergeAll(
-    revokeRecordingLayer(recorded, overrides?.revoke),
-    mfaMailRecorderLayer(recorded.mailed),
-    ...(overrides?.auditFails ? [auditFailingLayer(new Error("audit store unavailable"))] : []),
+    authApiWith(() => ({
+      revokeOtherSessions: (from) =>
+        Effect.sync(() => revokes.push(from)).pipe(Effect.andThen(revoke)),
+    })),
+    Layer.succeed(
+      EmailSender,
+      partial<EmailSender["Service"]>({
+        sendMfaEnabled: (email) => Effect.sync(() => mailed.push(`enabled:${email}`)),
+        sendMfaDisabled: (email) => Effect.sync(() => mailed.push(`disabled:${email}`)),
+      }),
+    ),
+    ...(stubs.auditFails ? [auditFailingLayer(new Error("audit store unavailable"))] : []),
   );
+  const run = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    drained(Effect.provide(program, layers));
   return {
-    ...recorded,
-    run: <A, E, R>(program: Effect.Effect<A, E, R>) => drained(Effect.provide(program, layers)),
+    user,
+    actor,
+    revokes,
+    mailed,
+    run,
+    status: run(readOwnedMfaStatus(actor)),
+    enroll: run(enroll({ actor })),
+    activate: (enrollmentId: string, code: string) =>
+      run(activate({ actor, headers, enrollmentId, code })),
+    disable: (code: string, kind: MfaCodeKind = "totp") =>
+      run(disable({ actor, headers, code, kind })),
   };
-}
+});
 
-const verifyAndConsumeOwnedCode = (userId: string, input: { code: string; kind: MfaCodeKind }) =>
+const enrolledAccount = Effect.fnUntraced(function* (name: string, stubs: Stubs = {}) {
+  const a = yield* account(name, stubs);
+  const enrollment = yield* a.enroll;
+  return { ...a, enrollment, secret: secretFromTotpUri(enrollment.totpUri) };
+});
+
+const enabledAccount = Effect.fnUntraced(function* (name: string, stubs: Stubs = {}) {
+  const a = yield* account(name, stubs);
+  return { ...a, ...(yield* enableMfaFor(a.user)) };
+});
+
+const useCode = (userId: string, input: { code: string; kind: MfaCodeKind }) =>
   Effect.flatMap(matchOwnedCode(userId, input), (matched) => consumeMatchedCode(userId, matched));
 
 const disableAttemptCount = (userId: string) => testKvStore.get(disableAttemptsKey(userId));
 
-const seedUserWithMfaEnabled = (ops: ReturnType<typeof buildOps>, seedName: string) =>
-  Effect.gen(function* () {
-    const user = yield* (yield* TestDb).seedUser(seedName);
-    const actor = { id: user.id, email: user.email };
-    const enrolled = yield* ops.run(enroll({ actor }));
-    const secret = secretFromTotpUri(enrolled.totpUri);
-    yield* ops.run(
-      activate({
-        actor,
-        headers,
-        enrollmentId: enrolled.enrollmentId,
-        code: yield* totpCode(secret, -1),
-      }),
-    );
-    return { user, actor, enrolled, secret };
+describe("MFA の登録、有効化、無効化", () => {
+  const sentry = recordSentry();
+  envForEachTest({ APP_NAME: "taimei-test" });
+
+  it.each([
+    ["未登録", false, MfaNotFound],
+    ["登録済みで未有効", true, EnrollmentChanged],
+  ] as const)("%sの user は MFA が無効で、チャレンジが要らず、無効化とコードの照合は NotEnabled、覚えの無い識別子の有効化は失敗し、何も残さない", function* ([
+    name,
+    enrolls,
+    activationFailure,
+  ]) {
+    const a = yield* account(`not-enabled-${name}`);
+    if (enrolls) yield* a.enroll;
+
+    expect(yield* a.status).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
+    expect(yield* mfaChallengeRequired(a.user.id)).toBe(false);
+    expect(yield* Effect.flip(a.disable("123456"))).toBeInstanceOf(NotEnabled);
+    const match = matchOwnedCode(a.user.id, { code: "123456", kind: "totp" });
+    expect(yield* Effect.flip(match)).toBeInstanceOf(NotEnabled);
+    const activation = a.activate("no-enrollment", "123456");
+    expect(yield* Effect.flip(activation)).toBeInstanceOf(activationFailure);
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(enrolls ? 1 : 0);
+    expect(disableAttemptCount(a.user.id)).toBeNull();
+    expect(yield* auditRowsFor(a.user.id, "mfa_disabled")).toEqual([]);
+    expect(a.mailed).toEqual([]);
   });
 
-const headers = new Headers({ "user-agent": "totp-reg-test", [CLIENT_IP_HEADER]: "203.0.113.9" });
+  it("登録の内容は otpauth の URI と重複の無いリカバリーコード 10 個で、有効化するまで何度呼んでも同じ", function* () {
+    const a = yield* enrolledAccount("enroll");
+    const { enrollment } = a;
 
-const sentryAuditFailureEvents = () =>
-  sentry.exceptions
-    .filter(([, context]) => context?.tags?.component === "audit-log")
-    .map(([, context]) => context?.tags?.event);
-
-describe("MFA 登録遷移 (自前 totp)", () => {
-  const originalAppName = process.env.APP_NAME;
-  beforeAll(() => {
-    process.env.APP_NAME = ISSUER;
-  });
-  beforeEach(() => cleanup().then(() => sentry.reset()));
-  afterAll(() => {
-    if (originalAppName === undefined) delete process.env.APP_NAME;
-    else process.env.APP_NAME = originalAppName;
-    return cleanup();
+    expect(enrollment.totpUri).toStartWith("otpauth://totp/");
+    expect(enrollment.totpUri).toContain("taimei-test");
+    expect(new Set(enrollment.recoveryCodes).size).toBe(10);
+    expect(enrollment.recoveryCodes).toHaveLength(10);
+    for (const code of enrollment.recoveryCodes) expect(code).toMatch(/^[a-z2-9]{5}-[a-z2-9]{5}$/);
+    expect((yield* findMfaTotpRow(a.user.id))?.verifiedAt).toBeNull();
+    expect(yield* a.enroll).toEqual(enrollment);
   });
 
-  test("未登録の user は status がすべて false、activate は 404、disable は 409", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const user = yield* db.seedUser("empty");
-        const actor = { id: user.id, email: user.email };
-        const ops = buildOps();
+  it("登録の識別子が違う有効化は EnrollmentChanged、誤コードは InvalidCode で、ほかの session を切らず通知もしない", function* () {
+    const a = yield* enrolledAccount("activate-wrong");
 
-        expect(yield* ops.run(readOwnedMfaStatus(actor))).toEqual({
-          enabled: false,
-          recoveryCodesRemaining: 0,
-        });
-        const notFound = yield* Effect.flip(
-          ops.run(activate({ actor, headers, enrollmentId: "no-enrollment", code: "123456" })),
-        );
-        expectFailure(notFound, MfaNotFound);
-        const notEnabled = yield* Effect.flip(
-          ops.run(disable({ actor, headers, code: "123456", kind: "totp" })),
-        );
-        expectFailure(notEnabled, NotEnabled);
-        expect(yield* countMfaTotpRows(user.id)).toBe(0);
-      }),
-    ));
+    const stale = a.activate("stale-id", yield* totpCode(a.secret));
+    expect(yield* Effect.flip(stale)).toBeInstanceOf(EnrollmentChanged);
+    const wrong = a.activate(a.enrollment.enrollmentId, yield* wrongTotpCode(a.secret));
+    expect(yield* Effect.flip(wrong)).toBeInstanceOf(InvalidCode);
+    expect((yield* findMfaTotpRow(a.user.id))?.verifiedAt).toBeNull();
+    expect(a.revokes).toEqual([]);
+    expect(a.mailed).toEqual([]);
+  });
 
-  test("登録済みで未有効の user の disable は not_enabled を返し、試行枠を消費しない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const user = yield* db.seedUser("pending-disable");
-        const actor = { id: user.id, email: user.email };
-        const ops = buildOps();
-        yield* ops.run(enroll({ actor }));
+  it("有効化すると MFA が有効になり、ほかの session を切り、mfa_enabled を記帳して本人へ通知する", function* () {
+    const a = yield* enrolledAccount("activate");
 
-        const notEnabled = yield* Effect.flip(
-          ops.run(disable({ actor, headers, code: "123456", kind: "totp" })),
-        );
-        expectFailure(notEnabled, NotEnabled);
-        expect(disableAttemptCount(user.id)).toBeNull();
-      }),
-    ));
+    const activated = yield* a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret));
 
-  test("一巡: enroll → 再表示 → 評決 → activate → disable (ADR-0016 §3.2)", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const user = yield* db.seedUser("cycle");
-        const actor = { id: user.id, email: user.email };
-        const ops = buildOps();
+    expect(activated.sessionChanges.getSetCookie()).toEqual(REVOKED);
+    expect(a.revokes).toHaveLength(1);
+    expect(a.mailed).toEqual([`enabled:${a.user.email}`]);
+    expect(yield* a.status).toEqual({ enabled: true, recoveryCodesRemaining: 10 });
+    expect(yield* mfaChallengeRequired(a.user.id)).toBe(true);
+    const audits = yield* auditRowsFor(a.user.id, "mfa_enabled");
+    expect(audits.map(auditPayloadOf)).toEqual([CLIENT]);
+    expect(sentry.auditFailureEvents()).toEqual([]);
+  });
 
-        const enrolled = yield* ops.run(enroll({ actor }));
-        expect(enrolled.totpUri.startsWith("otpauth://totp/")).toBe(true);
-        expect(enrolled.totpUri).toContain(encodeURIComponent(ISSUER));
-        expect(enrolled.recoveryCodes.length).toBe(10);
-        expect(new Set(enrolled.recoveryCodes).size).toBe(10);
-        for (const code of enrolled.recoveryCodes)
-          expect(code).toMatch(/^[a-z2-9]{5}-[a-z2-9]{5}$/);
-        expect((yield* findMfaTotpRow(user.id))?.verifiedAt).toBeNull();
-        expect(yield* ops.run(readOwnedMfaStatus(actor))).toMatchObject({ enabled: false });
+  it("有効な user の登録と有効化は AlreadyEnabled で、ほかの session を切らない", function* () {
+    const a = yield* enabledAccount("already-enabled");
 
-        expect(yield* ops.run(enroll({ actor }))).toEqual(enrolled);
+    expect(yield* Effect.flip(a.enroll)).toBeInstanceOf(AlreadyEnabled);
+    const again = a.activate(a.enrollmentId, yield* totpCode(a.secret));
+    expect(yield* Effect.flip(again)).toBeInstanceOf(AlreadyEnabled);
+    expect(a.revokes).toEqual([]);
+    expect(a.mailed).toEqual([]);
+  });
 
-        const secret = secretFromTotpUri(enrolled.totpUri);
-        const mismatch = yield* Effect.flip(
-          ops.run(
-            activate({ actor, headers, enrollmentId: "stale-id", code: yield* totpCode(secret) }),
-          ),
-        );
-        expectFailure(mismatch, EnrollmentChanged);
+  it.each([
+    ["TOTP のコード", "totp"],
+    ["リカバリーコード", "recovery_code"],
+  ] as const)("%sは 1 回だけ使える", function* ([, kind]) {
+    const a = yield* enabledAccount(`once-${kind}`);
+    const code = kind === "totp" ? yield* totpCode(a.secret) : a.recoveryCodes[0];
 
-        const wrong = yield* Effect.flip(
-          ops.run(
-            activate({
-              actor,
-              headers,
-              enrollmentId: enrolled.enrollmentId,
-              code: yield* wrongTotpCode(secret),
-            }),
-          ),
-        );
-        expectFailure(wrong, InvalidCode);
-        expect(ops.revokes.length).toBe(0);
-        expect(ops.mailed).toEqual([]);
+    yield* a.run(useCode(a.user.id, { code, kind }));
 
-        const activated = yield* ops.run(
-          activate({
-            actor,
-            headers,
-            enrollmentId: enrolled.enrollmentId,
-            code: yield* totpCode(secret, -1),
-          }),
-        );
-        expect(activated.sessionChanges.getSetCookie()).toEqual(["revoked=stub"]);
-        expect(ops.revokes.length).toBe(1);
-        expect(ops.mailed).toEqual([`enabled:${user.email}`]);
-        expect((yield* findMfaTotpRow(user.id))?.verifiedAt).not.toBeNull();
-        expect(yield* ops.run(readOwnedMfaStatus(actor))).toEqual({
-          enabled: true,
-          recoveryCodesRemaining: 10,
-        });
+    const reused = a.run(useCode(a.user.id, { code, kind }));
+    expect(yield* Effect.flip(reused)).toBeInstanceOf(InvalidCode);
+    expect((yield* a.status).recoveryCodesRemaining).toBe(kind === "totp" ? 10 : 9);
+  });
 
-        expect((yield* auditRowsFor(user.id, "mfa_enabled")).length).toBe(1);
-        expect(sentryAuditFailureEvents()).toEqual([]);
+  it("同じリカバリーコードを同時に 2 回使うと片方だけが通り、一覧に無いコードは InvalidCode", function* () {
+    const a = yield* enabledAccount("recovery-race");
+    const consume = a.run(useCode(a.user.id, { code: a.recoveryCodes[0], kind: "recovery_code" }));
 
-        expectFailure(yield* Effect.flip(ops.run(enroll({ actor }))), AlreadyEnabled);
-        expectFailure(
-          yield* Effect.flip(
-            ops.run(
-              activate({
-                actor,
-                headers,
-                enrollmentId: enrolled.enrollmentId,
-                code: yield* totpCode(secret),
-              }),
-            ),
-          ),
-          AlreadyEnabled,
-        );
-
-        const code = yield* totpCode(secret);
-        expect(
-          Exit.isSuccess(
-            yield* Effect.exit(ops.run(verifyAndConsumeOwnedCode(user.id, { code, kind: "totp" }))),
-          ),
-        ).toBe(true);
-        expectFailure(
-          yield* Effect.flip(ops.run(verifyAndConsumeOwnedCode(user.id, { code, kind: "totp" }))),
-          InvalidCode,
-        );
-
-        const disabled = yield* ops.run(
-          disable({ actor, headers, code: yield* totpCode(secret, 1), kind: "totp" }),
-        );
-        expect(disabled.sessionChanges).toBeInstanceOf(Headers);
-        expect(yield* countMfaTotpRows(user.id)).toBe(0);
-        expect(yield* countRecoveryCodeRows(user.id)).toBe(0);
-        expect((yield* auditRowsFor(user.id, "mfa_disabled")).length).toBe(1);
-        expect(sentryAuditFailureEvents()).toEqual([]);
-        expect(ops.mailed).toEqual([`enabled:${user.email}`, `disabled:${user.email}`]);
-      }),
-    ));
-
-  const activateWhenRevokeReturns = (
-    revoke: Effect.Effect<Headers, SessionRejected | AuthApiError>,
-    seedName: string,
-  ) =>
-    Effect.gen(function* () {
-      const user = yield* (yield* TestDb).seedUser(seedName);
-      const actor = { id: user.id, email: user.email };
-      const ops = buildOps({ revoke });
-      const enrolled = yield* ops.run(enroll({ actor }));
-      const failure = yield* Effect.flip(
-        ops.run(
-          activate({
-            actor,
-            headers,
-            enrollmentId: enrolled.enrollmentId,
-            code: yield* totpCode(secretFromTotpUri(enrolled.totpUri)),
-          }),
-        ),
-      );
-      return { user, ops, failure };
+    const race = yield* Effect.all([Effect.exit(consume), Effect.exit(consume)], {
+      concurrency: "unbounded",
     });
 
-  test("activate: better-auth が操作中の session を拒否したら 401 unauthorized で、MFA は有効にならない", () =>
-    run(
-      Effect.gen(function* () {
-        const {
-          user,
-          ops,
-          failure: rejected,
-        } = yield* activateWhenRevokeReturns(new SessionRejected(), "activate-rejected");
+    expect(race.filter(Exit.isSuccess)).toHaveLength(1);
+    const unknown = a.run(useCode(a.user.id, { code: "zzzzz-zzzzz", kind: "recovery_code" }));
+    expect(yield* Effect.flip(unknown)).toBeInstanceOf(InvalidCode);
+  });
 
-        expectFailure(rejected, Unauthorized);
-        expect(ops.revokes.length).toBe(1);
-        expect((yield* findMfaTotpRow(user.id))?.verifiedAt).toBeNull();
-        expect((yield* auditRowsFor(user.id, "mfa_enabled")).length).toBe(0);
-        expect(ops.mailed).toEqual([]);
-        expect(sentry.exceptions).toEqual([]);
-        expect(sentry.messages).toEqual([]);
+  it("無効化は、誤コードで試行枠を 1 使い、成功すると枠を戻して行とコードを消し、ほかの session を切り、記帳して通知する", function* () {
+    const a = yield* enabledAccount("disable");
+
+    const wrong = a.disable(yield* wrongTotpCode(a.secret));
+    expect(yield* Effect.flip(wrong)).toBeInstanceOf(InvalidCode);
+    expect(disableAttemptCount(a.user.id)).toBe("1");
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(1);
+    expect(a.mailed).toEqual([]);
+
+    const disabled = yield* a.disable(a.recoveryCodes[0], "recovery_code");
+
+    expect(disabled.sessionChanges.getSetCookie()).toEqual(REVOKED);
+    expect(disableAttemptCount(a.user.id)).toBeNull();
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(0);
+    expect(yield* countRecoveryCodeRows(a.user.id)).toBe(0);
+    expect(a.mailed).toEqual([`disabled:${a.user.email}`]);
+    const audits = yield* auditRowsFor(a.user.id, "mfa_disabled");
+    expect(audits.map(auditPayloadOf)).toEqual([CLIENT]);
+  });
+
+  it.each([
+    ["の 5 回目は通る", "4", false, []],
+    ["を使い切った後は正しいコードでも Locked", "5", true, []],
+    [
+      "を数えられない時は正しいコードでも Locked (fail-closed)",
+      "not-a-number",
+      true,
+      ["mfa-disable-attempt-budget"],
+    ],
+  ] as const)("無効化の試行枠%s", function* ([, preset, locked, reported]) {
+    const a = yield* enabledAccount(`budget-${preset}`);
+    testKvStore.set(disableAttemptsKey(a.user.id), preset, 60);
+
+    const exit = yield* Effect.exit(a.disable(yield* totpCode(a.secret)));
+
+    expect(exit).toEqual<unknown>(
+      locked ? Exit.fail(new Locked()) : Exit.succeed(expect.anything()),
+    );
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(locked ? 1 : 0);
+    expect(sentry.exceptions.map(([, context]) => context?.tags?.component)).toEqual([...reported]);
+  });
+
+  it("試行枠を戻せなくても無効化は成功し、Sentry に残す", function* () {
+    const a = yield* enabledAccount("budget-reset-fails");
+    const ttlStore = yield* TtlStore;
+
+    yield* a.disable(yield* totpCode(a.secret)).pipe(
+      Effect.provideService(TtlStore, {
+        ...ttlStore,
+        delete: () => Effect.fail(new TtlStoreError({ cause: new Error("test: delete failed") })),
       }),
-    ));
+    );
 
-  test("disable: better-auth が操作中の session を拒否したら 401 unauthorized で、MFA は有効のまま、送ったリカバリーコードも未使用のまま", () =>
-    run(
-      Effect.gen(function* () {
-        const { user, actor, enrolled } = yield* seedUserWithMfaEnabled(
-          buildOps(),
-          "disable-rejected",
-        );
-        const ops = buildOps({ revoke: new SessionRejected() });
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(0);
+    expect(sentry.exceptions.map(([, context]) => context?.tags?.component)).toEqual([
+      "mfa-disable-attempt-budget",
+    ]);
+  });
 
-        const rejected = yield* Effect.flip(
-          ops.run(
-            disable({ actor, headers, code: enrolled.recoveryCodes[0], kind: "recovery_code" }),
-          ),
-        );
+  it("better-auth が操作中の session を拒否した有効化は Unauthorized で、MFA は有効にならない", function* () {
+    const a = yield* enrolledAccount("activate-rejected", { revoke: new SessionRejected() });
 
-        expectFailure(rejected, Unauthorized);
-        expect(ops.revokes.length).toBe(1);
-        expect(yield* ops.run(readOwnedMfaStatus(actor))).toEqual({
-          enabled: true,
-          recoveryCodesRemaining: 10,
-        });
-        expect(yield* countMfaTotpRows(user.id)).toBe(1);
-        expect((yield* auditRowsFor(user.id, "mfa_disabled")).length).toBe(0);
-        expect(ops.mailed).toEqual([]);
-        expect(sentry.exceptions).toEqual([]);
-        expect(sentry.messages).toEqual([]);
-      }),
-    ));
+    const rejected = a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret));
 
-  test("activate: revoke が AuthApiError なら Unauthorized にせずそのまま返す", () =>
-    run(
-      Effect.gen(function* () {
-        const down = new AuthApiError({ cause: new Error("session store unavailable") });
-        const { failure } = yield* activateWhenRevokeReturns(down, "activate-revoke-down");
-        expect(failure).toBe(down);
-      }),
-    ));
+    expect(yield* Effect.flip(rejected)).toBeInstanceOf(Unauthorized);
+    expect(a.revokes).toHaveLength(1);
+    expect((yield* findMfaTotpRow(a.user.id))?.verifiedAt).toBeNull();
+    expect(yield* auditRowsFor(a.user.id, "mfa_enabled")).toEqual([]);
+    expect(a.mailed).toEqual([]);
+    expect([...sentry.exceptions, ...sentry.messages]).toEqual([]);
+  });
 
-  test("リカバリーコードは 1 回だけ使え、使うと残数が減る", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const user = yield* db.seedUser("recovery");
-        const actor = { id: user.id, email: user.email };
-        const ops = buildOps();
-        const enrolled = yield* ops.run(enroll({ actor }));
-        const secret = secretFromTotpUri(enrolled.totpUri);
-        yield* ops.run(
-          activate({
-            actor,
-            headers,
-            enrollmentId: enrolled.enrollmentId,
-            code: yield* totpCode(secret, -1),
-          }),
-        );
+  it("better-auth が操作中の session を拒否した無効化は Unauthorized で、MFA は有効のまま、送ったリカバリーコードも未使用のまま", function* () {
+    const a = yield* enabledAccount("disable-rejected", { revoke: new SessionRejected() });
 
-        const [first] = enrolled.recoveryCodes;
-        expect(
-          Exit.isSuccess(
-            yield* Effect.exit(
-              ops.run(verifyAndConsumeOwnedCode(user.id, { code: first, kind: "recovery_code" })),
-            ),
-          ),
-        ).toBe(true);
-        expectFailure(
-          yield* Effect.flip(
-            ops.run(verifyAndConsumeOwnedCode(user.id, { code: first, kind: "recovery_code" })),
-          ),
-          InvalidCode,
-        );
-        expect(yield* ops.run(readOwnedMfaStatus(actor))).toMatchObject({
-          recoveryCodesRemaining: 9,
-        });
+    const rejected = a.disable(a.recoveryCodes[0], "recovery_code");
 
-        const second = enrolled.recoveryCodes[1];
-        const consume = ops.run(
-          verifyAndConsumeOwnedCode(user.id, { code: second, kind: "recovery_code" }),
-        );
-        const race = yield* Effect.all([Effect.exit(consume), Effect.exit(consume)], {
-          concurrency: "unbounded",
-        });
-        expect(race.filter(Exit.isSuccess).length).toBe(1);
+    expect(yield* Effect.flip(rejected)).toBeInstanceOf(Unauthorized);
+    expect(a.revokes).toHaveLength(1);
+    expect(yield* a.status).toEqual({ enabled: true, recoveryCodesRemaining: 10 });
+    expect(yield* auditRowsFor(a.user.id, "mfa_disabled")).toEqual([]);
+    expect(a.mailed).toEqual([]);
+    expect([...sentry.exceptions, ...sentry.messages]).toEqual([]);
+  });
 
-        expectFailure(
-          yield* Effect.flip(
-            ops.run(
-              verifyAndConsumeOwnedCode(user.id, { code: "zzzzz-zzzzz", kind: "recovery_code" }),
-            ),
-          ),
-          InvalidCode,
-        );
-      }),
-    ));
+  it("ほかの session を切る呼び出しの AuthApiError は、Unauthorized にせずそのまま返す", function* () {
+    const down = new AuthApiError({ cause: new Error("session store unavailable") });
+    const a = yield* enrolledAccount("activate-revoke-down", { revoke: Effect.fail(down) });
 
-  test("disable の試行枠は誤コードで消費し、成功すると戻す", () =>
-    run(
-      Effect.gen(function* () {
-        const ops = buildOps();
-        const { user, actor, enrolled, secret } = yield* seedUserWithMfaEnabled(ops, "budget");
+    const failed = a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret));
 
-        const wrong = yield* Effect.flip(
-          ops.run(disable({ actor, headers, code: yield* wrongTotpCode(secret), kind: "totp" })),
-        );
-        expectFailure(wrong, InvalidCode);
-        expect(disableAttemptCount(user.id)).toBe("1");
-        expect(yield* countMfaTotpRows(user.id)).toBe(1);
-        expect(ops.mailed).toEqual([`enabled:${user.email}`]);
+    expect(yield* Effect.flip(failed)).toBe(down);
+  });
 
-        const byRecovery = yield* ops.run(
-          disable({ actor, headers, code: enrolled.recoveryCodes[0], kind: "recovery_code" }),
-        );
-        expect(byRecovery.sessionChanges).toBeInstanceOf(Headers);
-        expect(disableAttemptCount(user.id)).toBeNull();
-        expect(yield* countMfaTotpRows(user.id)).toBe(0);
-        expect(yield* countRecoveryCodeRows(user.id)).toBe(0);
-        expect(ops.mailed).toEqual([`enabled:${user.email}`, `disabled:${user.email}`]);
-      }),
-    ));
+  it("audit の書き込みに失敗しても有効化と無効化は成功し、Sentry に event を残す", function* () {
+    const a = yield* enrolledAccount("audit-fail", { auditFails: true });
 
-  test("disable の試行枠を使い切ると、正しいコードでも locked を返す", () =>
-    run(
-      Effect.gen(function* () {
-        const ops = buildOps();
-        const { user, actor, secret } = yield* seedUserWithMfaEnabled(ops, "budget-exhausted");
-        yield* Effect.sync(() => testKvStore.set(disableAttemptsKey(user.id), "5", 60));
+    yield* a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret, -1));
+    expect((yield* findMfaTotpRow(a.user.id))?.verifiedAt).not.toBeNull();
+    yield* a.disable(yield* totpCode(a.secret));
 
-        expectFailure(
-          yield* Effect.flip(
-            ops.run(disable({ actor, headers, code: yield* totpCode(secret), kind: "totp" })),
-          ),
-          Locked,
-        );
-        expect(yield* countMfaTotpRows(user.id)).toBe(1);
-      }),
-    ));
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(0);
+    expect(sentry.auditFailureEvents()).toEqual(["mfa_enabled", "mfa_disabled"]);
+  });
 
-  test("disable の試行枠を数えられない時は、正しいコードでも locked を返す (fail-closed)", () =>
-    run(
-      Effect.gen(function* () {
-        const ops = buildOps();
-        const { user, actor, secret } = yield* seedUserWithMfaEnabled(ops, "budget-unavailable");
-        yield* Effect.sync(() => testKvStore.set(disableAttemptsKey(user.id), "not-a-number", 60));
+  it("コードの照合の後に別の経路が登録を消すと、無効化は InvalidCode で止まり、mfa_disabled も通知も出さない", function* () {
+    const mfa = yield* MfaTotpRepo;
+    const userId = (yield* TestDb).ids.userId("disable-raced");
+    const revoke = mfa.deleteMfaTotp(userId).pipe(Effect.as(new Headers()), Effect.orDie);
+    const a = yield* enabledAccount("disable-raced", { revoke });
 
-        expectFailure(
-          yield* Effect.flip(
-            ops.run(disable({ actor, headers, code: yield* totpCode(secret), kind: "totp" })),
-          ),
-          Locked,
-        );
-        expect(yield* countMfaTotpRows(user.id)).toBe(1);
-      }),
-    ));
+    const raced = a.disable(yield* totpCode(a.secret));
 
-  test("audit の書き込みに失敗しても操作は成功し、Sentry に記録する", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const user = yield* db.seedUser("audit-fail");
-        const actor = { id: user.id, email: user.email };
-        const ops = buildOps({ auditFails: true });
-        const enrolled = yield* ops.run(enroll({ actor }));
-        const secret = secretFromTotpUri(enrolled.totpUri);
+    expect(yield* Effect.flip(raced)).toBeInstanceOf(InvalidCode);
+    expect(yield* auditRowsFor(userId, "mfa_disabled")).toEqual([]);
+    expect(a.mailed).toEqual([]);
+  });
 
-        const activated = yield* ops.run(
-          activate({
-            actor,
-            headers,
-            enrollmentId: enrolled.enrollmentId,
-            code: yield* totpCode(secret, -1),
-          }),
-        );
+  it("登録を同時に 2 回呼ぶと、両方の応答が先に書いた方の内容になり、行は 1 つ", function* () {
+    const a = yield* account("enroll-race");
 
-        expect(activated.sessionChanges).toBeInstanceOf(Headers);
-        expect(sentryAuditFailureEvents()).toEqual(["mfa_enabled"]);
-        expect((yield* findMfaTotpRow(user.id))?.verifiedAt).not.toBeNull();
+    const [first, second] = yield* Effect.all([a.enroll, a.enroll], { concurrency: "unbounded" });
 
-        const disabled = yield* ops.run(
-          disable({ actor, headers, code: yield* totpCode(secret, 1), kind: "totp" }),
-        );
-        expect(disabled.sessionChanges).toBeInstanceOf(Headers);
-        expect(sentryAuditFailureEvents()).toEqual(["mfa_enabled", "mfa_disabled"]);
-        expect(yield* countMfaTotpRows(user.id)).toBe(0);
-      }),
-    ));
+    expect(first).toEqual(second);
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(1);
+    expect(yield* countRecoveryCodeRows(a.user.id)).toBe(10);
+  });
 
-  test("コードの照合の後に別の経路が登録を消すと、本人の無効化は InvalidCode で止まり、mfa_disabled も通知も出さない", () =>
-    run(
-      Effect.gen(function* () {
-        const { user, actor, secret } = yield* seedUserWithMfaEnabled(buildOps(), "disable-raced");
-        const mfa = yield* MfaTotpRepo;
-        const ops = buildOps({
-          revoke: mfa.deleteMfaTotp(user.id).pipe(Effect.as(new Headers()), Effect.orDie),
-        });
+  it("登録の競合に負けた後で行が消えていると EnrollmentChanged で、行もリカバリーコードも残らない", function* () {
+    const a = yield* account("enroll-lost");
+    const lostInsertRace = Layer.effect(
+      MfaTotpRepo,
+      Effect.map(MfaTotpRepo, (repo) =>
+        MfaTotpRepo.of({ ...repo, insertMfaTotpEnrollment: () => Effect.succeed(false) }),
+      ),
+    );
 
-        expectFailure(
-          yield* Effect.flip(
-            ops.run(disable({ actor, headers, code: yield* totpCode(secret, 1), kind: "totp" })),
-          ),
-          InvalidCode,
-        );
-        expect((yield* auditRowsFor(user.id, "mfa_disabled")).length).toBe(0);
-        expect(ops.mailed).toEqual([]);
-      }),
-    ));
+    const lost = a.run(enroll({ actor: a.actor }).pipe(Effect.provide(lostInsertRace)));
 
-  test("enroll を同時に 2 回呼ぶと、両方の応答が先に書いた方の内容になり、DB の行は 1 つ", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const user = yield* db.seedUser("race-enroll");
-        const actor = { id: user.id, email: user.email };
-        const ops = buildOps();
-
-        const [a, b] = yield* Effect.all([ops.run(enroll({ actor })), ops.run(enroll({ actor }))], {
-          concurrency: "unbounded",
-        });
-
-        expect(a).toEqual(b);
-        expect(yield* countMfaTotpRows(user.id)).toBe(1);
-        expect(yield* countRecoveryCodeRows(user.id)).toBe(10);
-      }),
-    ));
-
-  test("enroll が競合に負けた後に行が消えていると EnrollmentChanged で失敗し、行も回復コードも残らない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const user = yield* db.seedUser("race-lost-row-gone");
-        const actor = { id: user.id, email: user.email };
-        const ops = buildOps();
-        const lostInsertRace = Layer.effect(
-          MfaTotpRepo,
-          Effect.map(MfaTotpRepo, (repo) =>
-            MfaTotpRepo.of({ ...repo, insertMfaTotpEnrollment: () => Effect.succeed(false) }),
-          ),
-        );
-
-        const failure = yield* Effect.flip(
-          ops.run(enroll({ actor }).pipe(Effect.provide(lostInsertRace))),
-        );
-
-        expectFailure(failure, EnrollmentChanged);
-        expect(yield* countMfaTotpRows(user.id)).toBe(0);
-        expect(yield* countRecoveryCodeRows(user.id)).toBe(0);
-      }),
-    ));
-
-  test("コードの照合は、未登録と登録済み未有効の user では NotEnabled で失敗し、有効な user では通る", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const ops = buildOps();
-        const unregistered = yield* db.seedUser("match-unregistered");
-        const pending = yield* db.seedUser("match-pending");
-        yield* ops.run(enroll({ actor: { id: pending.id, email: pending.email } }));
-        const { user: enabledUser, secret } = yield* seedUserWithMfaEnabled(ops, "match-enabled");
-
-        for (const user of [unregistered, pending]) {
-          expectFailure(
-            yield* Effect.flip(matchOwnedCode(user.id, { code: "123456", kind: "totp" })),
-            NotEnabled,
-          );
-        }
-        yield* matchOwnedCode(enabledUser.id, { code: yield* totpCode(secret), kind: "totp" });
-      }),
-    ));
-
-  test("ログインの後の MFA チャレンジが要るのは、有効な user だけ", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const ops = buildOps();
-        const unregistered = yield* db.seedUser("challenge-unregistered");
-        const pending = yield* db.seedUser("challenge-pending");
-        yield* ops.run(enroll({ actor: { id: pending.id, email: pending.email } }));
-        const { user: enabledUser } = yield* seedUserWithMfaEnabled(ops, "challenge-enabled");
-
-        expect(yield* mfaChallengeRequired(unregistered.id)).toBe(false);
-        expect(yield* mfaChallengeRequired(pending.id)).toBe(false);
-        expect(yield* mfaChallengeRequired(enabledUser.id)).toBe(true);
-      }),
-    ));
-
-  test("本人の無効化が NotEnabled で止まる未登録と登録済み未有効の user には、mfa_disabled の audit event も通知メールも出ない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const ops = buildOps();
-        const unregistered = yield* db.seedUser("quiet-unregistered");
-        const pending = yield* db.seedUser("quiet-pending");
-        yield* ops.run(enroll({ actor: { id: pending.id, email: pending.email } }));
-
-        for (const user of [unregistered, pending]) {
-          expectFailure(
-            yield* Effect.flip(
-              ops.run(
-                disable({
-                  actor: { id: user.id, email: user.email },
-                  headers,
-                  code: "123456",
-                  kind: "totp",
-                }),
-              ),
-            ),
-            NotEnabled,
-          );
-          expect((yield* auditRowsFor(user.id, "mfa_disabled")).length).toBe(0);
-        }
-        expect(ops.mailed).toEqual([]);
-      }),
-    ));
+    expect(yield* Effect.flip(lost)).toBeInstanceOf(EnrollmentChanged);
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(0);
+    expect(yield* countRecoveryCodeRows(a.user.id)).toBe(0);
+  });
 });

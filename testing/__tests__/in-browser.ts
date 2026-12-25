@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import type { Hono } from "hono";
 import { addBrowserAccount } from "../../db/testing/dev-accounts";
-import { TestDb } from "../../src/__tests__/test-db";
+import { seedUser } from "../../src/__tests__/test-db";
 import { BROWSER_KEY_COOKIE } from "../browser-key";
 
 export const withCookies = (headers: HeadersInit | undefined, cookies: Record<string, string>) => {
@@ -26,7 +26,7 @@ export const seedBrowserAccount = (
   options?: { name?: string; email?: string },
 ) =>
   Effect.gen(function* () {
-    const user = yield* TestDb.use((db) => db.seedUser(suffix, options));
+    const user = yield* seedUser(suffix, options);
     yield* Effect.promise(() => addBrowserAccount(browserKey, user.id));
     return user;
   });

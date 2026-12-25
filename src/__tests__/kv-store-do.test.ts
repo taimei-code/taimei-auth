@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { durableObjectBackend } from "../ttl-store";
+import { betterAuthKeyOf } from "./test-ttl-store";
 import {
   describeFrozenClockTtlStoreRules,
   elapseFrozenClock,
@@ -67,6 +68,42 @@ describeFrozenClockTtlStoreRules(
   "KvStore の Durable Object (偽の storage。input gate の原子性は e2e と QA で観測する)",
   () => durableObjectBackend(fakeNamespace()),
 );
+
+const namespaceWith = (behaviour: (name: string) => object) => {
+  const unused = () => Promise.reject(new Error("この試験では呼ばない"));
+  return {
+    getByName: (name: string) => ({
+      get: unused,
+      set: unused,
+      delete: unused,
+      getAndDelete: unused,
+      incrementWindow: unused,
+      mergeSessionIndex: unused,
+      ...behaviour(name),
+    }),
+  };
+};
+
+test("Durable Object の TTL store の ping は Durable Object の get を呼び、その失敗をそのまま返す (呼ばずに成功すると /health が store の障害を見逃す)", async () => {
+  const down = new Error("durable object down");
+  const namespace = namespaceWith(() => ({ get: () => Promise.reject(down) }));
+
+  await expect(durableObjectBackend(namespace).ping()).rejects.toBe(down);
+});
+
+test("Durable Object の TTL store は、session の一覧の合わせ込みを key の名前の Durable Object の 1 つの呼び出しに任せる (読んで書くのを分けない)", async () => {
+  const calls: unknown[][] = [];
+  const namespace = namespaceWith((name) => ({
+    mergeSessionIndex: async (value: string) => void calls.push([name, value]),
+  }));
+
+  await durableObjectBackend(namespace).mergeSessionIndex(
+    betterAuthKeyOf("active-sessions-user-1"),
+    "[]",
+  );
+
+  expect(calls).toEqual([["active-sessions-user-1", "[]"]]);
+});
 
 describe("KvStore の alarm (偽の storage では試験が鳴らす。workerd が鳴らすことは e2e と QA で観測する)", () => {
   freezeClockInEachTest();

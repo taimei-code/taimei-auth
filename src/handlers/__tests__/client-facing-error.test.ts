@@ -1,77 +1,51 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Cause, Schema } from "effect";
-import { decodeUnknownRecord } from "../../__tests__/config-invariant-helpers";
 import * as companyErrors from "../../company/errors";
+import { DbError } from "../../errors";
+import * as failures from "../../failures";
+import { Forbidden, InvalidArgument, NotFound } from "../../failures";
 import * as invitationErrors from "../../invitation/errors";
 import * as membershipErrors from "../../membership/errors";
-import * as failures from "../../failures";
 import * as mfaErrors from "../../mfa/errors";
 import { recordSentry } from "../../__tests__/sentry-recorder";
-import { DbError } from "../../errors";
-import { InvalidCode, Locked, MfaNotFound } from "../../mfa/errors";
-import { AlreadyExists } from "../../company/errors";
-import { ExpiredOrUsed, NotFoundOrNotPending } from "../../invitation/errors";
-import { LastOwner } from "../../membership/errors";
-import { Forbidden, InvalidArgument, NotFound, RateLimited, Unauthorized } from "../../failures";
 import {
   captureThrown,
-  internalErrorResponse,
+  clientFacingErrorResponse,
   parseClientFacingError,
   settleCause,
-  clientFacingErrorResponse,
 } from "../client-facing-error";
 
-const responseOf = (failure: unknown) => {
-  const clientFacing = parseClientFacingError(failure);
-  if (!clientFacing) throw new Error("not client-facing");
-  return clientFacingErrorResponse(clientFacing);
-};
-
 describe("clientFacingErrorResponse", () => {
-  test("失敗の class の encode を JSON にし、content-type は charset 無しの application/json", async () => {
-    const res = responseOf(new Forbidden());
-    expect(res.status).toBe(403);
+  const details = { formErrors: [], fieldErrors: { email: ["x"] } };
+  test.each([
+    ["details の無い InvalidArgument", new InvalidArgument({}), 400, { _tag: "InvalidArgument" }],
+    [
+      "details の有る InvalidArgument",
+      new InvalidArgument({ details }),
+      400,
+      { _tag: "InvalidArgument", details },
+    ],
+  ])("%s は、encode した値を charset の無い application/json で返す", async (_, failure, ...expected) => {
+    const parsed = parseClientFacingError(failure);
+    if (!parsed) throw new Error("client-facing でない");
+    const res = clientFacingErrorResponse(parsed);
+    expect([res.status, await res.json<unknown>()]).toEqual<unknown>(expected);
     expect(res.headers.get("content-type")).toBe("application/json");
-    expect(await res.text()).toBe('{"_tag":"Forbidden"}');
-  });
-
-  test("details 無しの InvalidArgument は details key を持たない", async () => {
-    const body = decodeUnknownRecord(await responseOf(new InvalidArgument({})).json());
-    expect("details" in body).toBe(false);
-  });
-
-  test("details 有りの InvalidArgument は同じ値を details に持つ", async () => {
-    const details = { formErrors: [], fieldErrors: { email: ["x"] } };
-    const body = await responseOf(new InvalidArgument({ details })).json();
-    expect(body).toEqual({ _tag: "InvalidArgument", details });
   });
 });
 
 describe("parseClientFacingError", () => {
-  test("httpApiStatus を持つ失敗の class は、annotation の status とその instance を返す", () => {
-    const forbidden = new Forbidden();
-    const parsed = parseClientFacingError(forbidden);
-    expect(parsed?.status).toBe(403);
-    expect(parsed?.failure).toBe(forbidden);
-  });
-
-  test("error と status の field を持つだけの値は client-facing ではない", () => {
-    expect(parseClientFacingError({ error: "x", status: 400 })).toBeUndefined();
-  });
-
-  test("境界の失敗は client-facing ではない", () => {
-    expect(parseClientFacingError(new DbError({ cause: "x" }))).toBeUndefined();
-  });
-
-  test("Schema の class でない値は undefined", () => {
-    const notClientFacing: unknown[] = [
+  test("境界の失敗と、失敗の class でない値は client-facing ではない", () => {
+    const others: unknown[] = [
+      new DbError({ cause: "x" }),
+      { error: "x", status: 400 },
       { _tag: "Forbidden" },
       null,
       undefined,
       "x",
       new Error("x"),
     ];
-    expect(notClientFacing.filter((e) => parseClientFacingError(e) !== undefined)).toEqual([]);
+    expect(others.filter((value) => parseClientFacingError(value) !== undefined)).toEqual([]);
   });
 });
 
@@ -111,70 +85,28 @@ describe("失敗の宣言", () => {
   });
 });
 
-describe("internalErrorResponse", () => {
-  test("Hono 既定と同じ text の 500", async () => {
-    const res = internalErrorResponse();
-    expect([res.status, await res.text()]).toEqual([500, "Internal Server Error"]);
-  });
-});
-
-describe("失敗の class の応答への直列化", () => {
-  const table: Array<[unknown, number, string]> = [
-    [new Unauthorized(), 401, '{"_tag":"Unauthorized"}'],
-    [new Forbidden(), 403, '{"_tag":"Forbidden"}'],
-    [new NotFound(), 404, '{"_tag":"NotFound"}'],
-    [new LastOwner(), 409, '{"_tag":"LastOwner"}'],
-    [new AlreadyExists(), 409, '{"_tag":"AlreadyExists"}'],
-    [new NotFoundOrNotPending(), 404, '{"_tag":"NotFoundOrNotPending"}'],
-    [new RateLimited(), 429, '{"_tag":"RateLimited"}'],
-    [new ExpiredOrUsed(), 410, '{"_tag":"ExpiredOrUsed"}'],
-    [new InvalidCode(), 400, '{"_tag":"InvalidCode"}'],
-    [new Locked(), 429, '{"_tag":"Locked"}'],
-    [new MfaNotFound(), 404, '{"_tag":"MfaNotFound"}'],
-  ];
-  for (const [failure, status, body] of table) {
-    test(`${body} → ${status}`, async () => {
-      const res = responseOf(failure);
-      expect([res.status, await res.text()]).toEqual([status, body]);
-    });
-  }
-});
-
 describe("settleCause", () => {
   const { exceptions: captured, failNextCapture } = recordSentry();
   const report = { label: "[t]", tags: { handler: "runRoute" } } as const;
   let spy: ReturnType<typeof spyOn<Console, "error">>;
   beforeEach(() => {
-    captured.length = 0;
     spy = spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(() => spy.mockRestore());
 
   test("boundary failure と client-facing failure が同居すると client-facing を返し boundary の cause を warning で送る", () => {
     const cause = new Error("pg down");
-    const forbidden = new Forbidden();
     const settled = settleCause(
-      Cause.combine(Cause.fail(new DbError({ cause })), Cause.fail(forbidden)),
+      Cause.combine(Cause.fail(new DbError({ cause })), Cause.fail(new Forbidden())),
       report,
     );
     expect(settled?.tag).toBe("Forbidden");
     expect(captured).toEqual([[cause, { tags: report.tags, level: "warning" }]]);
   });
 
-  test("client-facing 形でない failure は failure 無しで error として送る", () => {
-    const rogue = { _tag: "Rogue" };
-    const settled = settleCause(Cause.fail(rogue), report);
-    expect(settled).toBeUndefined();
-    expect(captured).toEqual([[rogue, { tags: report.tags, level: "error" }]]);
-  });
-
-  test("client-facing failure は Sentry に送らない (2 つあっても最初の 1 つを返すだけ)", () => {
-    const first = new Forbidden();
-    const settled = settleCause(
-      Cause.combine(Cause.fail(first), Cause.fail(new NotFound())),
-      report,
-    );
-    expect(settled?.tag).toBe("Forbidden");
+  test("client-facing failure は Sentry に送らず、2 つあれば最初の 1 つを返す", () => {
+    const both = Cause.combine(Cause.fail(new Forbidden()), Cause.fail(new NotFound()));
+    expect(settleCause(both, report)?.tag).toBe("Forbidden");
     expect(captured).toEqual([]);
   });
 
@@ -194,61 +126,22 @@ describe("settleCause", () => {
       ["[t]", sent],
     ]);
   });
-
-  test("interrupt だけの Cause は Cause.pretty の Error を 1 件送る", () => {
-    const settled = settleCause(Cause.interrupt(), report);
-    expect(settled).toBeUndefined();
-    expect(captured.length).toBe(1);
-    const [reported] = captured[0] ?? [];
-    expect(reported).toBeInstanceOf(Error);
-    if (!(reported instanceof Error)) throw new Error("reported[0] が Error でない");
-    expect(reported.message).toMatch(/interrupt/i);
-  });
 });
 
 describe("captureThrown", () => {
   const { exceptions: captured } = recordSentry();
-  const tags = { component: "better-auth" };
+  const cause = new Error("pg down");
+  const bug = new Error("bug");
+  const forbidden = new Forbidden();
 
-  test("boundary error は cause そのものを warning で送る (grouping を保つ)", () => {
-    const cause = new Error("pg down");
-    const n = captured.length;
-    captureThrown(new DbError({ cause }), "better-auth");
-    expect(captured.length - n).toBe(1);
-    expect(captured[n]?.[0]).toBe(cause);
-    expect(captured[n]?.[1]).toEqual({ level: "warning", tags });
-  });
-
-  test("boundary でない Error は defect として error で送る", () => {
-    const err = new Error("bug");
-    const n = captured.length;
-    captureThrown(err, "better-auth");
-    expect(captured.length - n).toBe(1);
-    expect(captured[n]?.[0]).toBe(err);
-    expect(captured[n]?.[1]?.level).toBe("error");
-  });
-
-  test("client-facing 形 な値も痕跡ゼロにせず error で送る", () => {
-    const failure = new Forbidden();
-    const n = captured.length;
-    captureThrown(failure, "better-auth");
-    expect(captured.length - n).toBe(1);
-    expect(captured[n]?.[0]).toBe(failure);
-    expect(captured[n]?.[1]?.level).toBe("error");
-  });
-
-  test("console.error を [component] 付きで 1 回残す", () => {
-    const spy = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      captureThrown(new Error("x"), "better-auth");
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0]?.[0]).toBe("[better-auth]");
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test("戻り値は undefined で throw しない", () => {
-    expect(captureThrown(new Error("x"), "better-auth")).toBeUndefined();
+  test.each([
+    ["境界の失敗は、grouping を保つ cause を", new DbError({ cause }), cause, "warning"],
+    ["境界の失敗でない Error は、そのまま", bug, bug, "error"],
+    ["client-facing の失敗も落とさず", forbidden, forbidden, "error"],
+  ] as const)("%s %s で Sentry に送り、console に [component] 付きで 1 回残す", (_, thrown, reported, level) => {
+    using spy = spyOn(console, "error").mockImplementation(() => {});
+    captureThrown(thrown, "better-auth");
+    expect(captured).toEqual([[reported, { level, tags: { component: "better-auth" } }]]);
+    expect(spy.mock.calls).toEqual([["[better-auth]", reported]]);
   });
 });

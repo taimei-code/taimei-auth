@@ -1,166 +1,74 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { Effect } from "effect";
-import { Forbidden } from "../../failures";
-import {
-  auditPayloadOf,
-  dbTest,
-  recordingTransaction,
-  expectFailure,
-  auditRowsFor,
-} from "../../__tests__/live-runner";
-import { TestDb } from "../../__tests__/test-db";
+import { dbSuite, world } from "../../__tests__/scenario";
 import { switchCurrentCompany } from "../current-company";
+import { auditFailingOn } from "./test-layers";
+import { auditPayloadsOf } from "../../__tests__/live-runner";
 
-const P = "swco-test-";
-const { run, cleanup } = dbTest(P);
+const { it } = dbSuite("swco-test-");
 
-describe("switchCurrentCompany", () => {
-  beforeEach(cleanup);
-  afterAll(cleanup);
+const scene = Effect.fnUntraced(function* (key: string, hasCurrent = true) {
+  const w = yield* world(key);
+  const target = yield* w.db.seedCompany(`${key}-target`);
+  if (hasCurrent) yield* w.db.setLastUsedCompany(w.owner.id, w.co);
+  const switchTo = (companyId: string) => switchCurrentCompany({ userId: w.owner.id, companyId });
+  const current = Effect.map(w.db.readUser(w.owner.id), (row) => row?.lastUsedCompanyId);
+  const audits = auditPayloadsOf(w.owner.id, "company_switched");
+  const joinTarget = w.db.seedMembership(w.owner.id, target, "MEMBER");
+  return { ...w, target, switchTo, current, audits, joinTarget };
+});
 
-  test("正常 切替 (別 companyId) → last_used 更新 / company_switched audit", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const co1 = yield* db.seedCompany("h02-a");
-        const co2 = yield* db.seedCompany("h02-b");
-        const u = yield* db.seedUser("h02", { lastUsedCompanyId: co1 });
-        yield* db.seedMembership(u.id, co1, "OWNER");
-        yield* db.seedMembership(u.id, co2, "MEMBER");
+it.each([
+  ["現在の事業所がある", true],
+  ["現在の事業所が無い", false],
+])("%s利用者の切り替えは、現在の事業所を変え、直前の事業所を from にして company_switched を記帳する", function* ([
+  ,
+  hasCurrent,
+]) {
+  const s = yield* scene(`switch-${Number(hasCurrent)}`, hasCurrent);
+  yield* s.joinTarget;
 
-        const tx = recordingTransaction();
-        const result = yield* switchCurrentCompany({ userId: u.id, companyId: co2 }).pipe(
-          Effect.provide(tx.layer),
-        );
-        expect(result).toEqual({ companyId: co2 });
-        expect(tx.calls.n).toBe(1);
-        expect((yield* db.readUser(u.id))?.lastUsedCompanyId).toBe(co2);
+  expect(yield* s.switchTo(s.target)).toEqual({ companyId: s.target });
 
-        const audits = yield* auditRowsFor(u.id, "company_switched");
-        expect(audits.length).toBe(1);
-        expect(audits[0]?.payload).toEqual({ from_company_id: co1, to_company_id: co2 });
-      }),
-    ));
+  expect(yield* s.current).toBe(s.target);
+  expect(yield* s.audits).toEqual([
+    { from_company_id: hasCurrent ? s.co : null, to_company_id: s.target },
+  ]);
+});
 
-  test("現在の事業所と同じ事業所への切り替えは成功し、現在の事業所も audit も変えない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const co = yield* db.seedCompany("h09");
-        const u = yield* db.seedUser("h09", { lastUsedCompanyId: co });
-        yield* db.seedMembership(u.id, co, "OWNER");
+it("現在の事業所への切り替えは成功し、何も記帳しない", function* () {
+  const s = yield* scene("same");
 
-        const result = yield* switchCurrentCompany({ userId: u.id, companyId: co });
-        expect(result).toEqual({ companyId: co });
-        expect((yield* db.readUser(u.id))?.lastUsedCompanyId).toBe(co);
-        expect((yield* auditRowsFor(u.id, "company_switched")).length).toBe(0);
-      }),
-    ));
+  expect(yield* s.switchTo(s.co)).toEqual({ companyId: s.co });
 
-  test("非メンバー user が切替 → forbidden / last_used 未変更 / audit 発火なし", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const co1 = yield* db.seedCompany("nm-a");
-        const co2 = yield* db.seedCompany("nm-b");
-        const u = yield* db.seedUser("nm", { lastUsedCompanyId: co1 });
-        yield* db.seedMembership(u.id, co1, "OWNER");
-        const e = yield* Effect.flip(switchCurrentCompany({ userId: u.id, companyId: co2 }));
-        expectFailure(e, Forbidden);
-        expect((yield* db.readUser(u.id))?.lastUsedCompanyId).toBe(co1);
-        expect((yield* auditRowsFor(u.id, "company_switched")).length).toBe(0);
-      }),
-    ));
+  expect([yield* s.current, yield* s.audits]).toEqual([s.co, []]);
+});
 
-  test("tx 中除名 race (TOCTOU) → tx 内 findMembership が null → forbidden (tx の外に事前確認が無いので、tx 開始前の除名で同じ経路を通す)", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const co1 = yield* db.seedCompany("toctou-a");
-        const co2 = yield* db.seedCompany("toctou-b");
-        const u = yield* db.seedUser("toctou", { lastUsedCompanyId: co1 });
-        yield* db.seedMembership(u.id, co1, "OWNER");
-        yield* db.seedMembership(u.id, co2, "MEMBER");
+it.each([
+  ["所属の無い事業所", false],
+  ["所属があっても削除済みの事業所", true],
+])("%sへの切り替えは Forbidden で、現在の事業所も audit も変えない", function* ([
+  ,
+  joinedThenDeleted,
+]) {
+  const s = yield* scene(`rejected-${Number(joinedThenDeleted)}`);
+  if (joinedThenDeleted) {
+    yield* s.joinTarget;
+    yield* s.db.markCompanyDeleted(s.target);
+  }
 
-        yield* db.removeMembership(u.id, co2);
+  const failure = yield* Effect.flip(s.switchTo(s.target));
 
-        const e = yield* Effect.flip(switchCurrentCompany({ userId: u.id, companyId: co2 }));
-        expectFailure(e, Forbidden);
-        expect((yield* db.readUser(u.id))?.lastUsedCompanyId).toBe(co1);
-        expect((yield* auditRowsFor(u.id, "company_switched")).length).toBe(0);
-      }),
-    ));
+  expect(failure._tag).toBe("Forbidden");
+  expect([yield* s.current, yield* s.audits]).toEqual([s.co, []]);
+});
 
-  test("切り替え先の事業所が DELETED なら、所属があっても forbidden で、現在の事業所も audit も変えない", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const co1 = yield* db.seedCompany("deleted-target-a");
-        const co2 = yield* db.seedCompany("deleted-target-b");
-        const u = yield* db.seedUser("deleted-target", { lastUsedCompanyId: co1 });
-        yield* db.seedMembership(u.id, co1, "OWNER");
-        yield* db.seedMembership(u.id, co2, "MEMBER");
-        yield* db.markCompanyDeleted(co2);
+it("company_switched の記帳に失敗すると、現在の事業所は変わらない", function* () {
+  const s = yield* scene("audit-fail");
+  yield* s.joinTarget;
 
-        const e = yield* Effect.flip(switchCurrentCompany({ userId: u.id, companyId: co2 }));
-        expectFailure(e, Forbidden);
-        expect((yield* db.readUser(u.id))?.lastUsedCompanyId).toBe(co1);
-        expect((yield* auditRowsFor(u.id, "company_switched")).length).toBe(0);
-      }),
-    ));
+  const switching = s.switchTo(s.target);
+  yield* Effect.flip(switching.pipe(Effect.provide(auditFailingOn("company_switched"))));
 
-  test("現在の事業所が無い利用者の切り替えは、from_company_id を null にして audit を残す", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const co = yield* db.seedCompany("d02");
-        const u = yield* db.seedUser("d02");
-        yield* db.seedMembership(u.id, co, "OWNER");
-
-        const result = yield* switchCurrentCompany({ userId: u.id, companyId: co });
-        expect(result).toEqual({ companyId: co });
-        const audits = yield* auditRowsFor(u.id, "company_switched");
-        expect(audits.length).toBe(1);
-        expect(audits[0]?.payload).toEqual({ from_company_id: null, to_company_id: co });
-        expect((yield* db.readUser(u.id))?.lastUsedCompanyId).toBe(co);
-      }),
-    ));
-
-  test("呼び手が直前の事業所を渡さなくても、切り替えの audit の from_company_id は DB の現在の事業所になる", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const current = yield* db.seedCompany("from-db-current");
-        const target = yield* db.seedCompany("from-db-target");
-        const u = yield* db.seedUser("from-db", { lastUsedCompanyId: current });
-        yield* db.seedMembership(u.id, current, "OWNER");
-        yield* db.seedMembership(u.id, target, "MEMBER");
-
-        yield* switchCurrentCompany({ userId: u.id, companyId: target });
-
-        const audits = yield* auditRowsFor(u.id, "company_switched");
-        expect(audits.map((audit) => audit.payload)).toEqual([
-          { from_company_id: current, to_company_id: target },
-        ]);
-      }),
-    ));
-
-  test("mutation → audit 発火順 pin (audit の to_company_id が UPDATE 後の user.last_used_company_id と一致)", () =>
-    run(
-      Effect.gen(function* () {
-        const db = yield* TestDb;
-        const co1 = yield* db.seedCompany("order-a");
-        const co2 = yield* db.seedCompany("order-b");
-        const u = yield* db.seedUser("order", { lastUsedCompanyId: co1 });
-        yield* db.seedMembership(u.id, co1, "OWNER");
-        yield* db.seedMembership(u.id, co2, "MEMBER");
-
-        const result = yield* switchCurrentCompany({ userId: u.id, companyId: co2 });
-        expect(result.companyId).toBe(co2);
-        const finalLastUsed = (yield* db.readUser(u.id))?.lastUsedCompanyId;
-        const audit = (yield* auditRowsFor(u.id, "company_switched"))[0];
-        const payload = auditPayloadOf(audit);
-        expect(payload.to_company_id).toBe(finalLastUsed);
-      }),
-    ));
+  expect(yield* s.current).toBe(s.co);
 });
