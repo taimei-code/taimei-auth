@@ -45,6 +45,12 @@ const activationStatusDeletedAtCheck = (activationStatus: AnyColumn, deletedAt: 
       .inlineParams(),
   );
 
+const updatedAt = () =>
+  timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull();
+
 export const company = pgTable(
   "company",
   {
@@ -57,10 +63,7 @@ export const company = pgTable(
       .default("ACTIVE"),
     deletedAt: timestamp("deleted_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
-      .$onUpdate(() => new Date())
-      .notNull(),
+    updatedAt: updatedAt(),
   },
   (table) => [
     check("company_org_code_check", inArray(table.orgCode, ORG_CODES).inlineParams()),
@@ -81,15 +84,17 @@ export const user = pgTable(
       onDelete: "set null",
     }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
-      .$onUpdate(() => new Date())
-      .notNull(),
+    updatedAt: updatedAt(),
   },
   (table) => [
     uniqueIndex("user_email_key").using("btree", table.email.asc().nullsLast().op("text_ops")),
   ],
 );
+
+const userReference = (column: string) =>
+  text(column)
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" });
 
 export const session = pgTable(
   "session",
@@ -98,16 +103,11 @@ export const session = pgTable(
     expiresAt: timestamp("expires_at").notNull(),
     token: text("token").notNull().unique(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
-      .$onUpdate(() => new Date())
-      .notNull(),
+    updatedAt: updatedAt(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
     revokedAt: timestamp("revoked_at"),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: userReference("user_id"),
     currentCompanyId: text("current_company_id").references(() => company.id, {
       onDelete: "set null",
     }),
@@ -124,9 +124,7 @@ export const account = pgTable(
     id: text("id").primaryKey().notNull(),
     accountId: text("account_id").notNull(),
     providerId: text("provider_id").notNull(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: userReference("user_id"),
     accessToken: text("access_token"),
     refreshToken: text("refresh_token"),
     idToken: text("id_token"),
@@ -135,10 +133,7 @@ export const account = pgTable(
     scope: text("scope"),
     password: text("password"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
-      .$onUpdate(() => new Date())
-      .notNull(),
+    updatedAt: updatedAt(),
   },
   (table) => [index("account_userId_idx").on(table.userId)],
 );
@@ -151,10 +146,7 @@ export const verification = pgTable(
     value: text("value").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
-      .$onUpdate(() => new Date())
-      .notNull(),
+    updatedAt: updatedAt(),
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
@@ -177,9 +169,7 @@ export const mfaRecoveryCode = pgTable(
   "mfa_recovery_code",
   {
     id: text("id").primaryKey().notNull(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: userReference("user_id"),
     codeCiphertext: text("code_ciphertext").notNull(),
     codeIv: text("code_iv").notNull(),
     keyVersion: integer("key_version").notNull(),
@@ -197,9 +187,7 @@ export const passkey = pgTable(
   "passkey",
   {
     id: text("id").primaryKey().notNull(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: userReference("user_id"),
     credentialId: text("credential_id").notNull(),
     publicKey: bytes("public_key").notNull(),
     counter: bigint("counter", { mode: "number" }).notNull(),
@@ -244,19 +232,14 @@ export const membership = pgTable(
   "membership",
   {
     id: text("id").primaryKey().notNull(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    userId: userReference("user_id"),
     companyId: text("company_id")
       .notNull()
       .references(() => company.id, { onDelete: "restrict" }),
     role: text("role").$type<Role>().notNull(),
     joinedAt: timestamp("joined_at").defaultNow().notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at")
-      .defaultNow()
-      .$onUpdate(() => new Date())
-      .notNull(),
+    updatedAt: updatedAt(),
   },
   (table) => [
     uniqueIndex("membership_user_company_key").on(table.userId, table.companyId),
@@ -281,9 +264,7 @@ export const invitation = pgTable(
     acceptedAt: timestamp("accepted_at"),
     revokedAt: timestamp("revoked_at"),
     usedAt: timestamp("used_at"),
-    invitedByUserId: text("invited_by_user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    invitedByUserId: userReference("invited_by_user_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
@@ -307,37 +288,8 @@ export const invitation = pgTable(
   ],
 );
 
-export const userRelations = relations(user, ({ many, one }) => ({
-  sessions: many(session),
-  accounts: many(account),
+export const userRelations = relations(user, ({ many }) => ({
   memberships: many(membership),
-  lastUsedCompany: one(company, {
-    fields: [user.lastUsedCompanyId],
-    references: [company.id],
-  }),
-}));
-
-export const sessionRelations = relations(session, ({ one }) => ({
-  user: one(user, {
-    fields: [session.userId],
-    references: [user.id],
-  }),
-  currentCompany: one(company, {
-    fields: [session.currentCompanyId],
-    references: [company.id],
-  }),
-}));
-
-export const accountRelations = relations(account, ({ one }) => ({
-  user: one(user, {
-    fields: [account.userId],
-    references: [user.id],
-  }),
-}));
-
-export const companyRelations = relations(company, ({ many }) => ({
-  memberships: many(membership),
-  invitations: many(invitation),
 }));
 
 export const membershipRelations = relations(membership, ({ one }) => ({
@@ -348,16 +300,5 @@ export const membershipRelations = relations(membership, ({ one }) => ({
   company: one(company, {
     fields: [membership.companyId],
     references: [company.id],
-  }),
-}));
-
-export const invitationRelations = relations(invitation, ({ one }) => ({
-  company: one(company, {
-    fields: [invitation.companyId],
-    references: [company.id],
-  }),
-  invitedBy: one(user, {
-    fields: [invitation.invitedByUserId],
-    references: [user.id],
   }),
 }));

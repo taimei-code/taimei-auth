@@ -1,9 +1,9 @@
 import { Clock, Effect } from "effect";
 import { InvalidCode } from "../errors";
 import type { MfaCodeKind } from "../mfa-contract";
-import { codeCipher, decryptText, decryptValue, secretCipher } from "./cipher";
-import { MfaKeyring, MfaTotpRepo } from "./ports";
-import { requireEnabled } from "./require-enabled";
+import { MfaTotpRepo } from "../../repositories";
+import { codeCipher, decryptText, decryptValue, mfaKeyRing, secretCipher } from "./cipher";
+import { requireEnabled } from "./registration";
 import { matchTotpCode } from "./totp-engine";
 
 type MatchedOwnedCode = { kind: "totp"; timestep: number } | { kind: "recovery_code"; id: string };
@@ -13,7 +13,7 @@ export const matchOwnedCode = Effect.fnUntraced(function* (
   input: { code: string; kind: MfaCodeKind },
 ) {
   const mfa = yield* MfaTotpRepo;
-  const ring = yield* MfaKeyring.use((k) => k.ring);
+  const ring = yield* mfaKeyRing;
 
   const { row } = yield* requireEnabled(yield* mfa.findMfaTotp(userId));
 

@@ -1,11 +1,11 @@
 import { NotSignedIn } from "@taimei-code/auth-client/consumer-api";
 import { Effect } from "effect";
 import type { UserRow } from "@/db/repositories/user";
-import { UserRepo } from "./account/ports";
+import { UserRepo } from "./repositories";
 import type { Session } from "./auth";
 import { AuthApi } from "./auth-service";
 import type { AuthApiError, DbError } from "./errors";
-import { captureCause, type SentryService } from "./sentry";
+import { captureCause } from "./sentry";
 
 type SessionStatus =
   | { readonly _tag: "NoSession" }
@@ -23,11 +23,7 @@ export const checkSession = Effect.fnUntraced(function* (
 
 export const verifiedUserOf = Effect.fnUntraced(function* (
   headers: Headers,
-): Effect.fn.Return<
-  UserRow,
-  NotSignedIn | AuthApiError | DbError,
-  AuthApi | UserRepo | SentryService
-> {
+): Effect.fn.Return<UserRow, NotSignedIn | AuthApiError | DbError, AuthApi | UserRepo> {
   const status = yield* checkSession(headers);
   if (status._tag !== "Active") return yield* new NotSignedIn();
 

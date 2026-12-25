@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { Hono } from "hono";
 import { runRoute } from "../src/handlers/run-route";
 import { createSignedInUser } from "./create-signed-in-user";
-import { decodeJsonBody } from "./decode-body";
+import { jsonRoute } from "./decode-body";
 import { FeatureFlags } from "../src/feature-flags";
 import type { FakeFlagship } from "./feature-flags";
 import { setCurrentCompany } from "./set-current-company";
@@ -16,23 +16,10 @@ import {
 
 export const testingApiRoutes = () =>
   new Hono()
-    .post(`${TESTING_PATH}/signed-in-users`, (c) =>
-      runRoute(
-        c,
-        Effect.gen(function* () {
-          const body = yield* decodeJsonBody(c, SignedInUserRequest);
-          return c.json(yield* createSignedInUser(body));
-        }),
-      ),
-    )
-    .post(`${TESTING_PATH}/current-company`, (c) =>
-      runRoute(
-        c,
-        Effect.gen(function* () {
-          const body = yield* decodeJsonBody(c, SetCurrentCompanyRequest);
-          return c.json(yield* setCurrentCompany(body));
-        }),
-      ),
+    .post(`${TESTING_PATH}/signed-in-users`, jsonRoute(SignedInUserRequest, createSignedInUser))
+    .post(
+      `${TESTING_PATH}/current-company`,
+      jsonRoute(SetCurrentCompanyRequest, setCurrentCompany),
     );
 
 export const featureFlagRoutes = <S extends Schema.Codec<unknown, unknown, never, never>>(
@@ -42,23 +29,21 @@ export const featureFlagRoutes = <S extends Schema.Codec<unknown, unknown, never
   },
 ) =>
   new Hono()
-    .post(`${TESTING_PATH}/feature-flags/reset`, (c) =>
-      runRoute(
-        c,
-        Effect.gen(function* () {
-          yield* decodeJsonBody(c, FeatureFlagResetRequest);
+    .post(
+      `${TESTING_PATH}/feature-flags/reset`,
+      jsonRoute(FeatureFlagResetRequest, () =>
+        Effect.sync(() => {
           featureFlags.reset();
-          return c.json({ ok: true as const });
+          return { ok: true as const };
         }),
       ),
     )
-    .post(`${TESTING_PATH}/feature-flags`, (c) =>
-      runRoute(
-        c,
-        Effect.gen(function* () {
-          const request = yield* decodeJsonBody(c, featureFlags.switchRequest);
-          yield* Effect.promise(() => featureFlags.switchFlag(request));
-          return c.json({ ok: true as const });
+    .post(
+      `${TESTING_PATH}/feature-flags`,
+      jsonRoute(featureFlags.switchRequest, (request) =>
+        Effect.promise(async () => {
+          await featureFlags.switchFlag(request);
+          return { ok: true as const };
         }),
       ),
     );

@@ -5,7 +5,7 @@ import type { DbError } from "../errors";
 import { LastOwner } from "./errors";
 import { orNotFound } from "../failures";
 import { becomeCurrentOnJoin, reassignCurrentAfterLeaving } from "./current-company";
-import { MembershipRepo } from "./ports";
+import { MembershipRepo } from "../repositories";
 
 type Write = (
   repo: MembershipRepo["Service"],

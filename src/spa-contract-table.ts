@@ -7,7 +7,6 @@ export type SpaEndpoint = {
   readonly method: string;
   readonly path: string;
   readonly middleware: ReadonlySet<{ key: string }>;
-  readonly hasPayload: boolean;
   readonly failures: ReadonlyMap<string, number>;
 };
 
@@ -28,7 +27,6 @@ export const spaEndpointTable = (): SpaEndpoint[] => {
         method: endpoint.method,
         path: endpoint.path,
         middleware,
-        hasPayload: endpoint.payload.size > 0,
         failures,
       });
     },

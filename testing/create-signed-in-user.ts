@@ -2,14 +2,13 @@ import { Effect } from "effect";
 import { AuthApi } from "../src/auth-service";
 import { addCompany } from "../src/company/create";
 import { isActiveCompany } from "../src/company/policy";
-import { CompanyRepo } from "../src/company/ports";
+import { CompanyRepo, MembershipRepo } from "../src/repositories";
 import { NotFound } from "../src/failures";
 import { acceptInvitation } from "../src/invitation/accept";
 import { createInvitation } from "../src/invitation/create";
 import { switchCurrentCompany } from "../src/membership/current-company";
 import { requireInvitationAccept, requireInvite } from "../src/membership/guard";
 import type { Role } from "../src/membership/policy";
-import { MembershipRepo } from "../src/membership/ports";
 import { magicLinkUrlFor } from "./sent-links";
 import type { SignedInUserRequest } from "./testing-contract";
 

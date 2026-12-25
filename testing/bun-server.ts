@@ -2,7 +2,7 @@ import type { Server } from "bun";
 import { type Layer, Option, Schema } from "effect";
 import type { Hono } from "hono";
 import { serveStatic } from "hono/bun";
-import type { EmailSender } from "../src/email/ports";
+import type { EmailSender } from "../src/email/sender";
 import type { FeatureFlags } from "../src/feature-flags";
 import { initBunSentry } from "./sentry-bun";
 import { buildApp } from "../src/app";

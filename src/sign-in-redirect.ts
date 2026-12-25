@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { ACCOUNT_HOME_PATH } from "./account-paths";
 import { getTrustedOrigins } from "./env";
-import { SentryService } from "./sentry";
+import { captureMessage } from "./sentry";
 
 export const FALLBACK_REDIRECT = ACCOUNT_HOME_PATH;
 
@@ -27,8 +27,7 @@ function parseUrl(candidate: string): URL | null {
 }
 
 const fallBackAndReport = Effect.fnUntraced(function* (rejected: string, reason: RejectionReason) {
-  const sentry = yield* SentryService;
-  yield* sentry.captureMessage("sign-in: redirect rejected", {
+  yield* captureMessage("sign-in: redirect rejected", {
     level: "warning",
     tags: { component: "sign-in-redirect-guard", reason },
     extra: { rejected },

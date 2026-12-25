@@ -2,21 +2,18 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "../client";
 import { auditLog, company, invitation, user } from "../schema";
 
-export async function deleteUsersByIds(userIds: string[]): Promise<void> {
-  if (userIds.length === 0) return;
+export const deleteUsersByIds = async (userIds: string[]) => {
   await db.delete(user).where(inArray(user.id, userIds));
-}
+};
 
-export async function deleteAuditByUserIds(userIds: string[]): Promise<void> {
-  if (userIds.length === 0) return;
+export const deleteAuditByUserIds = async (userIds: string[]) => {
   await db.delete(auditLog).where(inArray(auditLog.userId, userIds));
-}
+};
 
-export async function deleteCompaniesByNames(names: string[]): Promise<void> {
-  if (names.length === 0) return;
+export const deleteCompaniesByNames = async (names: string[]) => {
   await db.delete(company).where(inArray(company.name, names));
-}
+};
 
-export async function deleteInvitationByToken(token: string): Promise<void> {
+export const deleteInvitationByToken = async (token: string) => {
   await db.delete(invitation).where(eq(invitation.token, token));
-}
+};

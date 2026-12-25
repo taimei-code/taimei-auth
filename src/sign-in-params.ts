@@ -1,4 +1,4 @@
-import { Schema, SchemaTransformation } from "effect";
+import { Schema } from "effect";
 import { SERVICE_NAMES, type ServiceName } from "./services";
 import { validateRedirectUrl } from "./url-allowlist";
 
@@ -57,22 +57,6 @@ export const purposeOf = (params: typeof SignInParams.Type): SignInPurpose => {
     ? { type: "Ordinary", target, ...signUp }
     : { type: "AcceptingInvitation", target, ...signUp, invitation_token: params.invitation_token };
 };
-
-const paramsOf = (purpose: SignInPurpose): typeof SignInParams.Type => ({
-  ...purpose.target,
-  ...(purpose.sign_up_url === undefined ? {} : { sign_up_url: purpose.sign_up_url }),
-  ...(purpose.type === "AcceptingInvitation" ? { invitation_token: purpose.invitation_token } : {}),
-});
-
-export const SignInSearch = SignInParams.pipe(
-  Schema.decodeTo(
-    Schema.Struct({ purpose: SignInPurpose }),
-    SchemaTransformation.transform({
-      decode: (params: typeof SignInParams.Type) => ({ purpose: purposeOf(params) }),
-      encode: ({ purpose }: { purpose: SignInPurpose }) => paramsOf(purpose),
-    }),
-  ),
-);
 
 const REAUTHENTICATION_SERVICE = "accounts" satisfies ServiceName;
 

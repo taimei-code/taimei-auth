@@ -3,7 +3,7 @@ import { prepareNonProductionTables } from "../db/testing/non-production-tables"
 import { postgresTtlStore } from "../db/testing/ttl-store";
 import { featureFlagsAllOff } from "../src/feature-flags";
 import { proxyTrustFromEnv } from "../src/request-context";
-import { mergeSessionIndex } from "../src/session-index";
+import { atomicBackend } from "../src/ttl-store";
 import { startBunServer } from "./bun-server";
 import { consumerApiOverHttp } from "./consumer-api-over-http";
 import {
@@ -35,7 +35,7 @@ if (proxyTrust._tag === "Unconfigured") {
 
 const database = requireLocalDatabase(process.env.DATABASE_URL);
 await prepareNonProductionTables(database);
-const ttlStore = await postgresTtlStore(database, mergeSessionIndex);
+const ttlStore = await postgresTtlStore(database, atomicBackend);
 
 export default startBunServer({
   emailSender: recordingEmail.sender,

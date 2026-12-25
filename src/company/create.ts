@@ -3,12 +3,11 @@ import type { CompanyRow, OrgCode } from "@/db/repositories/company";
 import type { MembershipRow } from "@/db/repositories/membership";
 import type { DbTx } from "@/db/transaction";
 import { appendAuditInTx } from "../audit/append";
-import { IdGenerator } from "../id-generator";
+import { generateCompanyId, generateMembershipId } from "../id-generator";
 import { applyJoin } from "../membership/apply-change";
-import { MembershipRepo } from "../membership/ports";
+import { CompanyRepo, MembershipRepo } from "../repositories";
 import { Transaction } from "../transaction";
 import { AlreadyExists } from "./errors";
-import { CompanyRepo } from "./ports";
 
 type CreateCompanyInput = { name: string; orgCode: OrgCode };
 
@@ -20,15 +19,14 @@ const createCompanyWithOwner = Effect.fnUntraced(function* (
   input: CreateCompanyInput,
 ) {
   const companies = yield* CompanyRepo;
-  const ids = yield* IdGenerator;
 
-  const companyId = ids.companyId();
+  const companyId = generateCompanyId();
   const created = yield* companies.insertCompany(
     { id: companyId, name: input.name, orgCode: input.orgCode },
     tx,
   );
   const membership = yield* applyJoin(tx, {
-    id: ids.membershipId(),
+    id: generateMembershipId(),
     userId,
     companyId,
     role: "OWNER",

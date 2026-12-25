@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../client";
 import { PASSKEY_LIMIT } from "../enums";
 import { passkey, user } from "../schema";
-import type { DbOrTx } from "../transaction";
+import { type DbOrTx, firstRow } from "../transaction";
 
 export type PasskeyRow = typeof passkey.$inferSelect;
 
@@ -13,37 +13,23 @@ export type NewPasskey = Pick<
 
 export const generatePasskeyId = (): string => crypto.randomUUID();
 
-export async function listPasskeys(userId: string, txOrDb: DbOrTx = db): Promise<PasskeyRow[]> {
-  return txOrDb
+export const listPasskeys = async (userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
     .select()
     .from(passkey)
     .where(eq(passkey.userId, userId))
     .orderBy(asc(passkey.createdAt), asc(passkey.id));
-}
 
-export async function findPasskeyByCredentialId(
-  credentialId: string,
-  txOrDb: DbOrTx = db,
-): Promise<PasskeyRow | undefined> {
-  return txOrDb
-    .select()
-    .from(passkey)
-    .where(eq(passkey.credentialId, credentialId))
-    .then((rows) => rows.at(0));
-}
+export const findPasskeyByCredentialId = async (credentialId: string, txOrDb: DbOrTx = db) =>
+  txOrDb.select().from(passkey).where(eq(passkey.credentialId, credentialId)).then(firstRow);
 
-export async function recordPasskeyUse(
-  id: string,
-  counter: number,
-  txOrDb: DbOrTx = db,
-): Promise<Pick<PasskeyRow, "id"> | undefined> {
-  return txOrDb
+export const recordPasskeyUse = async (id: string, counter: number, txOrDb: DbOrTx = db) =>
+  txOrDb
     .update(passkey)
     .set({ counter: sql`greatest(${passkey.counter}, ${counter})`, lastUsedAt: new Date() })
     .where(eq(passkey.id, id))
     .returning({ id: passkey.id })
-    .then((rows) => rows.at(0));
-}
+    .then(firstRow);
 
 export type PasskeySavingRefusal = "CredentialTaken" | "LimitReached" | "UserMissing";
 
@@ -129,14 +115,9 @@ export async function insertPasskey(
   };
 }
 
-export async function deletePasskey(
-  id: string,
-  userId: string,
-  txOrDb: DbOrTx = db,
-): Promise<Pick<PasskeyRow, "id" | "aaguid"> | undefined> {
-  return txOrDb
+export const deletePasskey = async (id: string, userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
     .delete(passkey)
     .where(and(eq(passkey.id, id), eq(passkey.userId, userId)))
     .returning({ id: passkey.id, aaguid: passkey.aaguid })
-    .then((rows) => rows.at(0));
-}
+    .then(firstRow);

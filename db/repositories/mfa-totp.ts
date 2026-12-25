@@ -1,7 +1,7 @@
 import { and, asc, count, eq, isNotNull, isNull, lt } from "drizzle-orm";
 import { db } from "../client";
 import { mfaRecoveryCode, mfaTotp } from "../schema";
-import type { DbOrTx } from "../transaction";
+import { type DbOrTx, firstRow } from "../transaction";
 
 export type MfaTotpRow = typeof mfaTotp.$inferSelect;
 
@@ -9,33 +9,19 @@ export const generateEnrollmentId = (): string => crypto.randomUUID();
 export const generateRecoveryCodeId = (index: number): string =>
   `${String(index).padStart(2, "0")}-${crypto.randomUUID()}`;
 
-export async function findMfaTotp(
-  userId: string,
-  txOrDb: DbOrTx = db,
-): Promise<MfaTotpRow | undefined> {
-  return txOrDb
-    .select()
-    .from(mfaTotp)
-    .where(eq(mfaTotp.userId, userId))
-    .limit(1)
-    .then((rows) => rows.at(0));
-}
+export const findMfaTotp = async (userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb.select().from(mfaTotp).where(eq(mfaTotp.userId, userId)).limit(1).then(firstRow);
 
-export async function readMfaVerification(
-  userId: string,
-): Promise<{ verifiedAt: Date | null } | undefined> {
-  return db
+export const readMfaVerification = async (userId: string) =>
+  db
     .select({ verifiedAt: mfaTotp.verifiedAt })
     .from(mfaTotp)
     .where(eq(mfaTotp.userId, userId))
     .limit(1)
-    .then((rows) => rows.at(0));
-}
+    .then(firstRow);
 
-export async function readMfaStatusRow(
-  userId: string,
-): Promise<{ verifiedAt: Date | null; unusedRecoveryCodes: number } | undefined> {
-  return db
+export const readMfaStatusRow = async (userId: string) =>
+  db
     .select({ verifiedAt: mfaTotp.verifiedAt, unusedRecoveryCodes: count(mfaRecoveryCode.id) })
     .from(mfaTotp)
     .leftJoin(
@@ -44,35 +30,23 @@ export async function readMfaStatusRow(
     )
     .where(eq(mfaTotp.userId, userId))
     .groupBy(mfaTotp.userId, mfaTotp.verifiedAt)
-    .then((rows) => rows.at(0));
-}
+    .then(firstRow);
 
-export type NewMfaTotpEnrollment = {
-  userId: string;
-  enrollmentId: string;
-  secretCiphertext: string;
-  secretIv: string;
-  keyVersion: number;
-};
+export type NewMfaTotpEnrollment = Pick<
+  typeof mfaTotp.$inferInsert,
+  "userId" | "enrollmentId" | "secretCiphertext" | "secretIv" | "keyVersion"
+>;
 
-export async function insertMfaTotpEnrollment(
-  values: NewMfaTotpEnrollment,
-  txOrDb: DbOrTx = db,
-): Promise<boolean> {
-  return txOrDb
+export const insertMfaTotpEnrollment = async (values: NewMfaTotpEnrollment, txOrDb: DbOrTx = db) =>
+  txOrDb
     .insert(mfaTotp)
     .values(values)
     .onConflictDoNothing()
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length === 1);
-}
 
-export async function activateMfaTotp(
-  userId: string,
-  enrollmentId: string,
-  usedTimestep: number,
-): Promise<boolean> {
-  return db
+export const activateMfaTotp = async (userId: string, enrollmentId: string, usedTimestep: number) =>
+  db
     .update(mfaTotp)
     .set({ verifiedAt: new Date(), lastUsedTimestep: usedTimestep })
     .where(
@@ -84,10 +58,9 @@ export async function activateMfaTotp(
     )
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length === 1);
-}
 
-export async function consumeTotpTimestep(userId: string, timestep: number): Promise<boolean> {
-  return db
+export const consumeTotpTimestep = async (userId: string, timestep: number) =>
+  db
     .update(mfaTotp)
     .set({ lastUsedTimestep: timestep })
     .where(
@@ -99,23 +72,15 @@ export async function consumeTotpTimestep(userId: string, timestep: number): Pro
     )
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length === 1);
-}
 
-export async function deleteMfaTotp(userId: string, txOrDb: DbOrTx = db): Promise<number> {
-  return txOrDb
+export const deleteMfaTotp = async (userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
     .delete(mfaTotp)
     .where(eq(mfaTotp.userId, userId))
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length);
-}
 
-export type NewMfaRecoveryCode = {
-  id: string;
-  userId: string;
-  codeCiphertext: string;
-  codeIv: string;
-  keyVersion: number;
-};
+export type NewMfaRecoveryCode = Omit<typeof mfaRecoveryCode.$inferInsert, "usedAt">;
 
 export async function insertRecoveryCodes(
   values: NewMfaRecoveryCode[],
@@ -125,18 +90,8 @@ export async function insertRecoveryCodes(
   await txOrDb.insert(mfaRecoveryCode).values(values);
 }
 
-export type UnusedRecoveryCode = {
-  id: string;
-  codeCiphertext: string;
-  codeIv: string;
-  keyVersion: number;
-};
-
-export async function listUnusedRecoveryCodes(
-  userId: string,
-  txOrDb: DbOrTx = db,
-): Promise<UnusedRecoveryCode[]> {
-  return txOrDb
+export const listUnusedRecoveryCodes = async (userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
     .select({
       id: mfaRecoveryCode.id,
       codeCiphertext: mfaRecoveryCode.codeCiphertext,
@@ -146,10 +101,9 @@ export async function listUnusedRecoveryCodes(
     .from(mfaRecoveryCode)
     .where(and(eq(mfaRecoveryCode.userId, userId), isNull(mfaRecoveryCode.usedAt)))
     .orderBy(asc(mfaRecoveryCode.id));
-}
 
-export async function consumeRecoveryCode(userId: string, id: string): Promise<boolean> {
-  return db
+export const consumeRecoveryCode = async (userId: string, id: string) =>
+  db
     .update(mfaRecoveryCode)
     .set({ usedAt: new Date() })
     .where(
@@ -161,15 +115,10 @@ export async function consumeRecoveryCode(userId: string, id: string): Promise<b
     )
     .returning({ id: mfaRecoveryCode.id })
     .then((rows) => rows.length === 1);
-}
 
-export async function deleteRecoveryCodesByUserId(
-  userId: string,
-  txOrDb: DbOrTx = db,
-): Promise<number> {
-  return txOrDb
+export const deleteRecoveryCodesByUserId = async (userId: string, txOrDb: DbOrTx = db) =>
+  txOrDb
     .delete(mfaRecoveryCode)
     .where(eq(mfaRecoveryCode.userId, userId))
     .returning({ id: mfaRecoveryCode.id })
     .then((rows) => rows.length);
-}

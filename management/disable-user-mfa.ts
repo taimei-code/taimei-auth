@@ -12,28 +12,24 @@ export function toDisableUserMfaReport(
   userId: string,
   result: ForceDisableResult,
 ): DisableUserMfaReport {
+  const done = (body: Record<string, unknown>): DisableUserMfaReport => ({
+    stream: "stdout",
+    exitCode: 0,
+    body: { userId, ...body },
+  });
+  const unchanged = () => done({ changed: false, reason: "mfa_not_enabled" });
   return Match.valueTags(result, {
-    UserNotFound: () => ({
-      stream: "stderr" as const,
-      exitCode: 1 as const,
+    UserNotFound: (): DisableUserMfaReport => ({
+      stream: "stderr",
+      exitCode: 1,
       body: { userId, error: "not_found" },
     }),
-    NotRegistered: () => unchanged(userId),
-    UnverifiedCleared: () => unchanged(userId),
-    AlreadyDisabled: () => unchanged(userId),
-    Disabled: ({ notified }) => ({
-      stream: "stdout" as const,
-      exitCode: 0 as const,
-      body: { userId, changed: true, notified },
-    }),
+    NotRegistered: unchanged,
+    UnverifiedCleared: unchanged,
+    AlreadyDisabled: unchanged,
+    Disabled: ({ notified }) => done({ changed: true, notified }),
   });
 }
-
-const unchanged = (userId: string): DisableUserMfaReport => ({
-  stream: "stdout",
-  exitCode: 0,
-  body: { userId, changed: false, reason: "mfa_not_enabled" },
-});
 
 if (import.meta.main) {
   const userId = process.argv[2];

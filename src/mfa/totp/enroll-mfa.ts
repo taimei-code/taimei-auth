@@ -1,21 +1,33 @@
 import { Effect, Match } from "effect";
+import { customAlphabet } from "nanoid";
 import type { MfaTotpRow } from "@/db/repositories/mfa-totp";
-import { getAppName } from "../../email/client";
-import { IdGenerator } from "../../id-generator";
+import { getAppName } from "../../email/settings";
+import { generateEnrollmentId, generateRecoveryCodeId } from "../../id-generator";
+import { MfaTotpRepo } from "../../repositories";
 import { Transaction } from "../../transaction";
 import { AlreadyEnabled, EnrollmentChanged } from "../errors";
 import type { MfaRegistrationState, UnverifiedMfaRegistrationState } from "../policy";
-import { codeCipher, decryptText, decryptValue, encryptValue, secretCipher } from "./cipher";
-import { MfaKeyring, MfaTotpRepo } from "./ports";
-import { generateRecoveryCodes } from "./recovery-codes";
+import {
+  codeCipher,
+  decryptText,
+  decryptValue,
+  encryptValue,
+  mfaKeyRing,
+  secretCipher,
+} from "./cipher";
 import { buildTotpUri, generateTotpSecret } from "./totp-engine";
 import type { Actor } from "../../account/actor-contract";
+
+const recoveryCodeHalf = customAlphabet("abcdefghjkmnpqrstuvwxyz23456789", 5);
+
+const generateRecoveryCodes = () =>
+  Array.from({ length: 10 }, () => `${recoveryCodeHalf()}-${recoveryCodeHalf()}`);
 
 const replayUnverifiedEnrollment = Effect.fnUntraced(function* (
   actor: Pick<Actor, "id" | "email">,
   { row }: UnverifiedMfaRegistrationState<MfaTotpRow>,
 ) {
-  const ring = yield* MfaKeyring.use((k) => k.ring);
+  const ring = yield* mfaKeyRing;
 
   const secret = yield* Effect.promise(() => decryptValue(ring, secretCipher(row), actor.id));
   const stored = yield* MfaTotpRepo.use((mfa) => mfa.listUnusedRecoveryCodes(actor.id));
@@ -47,13 +59,12 @@ const createEnrollment = Effect.fnUntraced(function* (input: {
   actor: Pick<Actor, "id" | "email">;
 }) {
   const mfa = yield* MfaTotpRepo;
-  const ring = yield* MfaKeyring.use((k) => k.ring);
-  const ids = yield* IdGenerator;
+  const ring = yield* mfaKeyRing;
   const tx = yield* Transaction;
 
   const secret = generateTotpSecret();
   const recoveryCodes = generateRecoveryCodes();
-  const enrollmentId = ids.enrollmentId();
+  const enrollmentId = generateEnrollmentId();
   const encryptedSecret = yield* Effect.promise(() => encryptValue(ring, secret, input.actor.id));
   const encoder = new TextEncoder();
   const encryptedCodes = yield* Effect.forEach(
@@ -77,7 +88,7 @@ const createEnrollment = Effect.fnUntraced(function* (input: {
       if (!inserted) return false;
       yield* mfa.insertRecoveryCodes(
         encryptedCodes.map((code, i) => ({
-          id: ids.recoveryCodeId(i),
+          id: generateRecoveryCodeId(i),
           userId: input.actor.id,
           codeCiphertext: code.ciphertext,
           codeIv: code.iv,

@@ -1,13 +1,7 @@
 import type { KvStore } from "./kv-store.do";
 import type { MemoryKvStore } from "./kv-store.memory";
 import { HEALTH_PING_KEY, type TtlKey } from "./ttl-key";
-
-export interface TtlStorage {
-  get(key: TtlKey): Promise<string | null>;
-  set(key: TtlKey, value: string, ttl?: number): Promise<void>;
-  delete(key: TtlKey): Promise<void>;
-  getAndDelete(key: TtlKey): Promise<string | null>;
-}
+import { type Change, ttlRules } from "./ttl-rules";
 
 export type RateWindowResult = { count: number };
 
@@ -18,9 +12,13 @@ export function toRateWindowResult(count: number): RateWindowResult {
   return { count };
 }
 
-export type TtlStoreBackend = TtlStorage & {
-  mergeSessionIndex(key: TtlKey, value: string): Promise<void>;
-  incrementRateWindow(key: TtlKey, windowSec: number): Promise<RateWindowResult>;
+export type TtlStoreBackend<Key extends string = TtlKey> = {
+  get(key: Key): Promise<string | null>;
+  set(key: Key, value: string, ttl?: number): Promise<void>;
+  delete(key: Key): Promise<void>;
+  getAndDelete(key: Key): Promise<string | null>;
+  mergeSessionIndex(key: Key, value: string): Promise<void>;
+  incrementRateWindow(key: Key, windowSec: number): Promise<RateWindowResult>;
   ping(): Promise<void>;
 };
 
@@ -53,15 +51,31 @@ export function durableObjectBackend(ns: {
   };
 }
 
-export function memoryBackend(store: MemoryKvStore): TtlStoreBackend {
+export function atomicBackend<Key extends string>(
+  transact: (key: Key, change: Change) => Promise<string | null>,
+  ping: () => Promise<void>,
+): TtlStoreBackend<Key> {
   return {
-    get: async (key) => store.get(key),
-    set: async (key, value, ttl) => store.set(key, value, ttl),
-    delete: async (key) => store.delete(key),
-    getAndDelete: async (key) => store.getAndDelete(key),
-    mergeSessionIndex: async (key, value) => store.mergeSessionIndex(key, value),
+    get: (key) => transact(key, ttlRules.get),
+    set: async (key, value, ttl) => {
+      await transact(key, ttlRules.set(value, ttl));
+    },
+    delete: async (key) => {
+      await transact(key, ttlRules.delete);
+    },
+    getAndDelete: (key) => transact(key, ttlRules.getAndDelete),
+    mergeSessionIndex: async (key, value) => {
+      await transact(key, ttlRules.mergeSessionIndex(value));
+    },
     incrementRateWindow: async (key, windowSec) =>
-      toRateWindowResult(store.incrementWindow(key, windowSec)),
-    ping: async () => {},
+      toRateWindowResult(Number(await transact(key, ttlRules.incrementWindow(windowSec)))),
+    ping,
   };
+}
+
+export function memoryBackend(store: MemoryKvStore): TtlStoreBackend {
+  return atomicBackend(
+    async (key, change) => store.transact(key, change),
+    async () => {},
+  );
 }

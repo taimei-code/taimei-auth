@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { DbError, TtlStoreError } from "../errors";
 import { captureCauseAs } from "../sentry";
 import { TtlStore } from "../ttl-store-service";
-import { HealthRepo } from "./ports";
+import { HealthRepo } from "../repositories";
 
 type CheckResult = "ok" | "error";
 

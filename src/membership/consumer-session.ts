@@ -2,14 +2,12 @@ import { NotSignedIn } from "@taimei-code/auth-client/consumer-api";
 import { Clock, Effect } from "effect";
 import type { CurrentCompany, MemberRow } from "@/db/repositories/membership";
 import type { UserRow } from "@/db/repositories/user";
-import type { UserRepo } from "../account/ports";
+import type { MembershipRepo, UserRepo } from "../repositories";
 import type { AuthApi } from "../auth-service";
 import type { AuthApiError, DbError } from "../errors";
 import { MAGIC_LINK_EXPIRES_IN_SECONDS } from "../magic-link-expiry";
-import type { SentryService } from "../sentry";
 import { verifiedUserOf } from "../session-check";
 import { currentCompanyMembersOf } from "./current-company";
-import type { MembershipRepo } from "./ports";
 
 type ConsumerSession = {
   readonly user: UserRow;
@@ -23,7 +21,7 @@ export const consumerSessionOf = Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   ConsumerSession,
   NotSignedIn | AuthApiError | DbError,
-  AuthApi | UserRepo | MembershipRepo | SentryService
+  AuthApi | UserRepo | MembershipRepo
 > {
   const user = yield* verifiedUserOf(headers);
   const seen = yield* currentCompanyMembersOf(user);

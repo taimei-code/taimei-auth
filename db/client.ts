@@ -31,11 +31,6 @@ class RoutingPool extends Pool {
 
 export const db: Db = drizzle(new RoutingPool(), { schema });
 
-function initDb(connectionString: string): void {
-  if (singletonPool) return;
-  singletonPool = new Pool({ connectionString });
-}
-
 const WORKERS_CONCURRENT_CONNECTION_LIMIT = 5;
 
 export function runWithRequestPool<T>(connectionString: string, fn: (pool: Pool) => T): T {
@@ -44,5 +39,5 @@ export function runWithRequestPool<T>(connectionString: string, fn: (pool: Pool)
 }
 
 if (typeof process !== "undefined" && process.env?.DATABASE_URL) {
-  initDb(process.env.DATABASE_URL);
+  singletonPool = new Pool({ connectionString: process.env.DATABASE_URL });
 }

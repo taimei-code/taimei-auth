@@ -1,7 +1,7 @@
 import { Clock, Effect } from "effect";
 import { Transaction } from "../transaction";
 import { deleteAccountIfOrphaned } from "./orphan";
-import { UserRepo } from "./ports";
+import { UserRepo } from "../repositories";
 
 type SweepReport = {
   executed: boolean;

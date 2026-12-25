@@ -7,7 +7,7 @@ import { db } from "@/db/client";
 import * as schema from "@/db/schema";
 import { primaryAuth } from "./auth-plugins/primary-auth";
 import { revokeOnlySessionTokens } from "./auth-plugins/revoke-only-session-tokens";
-import { getAppName } from "./email/client";
+import { getAppName } from "./email/settings";
 import { dispatchMagicLink } from "./email/dispatch-magic-link";
 import { CLIENT_IP_HEADER } from "./client-ip";
 import { resolveCrossSubDomainCookies } from "./cookie-domain";

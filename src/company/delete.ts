@@ -2,15 +2,13 @@ import { Effect } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { deleteAccountIfOrphaned } from "../account/orphan";
 import { appendAuditInTx, invitationRevokedEntry, membershipRemovedEntry } from "../audit/append";
-import { InvitationRepo } from "../invitation/ports";
+import { CompanyRepo, InvitationRepo, MembershipRepo } from "../repositories";
 import { applyCompanyRemoval } from "../membership/apply-change";
 import { Forbidden } from "../failures";
 import type { VerifiedMember } from "../membership/guard";
 import { isAtLeast } from "../membership/policy";
-import { MembershipRepo } from "../membership/ports";
 import { Transaction } from "../transaction";
 import { isActiveCompany } from "./policy";
-import { CompanyRepo } from "./ports";
 
 export const deleteCompany = Effect.fnUntraced(function* (member: VerifiedMember<"OWNER">) {
   const actorUserId = member.actor.id;

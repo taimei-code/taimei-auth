@@ -1,9 +1,7 @@
 import { Effect } from "effect";
 import type { DbTx } from "@/db/transaction";
-import { MembershipRepo } from "../membership/ports";
-import { deleteAccount } from "./delete-account";
-import type { AccountDeletionFlow } from "./delete-sessions";
-import { UserRepo } from "./ports";
+import { MembershipRepo, UserRepo } from "../repositories";
+import { type AccountDeletionFlow, deleteAccount } from "./delete-account";
 
 export const deleteAccountIfOrphaned = Effect.fnUntraced(function* (
   userId: string,

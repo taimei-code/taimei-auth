@@ -1,21 +1,10 @@
 import { Layer, ManagedRuntime } from "effect";
-import { UserRepoLive } from "./account/wiring";
-import { BackgroundLive } from "./background";
-import { EmailSenderLive } from "./email/wiring";
-import type { EmailSender } from "./email/ports";
+import { type EmailSender, EmailSenderLive } from "./email/sender";
 import type { FeatureFlags } from "./feature-flags";
-import { HealthRepoLive } from "./health/wiring";
 import { ttlStoreLayer } from "./ttl-store-service";
 import type { TtlStoreBackend } from "./ttl-store";
-import { SentryLive } from "./sentry";
-import { AuditLogLive } from "./audit/wiring";
 import { AuthApiLive } from "./auth-wiring";
-import { CompanyRepoLive } from "./company/wiring";
-import { IdGeneratorLive } from "./id-generator";
-import { InvitationRepoLive } from "./invitation/wiring";
-import { MembershipRepoLive } from "./membership/wiring";
-import { MfaLayers } from "./mfa/totp/wiring";
-import { PasskeyRepoLive } from "./passkey/wiring";
+import { RepositoriesLive } from "./repositories";
 import { TransactionLive } from "./transaction";
 
 export const appLayer = (
@@ -25,21 +14,11 @@ export const appLayer = (
 ) =>
   Layer.mergeAll(
     AuthApiLive,
-    UserRepoLive,
-    MembershipRepoLive,
-    InvitationRepoLive,
-    CompanyRepoLive,
-    AuditLogLive,
-    MfaLayers,
-    PasskeyRepoLive,
+    RepositoriesLive,
     TransactionLive,
-    IdGeneratorLive,
     ttlStoreLayer(ttlStore),
     featureFlags,
-    SentryLive,
-    BackgroundLive,
     emailSender,
-    HealthRepoLive,
   );
 
 export type AppServices = Layer.Success<ReturnType<typeof appLayer>>;

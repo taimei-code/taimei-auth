@@ -7,7 +7,6 @@ import { recordingEmail } from "./sent-links";
 export { KvStore } from "../src/worker";
 
 const worker = nonProductionWorker({
-  consumerApiOverHttp: null,
   email: recordingEmail,
   featureFlags: fakeFlagship(),
   beforeFirstRequest: () =>

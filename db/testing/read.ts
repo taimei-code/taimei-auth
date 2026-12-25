@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, like } from "drizzle-orm";
+import { and, asc, eq, inArray, like, type SQL } from "drizzle-orm";
 import { db } from "../client";
 import { acceptableAt } from "../repositories/invitation";
 import {
@@ -13,133 +13,69 @@ import {
   user,
 } from "../schema";
 
-export type MfaTotpRow = typeof mfaTotp.$inferSelect;
+const membershipOf = (userId: string, companyId: string) =>
+  and(eq(membership.userId, userId), eq(membership.companyId, companyId));
 
-const first = <T>(rows: T[]): T | undefined => rows.at(0);
+const invitationOf = (companyId: string, email: string) =>
+  and(eq(invitation.companyId, companyId), eq(invitation.email, email));
 
-export function readUser(id: string): Promise<typeof user.$inferSelect | undefined> {
-  return db.select().from(user).where(eq(user.id, id)).then(first);
-}
+const userIdsWhere = (where: SQL) =>
+  db.query.user
+    .findMany({ columns: { id: true }, where })
+    .then((rows) => rows.map((row) => row.id));
 
-export function readCompany(id: string): Promise<typeof company.$inferSelect | undefined> {
-  return db.select().from(company).where(eq(company.id, id)).then(first);
-}
+export const readUser = (id: string) => db.query.user.findFirst({ where: eq(user.id, id) });
 
-export function readMembership(
-  userId: string,
-  companyId: string,
-): Promise<typeof membership.$inferSelect | undefined> {
-  return db
-    .select()
-    .from(membership)
-    .where(and(eq(membership.userId, userId), eq(membership.companyId, companyId)))
-    .then(first);
-}
+export const readCompany = (id: string) =>
+  db.query.company.findFirst({ where: eq(company.id, id) });
 
-export function readMemberships(userId: string): Promise<(typeof membership.$inferSelect)[]> {
-  return db.select().from(membership).where(eq(membership.userId, userId));
-}
+export const readMembership = (userId: string, companyId: string) =>
+  db.query.membership.findFirst({ where: membershipOf(userId, companyId) });
 
-export function readMembershipsOfCompany(
-  companyId: string,
-): Promise<(typeof membership.$inferSelect)[]> {
-  return db.select().from(membership).where(eq(membership.companyId, companyId));
-}
+export const readMemberships = (userId: string) =>
+  db.query.membership.findMany({ where: eq(membership.userId, userId) });
 
-export function countMemberships(companyId: string): Promise<number> {
-  return db
-    .select({ n: count() })
-    .from(membership)
-    .where(eq(membership.companyId, companyId))
-    .then((rows) => rows[0]?.n ?? 0);
-}
+export const readMembershipsOfCompany = (companyId: string) =>
+  db.query.membership.findMany({ where: eq(membership.companyId, companyId) });
 
-export function countAccounts(userId: string): Promise<number> {
-  return db
-    .select({ n: count() })
-    .from(account)
-    .where(eq(account.userId, userId))
-    .then((rows) => rows[0]?.n ?? 0);
-}
+export const countMemberships = (companyId: string) =>
+  db.$count(membership, eq(membership.companyId, companyId));
 
-export function readSessions(userId: string): Promise<(typeof session.$inferSelect)[]> {
-  return db.select().from(session).where(eq(session.userId, userId));
-}
+export const countAccounts = (userId: string) => db.$count(account, eq(account.userId, userId));
 
-export function readInvitation(id: string): Promise<typeof invitation.$inferSelect | undefined> {
-  return db.select().from(invitation).where(eq(invitation.id, id)).then(first);
-}
+export const readSessions = (userId: string) =>
+  db.query.session.findMany({ where: eq(session.userId, userId) });
 
-export function readInvitationByToken(
-  token: string,
-): Promise<typeof invitation.$inferSelect | undefined> {
-  return db.select().from(invitation).where(eq(invitation.token, token)).then(first);
-}
+export const readInvitation = (id: string) =>
+  db.query.invitation.findFirst({ where: eq(invitation.id, id) });
 
-export function readInvitationsByEmail(
-  companyId: string,
-  email: string,
-): Promise<(typeof invitation.$inferSelect)[]> {
-  return db
-    .select()
-    .from(invitation)
-    .where(and(eq(invitation.companyId, companyId), eq(invitation.email, email)));
-}
+export const readInvitationByToken = (token: string) =>
+  db.query.invitation.findFirst({ where: eq(invitation.token, token) });
 
-export function readPendingInvitation(
-  companyId: string,
-  email: string,
-  now: Date = new Date(),
-): Promise<typeof invitation.$inferSelect | undefined> {
-  return db
-    .select()
-    .from(invitation)
-    .where(and(eq(invitation.companyId, companyId), eq(invitation.email, email), acceptableAt(now)))
-    .then(first);
-}
+export const readInvitationsByEmail = (companyId: string, email: string) =>
+  db.query.invitation.findMany({ where: invitationOf(companyId, email) });
 
-export function readAuditRows(
-  userId: string,
-  eventType: string,
-): Promise<(typeof auditLog.$inferSelect)[]> {
-  return db
-    .select()
-    .from(auditLog)
-    .where(and(eq(auditLog.userId, userId), eq(auditLog.eventType, eventType)))
-    .orderBy(asc(auditLog.createdAt));
-}
+export const readPendingInvitation = (companyId: string, email: string, now: Date = new Date()) =>
+  db.query.invitation.findFirst({ where: and(invitationOf(companyId, email), acceptableAt(now)) });
 
-export function readMfaTotp(userId: string): Promise<MfaTotpRow | undefined> {
-  return db.select().from(mfaTotp).where(eq(mfaTotp.userId, userId)).then(first);
-}
+export const readAuditRows = (userId: string, eventType: string) =>
+  db.query.auditLog.findMany({
+    where: and(eq(auditLog.userId, userId), eq(auditLog.eventType, eventType)),
+    orderBy: asc(auditLog.createdAt),
+  });
 
-export function readRecoveryCodes(
-  userId: string,
-): Promise<(typeof mfaRecoveryCode.$inferSelect)[]> {
-  return db.select().from(mfaRecoveryCode).where(eq(mfaRecoveryCode.userId, userId));
-}
+export const readMfaTotp = (userId: string) =>
+  db.query.mfaTotp.findFirst({ where: eq(mfaTotp.userId, userId) });
 
-export function readUserIdsByEmails(emails: string[]): Promise<string[]> {
-  if (emails.length === 0) return Promise.resolve([]);
-  return db
-    .select({ id: user.id })
-    .from(user)
-    .where(inArray(user.email, emails))
-    .then((rows) => rows.map((r) => r.id));
-}
+export const readRecoveryCodes = (userId: string) =>
+  db.query.mfaRecoveryCode.findMany({ where: eq(mfaRecoveryCode.userId, userId) });
 
-export function readCompanyIdsByName(name: string): Promise<string[]> {
-  return db
-    .select({ id: company.id })
-    .from(company)
-    .where(eq(company.name, name))
-    .then((rows) => rows.map((r) => r.id));
-}
+export const readUserIdsByEmails = (emails: string[]) => userIdsWhere(inArray(user.email, emails));
 
-export function readUserIdsByEmailPrefix(prefix: string): Promise<string[]> {
-  return db
-    .select({ id: user.id })
-    .from(user)
-    .where(like(user.email, `${prefix}%`))
-    .then((rows) => rows.map((r) => r.id));
-}
+export const readUserIdsByEmailPrefix = (prefix: string) =>
+  userIdsWhere(like(user.email, `${prefix}%`));
+
+export const readCompanyIdsByName = (name: string) =>
+  db.query.company
+    .findMany({ columns: { id: true }, where: eq(company.name, name) })
+    .then((rows) => rows.map((row) => row.id));

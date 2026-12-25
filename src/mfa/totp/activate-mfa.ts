@@ -1,10 +1,10 @@
 import { Clock, Effect, Match } from "effect";
 import { appendAuditBestEffort } from "../../audit/append";
+import { MfaTotpRepo } from "../../repositories";
 import { getClientContext } from "../../request-context";
 import { AlreadyEnabled, EnrollmentChanged, InvalidCode, MfaNotFound } from "../errors";
 import { notifyMfaEnabled } from "../notification-adapter";
-import { decryptValue, secretCipher } from "./cipher";
-import { MfaKeyring, MfaTotpRepo } from "./ports";
+import { decryptValue, mfaKeyRing, secretCipher } from "./cipher";
 import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
 import { matchTotpCode } from "./totp-engine";
 import type { Actor } from "../../account/actor-contract";
@@ -23,7 +23,7 @@ export const activate = Effect.fnUntraced(function* (input: {
   });
   if (input.enrollmentId !== row.enrollmentId) return yield* new EnrollmentChanged();
 
-  const ring = yield* MfaKeyring.use((k) => k.ring);
+  const ring = yield* mfaKeyRing;
   const secret = yield* Effect.promise(() => decryptValue(ring, secretCipher(row), input.actor.id));
   const timestep = matchTotpCode(secret, input.code, yield* Clock.currentTimeMillis);
   if (timestep === null) return yield* new InvalidCode();

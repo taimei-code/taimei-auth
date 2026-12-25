@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { AuthApi } from "../src/auth-service";
-import { EmailSender } from "../src/email/ports";
+import { EmailSender } from "../src/email/sender";
 import {
   invitationLogLine,
   magicLinkLogLine,

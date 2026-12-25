@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Effect } from "effect";
 
 const TRANSPORT_HANDLER_TAGS = ["spaApi", "consumerApi", "runRoute", "runMiddleware"] as const;
 
@@ -44,32 +44,28 @@ export const Sentry = {
     backend.captureMessage(message, context),
 };
 
-export class SentryService extends Context.Service<
-  SentryService,
-  {
-    captureException(error: unknown, context?: CaptureContext): Effect.Effect<void>;
-    captureMessage(message: string, context?: CaptureContext): Effect.Effect<void>;
-  }
->()("taimei/Sentry") {}
-
-export const captureCause =
-  (context?: CaptureContext) =>
-  (failure: { readonly cause: unknown }): Effect.Effect<void, never, SentryService> =>
-    SentryService.use((sentry) =>
-      sentry.captureException(failure.cause, { level: "warning", ...context }),
-    );
-
-export const captureCauseAs =
-  <A>(value: A, context?: CaptureContext) =>
-  (failure: { readonly cause: unknown }): Effect.Effect<A, never, SentryService> =>
-    captureCause(context)(failure).pipe(Effect.as(value));
-
 const bestEffort = (send: () => void): Effect.Effect<void> =>
   Effect.sync(send).pipe(
     Effect.catchDefect((defect) =>
       Effect.sync(() => console.error("[sentry] capture failed", defect)),
     ),
   );
+
+export const captureException = (error: unknown, context?: CaptureContext) =>
+  bestEffort(() => Sentry.captureException(error, context));
+
+export const captureMessage = (message: string, context?: CaptureContext) =>
+  bestEffort(() => Sentry.captureMessage(message, context));
+
+export const captureCause =
+  (context?: CaptureContext) =>
+  (failure: { readonly cause: unknown }): Effect.Effect<void> =>
+    captureException(failure.cause, { level: "warning", ...context });
+
+export const captureCauseAs =
+  <A>(value: A, context?: CaptureContext) =>
+  (failure: { readonly cause: unknown }): Effect.Effect<A> =>
+    captureCause(context)(failure).pipe(Effect.as(value));
 
 type SentryEventRequest = {
   method?: string;
@@ -119,11 +115,3 @@ export const SENTRY_REQUEST_PRIVACY = {
   beforeSend: withoutRequestSecrets,
   beforeSendTransaction: withoutRequestSecrets,
 } as const;
-
-export const SentryLive = Layer.succeed(
-  SentryService,
-  SentryService.of({
-    captureException: (error, context) => bestEffort(() => Sentry.captureException(error, context)),
-    captureMessage: (message, context) => bestEffort(() => Sentry.captureMessage(message, context)),
-  }),
-);

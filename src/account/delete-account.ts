@@ -1,12 +1,22 @@
 import { Effect } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { appendAuditInTx } from "../audit/append";
-import { LastOwner } from "../membership/errors";
+import { AuthApi } from "../auth-service";
 import { orNotFound } from "../failures";
-import { MembershipRepo } from "../membership/ports";
+import { LastOwner } from "../membership/errors";
+import { MembershipRepo, UserRepo } from "../repositories";
+import { captureCause } from "../sentry";
 import { afterCommit, Transaction } from "../transaction";
-import { type AccountDeletionFlow, deleteSessionsOf } from "./delete-sessions";
-import { UserRepo } from "./ports";
+
+export type AccountDeletionFlow = "account-delete" | "company-delete" | "member-remove" | "sweep";
+
+const deleteSessionsOf = (userId: string, flow: AccountDeletionFlow) =>
+  AuthApi.use((authApi) => authApi.deleteUserSessions(userId)).pipe(
+    Effect.catchTag(
+      "AuthApiError",
+      captureCause({ tags: { component: "deleteAccount", flow }, extra: { userId } }),
+    ),
+  );
 
 export const deleteAccount = Effect.fnUntraced(function* (
   userId: string,

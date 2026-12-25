@@ -1,14 +1,13 @@
 import { Effect, Match } from "effect";
 import type { Actor } from "../../account/actor-contract";
-import { UserRepo } from "../../account/ports";
 import { appendAuditBestEffort } from "../../audit/append";
+import { MfaTotpRepo, UserRepo } from "../../repositories";
 import { getClientContext } from "../../request-context";
 import { Transaction } from "../../transaction";
 import { resetDisableAttempts, spendDisableAttempt } from "../disable-attempt-budget";
 import type { MfaCodeKind } from "../mfa-contract";
 import { notifyMfaDisabled, notifyMfaDisabledForManagement } from "../notification-adapter";
-import { MfaTotpRepo } from "./ports";
-import { requireEnabled } from "./require-enabled";
+import { requireEnabled } from "./registration";
 import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
 import { consumeMatchedCode, matchOwnedCode } from "./verify-code";
 

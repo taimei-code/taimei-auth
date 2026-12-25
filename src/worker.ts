@@ -1,6 +1,6 @@
 import type { Layer } from "effect";
 import type { Hono } from "hono";
-import type { EmailSender } from "./email/ports";
+import type { EmailSender } from "./email/sender";
 import { type FeatureFlags, type FeatureFlagsEnv, flagshipFeatureFlags } from "./feature-flags";
 import { runWithRequestPool } from "@/db/client";
 import { boot } from "./boot";

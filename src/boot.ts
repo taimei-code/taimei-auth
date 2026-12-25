@@ -1,6 +1,6 @@
 import type { Layer } from "effect";
 import { initAuth } from "./auth";
-import type { EmailSender } from "./email/ports";
+import type { EmailSender } from "./email/sender";
 import { type FeatureFlags, featureFlagsAllOff } from "./feature-flags";
 import { MemoryKvStore } from "./kv-store.memory";
 import { type AppRuntime, initRuntime } from "./runtime";

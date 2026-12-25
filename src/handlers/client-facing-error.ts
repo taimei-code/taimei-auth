@@ -47,12 +47,10 @@ export const parseClientFacingError = (e: unknown): ClientFacing | undefined => 
 
 type Report = Pick<CaptureContext, "tags" | "extra"> & { label: string };
 
-const toInternal = (e: unknown) =>
-  isBoundaryError(e)
-    ? { error: e.cause, level: "warning" as const }
-    : { error: e, level: "error" as const };
-
-const send = ({ error, level }: ReturnType<typeof toInternal>, { label, ...context }: Report) => {
+const send = (thrown: unknown, { label, ...context }: Report) => {
+  const [error, level] = isBoundaryError(thrown)
+    ? [thrown.cause, "warning" as const]
+    : [thrown, "error" as const];
   console.error(label, error);
   try {
     Sentry.captureException(error, { ...context, level });
@@ -63,23 +61,21 @@ const send = ({ error, level }: ReturnType<typeof toInternal>, { label, ...conte
 
 export function settleCause(cause: Cause.Cause<unknown>, report: Report): ClientFacing | undefined {
   let failure: ClientFacing | undefined;
-  const internal: ReturnType<typeof toInternal>[] = [];
+  const internal: unknown[] = [];
   for (const reason of cause.reasons) {
     if (Cause.isFailReason(reason)) {
-      const clientFacing = isBoundaryError(reason.error)
-        ? undefined
-        : parseClientFacingError(reason.error);
-      if (clientFacing === undefined) internal.push(toInternal(reason.error));
+      const clientFacing = parseClientFacingError(reason.error);
+      if (clientFacing === undefined) internal.push(reason.error);
       else failure ??= clientFacing;
-    } else if (Cause.isDieReason(reason)) internal.push(toInternal(reason.defect));
+    } else if (Cause.isDieReason(reason)) internal.push(reason.defect);
   }
   if (failure === undefined && internal.length === 0) {
-    internal.push(toInternal(new Error(Cause.pretty(cause))));
+    internal.push(new Error(Cause.pretty(cause)));
   }
-  for (const r of internal) send(r, report);
+  for (const thrown of internal) send(thrown, report);
   return failure;
 }
 
 export function captureThrown(error: unknown, component: string): void {
-  send(toInternal(error), { label: `[${component}]`, tags: { component } });
+  send(error, { label: `[${component}]`, tags: { component } });
 }

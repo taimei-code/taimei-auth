@@ -1,50 +1,32 @@
-import { mergeSessionIndex } from "./session-index";
 import type { TtlKey } from "./ttl-key";
-
-type Entry = { value: string; expiresAt: number | null };
+import { type Change, type Entry, liveEntry, ttlRules } from "./ttl-rules";
 
 export class MemoryKvStore {
   private readonly entries = new Map<TtlKey, Entry>();
 
   private live(key: TtlKey): Entry | null {
-    const entry = this.entries.get(key);
-    if (!entry) return null;
-    if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
-      this.entries.delete(key);
-      return null;
-    }
+    const entry = liveEntry(this.entries.get(key), Date.now());
+    if (!entry) this.entries.delete(key);
     return entry;
   }
 
+  transact(key: TtlKey, change: Change): string | null {
+    const { next, value } = change(this.live(key), Date.now());
+    if (next === null) this.entries.delete(key);
+    else if (next !== "keep") this.entries.set(key, next);
+    return value;
+  }
+
   get(key: TtlKey): string | null {
-    return this.live(key)?.value ?? null;
+    return this.transact(key, ttlRules.get);
   }
 
   set(key: TtlKey, value: string, ttlSec?: number): void {
-    const expiresAt = ttlSec === undefined ? null : Date.now() + ttlSec * 1000;
-    this.entries.set(key, { value, expiresAt });
+    this.transact(key, ttlRules.set(value, ttlSec));
   }
 
   delete(key: TtlKey): void {
     this.entries.delete(key);
-  }
-
-  getAndDelete(key: TtlKey): string | null {
-    const value = this.get(key);
-    this.entries.delete(key);
-    return value;
-  }
-
-  mergeSessionIndex(key: TtlKey, value: string): void {
-    const merged = mergeSessionIndex(this.get(key), value, Date.now());
-    this.set(key, merged.value, merged.ttlSeconds);
-  }
-
-  incrementWindow(key: TtlKey, windowSec: number): number {
-    const count = Number(this.live(key)?.value ?? 0) + 1;
-    if (!Number.isFinite(count)) throw new Error(`non-numeric count: ${count}`);
-    this.set(key, String(count), windowSec);
-    return count;
   }
 
   keys(prefix: string): TtlKey[] {

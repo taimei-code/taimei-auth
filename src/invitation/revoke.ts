@@ -4,7 +4,7 @@ import { appendAuditInTx, invitationRevokedEntry } from "../audit/append";
 import type { VerifiedMember } from "../membership/guard";
 import { Transaction } from "../transaction";
 import { NotFoundOrNotPending } from "./errors";
-import { InvitationRepo } from "./ports";
+import { InvitationRepo } from "../repositories";
 
 export const revokeInvitation = Effect.fnUntraced(function* (
   member: VerifiedMember<"ADMIN">,

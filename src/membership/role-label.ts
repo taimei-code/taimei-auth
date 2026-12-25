@@ -1,6 +1,6 @@
 import type { Role } from "../../db/repositories/membership";
 
-export const ROLE_LABELS_JA: Record<Role, string> = {
+const ROLE_LABELS_JA: Record<Role, string> = {
   OWNER: "オーナー",
   ADMIN: "管理者",
   MEMBER: "メンバー",

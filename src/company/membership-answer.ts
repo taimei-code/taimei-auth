@@ -1,7 +1,7 @@
 import type { MembershipAnswer } from "@taimei-code/auth-client/consumer-api";
 import { Effect } from "effect";
 import type { DbError } from "../errors";
-import { MembershipRepo } from "../membership/ports";
+import { MembershipRepo } from "../repositories";
 import { isActiveCompany } from "./policy";
 
 export const membershipAnswerOf = Effect.fnUntraced(function* (
