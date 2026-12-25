@@ -1,0 +1,102 @@
+import {
+  type AstNode,
+  calleeNameOf,
+  type Check,
+  enclosing,
+  nodeOrUndefined,
+  propertyKeyNameOf,
+  propertyNamed,
+  spelledPathOf,
+  stringOf,
+} from "../engine/ast.mts";
+import { hasPathEndingWith } from "../engine/referent.mts";
+
+export const ANNOUNCED_CHANGES = "web/src/account/announced-changes.ts";
+
+export const SPA_HTTP_CLIENT_MODULE = "web/src/shared/spa-http-client";
+
+export const COMPANY_OPERATIONS = [
+  "company.add",
+  "company.update",
+  "company.delete",
+  "membership.transferOwnership",
+  "membership.removeOwn",
+  "membership.removeOther",
+  "membership.changeRole",
+  "invitation.create",
+  "invitation.revoke",
+];
+
+export const caughtTagsOf = (call: AstNode): readonly (string | undefined)[] | undefined => {
+  const name = calleeNameOf(call.callee);
+  const [first] = call.arguments ?? [];
+  if (name === "catchTags") {
+    return first?.type === "ObjectExpression"
+      ? (first.properties ?? []).map(propertyKeyNameOf)
+      : [undefined];
+  }
+  if (name === "catchTag") {
+    return (first?.type === "ArrayExpression" ? (first.elements ?? []) : [first]).map(stringOf);
+  }
+  return name === "catchReason" || name === "catchReasons" ? [stringOf(first)] : undefined;
+};
+
+export const isSettledElsewhere = (tag: string | undefined) =>
+  tag === undefined || tag === "HttpClientError" || tag === "SchemaError";
+
+const isReportingPageOperations = (read: AstNode) =>
+  spelledPathOf(nodeOrUndefined(propertyNamed(read, "provider")?.value)) === "PageOperations" &&
+  propertyNamed(read, "report") !== undefined;
+
+const enclosingUpdateHandler = (node: AstNode) =>
+  enclosing(node, ({ params }) => params?.[0]?.name === "$");
+
+const enclosingClassName = (node: AstNode) =>
+  enclosing(node, ({ type }) => type === "ClassDeclaration")?.id?.name;
+
+export const companyOperationOutsideExclusion: Check = (report, context) => {
+  const requests: AstNode[] = [];
+  const issues: AstNode[] = [];
+  const handlersReadingCompanyChanging = new Set<AstNode | undefined>();
+  let reportsOperating = false;
+  const isGuarded = (issue: AstNode) => {
+    const handler = enclosingUpdateHandler(issue);
+    return handler !== undefined && handlersReadingCompanyChanging.has(handler);
+  };
+  return {
+    CallExpression: (node) => {
+      if (
+        COMPANY_OPERATIONS.some((endpoint) => hasPathEndingWith(context, node.callee, endpoint))
+      ) {
+        requests.push(node);
+      }
+      if (spelledPathOf(node.callee).endsWith(".make")) {
+        issues.push(node);
+      }
+    },
+    ObjectExpression: (node) => {
+      reportsOperating ||= isReportingPageOperations(node);
+    },
+    MemberExpression: (node) => {
+      if (
+        node.extracted !== true &&
+        /^\$\.reads\.\w+\.isCompanyChanging$/.test(spelledPathOf(node))
+      ) {
+        handlersReadingCompanyChanging.add(enclosingUpdateHandler(node));
+      }
+    },
+    "Program:exit": () => {
+      for (const request of requests) {
+        const command = enclosingClassName(request);
+        const issuesOfCommand = issues.filter(
+          ({ callee }) => command !== undefined && spelledPathOf(callee) === `${command}.make`,
+        );
+        if (!reportsOperating || issuesOfCommand.length === 0) {
+          report(request);
+        } else {
+          issuesOfCommand.filter((issue) => !isGuarded(issue)).forEach((issue) => report(issue));
+        }
+      }
+    },
+  };
+};
