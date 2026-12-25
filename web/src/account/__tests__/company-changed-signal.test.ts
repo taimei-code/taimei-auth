@@ -1,8 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
 import { Deferred, Effect, Exit, Fiber, Stream } from "effect";
 
-import { runScoped } from "../../shared/__tests__/effect-ui-runners";
-import { arrived } from "../../shared/__tests__/held-spa-http-client";
+import { it, passes } from "../../shared/__tests__/screen";
 import { CompanyChangedSignal } from "../company-changed-signal";
 
 type Answer = Exit.Exit<Readonly<{ changed: boolean }>, "rejected">;
@@ -11,89 +10,65 @@ const CHANGED: Answer = Exit.succeed({ changed: true });
 const UNCHANGED: Answer = Exit.succeed({ changed: false });
 const REJECTED: Answer = Exit.fail("rejected");
 
-type Sent = Readonly<{ answer: Answer; leftPage: boolean }>;
+type Sent = readonly [answer: Answer, leftPage: boolean];
+
+const LEFT_CHANGED: Sent = [CHANGED, true];
+const LEFT_UNCHANGED: Sent = [UNCHANGED, true];
+const LEFT_REJECTED: Sent = [REJECTED, true];
+const STAYED_CHANGED: Sent = [CHANGED, false];
+const STAYED_REJECTED: Sent = [REJECTED, false];
+
+const outcomeOf = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.hasInterrupts(exit) ? "中断" : Exit.isSuccess(exit) ? exit.value : "失敗";
 
 const sendEach = (sent: ReadonlyArray<Sent>) =>
-  runScoped(
-    Effect.gen(function* () {
-      const signal = yield* CompanyChangedSignal;
-      let raised = 0;
-      yield* Effect.forkScoped(
-        Stream.runForEach(signal.raised, () =>
-          Effect.sync(() => {
-            raised += 1;
-          }),
-        ),
+  Effect.gen(function* () {
+    const signal = yield* CompanyChangedSignal;
+    let raised = 0;
+    yield* Effect.forkScoped(
+      Stream.runForEach(signal.raised, () =>
+        Effect.sync(() => {
+          raised += 1;
+        }),
+      ),
+    );
+    const exits: Array<Exit.Exit<unknown, unknown>> = [];
+    for (const [answer, leftPage] of sent) {
+      const response = Deferred.makeUnsafe<Readonly<{ changed: boolean }>, "rejected">();
+      const request = Deferred.await(response);
+      const command = yield* Effect.forkScoped(
+        signal.raisedIfPageLeft(request, ({ changed }) => changed),
       );
-      const exits: Array<Exit.Exit<unknown, unknown>> = [];
-      let answeredRequests = 0;
-      for (const { answer, leftPage } of sent) {
-        const response = Deferred.makeUnsafe<Readonly<{ changed: boolean }>, "rejected">();
-        const request = Deferred.await(response).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              answeredRequests += 1;
-            }),
-          ),
-        );
-        const command = yield* Effect.forkScoped(
-          signal.raisedIfPageLeft(request, ({ changed }) => changed),
-        );
-        yield* arrived;
-        if (leftPage) {
-          yield* signal.enteredPage;
-          command.interruptUnsafe();
-          yield* arrived;
-        }
-        yield* Deferred.done(response, answer);
-        exits.push(yield* Fiber.await(command));
+      yield* passes(0);
+      if (leftPage) {
+        yield* signal.enteredPage;
+        command.interruptUnsafe();
+        yield* passes(0);
       }
-      yield* arrived;
-      return { raised, exits, answeredRequests };
-    }).pipe(Effect.provide(CompanyChangedSignal.layer)),
-  );
+      yield* Deferred.done(response, answer);
+      exits.push(yield* Fiber.await(command));
+    }
+    yield* passes(0);
+    return { raised, exits };
+  }).pipe(Effect.provide(CompanyChangedSignal.layer));
 
 describe("page を離れた後に届いた、事業所を変えた成功の知らせ", () => {
-  test("page を離れても要求は中断せず、届いた成功を 1 回知らせる", async () => {
-    const { raised, answeredRequests, exits } = await sendEach([
-      { answer: CHANGED, leftPage: true },
-    ]);
-    expect({ raised, answeredRequests }).toEqual({ raised: 1, answeredRequests: 1 });
-    expect(exits.map(Exit.hasInterrupts)).toEqual([true]);
-  });
-
-  test("2 回離れた後の成功は 2 回知らせる", async () => {
-    const { raised } = await sendEach([
-      { answer: CHANGED, leftPage: true },
-      { answer: CHANGED, leftPage: true },
-    ]);
-    expect(raised).toBe(2);
-  });
-
-  test("別の page を離れた後に始めた要求の成功は、その page を離れていなければ知らせない", async () => {
-    const { raised } = await sendEach([
-      { answer: REJECTED, leftPage: true },
-      { answer: CHANGED, leftPage: false },
-    ]);
-    expect(raised).toBe(0);
-  });
-
-  test("page を離れていない成功は知らせず、応答をそのまま返す", async () => {
-    const { raised, exits } = await sendEach([{ answer: CHANGED, leftPage: false }]);
-    expect(raised).toBe(0);
-    expect(exits).toEqual([CHANGED]);
-  });
-
-  test("page を離れていない失敗と、離れた後の失敗は知らせない", async () => {
-    const { raised } = await sendEach([
-      { answer: REJECTED, leftPage: false },
-      { answer: REJECTED, leftPage: true },
-    ]);
-    expect(raised).toBe(0);
-  });
-
-  test("page を離れた後でも、事業所を変えていない応答は知らせない", async () => {
-    const { raised } = await sendEach([{ answer: UNCHANGED, leftPage: true }]);
-    expect(raised).toBe(0);
+  it.each<[string, number, ReadonlyArray<Sent>]>([
+    ["page を離れた成功", 1, [LEFT_CHANGED]],
+    ["2 回離れた後の成功", 2, [LEFT_CHANGED, LEFT_CHANGED]],
+    ["離れていない成功", 0, [STAYED_CHANGED]],
+    ["別の page を離れた後に始めて、離れていない成功", 0, [LEFT_REJECTED, STAYED_CHANGED]],
+    ["失敗", 0, [STAYED_REJECTED, LEFT_REJECTED]],
+    ["離れた後の、事業所を変えていない応答", 0, [LEFT_UNCHANGED]],
+  ])("%sは決まった回数だけ知らせ、要求は中断せず、離れていなければ応答をそのまま返す", function* ([
+    ,
+    times,
+    sent,
+  ]) {
+    const { raised, exits } = yield* sendEach(sent);
+    expect(raised).toBe(times);
+    expect(exits.map(outcomeOf)).toEqual(
+      sent.map(([answer, leftPage]) => (leftPage ? "中断" : outcomeOf(answer))),
+    );
   });
 });

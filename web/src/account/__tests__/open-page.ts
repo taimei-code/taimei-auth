@@ -1,4 +1,4 @@
-import { Effect, type Layer, Schema } from "effect";
+import { type Layer, Schema } from "effect";
 import { Component, type Feature } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlPlay } from "effect/ui/html/testing";
@@ -37,8 +37,5 @@ export const openPage = <Self, Props>(
         }),
     })
     .pipe(Component.provide(services));
-  return Effect.map(HtmlPlay.make(Host, { opening: "1 回目" }), (play) => ({
-    play,
-    reopen: () => play.root.setProps({ opening: "2 回目" }),
-  }));
+  return HtmlPlay.make(Host, { opening: "1 回目" });
 };

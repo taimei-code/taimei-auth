@@ -19,7 +19,6 @@ import type { hiddenInputView, inputView, searchInputView } from "../ui/input-vi
 import type { radioFieldsetView } from "../ui/radio-fieldset-view";
 import type { compactSelectView, fieldSelectView } from "../ui/select-view";
 import type { settingRowView } from "../ui/setting-row-view";
-import type { noticeToastView } from "../ui/toast-view";
 
 type TakesClass<T> = 0 extends 1 & T ? true : T extends { readonly class: unknown } ? true : false;
 
@@ -56,7 +55,6 @@ const partsTakeClass: Readonly<Record<string, false>> = {
   compactSelectView: false satisfies TakesClass<ReturnType<typeof compactSelectView<string>>>,
   fieldSelectView: false satisfies TakesClass<ReturnType<typeof fieldSelectView<string>>>,
   settingRowView: false satisfies TakesClass<ReturnType<typeof settingRowView<string>>>,
-  noticeToastView: false satisfies TakesClass<ReturnType<typeof noticeToastView<string, never>>>,
 };
 
 test("共有の部品は完成した node を返し、呼び手は class を足せない (typecheck で検査する)", () => {

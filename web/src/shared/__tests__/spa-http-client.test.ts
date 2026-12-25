@@ -1,120 +1,124 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
 import { NOTHING_RELEASED } from "@core/feature-flag-contract";
-import { Duration, Effect } from "effect";
-import { HttpClient } from "effect/http";
+import { Duration, Effect, Fiber } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 
+import { messageOnFailure, UndistinguishedFailure } from "../spa-contract-failure";
 import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../spa-http-client";
-import { advanceClock } from "./effect-ui-runners";
-import { arrived, type HeldSpaHttpClient, runHoldingSpaHttpClient } from "./held-spa-http-client";
-import { answeringSpaHttpClient, responseWhoseBodyNeverEnds } from "./replying-spa-http-client";
-
-const TRACE_HEADERS = ["traceparent", "b3"] as const;
+import { it, passes, wire } from "./screen";
 
 const readReleasedFeatures = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
   return yield* client.releasedFeatures.get();
-});
+}).pipe(
+  messageOnFailure({
+    failure: UndistinguishedFailure,
+    asUnexpected: [],
+    toMessage: (failure) => ({ failure }),
+  }),
+);
 
 const startMfaEnrollment = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
   return yield* client.mfa.enroll();
 });
 
-const traceHeadersSent = async (request: typeof readReleasedFeatures) => {
-  const sent: Array<ReadonlyArray<string>> = [];
-  await Effect.runPromise(
-    request.pipe(
-      Effect.provide(
-        answeringSpaHttpClient((_url, headers) => {
-          sent.push(TRACE_HEADERS.filter((name) => headers.has(name)));
-          return Response.json(NOTHING_RELEASED);
-        }),
-      ),
-    ),
+const JUST_BEFORE_THE_LIMIT = Duration.subtract(SPA_RESPONSE_LIMIT, Duration.millis(1));
+
+const released = () => Promise.resolve(Response.json(NOTHING_RELEASED));
+const neverAnswers = () => new Promise<Response>(() => {});
+const bodyNeverEnds = () =>
+  Promise.resolve(
+    new Response(new ReadableStream({ start: () => {} }), {
+      headers: { "content-type": "application/json" },
+    }),
   );
-  return sent;
+const networkDown = () => Promise.reject(new TypeError("network down"));
+
+const watched = <A, E>(request: Effect.Effect<A, E, SpaHttpClient>, reply = released) => {
+  const calls: Array<Readonly<{ headers: Headers; signal: AbortSignal | null | undefined }>> = [];
+  const fetch = new Proxy(globalThis.fetch, {
+    apply: (_target, _this, [, init]: Parameters<typeof globalThis.fetch>) => {
+      calls.push({ headers: new Headers(init?.headers), signal: init?.signal });
+      return reply();
+    },
+  });
+  const effect = request.pipe(
+    Effect.provideService(FetchHttpClient.Fetch, fetch),
+    Effect.provide(wire({}).layer),
+  );
+  return { calls, effect };
 };
 
-describe("SPA の API の要求が付ける trace の header", () => {
-  test("要求に、trace を伝える header (traceparent・b3) を付けない", async () => {
-    expect(await traceHeadersSent(readReleasedFeatures)).toEqual([[]]);
-  });
+const sending = Effect.fnUntraced(function* <A, E>(
+  request: Effect.Effect<A, E, SpaHttpClient>,
+  reply: () => Promise<Response>,
+) {
+  const { calls, effect } = watched(request, reply);
+  const fiber = yield* Effect.forkScoped(effect);
+  yield* passes(0);
+  return { fiber, isAborted: () => calls[0]?.signal?.aborted };
+});
 
-  test("呼び手が trace の伝播を明示して有効にした要求にだけ、traceparent と b3 が付く", async () => {
-    expect(
-      await traceHeadersSent(
-        readReleasedFeatures.pipe(Effect.provideService(HttpClient.TracerPropagationEnabled, true)),
-      ),
-    ).toEqual([["traceparent", "b3"]]);
+describe("SPA の API の要求が付ける trace の header", () => {
+  it.each([
+    ["何もしない", false, []],
+    ["伝播を有効にした", true, ["traceparent", "b3"]],
+  ] as const)("呼び手が%s要求に付く trace の header", function* ([, enabled, expected]) {
+    const { calls, effect } = watched(
+      enabled
+        ? Effect.provideService(readReleasedFeatures, HttpClient.TracerPropagationEnabled, true)
+        : readReleasedFeatures,
+    );
+    yield* effect;
+    const sent = ["traceparent", "b3"].filter((name) => calls[0]?.headers.has(name));
+    expect(sent).toEqual([...expected]);
   });
 });
 
-const sendThenInterrupt = (
-  api: HeldSpaHttpClient,
-  request: Effect.Effect<unknown, unknown, SpaHttpClient>,
-) =>
-  Effect.gen(function* () {
-    const sending = yield* Effect.forkScoped(request.pipe(Effect.provide(api.layer)));
-    yield* arrived;
-    sending.interruptUnsafe();
-    yield* arrived;
-    return sending;
+describe("SPA の API の要求の上限の時間", () => {
+  it.each([
+    ["応答が返らない", neverAnswers],
+    ["header の後に body が来ない", bodyNeverEnds],
+  ])("%s要求は、上限の手前では終わらず、過ぎると時間切れの失敗になる", function* ([, reply]) {
+    const { fiber } = yield* sending(readReleasedFeatures, reply);
+    yield* passes(JUST_BEFORE_THE_LIMIT);
+    expect(fiber.pollUnsafe()).toBeUndefined();
+    yield* passes(1);
+    expect(yield* Fiber.join(fiber)).toEqual({ failure: "TimedOut" });
   });
 
-const sendBodyNever = (api: HeldSpaHttpClient) =>
-  Effect.sync(() => {
-    api.requests[0]?.answer(responseWhoseBodyNeverEnds());
+  it.each([
+    ["上限の内に返った応答は、そのまま読める", released, NOTHING_RELEASED],
+    ["接続の失敗は、時間切れではなく想定外の失敗になる", networkDown, { failure: "Unexpected" }],
+  ] as const)("%s", function* ([, reply, outcome]) {
+    const { fiber } = yield* sending(readReleasedFeatures, reply);
+    expect(yield* Fiber.join(fiber)).toEqual(outcome);
   });
+});
 
 describe("SPA の API の要求の中断", () => {
-  test("GET でない要求は、呼び手が中断しても送信を abort せず、応答が返るまで終わらない", async () => {
-    await runHoldingSpaHttpClient((api) =>
-      Effect.gen(function* () {
-        const sending = yield* sendThenInterrupt(api, startMfaEnrollment);
-        expect(api.requests[0]?.signal?.aborted).toBe(false);
-        expect(sending.pollUnsafe()).toBeUndefined();
-      }),
-    );
+  it("GET の要求は、呼び手が中断すると送信を abort して終わる", function* () {
+    const { fiber, isAborted } = yield* sending(readReleasedFeatures, neverAnswers);
+    fiber.interruptUnsafe();
+    yield* passes(0);
+    expect(isAborted()).toBe(true);
+    expect(fiber.pollUnsafe()).toBeDefined();
   });
 
-  test("GET でない要求は、応答の body を読んでいる間に中断しても abort しない", async () => {
-    await runHoldingSpaHttpClient((api) =>
-      Effect.gen(function* () {
-        const sending = yield* Effect.forkScoped(
-          startMfaEnrollment.pipe(Effect.provide(api.layer)),
-        );
-        yield* arrived;
-        yield* sendBodyNever(api);
-        yield* arrived;
-        sending.interruptUnsafe();
-        yield* arrived;
-        expect(sending.pollUnsafe()).toBeUndefined();
-        yield* advanceClock(SPA_RESPONSE_LIMIT);
-      }),
-    );
-  });
-
-  test("GET の要求は、呼び手が中断すると送信を abort して終わる", async () => {
-    await runHoldingSpaHttpClient((api) =>
-      Effect.gen(function* () {
-        const sending = yield* sendThenInterrupt(api, readReleasedFeatures);
-        expect(api.requests[0]?.signal?.aborted).toBe(true);
-        expect(sending.pollUnsafe()).toBeDefined();
-      }),
-    );
-  });
-
-  test("中断を受け付けない GET でない要求も、上限の時間を過ぎると送信を abort して終わる", async () => {
-    await runHoldingSpaHttpClient((api) =>
-      Effect.gen(function* () {
-        const sending = yield* sendThenInterrupt(api, startMfaEnrollment);
-        yield* advanceClock(Duration.subtract(SPA_RESPONSE_LIMIT, Duration.millis(1)));
-        expect(api.requests[0]?.signal?.aborted).toBe(false);
-        yield* advanceClock(Duration.millis(1));
-        yield* arrived;
-        expect(api.requests[0]?.signal?.aborted).toBe(true);
-        expect(sending.pollUnsafe()).toBeDefined();
-      }),
-    );
+  it.each([
+    ["応答を待つ", neverAnswers],
+    ["応答の body を読んでいる", bodyNeverEnds],
+  ])("GET でない要求は、%s間に中断しても送信を続け、上限の時間で abort して終わる", function* ([
+    ,
+    reply,
+  ]) {
+    const { fiber, isAborted } = yield* sending(startMfaEnrollment, reply);
+    fiber.interruptUnsafe();
+    yield* passes(JUST_BEFORE_THE_LIMIT);
+    expect(isAborted()).toBe(false);
+    expect(fiber.pollUnsafe()).toBeUndefined();
+    yield* passes(1);
+    expect(fiber.pollUnsafe()).toBeDefined();
   });
 });

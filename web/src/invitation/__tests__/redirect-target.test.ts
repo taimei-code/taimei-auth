@@ -1,41 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { Schema } from "effect";
-
-import { AcceptInvitationSearch } from "@core/invitation/accept-path";
 
 import { parseRedirectTarget, redirectUrlAfterAccept } from "../redirect-target";
 
 const REDIRECT_URL = "https://app.taimei-code.com/dashboard";
-const search = (params: Record<string, string>) =>
-  Schema.decodeSync(AcceptInvitationSearch)({ invitation_token: "tok", ...params });
+const VALID = { service_name: "taimei", redirect_url: REDIRECT_URL };
 
-const valid = search({ service_name: "taimei", redirect_url: REDIRECT_URL });
-const invalidCases = [
-  ["組が無い", search({})],
-  ["allowlist 外", search({ service_name: "taimei", redirect_url: "https://evil.example.com/" })],
-  ["service_name だけ", search({ service_name: "taimei" })],
-  ["redirect_url だけ", search({ redirect_url: REDIRECT_URL })],
-] as const;
-
-describe("redirectUrlAfterAccept", () => {
-  test("有効な組なら redirect_url", () => {
-    expect(redirectUrlAfterAccept(valid)).toBe(REDIRECT_URL);
-  });
-
-  test.each(invalidCases)("組が欠けた %s なら /account", (_, params) => {
-    expect(redirectUrlAfterAccept(params)).toBe("/account");
-  });
-});
-
-describe("parseRedirectTarget", () => {
-  test("有効な組を返す", () => {
-    expect(parseRedirectTarget(valid)).toEqual({
+describe("招待の戻り先の組", () => {
+  test("有効な組は、そのまま送る組と受諾の後の行き先になる", () => {
+    expect(parseRedirectTarget(VALID)).toEqual({
       service_name: "taimei",
       redirect_url: REDIRECT_URL,
     });
+    expect(redirectUrlAfterAccept(VALID)).toBe(REDIRECT_URL);
   });
 
-  test.each(invalidCases)("組が欠けた %s なら undefined", (_, params) => {
-    expect(parseRedirectTarget(params)).toBeUndefined();
+  test.each([
+    ["組が無い", {}],
+    ["allowlist 外", { service_name: "taimei", redirect_url: "https://evil.example.com/" }],
+    ["service_name だけ", { service_name: "taimei" }],
+    ["redirect_url だけ", { redirect_url: REDIRECT_URL }],
+  ])("%sの組は送らず、受諾の後は /account へ移る", (_, search) => {
+    expect(parseRedirectTarget(search)).toBeUndefined();
+    expect(redirectUrlAfterAccept(search)).toBe("/account");
   });
 });
