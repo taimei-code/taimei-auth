@@ -76,6 +76,10 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
 5. `https://auth.taimei-code.com/health` の DB が ok であることを確かめ、10 分以内に、owner で `SELECT usename, count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() GROUP BY 1` が `taimei_auth_worker` を含み、`<owner>` を含まないことを見る。`<owner>` の行が残る時は、`client_addr`・`application_name`・`backend_start` で接続元 (CI の migrate、Neon の画面、切り替え前の Hyperdrive の接続) を見て判断する。接続の一覧だけを理由に戻さない (`/health` は `SELECT 1` しか流さないので、権限は手順 3 と QA で確かめる)。続けて QA-MR-01・QA-MR-06・QA-MR-10 を行う (QA-MR-10 は事業所の作成の書き込みと、その直後の読み取りを確かめる)
 6. `/health` の DB が error か、QA-MR-01・QA-MR-06・QA-MR-10 のどれかが通らなければ、すぐ owner に戻す: `bunx wrangler hyperdrive update <id> --origin-user neondb_owner --origin-password "$OWNER_PASSWORD"` (`read -rs OWNER_PASSWORD` で owner の password を読む。GitHub の secret は読み返せないので、Neon の画面の接続情報から取る)
 
+## 列か表を消す migration の前
+
+消す列か表を使わなくする PR を先に merge し、その commit の `Deploy` が成功してから、消す migration の PR を merge する。1 つ目の CI が終わる前に 2 つ目を merge すると、1 つ目の Worker は本番に出ない。migration は Worker より先に当たるので、動いている古い Worker が、消えた列か表を読んで失敗する。
+
 ## CHECK 制約を足す migration の前
 
 どの表の CHECK にも同じ手順を使う。違反する行が 1 件でもあると `ALTER TABLE … ADD CONSTRAINT` は失敗する。drizzle の migrator は未適用の全 file を 1 つの transaction で流すので、DB は変わらず、`Deploy` の `deploy` の job の `Apply migrations` が止まり、Worker は出ない (古い Worker が動き続ける)。main に入った後の次の deploy も、直すまで同じ所で止まる。CHECK を足す PR は merge の前に本番と staging の DB で違反行を数える (ADR-0018)。

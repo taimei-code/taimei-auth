@@ -89,6 +89,7 @@ image から何も消えないため見送った。根本には 2 つの問題�
   (migration を含む) が docker job の成否、ひいては base image の pull と GitHub Actions cache の可用性
   にも従属するようになった。CI が赤いとき deploy は failure ではなく **skipped** になり、通知が出ない。
   そのため「main に merge したのに本番へ出ていない」を検知する手段は CI failure の GitHub 標準通知である。
+  前の commit の CI の間に次を merge した時も skipped になり、次の commit と一緒に出る (ADR-0022 の Decision 17)。
   緊急時の逃げ道は deploy.yml の `workflow_dispatch` (CI の conclusion に依存せず起動する)
 - 上記の従属は「本番成果物が docker image になった」という意味ではない。image を使うのは
   ローカルの compose と taimei 側の e2e のみで、本番は `wrangler deploy` (workerd、ADR-0011) である。

@@ -9,8 +9,8 @@ import { stepsOf, workflowFile, type WorkflowFile } from "./workflow-file";
 const PRODUCTION_TREE_SCRIPT = "scripts/build-production-tree.sh";
 const PRODUCTION_TREE_DIR = `\${{ runner.temp }}/production-tree`;
 const BUILD_THE_TREE = `${PRODUCTION_TREE_SCRIPT} "${PRODUCTION_TREE_DIR}"`;
-const ONLY_PUSHES_TO_MAIN_OF_THIS_REPOSITORY =
-  "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)";
+const ONLY_THE_HEAD_OF_MAIN_OF_THIS_REPOSITORY =
+  "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha == github.sha)";
 const ONLY_ON_MAIN = "github.ref == 'refs/heads/main'";
 
 const stepsRunning = (workflow: WorkflowFile, command: string) =>
@@ -65,10 +65,10 @@ describe("本番は本番以外の code が無い tree からだけ build する
     expect(treeBuilds(workflowFile("ci.yml"))).toBe(1);
   });
 
-  test("deploy は、この repository の main への push の CI と、main からの手動の起動だけで走る", () => {
+  test("deploy は、この repository の main への push の CI が成功し、その時にその commit が main の先頭にある時と、main からの手動の起動だけで走る", () => {
     expect(jobConditions(workflowFile("deploy.yml"))).toEqual([
-      ONLY_PUSHES_TO_MAIN_OF_THIS_REPOSITORY,
-      ONLY_PUSHES_TO_MAIN_OF_THIS_REPOSITORY,
+      ONLY_THE_HEAD_OF_MAIN_OF_THIS_REPOSITORY,
+      ONLY_THE_HEAD_OF_MAIN_OF_THIS_REPOSITORY,
     ]);
   });
 
