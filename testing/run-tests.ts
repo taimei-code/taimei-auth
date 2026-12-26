@@ -41,7 +41,6 @@ try {
     {
       DATABASE_URL: withDatabaseName(url, templateName),
       [WORKER_DATABASE_PREFIX_ENV]: prefix,
-      TAIMEI_AUTH_TREE_WITH_FRESH_SDK: REPO_ROOT,
     },
   );
 } finally {

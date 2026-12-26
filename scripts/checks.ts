@@ -7,7 +7,9 @@ export type Check = {
 };
 
 export const PREPARATIONS = {
-  generated: "bun run generate",
+  packages: "bun run build:packages",
+  workerTypes: "bun run types",
+  domainProjects: "bun scripts/web-domain-projects.ts",
   database: "bash testing/postgres.sh",
   browser:
     "timeout 30 bunx playwright install --only-shell chromium || bunx playwright install --only-shell chromium",
@@ -15,6 +17,9 @@ export const PREPARATIONS = {
 } as const;
 
 export type Preparation = keyof typeof PREPARATIONS;
+
+const DOMAIN_BOUNDARIES = "src/__tests__/domain-boundaries.test.ts";
+const FOR_TYPES = ["packages", "workerTypes", "domainProjects"] as const;
 
 export const CHECKS = {
   releaseAge: { job: "check", command: "bun scripts/check-lockfile-release-age.ts HEAD^1" },
@@ -25,28 +30,31 @@ export const CHECKS = {
   },
   types: {
     job: "check",
-    command:
-      "node_modules/.bin/effect-tsgo tsc -b tsconfig.check.json --force --checkers 1 --builders 4",
-    needs: ["generated"],
+    command: `node_modules/.bin/effect-tsgo tsc -b tsconfig.check.json --force --checkers 1 --builders 4 && bun test ${DOMAIN_BOUNDARIES}`,
+    needs: FOR_TYPES,
   },
   lint: {
     job: "lint",
     command:
       "node_modules/.bin/oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives",
-    needs: ["generated"],
+    needs: FOR_TYPES,
   },
   format: { job: "lint", command: "node_modules/.bin/biome format" },
   deadCode: {
     job: "lint",
     command: "node_modules/.bin/fallow dead-code && node_modules/.bin/fallow audit",
-    needs: ["generated"],
+    needs: ["packages"],
   },
   shellcheck: { job: "lint", command: "git ls-files '*.sh' | xargs shellcheck" },
-  unit: { job: "test", command: "bun testing/run-tests.ts --reporter=junit --reporter-outfile=junit.xml", needs: ["generated", "database"] },
+  unit: {
+    job: "test",
+    command: `bun testing/run-tests.ts --path-ignore-patterns=${DOMAIN_BOUNDARIES}`,
+    needs: ["packages", "database"],
+  },
   e2e: {
     job: "e2e",
     command: "bun run build:web:non-production && bun testing/e2e.ts",
-    needs: ["generated", "database", "browser"],
+    needs: ["packages", "database", "browser"],
   },
   productionTree: {
     job: "docker",

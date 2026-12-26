@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { argv, exit } from "node:process";
+import { argv, cwd, env, exit } from "node:process";
 import { type Check, CHECKS, type Preparation, PREPARATIONS } from "./checks";
 
 const run = (name: string, command: string, live = false) =>
@@ -8,6 +8,7 @@ const run = (name: string, command: string, live = false) =>
     const output: string[] = [];
     const child = spawn("bash", ["-c", `${command} "$@"`, name, ...(live ? given : [])], {
       stdio: live ? "inherit" : ["ignore", "pipe", "pipe"],
+      env: { ...env, TAIMEI_AUTH_TREE_WITH_FRESH_SDK: cwd() },
     });
     for (const stream of [child.stdout, child.stderr]) {
       stream?.setEncoding("utf8").on("data", (chunk: string) => output.push(chunk));
