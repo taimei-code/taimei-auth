@@ -36,8 +36,8 @@ export const ttlStoreLayer = (backend: TtlStoreBackend) =>
       writeSession: (key, value, ttl) => attemptOnce(() => backend.writeSession(key, value, ttl)),
       endSession: (key) => attemptOnce(() => backend.endSession(key)),
       mergeSessionIndex: (key, value) => attemptOnce(() => backend.mergeSessionIndex(key, value)),
-      incrementRateWindow: (key, windowSec) =>
-        attemptOnce(() => backend.incrementRateWindow(key, windowSec)),
+      incrementRateWindow: (key, windowSec, windowFrom) =>
+        attemptOnce(() => backend.incrementRateWindow(key, windowSec, windowFrom)),
       ping: () => attemptOnce(backend.ping),
     }),
   );

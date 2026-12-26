@@ -26,6 +26,8 @@ const set =
   (value: string, ttlSec: number | undefined): Change =>
   (_, now) => ({ next: expiring(value, now, ttlSec), value: null });
 
+export type WindowFrom = "firstAttempt" | "lastAttempt";
+
 type TtlRules = {
   get: Change;
   set: (value: string, ttlSec: number | undefined) => Change;
@@ -34,7 +36,7 @@ type TtlRules = {
   writeSession: (value: string, ttlSec: number | undefined) => Change;
   endSession: Change;
   mergeSessionIndex: (incoming: string) => Change;
-  incrementWindow: (windowSec: number) => Change;
+  incrementWindow: (windowSec: number, windowFrom: WindowFrom) => Change;
 };
 
 export const ttlRules: TtlRules = {
@@ -57,10 +59,18 @@ export const ttlRules: TtlRules = {
     const merged = mergeSessionIndex(liveValue(stored, now), incoming, now);
     return { next: expiring(merged.value, now, merged.ttlSeconds), value: null };
   },
-  incrementWindow: (windowSec) => (stored, now) => {
-    const counted = liveValue(stored, now) ?? "0";
+  incrementWindow: (windowSec, windowFrom) => (stored, now) => {
+    const live = liveEntry(stored, now);
+    const counted = live?.value ?? "0";
     if (!COUNT.test(counted)) throw new Error(`計数でない値が入っている: ${counted}`);
     const count = Number(counted) + 1;
-    return { next: expiring(String(count), now, windowSec), value: String(count) };
+    const value = String(count);
+    return {
+      next:
+        live !== null && windowFrom === "firstAttempt"
+          ? { value, expiresAt: live.expiresAt }
+          : expiring(value, now, windowSec),
+      value,
+    };
   },
 };

@@ -23,16 +23,18 @@ const perMinuteOfRoute = (limit: number, key: string) =>
   ({
     limit,
     windowSeconds: 60,
+    windowFrom: "firstAttempt",
     key,
     whenUncountable: "allow",
     component: "rate-limit",
   }) as const;
 
-test("試行枠ごとの上限・窓・key・数えられない時の扱いは変わらない (key が変わると deploy で計数が消える)", () => {
+test("試行枠ごとの上限・窓・窓の起点・key・数えられない時の扱いは変わらない (key が変わると deploy で計数が消える)", () => {
   expect(
     Record.map(ATTEMPT_BUDGETS, (budget) => ({
       limit: budget.maxAttempts(),
       windowSeconds: budget.windowSeconds,
+      windowFrom: budget.windowFrom,
       key: String(attemptBudgetKey(budget, "s")),
       whenUncountable: budget.whenUncountable,
       component: budget.component,
@@ -49,6 +51,7 @@ test("試行枠ごとの上限・窓・key・数えられない時の扱いは�
     invitationsPerCompanyHour: {
       limit: 50,
       windowSeconds: 3600,
+      windowFrom: "firstAttempt",
       key: "invitation_rate:s",
       whenUncountable: "allow",
       component: "invitation-rate-limit",
@@ -56,6 +59,7 @@ test("試行枠ごとの上限・窓・key・数えられない時の扱いは�
     mfaDisablePerUser: {
       limit: 5,
       windowSeconds: 900,
+      windowFrom: "lastAttempt",
       key: "mfa:disable-attempts:s",
       whenUncountable: "deny",
       component: "mfa-disable-attempt-budget",
@@ -63,6 +67,7 @@ test("試行枠ごとの上限・窓・key・数えられない時の扱いは�
     mfaLoginChallenge: {
       limit: 5,
       windowSeconds: 600,
+      windowFrom: "lastAttempt",
       key: "mfa:login-challenge-attempts:s",
       whenUncountable: "deny",
       component: "mfa-login-challenge",
@@ -73,6 +78,7 @@ test("試行枠ごとの上限・窓・key・数えられない時の扱いは�
 const budgetOf = <Policy extends WhenUncountable>(whenUncountable: Policy, limit = 5) => ({
   keyPrefix: ATTEMPT_BUDGETS.canaryTokenPerIp.keyPrefix,
   windowSeconds: 60,
+  windowFrom: "firstAttempt" as const,
   maxAttempts: () => limit,
   whenUncountable,
   component: "c",
