@@ -109,7 +109,8 @@ const excludedByBiome = () =>
 
 const pointsOutsideRepo = (pattern: string) => {
   const top = pattern.split("/")[0] ?? "";
-  return top !== "**" && !existsSync(join(REPO_ROOT, top));
+  const isGenerated = readRepoFile(".gitignore").split("\n").includes(pattern);
+  return top !== "**" && !isGenerated && !existsSync(join(REPO_ROOT, top));
 };
 
 describe("検査から外す設定は、消した最上位の dir と、消した依存を指さない", () => {

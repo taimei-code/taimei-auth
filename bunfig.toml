@@ -7,4 +7,5 @@ preload = [
 ]
 
 [install]
+auto = "disable"
 minimumReleaseAge = 604800

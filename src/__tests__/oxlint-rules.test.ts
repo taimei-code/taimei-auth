@@ -14,12 +14,8 @@ import {
   SHARED_BUTTON_VIEW_MODULE,
   UNSAFE_TYPE_EXCEPTIONS,
 } from "../../lint/oxlint-plugin.mjs";
-import {
-  decodeJson,
-  readOxlintConfig,
-  readPackageJson,
-  type RuleSetting,
-} from "./config-invariant-helpers";
+import { CHECKS } from "../../scripts/checks";
+import { decodeJson, readOxlintConfig, type RuleSetting } from "./config-invariant-helpers";
 import { REPO_ROOT, repoFiles } from "./source-scan";
 
 const OXLINT = join(REPO_ROOT, "node_modules/.bin/oxlint");
@@ -817,11 +813,8 @@ const disableDirectivesOutsideNextLineForm = (text: string) =>
 const existingRepoFiles = () => repoFiles().filter((file) => existsSync(join(REPO_ROOT, file)));
 
 describe("lint の設定と行の表は、repo の実物と食い違わない", () => {
-  test("package.json の lint は、oxlint に --type-aware を渡す", () => {
-    const { scripts = {} } = readPackageJson();
-    const oxlintArguments = (scripts.lint ?? "").split("&&")[0]?.trim().split(/\s+/) ?? [];
-    expect(oxlintArguments[0]).toBe("oxlint");
-    expect(oxlintArguments).toContain("--type-aware");
+  test("検査の表の oxlint は、--type-aware を渡す", () => {
+    expect(CHECKS.oxlint.command).toContain("/oxlint --type-aware ");
   });
 
   test("有効にした型を使う rule は、どれも指摘を期待する fixture がある", () => {
