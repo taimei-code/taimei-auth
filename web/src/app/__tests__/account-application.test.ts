@@ -485,6 +485,34 @@ describe("事業所の状態の読み直し", () => {
     yield* app.ui.misses(exactly(`事業所から抜けましたが、${RELOAD_FAILED}`));
   });
 
+  const LEFT_B = "「事業所B」から抜けました。";
+  const LEFT_B_BUT_STALE = `事業所から抜けましたが、${RELOAD_FAILED}`;
+
+  it("後の読み直しを待つ間に先の読み直しが失敗すると、先の操作の完了だけを知らせ、再読み込みを頼まない", function* () {
+    const { app, older } = yield* runningTwoReloads();
+    yield* older.answer(serverError());
+    yield* app.ui.sees(exactly(LEFT_B));
+    yield* app.ui.misses(exactly(LEFT_B_BUT_STALE));
+  });
+
+  it("後の読み直しに続いて先の読み直しも失敗すると、表示が古いままなので、どちらの操作でも再読み込みを頼む", function* () {
+    const { app, older, newer } = yield* runningTwoReloads();
+    yield* newer.answer(serverError());
+    yield* older.answer(serverError());
+    yield* app.ui.sees(
+      exactly(`事業所を作成しましたが、${RELOAD_FAILED}`),
+      exactly(LEFT_B_BUT_STALE),
+    );
+    yield* app.ui.misses(exactly(LEFT_B));
+  });
+
+  it("先の読み直しが後から session 切れで終わると、ログイン画面へ移る", function* () {
+    const { app, older, newer } = yield* runningTwoReloads();
+    yield* newer.answer(memberships(COMPANY_B.company_id)());
+    yield* older.answer(refused("Unauthorized"));
+    expect(app.left).toEqual([SIGN_IN]);
+  });
+
   it("先の読み直しの後に後の読み直しが失敗すると、先の状態を出して再読み込みを頼む", function* () {
     const { app, older, newer } = yield* runningTwoReloads();
     yield* older.answer(memberships(COMPANY_B.company_id)());

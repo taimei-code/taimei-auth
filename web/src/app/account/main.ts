@@ -32,6 +32,7 @@ import {
   RefreshCompanyState,
   refreshed,
   refreshRequested,
+  isShownStateUpToNewerRefresh,
   refreshSettled,
   RefreshTexts,
   SWITCH_FAILURE_TEXTS,
@@ -333,15 +334,16 @@ const AccountAppNoDeps = Html.component({
       }),
     FailedRefreshCompanyState: ($, { refreshNumber, failure, texts }) =>
       onCompany($, (company) => {
-        const settled = withCompany($, refreshSettled(company));
-        if (refreshNumber !== company.refreshNumber) {
-          return settled.run(...doneNotices(texts.maybeDoneText));
+        const next = refreshSettled(company);
+        const settled = withCompany($, next);
+        if (failure === "Unauthorized") {
+          return settled.run(LeaveToSignIn.make());
         }
-        return settled.run(
-          failure === "Unauthorized"
-            ? LeaveToSignIn.make()
-            : ShowNotice.make({ tone: "Error", text: staleNoticeOf(texts.actionText, failure) }),
-        );
+        return isShownStateUpToNewerRefresh(next, refreshNumber)
+          ? settled.run(...doneNotices(texts.maybeDoneText))
+          : settled.run(
+              ShowNotice.make({ tone: "Error", text: staleNoticeOf(texts.actionText, failure) }),
+            );
       }),
     ClickedSignOut: ($) =>
       isSubmitting($.model.signOut)

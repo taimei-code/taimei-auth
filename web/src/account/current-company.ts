@@ -268,6 +268,13 @@ export const refreshSettled = (company: CurrentCompanyModel): CurrentCompanyMode
   pendingRefreshCount: company.pendingRefreshCount - 1,
 });
 
+export const isShownStateUpToNewerRefresh = (
+  company: CurrentCompanyModel,
+  refreshNumber: number,
+): boolean =>
+  company.appliedRefreshNumber > refreshNumber ||
+  (company.refreshNumber > refreshNumber && company.pendingRefreshCount > 0);
+
 export const refreshed = (
   company: CurrentCompanyModel,
   refreshNumber: number,
