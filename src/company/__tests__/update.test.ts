@@ -1,6 +1,8 @@
 import { expect } from "bun:test";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { dbSuite, world } from "../../__tests__/scenario";
+import { signalThenWait } from "../../__tests__/test-layers";
+import { auditHeldOn } from "../../membership/__tests__/test-layers";
 import { memberForTest } from "../../membership/__tests__/verified-for-test";
 import { updateCompanyInfo } from "../update";
 import { auditPayloadsOf } from "../../__tests__/live-runner";
@@ -29,6 +31,29 @@ it("事業所の名前と区分を更新し、前後の値を company_updated �
       before: { name: "coupd-test-co-update", org_code: "PERSONAL" },
       after: { name: "coupd-test-renamed", org_code: "CORPORATE" },
     },
+  ]);
+});
+
+it("同時に 2 回変えると、2 件目の記録の変更前は、1 件目の変更後になる", function* () {
+  const w = yield* world("twice");
+  const member = memberForTest(w.owner.id, w.co, "OWNER");
+  const rename = (name: string) => updateCompanyInfo(member, { name, orgCode: "PERSONAL" });
+  const written = yield* Deferred.make<void>();
+  const secondWaiting = yield* Deferred.make<void>();
+
+  yield* Effect.all(
+    [
+      rename("coupd-test-first").pipe(
+        Effect.provide(auditHeldOn("company_updated", signalThenWait(written, secondWaiting))),
+      ),
+      Deferred.await(written).pipe(Effect.andThen(rename("coupd-test-second"))),
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  expect(yield* auditPayloadsOf(w.owner.id, "company_updated")).toMatchObject([
+    { before: { name: "coupd-test-co-twice" }, after: { name: "coupd-test-first" } },
+    { before: { name: "coupd-test-first" }, after: { name: "coupd-test-second" } },
   ]);
 });
 

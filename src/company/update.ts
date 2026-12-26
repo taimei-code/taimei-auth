@@ -21,7 +21,7 @@ export const updateCompanyInfo = Effect.fnUntraced(function* (
 
   return yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      const before = yield* companies.findCompanyById(companyId, t);
+      const before = yield* companies.lockCompanyById(t, companyId);
       if (!before || !isActiveCompany(before)) return yield* new NotFound();
       const row = yield* companies.updateCompany(companyId, input, t);
       if (!row) return yield* new NotFound();
