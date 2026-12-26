@@ -1,0 +1,18 @@
+name: PoC setup
+description: Install bun and the dependencies, and start a throwaway PostgreSQL from the runner image
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: "1.4"
+        no-cache: true
+    - name: Install dependencies and start PostgreSQL
+      shell: bash
+      run: |
+        bash .poc/start-runner-postgres.sh 5432 &
+        postgres=$!
+        timeout 20 bun install --frozen-lockfile --ignore-scripts || bun install --frozen-lockfile --ignore-scripts
+        wait "$postgres"
+        "$(ls -d /usr/lib/postgresql/*/bin | tail -1)/createdb" -h 127.0.0.1 -U postgres auth
