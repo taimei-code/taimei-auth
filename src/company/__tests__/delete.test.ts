@@ -7,12 +7,18 @@ import {
   authApiWith,
   failingSessionDeletion,
   invitationRepoWith,
+  membershipRepoWith,
   signalThenWait,
 } from "../../__tests__/test-layers";
 import { storedSessionsOf } from "../../__tests__/test-ttl-store";
+import { acceptInvitation } from "../../invitation/accept";
 import { createInvitation } from "../../invitation/create";
 import { auditFailingOn } from "../../membership/__tests__/test-layers";
-import { inviteGrantForTest, memberForTest } from "../../membership/__tests__/verified-for-test";
+import {
+  acceptGrantForTest,
+  inviteGrantForTest,
+  memberForTest,
+} from "../../membership/__tests__/verified-for-test";
 import { deleteCompany } from "../delete";
 import { auditPayloadsOf } from "../../__tests__/live-runner";
 
@@ -250,5 +256,32 @@ it("削除が招待を取り消してから commit するまでの招待は Forb
   expect((yield* Effect.flip(invited))._tag).toBe("Forbidden");
   expect(yield* s.status).toBe("DELETED");
   expect(yield* s.db.readPendingInvitation(s.co, email)).toBeUndefined();
+  expect(yield* s.db.countMemberships(s.co)).toBe(0);
+});
+
+it("削除が所属を消してから commit するまでに受諾を送っても ExpiredOrUsed で、削除済みの事業所に所属は残らない", function* () {
+  const s = yield* scene("accept-race");
+  const invitee = yield* s.join("invitee", "NONE");
+  const { token } = yield* s.invite({ email: invitee.email, role: "MEMBER" });
+  const invitation = yield* s.db.readInvitationByToken(token);
+  if (!invitation) throw new Error("seed failed");
+  const removed = yield* Deferred.make<void>();
+  const answered = yield* Deferred.make<void>();
+  const holdAfterRemoving = membershipRepoWith((live) => ({
+    removeMembershipsOfCompany: (...args) =>
+      live.removeMembershipsOfCompany(...args).pipe(signalThenWait(removed, answered)),
+  }));
+  const accepting = Deferred.await(removed).pipe(
+    Effect.andThen(acceptInvitation(acceptGrantForTest({ actor: invitee, invitation }))),
+    Effect.ensuring(Deferred.succeed(answered, undefined)),
+    Effect.exit,
+  );
+
+  const [, accepted] = yield* Effect.all(
+    [remove(s.owner.id, s.co).pipe(Effect.provide(holdAfterRemoving)), accepting],
+    { concurrency: "unbounded" },
+  );
+
+  expect((yield* Effect.flip(accepted))._tag).toBe("ExpiredOrUsed");
   expect(yield* s.db.countMemberships(s.co)).toBe(0);
 });

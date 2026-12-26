@@ -167,12 +167,12 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
     message: "Promise.all を直接呼ばない (Effect.all にそろえる)",
     bad: "export const r = () => Promise.all([1, 2]);",
   },
-  "retry-only-in-ttl-store-service": {
+  "retry-only-where-repeating-is-harmless": {
     in: SRC,
-    by: ["src/ttl-store-service.ts"],
+    by: ["src/transaction.ts", "src/ttl-store-service.ts"],
     reads: ["Effect.retry", "Effect.retryOrElse"],
     message:
-      "retry は、何度流しても結果の変わらない TTL store の読み取り (src/ttl-store-service.ts) にだけ置く。計数やメールの送信をやり直すと、二重に数えるか 2 通届く (ADR-0017)",
+      "retry は、何度流しても結果の変わらない所にだけ置く。TTL store の読み取り (src/ttl-store-service.ts) と、待ち合いで取り消された transaction (src/transaction.ts) の 2 つである。計数やメールの送信をやり直すと、二重に数えるか 2 通届く (ADR-0017)",
     bad: "export const sent = Effect.retry(send, { times: 3 });",
   },
   "no-env-read-on-module-load": {
@@ -292,6 +292,7 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
       "src/mfa/totp/login-challenge.ts",
       "src/sentry.ts",
       "src/session-check.ts",
+      "src/transaction.ts",
     ],
     invokes: ["captureCause"],
     message:
