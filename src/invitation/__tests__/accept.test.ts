@@ -112,17 +112,38 @@ describe("acceptInvitation", () => {
   it.each([
     [
       "受諾済みの招待",
-      { over: { status: "ACCEPTED" as const }, status: "ACCEPTED", now: undefined },
+      {
+        over: { status: "ACCEPTED" as const },
+        status: "ACCEPTED",
+        now: undefined,
+        reason: "double_accept",
+      },
     ],
-    ["取消済みの招待", { over: { status: "REVOKED" as const }, status: "REVOKED", now: undefined }],
+    [
+      "取消済みの招待",
+      {
+        over: { status: "REVOKED" as const },
+        status: "REVOKED",
+        now: undefined,
+        reason: "revoked",
+      },
+    ],
     [
       "guard を通った後に期限が過ぎた招待",
-      { over: { expiresAt: new Date(Date.now() - 60_000) }, status: "PENDING", now: undefined },
+      {
+        over: { expiresAt: new Date(Date.now() - 60_000) },
+        status: "PENDING",
+        now: undefined,
+        reason: "expired",
+      },
     ],
-    ["期限がちょうど今の招待", { over: { expiresAt: new Date(at) }, now: at, status: "PENDING" }],
-  ])("%sの受諾は ExpiredOrUsed になり、招待も所属も変えず、double_accept の audit を残す", function* ([
+    [
+      "期限がちょうど今の招待",
+      { over: { expiresAt: new Date(at) }, now: at, status: "PENDING", reason: "expired" },
+    ],
+  ])("%sの受諾は ExpiredOrUsed になり、招待も所属も変えず、実際の状態を理由にした audit を残す", function* ([
     ,
-    { over, now, status },
+    { over, now, status, reason },
   ]) {
     const s = yield* scene("unacceptable", over);
     if (now !== undefined) setSystemTime(now);
@@ -132,7 +153,7 @@ describe("acceptInvitation", () => {
     expect(yield* s.status).toBe(status);
     expect(yield* s.roleOf(s.invitee)).toBeUndefined();
     expect(yield* s.audits(REJECTED)).toEqual([
-      { ...s.rejection("MEMBER"), inviter: null, reason: "double_accept" },
+      { ...s.rejection("MEMBER"), inviter: null, reason },
     ]);
     expect(yield* s.audits("invitation_accepted")).toEqual([]);
   });
