@@ -23,7 +23,8 @@
     "lint": "oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives && biome format && fallow dead-code && fallow audit",
     "lint:fix": "oxlint --type-aware --disable-nested-config --fix && bun run format",
     "format": "biome format --write",
-    "typecheck": "bash scripts/typecheck.sh",
+    "generate": "bun run types && bun scripts/web-domain-projects.ts && bun run build:packages",
+    "typecheck": "bun run generate && effect-tsgo tsc -b tsconfig.check.json --force --checkers 1 --builders 4",
     "types": "wrangler types --include-env=false"
   },
   "dependencies": {

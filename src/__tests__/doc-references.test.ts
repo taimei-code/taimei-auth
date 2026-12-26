@@ -12,6 +12,7 @@ const CODE_PATH_IN_CODE_SPAN =
 
 const DELETED_OR_BUILT_FILES = [
   "management/backfill-orphan-cleanup.ts",
+  "scripts/typecheck.sh",
   "scripts/update-foldkit-reference.sh",
   "src/account/backfill-orphan-cleanup.ts",
   "src/index.ts",

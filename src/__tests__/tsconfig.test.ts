@@ -1,17 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Schema } from "effect";
 import { writeWebDomainProjects } from "../../scripts/web-domain-projects";
 import {
+  decodeJson,
   decodeJsonc,
   diagnosticsOf,
   effectTsgo,
   readOxlintConfig,
   TYPECHECK_TIMEOUT_MS,
-  typecheckFixture,
   typecheckProject,
+  typecheckSources,
   UnknownRecord,
 } from "./config-invariant-helpers";
 import { readRepoFile, REPO_ROOT, repoFiles } from "./source-scan";
@@ -102,71 +102,107 @@ test(
   TYPECHECK_TIMEOUT_MS,
 );
 
-const typecheckTone = (fileName: string, parameterType: string) =>
-  typecheckFixture({
-    prefix: "effect-language-service-suggestions-",
-    fileName,
-    source: `
+const toneLabelTaking = (parameterType: string) => `
 import { Schema } from "effect";
 
 export const Tone = Schema.Literals(["Success", "Error"]);
 export type Tone = typeof Tone.Type;
 
 export const toneLabel = (tone: ${parameterType}): string => tone;
-`,
-  });
+`;
 
 describe("effect の言語サービスが勧める書き方から外れた file は、型検査で落ちる", () => {
-  test.each(["tone.ts", "tone.test.ts"])(
-    "%s で、型の名前で書ける所を typeof の Type で書くと、終了コードが 0 でなく勧めの規則の名前が出る",
-    (fileName) => {
-      const result = typecheckTone(fileName, "typeof Tone.Type");
-
-      expect(result.exitCode).not.toBe(0);
-      expect(result.output).toContain("unnecessaryTypeofType");
-    },
-    TYPECHECK_TIMEOUT_MS,
-  );
-
   test(
-    "同じ内容を勧めのとおりに型の名前で書いた file は、型検査を通り何も出力しない",
+    "型の名前で書ける所を typeof の Type で書くと test の file でも unnecessaryTypeofType (TS377090) で落ち、型の名前で書いた file は何も出ない",
     () => {
-      expect(typecheckTone("tone.ts", "Tone")).toEqual({ exitCode: 0, output: "" });
+      expect(
+        Object.fromEntries(
+          typecheckSources("effect-language-service-suggestions-", {
+            "tone.ts": toneLabelTaking("typeof Tone.Type"),
+            "tone.test.ts": toneLabelTaking("typeof Tone.Type"),
+            "named.ts": toneLabelTaking("Tone"),
+          }),
+        ),
+      ).toEqual({ "tone.ts": ["TS377090"], "tone.test.ts": ["TS377090"], "named.ts": [] });
     },
     TYPECHECK_TIMEOUT_MS,
   );
 });
 
-const filesOf = (project: string) =>
-  spawnSync(effectTsgo(), ["--listFilesOnly", "-p", project], { cwd: REPO_ROOT, encoding: "utf8" })
-    .stdout.split("\n")
+const Solution = Schema.Struct({
+  references: Schema.Array(Schema.Struct({ path: Schema.String })),
+});
+
+test("tsconfig.check.json は、repo の tsc で型を検査する tsconfig.json と web の domain の project の表をすべて参照する (参照の無い tsconfig は typecheck が読まない)", () => {
+  const referenced = decodeJsonc(Solution, readRepoFile("tsconfig.check.json")).references.map(
+    ({ path }) => path.replace(/^\.\//, ""),
+  );
+  const checked = repoFiles(":(glob)**/tsconfig.json").filter(
+    (path) => path !== "packages/auth-client-non-production/tsconfig.json",
+  );
+  expect(referenced.toSorted()).toEqual([...checked, "web/domain-projects/index.json"].toSorted());
+});
+
+const Shown = Schema.Struct({
+  compilerOptions: Schema.Struct({ noEmit: Schema.optionalKey(Schema.Boolean) }),
+});
+
+test(
+  "tsconfig.check.json が参照する package と web と testing の project は noEmit を持つ (tsc -b は --noEmit を渡せないので、無いと型検査が dist に試験の file を書く)",
+  async () => {
+    const projects = repoFiles(":(glob)**/tsconfig.json").filter(
+      (path) => path !== "packages/auth-client-non-production/tsconfig.json",
+    );
+    const emitting = await Promise.all(
+      projects.map(async (project) => {
+        const shown = Bun.spawn([effectTsgo(), "--showConfig", "-p", project], {
+          cwd: REPO_ROOT,
+          stdout: "pipe",
+        });
+        const { compilerOptions } = decodeJson(Shown, await new Response(shown.stdout).text());
+        return compilerOptions.noEmit === true ? [] : [project];
+      }),
+    );
+    expect(emitting.flat()).toEqual([]);
+  },
+  TYPECHECK_TIMEOUT_MS,
+);
+
+const filesOf = async (project: string) => {
+  const listed = Bun.spawn([effectTsgo(), "--listFilesOnly", "-p", project], {
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+  });
+  return (await new Response(listed.stdout).text())
+    .split("\n")
     .filter((file) => file !== "")
     .map((file) => relative(REPO_ROOT, file));
+};
 
-const filesOutside = (sources: readonly string[], projects: readonly string[]) => {
-  const covered = new Set(projects.flatMap(filesOf));
+const filesOutside = async (sources: readonly string[], projects: readonly string[]) => {
+  const covered = new Set((await Promise.all(projects.map(filesOf))).flat());
   return sources.filter((file) => !covered.has(file));
 };
 
 test(
   "lint が見る TS の file は、どれも tsconfig のどれかに入る (入らない file は型が解決できず、型を使う lint が中身と関係なく止める)",
-  () => {
+  async () => {
     const ignored = (readOxlintConfig().ignorePatterns ?? []).map((glob) => new Bun.Glob(glob));
     const sources = repoFiles().filter(
       (file) => /\.(ts|tsx|mts)$/.test(file) && !ignored.some((glob) => glob.match(file)),
     );
     expect(sources.length).toBeGreaterThan(500);
-    expect(filesOutside(sources, repoFiles(":(glob)**/tsconfig.json"))).toEqual([]);
+    expect(await filesOutside(sources, repoFiles(":(glob)**/tsconfig.json"))).toEqual([]);
   },
   TYPECHECK_TIMEOUT_MS,
 );
 
 test(
   "web/src の TS の file は、2 つの application を起こす main.ts のほかは、どれも domain の project に入る (入らない file は、domain の境界の検査を受けない)",
-  () => {
+  async () => {
     const sources = repoFiles(":(glob)web/src/**/*.ts", ":(glob)web/src/**/*.tsx");
     expect(sources.length).toBeGreaterThan(100);
-    expect(filesOutside(sources, domainProjects)).toEqual(["web/src/main.ts"]);
+    expect(await filesOutside(sources, domainProjects)).toEqual(["web/src/main.ts"]);
   },
   TYPECHECK_TIMEOUT_MS,
 );
