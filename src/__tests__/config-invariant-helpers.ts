@@ -174,25 +174,38 @@ export const diagnosticsOf = (output: string): readonly Diagnostic[] =>
         ];
   });
 
-export function typecheckFixture({
-  prefix,
-  fileName,
-  source,
-}: {
-  prefix: string;
-  fileName: string;
-  source: string;
-}): TypecheckResult {
-  return typecheckProject({
+const codesByFile = (output: string, files: readonly string[]) => {
+  const diagnostics = diagnosticsOf(output);
+  const outside = diagnostics.filter(
+    ({ location }) => location === undefined || !files.includes(location.file),
+  );
+  if (outside.length > 0) {
+    throw new Error(`fixture の外に診断がある:\n${output}`);
+  }
+  return new Map(
+    files.map((file) => [
+      file,
+      [
+        ...new Set(
+          diagnostics.filter((each) => each.location?.file === file).map(({ code }) => code),
+        ),
+      ],
+    ]),
+  );
+};
+
+export function typecheckSources(prefix: string, files: Readonly<Record<string, string>>) {
+  const { output } = typecheckProject({
     prefix,
-    files: { [fileName]: source },
+    files,
     tsconfig: {
       extends: join(REPO_ROOT, "tsconfig.json"),
       compilerOptions: { composite: false, rootDir: "/" },
-      include: [fileName],
+      include: Object.keys(files),
       exclude: [],
     },
   });
+  return codesByFile(output, Object.keys(files));
 }
 
 const PackageDependencies = Schema.Struct({

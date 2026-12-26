@@ -19,11 +19,11 @@
     "audit": "bun audit --audit-level=high --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-fc5q-39xc-vjpf",
     "test:e2e": "playwright test",
     "check": "bun run typecheck && bun run lint && bun test",
-    "lint": "oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives && biome format && fallow dead-code && fallow audit",
-    "lint:fix": "oxlint --type-aware --disable-nested-config --fix && bun run format",
+    "lint": "effect-tsgo oxlint --disable-nested-config && biome format && fallow dead-code && fallow audit",
+    "lint:fix": "effect-tsgo oxlint --disable-nested-config --fix && bun run format",
     "format": "biome format --write",
-    "typecheck": "bash scripts/typecheck.sh",
-    "types": "wrangler types --include-env=false"
+    "generate": "wrangler types --include-env=false && bun scripts/web-domain-projects.ts && bun run build:packages",
+    "typecheck": "bun run generate && effect-tsgo tsc -b web/domain-projects/index.json --force --checkers 1 --builders 4"
   },
   "dependencies": {
     "@sentry/bun": "^10.51.0",
@@ -61,8 +61,8 @@
     "drizzle-kit": "^0.31.4",
     "fallow": "^3.25.0",
     "lucide": "0.482.0",
-    "oxlint": "^1.90.0",
-    "oxlint-tsgolint": "7.0.2005",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2007",
     "postcss": "^8.5.23",
     "qrcode": "^1.5.4",
     "tailwind-merge": "^3.5.0",

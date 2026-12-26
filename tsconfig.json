@@ -19,27 +19,14 @@
     "plugins": [
       {
         "name": "@effect/language-service",
-        "ignoreEffectSuggestionsInTscExitCode": false,
+        "diagnostics": false,
         "allowedUnstableApis": [
           "effect/http-api",
           "effect/http",
           "effect/ErrorReporter",
           "effect/Arbitrary"
         ],
-        "diagnosticSeverity": {
-          "lazyEffect": "off",
-          "schemaClassMissingBrand": "off"
-        },
         "overrides": [
-          {
-            "include": ["**/*.test.ts"],
-            "options": {
-              "diagnosticSeverity": {
-                "missingEffectContext": "off",
-                "missingEffectError": "off"
-              }
-            }
-          },
           {
             "include": ["web/**/*"],
             "options": {

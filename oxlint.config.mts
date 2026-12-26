@@ -1,10 +1,25 @@
 import { defineConfig } from "oxlint";
+import effectRecommended from "./node_modules/@effect/tsgo/oxlint-presets/recommended.json" with {
+  type: "json",
+};
 import plugin from "./lint/oxlint-plugin.mts";
 
+const effectRules = Object.keys(effectRecommended.rules);
+
+const rulesAt = (level: "error" | "off", names: readonly string[]) =>
+  Object.fromEntries(names.map((name) => [name, level]));
+
 export default defineConfig({
-  plugins: ["typescript", "unicorn", "oxc", "import"],
+  // @ts-expect-error oxlint の型の plugin の一覧に effecttsgo は無い (型を足すのは effect-tsgo patch だけ)
+  plugins: ["typescript", "unicorn", "oxc", "import", "effecttsgo"],
   jsPlugins: [{ name: "taimei", specifier: "./lint/oxlint-plugin.mts" }],
   categories: { correctness: "error" },
+  options: {
+    typeAware: true,
+    typeCheck: true,
+    denyWarnings: true,
+    reportUnusedDisableDirectives: "error",
+  },
   ignorePatterns: [
     ".claude/**",
     "packages/auth-client/dist/**",
@@ -14,6 +29,13 @@ export default defineConfig({
     "packages/*/api/**",
   ],
   rules: {
+    ...rulesAt("error", effectRules),
+    ...rulesAt("off", [
+      "effecttsgo/any-unknown-in-error-context",
+      "effecttsgo/unsafe-effect-type-assertion",
+      "effecttsgo/lazy-effect",
+      "effecttsgo/schema-class-missing-brand",
+    ]),
     "no-unused-vars": [
       "error",
       { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
@@ -70,5 +92,13 @@ export default defineConfig({
     },
     { files: ["web/src/**", "web/non-production/**"], rules: { curly: ["error", "all"] } },
     { files: ["**/__tests__/**"], rules: { "typescript/await-thenable": "off" } },
+    {
+      files: ["**/*.test.ts"],
+      rules: rulesAt("off", [
+        "effecttsgo/missing-effect-context",
+        "effecttsgo/missing-effect-error",
+      ]),
+    },
+    { files: ["packages/**"], rules: rulesAt("off", effectRules) },
   ],
 });
