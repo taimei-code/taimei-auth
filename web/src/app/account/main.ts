@@ -195,6 +195,9 @@ const refreshing = ($: AccountStep, texts: RefreshTexts): AccountStep =>
     );
   });
 
+const doneNotices = (maybeDoneText: RefreshTexts["maybeDoneText"]) =>
+  Option.toArray(maybeDoneText).map((text) => ShowNotice.make({ tone: "Success", text }));
+
 const becomingReady = ($: AccountStep, state: CompanyMemberships): AccountStep =>
   Entry.guards.Checking($.model.entry) ? withCompany($, initCurrentCompany(state)) : $;
 
@@ -324,23 +327,20 @@ const AccountAppNoDeps = Html.component({
         const isMembershipChanged =
           pageMembershipKeyOf(next.state) !== pageMembershipKeyOf(company.state);
         return withCompany($, next).run(
-          ...Option.match(maybeDoneText, {
-            onNone: () => [],
-            onSome: (text) => [ShowNotice.make({ tone: "Success", text })],
-          }),
+          ...doneNotices(maybeDoneText),
           ...(isMembershipChanged ? [loadReleasedFeatures] : []),
         );
       }),
-    FailedRefreshCompanyState: ($, { refreshNumber, failure, actionText }) =>
+    FailedRefreshCompanyState: ($, { refreshNumber, failure, texts }) =>
       onCompany($, (company) => {
         const settled = withCompany($, refreshSettled(company));
         if (refreshNumber !== company.refreshNumber) {
-          return settled;
+          return settled.run(...doneNotices(texts.maybeDoneText));
         }
         return settled.run(
           failure === "Unauthorized"
             ? LeaveToSignIn.make()
-            : ShowNotice.make({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+            : ShowNotice.make({ tone: "Error", text: staleNoticeOf(texts.actionText, failure) }),
         );
       }),
     ClickedSignOut: ($) =>

@@ -76,7 +76,7 @@ export const currentCompanyMessages = {
   FailedRefreshCompanyState: {
     refreshNumber: Schema.Int,
     failure: RefreshFailure,
-    actionText: Schema.String,
+    texts: RefreshTexts,
   },
 } as const;
 
@@ -194,7 +194,7 @@ export class RefreshCompanyState extends Command.Service<RefreshCompanyState>()(
               CurrentCompanyMessage.FailedRefreshCompanyState({
                 refreshNumber,
                 failure,
-                actionText: texts.actionText,
+                texts,
               }),
           }),
         );

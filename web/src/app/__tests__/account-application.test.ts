@@ -466,11 +466,10 @@ describe("事業所の状態の読み直し", () => {
   });
 
   it.each([
-    ["成功する", true, memberships(COMPANY_A.company_id)],
-    ["失敗する", false, serverError],
-  ])("読み直しが 2 つ走り、先の読み直しが後から届いて%s時も、後の読み直しの状態を保ち、両方が届くまで操作を止める", function* ([
+    ["成功する", memberships(COMPANY_A.company_id)],
+    ["失敗する", serverError],
+  ])("読み直しが 2 つ走り、先の読み直しが後から届いて%s時も、後の読み直しの状態を保ち、両方が届くまで操作を止め、両方の操作の完了を知らせる", function* ([
     ,
-    succeeds,
     reply,
   ]) {
     const { app, older, newer } = yield* runningTwoReloads();
@@ -482,8 +481,7 @@ describe("事業所の状態の読み直し", () => {
     yield* app.ui.enabled(leaveOf("事業所A"));
     const added = "「新事業所」を作成し、現在の事業所に切り替えました。";
     const left = "「事業所B」から抜けました。";
-    yield* app.ui.sees(exactly(added));
-    yield* app.ui.expect(exactly(left)).toHaveCount(succeeds ? 1 : 0);
+    yield* app.ui.sees(exactly(added), exactly(left));
     yield* app.ui.misses(exactly(`事業所から抜けましたが、${RELOAD_FAILED}`));
   });
 
