@@ -163,17 +163,6 @@ describe("本番以外の package の README は、試験の環境と開発環�
     expect(sectionOf(nonProductionReadme(), "起動")).toMatch(/^\| `TAIMEI_AUTH_SECRET` \| 任意/m);
   });
 
-  test("arm64 の host の説明は、DOCKER_DEFAULT_PLATFORM が要るかどうかを示す (consumer は README で、arm64 の host の起動に足す設定を知る)", () => {
-    expect(nonProductionReadme()).toMatch(/^- .*arm64.*DOCKER_DEFAULT_PLATFORM/m);
-  });
-
-  test("開発環境につなぐ節は、上書きの file の path と、それが要る Docker Compose の版の下限を示す", () => {
-    const section = sectionOf(nonProductionReadme(), "開発環境につなぐ");
-
-    expect(section).toContain("auth-client-non-production/compose.development.yml");
-    expect(section).toMatch(/Docker Compose 2\.24/);
-  });
-
   test("開発環境につなぐ節は、固定の値の file と、その変数名と、TypeScript から file を読む関数を示す (consumer は README で、値を読む方法を知る)", () => {
     const section = sectionOf(nonProductionReadme(), "開発環境につなぐ");
     const variables = parseEnv(

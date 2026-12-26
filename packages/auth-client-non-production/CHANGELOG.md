@@ -1,5 +1,25 @@
 # Changelog
 
+## 9.0.0 — 2026-12-26
+
+試験の環境を起動する方法を、command `taimei-auth-testing` の 1 つにする。
+
+### Breaking changes
+
+- compose の断片 `compose.yml` と、開発環境につなぐ上書き `compose.development.yml` を package から消した。試験用の image は、この版から出さない。公開済みの 8.x の断片と image は残る
+- command は `127.0.0.1` だけで待ち受ける。断片と違い、compose の network の中の container からは届かない
+- peerDependency の SDK を 9.0.0 に上げた
+
+### Changes
+
+- 試験 API が作る利用者は、最初からメール確認済みになる。試験 API の応答は変わらない
+
+### 移行
+
+- consumer の compose から、断片の `include:`、`taimei-auth` への `depends_on`、2 つ目の `-f` に渡していた上書きを消す
+- 断片に渡していた変数を、`taimei-auth-testing` に環境変数で渡して起動する。`TAIMEI_AUTH_HOSTNAME` は使わない。`DATABASE_URL` を足す。書き方は README の「起動」にある
+- 開発環境につなぐ時は、consumer の app を host の process として、`development-environment.env` の値で起動する。container の中の app からはつなげない。file の名前と中身は変わらない
+
 ## 8.1.0 — 2026-12-26
 
 ### Features

@@ -11,8 +11,8 @@
 | 公開 API の deprecation marker の追加 | minor |
 | JSDoc だけの変更 | patch |
 | 内部実装の refactor で外部 API 不変 | patch (v1.0.1) |
-| 試験の環境の断片に必須の変数を足す、または任意の変数を必須にする | major (consumer の `taimei-auth.env` の変更が要る) |
-| 試験の環境の断片に任意の変数を足す | minor |
+| 試験の環境を起動する command に必須の変数を足す、または任意の変数を必須にする | major (consumer の起動の変更が要る) |
+| 試験の環境を起動する command に任意の変数を足す | minor |
 | 開発者ホームと試験 API の、README の表に書いた振る舞いを変える | minor 以上 (consumer の試験が落ちる変更は major) |
 
 consumer の API 契約を壊す変更は、版を上げるだけでは出さない。auth ホストが先に deploy されるので、旧い形を残したまま新しい形を足し、consumer が移ってから旧い形を消す。
