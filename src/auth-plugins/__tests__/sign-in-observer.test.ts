@@ -47,7 +47,7 @@ describe("一次認証の後のログインの観測", () => {
   });
 });
 
-const observingNewUser = (sendWelcome: EmailSender["Service"]["sendWelcome"]) =>
+const observingNewUser = (send: EmailSender["Service"]["send"]) =>
   Effect.provide(
     observeSignInProgram({
       user: { id: "u1", email: "u1@example.com", name: "U", createdAt: new Date() },
@@ -55,7 +55,7 @@ const observingNewUser = (sendWelcome: EmailSender["Service"]["sendWelcome"]) =>
       headers: null,
     }),
     Layer.mergeAll(
-      Layer.succeed(EmailSender, partial<EmailSender["Service"]>({ sendWelcome })),
+      Layer.succeed(EmailSender, partial<EmailSender["Service"]>({ send })),
       Layer.succeed(AuditLog, partial<AuditLog["Service"]>({ appendAuditLog: () => Effect.void })),
     ),
   );
@@ -77,11 +77,11 @@ describe("welcome メールの送信", () => {
 
   test("welcome の送信が返らないうちに観測は終わる (ログインの応答を待たせない)", async () => {
     const delivery = Promise.withResolvers<void>();
-    const sendWelcome = mock(() => Effect.promise(() => delivery.promise));
+    const send = mock(() => Effect.promise(() => delivery.promise));
 
-    await Effect.runPromise(observingNewUser(sendWelcome));
+    await Effect.runPromise(observingNewUser(send));
 
-    expect(sendWelcome).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
     delivery.resolve();
   });
 });

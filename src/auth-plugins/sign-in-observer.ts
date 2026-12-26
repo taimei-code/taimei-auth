@@ -22,7 +22,7 @@ export const observeSignInProgram = Effect.fnUntraced(function* (input: SignedIn
   if (now - new Date(user.createdAt).getTime() < NEW_USER_THRESHOLD_MS) {
     yield* runInBackground(
       email
-        .sendWelcome(user.email, toDisplayText(user.name))
+        .send({ _tag: "Welcome", to: user.email, userName: toDisplayText(user.name) })
         .pipe(Effect.catch(captureCause({ tags: { component: "welcome-email" } }))),
     );
   }

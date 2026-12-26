@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { envForEachTest, fetchStub } from "../../__tests__/live-runner";
 import { EmailError } from "../../errors";
-import { EmailSender, EmailSenderLive } from "../sender";
+import { EmailSender, EmailSenderLive, type Mail, type SecurityNotice } from "../sender";
 import { toDisplayText } from "../sanitize";
 import { decodeResendDelivery, type ResendDelivery } from "./resend-delivery";
 
@@ -52,13 +52,16 @@ afterEach(() => {
   setSystemTime();
 });
 
-type Use = (sender: EmailSender["Service"]) => Effect.Effect<void, EmailError>;
+const isSecurityNotice = (mail: Mail | SecurityNotice): mail is SecurityNotice =>
+  ["MfaEnabled", "MfaDisabled", "PasskeyChanged"].includes(mail._tag);
 
-const sending = (use: Use) =>
-  Effect.flatMap(EmailSender, use).pipe(Effect.provide(EmailSenderLive));
+const sending = (mail: Mail | SecurityNotice) =>
+  Effect.flatMap(EmailSender, (sender) =>
+    isSecurityNotice(mail) ? sender.sendSecurityNotice(mail) : sender.send(mail),
+  ).pipe(Effect.provide(EmailSenderLive));
 
-const send = async (use: Use): Promise<ResendDelivery> => {
-  await Effect.runPromise(sending(use));
+const send = async (mail: Mail | SecurityNotice): Promise<ResendDelivery> => {
+  await Effect.runPromise(sending(mail));
   expect(sent).toHaveLength(1);
   return sent[0]!;
 };
@@ -67,89 +70,87 @@ const BOUNDARY_COMMENTS = /<!--(?: |\$|\/\$|html|head|body)-->/g;
 const withoutBoundaryComments = (html: string) => html.replace(BOUNDARY_COMMENTS, "");
 
 const EXTERNAL_FONT_HOSTS = /fonts\.(googleapis|gstatic)\.com/;
+const USER = "user@example.com";
 const INVITATION = {
-  inviteeEmail: "invitee+<x>@example.com",
+  _tag: "Invitation",
+  to: "invitee+<x>@example.com",
   url: "https://auth.example.com/api/auth/magic-link/verify?token=x&y=1",
   companyName: toDisplayText(`<script>"株式会社&'"`),
   inviter: { name: toDisplayText("佐藤 <i>"), email: toDisplayText("sato+a@example.com") },
   roleLabel: "管理者",
-};
-const USER = "user@example.com";
+} as const;
 
 const EMAILS: {
   name: string;
   file: string;
   from: string;
-  to?: string;
   subject: string;
-  use: Use;
+  mail: Mail | SecurityNotice;
 }[] = [
   {
     name: "magic link",
     file: "magic-link",
     from: "login@example.com",
     subject: "taimei へのログインリンク",
-    use: (sender) =>
-      sender.sendMagicLink(
-        USER,
-        "https://auth.example.com/api/auth/magic-link/verify?token=a&b=<c>",
-      ),
+    mail: {
+      _tag: "MagicLink",
+      to: USER,
+      url: "https://auth.example.com/api/auth/magic-link/verify?token=a&b=<c>",
+    },
   },
   {
     name: "tag を含む表示名の welcome",
     file: "welcome",
     from: "welcome@example.com",
     subject: "taimei へようこそ！",
-    use: (sender) => sender.sendWelcome(USER, toDisplayText(`山田 <b>"&'`)),
+    mail: { _tag: "Welcome", to: USER, userName: toDisplayText(`山田 <b>"&'`) },
   },
   {
     name: "表示名が空の welcome",
     file: "welcome-no-name",
     from: "welcome@example.com",
     subject: "taimei へようこそ！",
-    use: (sender) => sender.sendWelcome(USER, toDisplayText("")),
+    mail: { _tag: "Welcome", to: USER, userName: toDisplayText("") },
   },
   {
     name: "tag を含む名前の招待",
     file: "invitation",
     from: "invite@example.com",
-    to: INVITATION.inviteeEmail,
     subject: `[taimei] 佐藤 <i> さんから「<script>"株式会社&'"」への招待`,
-    use: (sender) => sender.sendInvitation(INVITATION),
+    mail: INVITATION,
   },
   {
     name: "MFA の有効化の通知",
     file: "mfa-enabled",
     from: "security@example.com",
     subject: "[taimei] 多要素認証 (MFA) を有効にしました",
-    use: (sender) => sender.sendMfaEnabled(USER),
+    mail: { _tag: "MfaEnabled", to: USER },
   },
   {
     name: "MFA の無効化の通知",
     file: "mfa-disabled",
     from: "security@example.com",
     subject: "[taimei] 多要素認証 (MFA) を無効にしました",
-    use: (sender) => sender.sendMfaDisabled(USER),
+    mail: { _tag: "MfaDisabled", to: USER },
   },
   {
     name: "パスキーの登録の通知",
     file: "passkey-registered",
     from: "security@example.com",
     subject: "[taimei] パスキーを登録しました",
-    use: (sender) =>
-      sender.sendPasskeyChanged({
-        change: "registered",
-        email: USER,
-        providerName: "Google パスワードマネージャー",
-      }),
+    mail: {
+      _tag: "PasskeyChanged",
+      to: USER,
+      change: "registered",
+      providerName: "Google パスワードマネージャー",
+    },
   },
   {
     name: "提供元が表に無いパスキーの削除の通知",
     file: "passkey-deleted-unknown-provider",
     from: "security@example.com",
     subject: "[taimei] パスキーを削除しました",
-    use: (sender) =>
-      sender.sendPasskeyChanged({ change: "deleted", email: USER, providerName: null }),
+    mail: { _tag: "PasskeyChanged", to: USER, change: "deleted", providerName: null },
   },
 ];
 
@@ -159,14 +160,13 @@ describe("送るメール", () => {
   )("$name は、差出人・宛先・件名・HTML・text が期待の値で、外部の font を読まない", async ({
     file,
     from,
-    to = USER,
     subject,
-    use,
+    mail,
   }) => {
-    const payload = await send(use);
+    const payload = await send(mail);
 
     expect(payload.from).toBe(from);
-    expect(payload.to).toEqual(to);
+    expect(payload.to).toEqual(mail.to);
     expect(payload.subject).toBe(subject);
     expect(withoutBoundaryComments(payload.html)).toBe(
       withoutBoundaryComments(expected(`${file}.html`)),
@@ -176,13 +176,12 @@ describe("送るメール", () => {
   });
 
   test("パスキーの通知の提供元の名前の tag は HTML に tag のまま出ず、text には文字として出る", async () => {
-    const payload = await send((sender) =>
-      sender.sendPasskeyChanged({
-        change: "registered",
-        email: USER,
-        providerName: "<b>提供元</b>",
-      }),
-    );
+    const payload = await send({
+      _tag: "PasskeyChanged",
+      to: USER,
+      change: "registered",
+      providerName: "<b>提供元</b>",
+    });
 
     expect(payload.html).not.toContain("<b>提供元</b>");
     expect(payload.text).toContain("<b>提供元</b>");
@@ -202,9 +201,7 @@ describe("送るメール", () => {
       "sato+a@example.com さんから\n「Acme」への参加 (管理者) に招待されています。",
     ],
   ])("%s、空の名前を出さない", async (_, inviter, title, intro) => {
-    const payload = await send((sender) =>
-      sender.sendInvitation({ ...INVITATION, companyName: toDisplayText("Acme"), inviter }),
-    );
+    const payload = await send({ ...INVITATION, companyName: toDisplayText("Acme"), inviter });
 
     expect(payload.subject).toBe(`[taimei] ${title}`);
     expect(payload.html).toContain(`>${title}<`);
@@ -212,15 +209,17 @@ describe("送るメール", () => {
   });
 
   test("text は、利用者の入力の連続した空白を本文でも見出しでも 1 つにする", async () => {
-    const invitation = await send((sender) =>
-      sender.sendInvitation({
-        ...INVITATION,
-        companyName: toDisplayText("株式会社  テスト"),
-        inviter: { ...INVITATION.inviter, name: toDisplayText("Alice   Bob") },
-      }),
-    );
+    const invitation = await send({
+      ...INVITATION,
+      companyName: toDisplayText("株式会社  テスト"),
+      inviter: { ...INVITATION.inviter, name: toDisplayText("Alice   Bob") },
+    });
     sent = [];
-    const welcome = await send((sender) => sender.sendWelcome(USER, toDisplayText("Alice   Bob")));
+    const welcome = await send({
+      _tag: "Welcome",
+      to: USER,
+      userName: toDisplayText("Alice   Bob"),
+    });
 
     expect(invitation.text).toContain("Alice Bob さん (sato+a@example.com) から");
     expect(invitation.text).toContain("「株式会社 テスト」への参加");
@@ -235,9 +234,7 @@ describe("送るメール", () => {
       ),
     );
 
-    const failure = await Effect.runPromise(
-      Effect.flip(sending((sender) => sender.sendMfaEnabled(USER))),
-    );
+    const failure = await Effect.runPromise(Effect.flip(sending({ _tag: "MfaEnabled", to: USER })));
 
     expect(failure).toBeInstanceOf(EmailError);
   });

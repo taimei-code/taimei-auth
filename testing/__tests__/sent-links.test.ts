@@ -1,13 +1,14 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
-import { type InvitationEmailParams, EmailSender, emailSenderLive } from "../../src/email/sender";
+import { EmailSender, emailSenderLive, type Mail } from "../../src/email/sender";
 import { toDisplayText } from "../../src/email/sanitize";
 import { recordingEmailSender, takeSentLink } from "../sent-links";
 
 const EMAIL = "sent-links-test@example.com";
 const RETURN_TO = "http://localhost:3000/after-sign-in";
-const invitationTo = (url: string): InvitationEmailParams => ({
-  inviteeEmail: EMAIL,
+const invitationTo = (url: string): Mail => ({
+  _tag: "Invitation",
+  to: EMAIL,
   url,
   companyName: toDisplayText("Acme"),
   inviter: { name: toDisplayText("Owner"), email: toDisplayText("owner@example.com") },
@@ -15,6 +16,7 @@ const invitationTo = (url: string): InvitationEmailParams => ({
 });
 const magicLinkTo = (callbackURL: string, token = "t") =>
   `http://localhost:3100/api/auth/magic-link/verify?${new URLSearchParams({ token, callbackURL })}`;
+const magicLinkMail = (url: string): Mail => ({ _tag: "MagicLink", to: EMAIL, url });
 
 describe("試験の環境で送ったメールの URL を、宛先と戻り先で取り出す", () => {
   test("ログインの Magic Link の後に同じ宛先へ招待のメールを送っても、戻り先が一致するログインの URL を返す", async () => {
@@ -23,8 +25,8 @@ describe("試験の環境で送ったメールの URL を、宛先と戻り先�
     const taken = await Effect.runPromise(
       Effect.gen(function* () {
         const sender = yield* EmailSender;
-        yield* sender.sendMagicLink(EMAIL, loginUrl);
-        yield* sender.sendInvitation(invitationTo(invitationUrl));
+        yield* sender.send(magicLinkMail(loginUrl));
+        yield* sender.send(invitationTo(invitationUrl));
         return yield* takeSentLink(EMAIL, RETURN_TO);
       }).pipe(Effect.provide(recordingEmailSender)),
     );
@@ -37,8 +39,8 @@ describe("試験の環境で送ったメールの URL を、宛先と戻り先�
     const left = await Effect.runPromise(
       Effect.gen(function* () {
         const sender = yield* EmailSender;
-        yield* sender.sendMagicLink(EMAIL, magicLinkTo(RETURN_TO));
-        yield* sender.sendInvitation(invitationTo(invitationUrl));
+        yield* sender.send(magicLinkMail(magicLinkTo(RETURN_TO)));
+        yield* sender.send(invitationTo(invitationUrl));
         yield* takeSentLink(EMAIL, RETURN_TO);
         return yield* takeSentLink(EMAIL, invitationReturnTo);
       }).pipe(Effect.provide(recordingEmailSender)),
@@ -52,8 +54,8 @@ describe("試験の環境で送ったメールの URL を、宛先と戻り先�
     const taken = await Effect.runPromise(
       Effect.gen(function* () {
         const sender = yield* EmailSender;
-        yield* sender.sendMagicLink(EMAIL, first);
-        yield* sender.sendMagicLink(EMAIL, second);
+        yield* sender.send(magicLinkMail(first));
+        yield* sender.send(magicLinkMail(second));
         return [yield* takeSentLink(EMAIL, RETURN_TO), yield* takeSentLink(EMAIL, RETURN_TO)];
       }).pipe(Effect.provide(recordingEmailSender)),
     );
@@ -69,33 +71,27 @@ describe("試験の環境で送ったメールの URL を、宛先と戻り先�
 });
 
 test("記録用の sender は本番のメールの送信を呼ばない", async () => {
-  const liveSends = (
-    [
-      "sendWelcome",
-      "sendMagicLink",
-      "sendInvitation",
-      "sendMfaEnabled",
-      "sendMfaDisabled",
-      "sendPasskeyChanged",
-    ] as const
-  ).map((method) => spyOn(emailSenderLive, method));
+  const liveSends = (["send", "sendSecurityNotice"] as const).map((method) =>
+    spyOn(emailSenderLive, method),
+  );
   try {
     await Effect.runPromise(
       Effect.gen(function* () {
         const sender = yield* EmailSender;
-        yield* sender.sendWelcome(EMAIL, toDisplayText("Someone"));
-        yield* sender.sendMagicLink(EMAIL, magicLinkTo(RETURN_TO));
-        yield* sender.sendInvitation(invitationTo(magicLinkTo(RETURN_TO)));
-        yield* sender.sendMfaEnabled(EMAIL);
-        yield* sender.sendMfaDisabled(EMAIL);
-        yield* sender.sendPasskeyChanged({
+        yield* sender.send({ _tag: "Welcome", to: EMAIL, userName: toDisplayText("Someone") });
+        yield* sender.send(magicLinkMail(magicLinkTo(RETURN_TO)));
+        yield* sender.send(invitationTo(magicLinkTo(RETURN_TO)));
+        yield* sender.sendSecurityNotice({ _tag: "MfaEnabled", to: EMAIL });
+        yield* sender.sendSecurityNotice({ _tag: "MfaDisabled", to: EMAIL });
+        yield* sender.sendSecurityNotice({
+          _tag: "PasskeyChanged",
+          to: EMAIL,
           change: "registered",
-          email: EMAIL,
           providerName: null,
         });
       }).pipe(Effect.provide(recordingEmailSender)),
     );
-    expect(liveSends.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(liveSends.map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
   } finally {
     for (const spy of liveSends) spy.mockRestore();
   }
