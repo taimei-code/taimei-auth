@@ -1,5 +1,5 @@
 import { Layer } from "effect";
-import { HttpRouter, HttpServer } from "effect/http";
+import { FindMyWay, HttpRouter, HttpServer } from "effect/http";
 import type { AppServices } from "../runtime";
 import type { SentryHandlerTag } from "../sentry";
 import { httpApiErrorReporterLayer } from "./reporter-http-api";
@@ -13,6 +13,11 @@ type HttpApiRoutes = Layer.Layer<
   | AppServices
   | HttpRouter.Request.From<"Requires", AppServices>
 >;
+
+const ONLY_PATHS_HONO_ALREADY_MATCHED = {
+  ...FindMyWay.strictConfig,
+  maxParamLength: Number.POSITIVE_INFINITY,
+};
 
 export const httpApiResponder = (
   routes: HttpApiRoutes,
@@ -30,7 +35,7 @@ export const httpApiResponder = (
           Layer.provide(httpApiErrorReporterLayer(handler)),
           Layer.provide(HttpServer.layerServices),
         ),
-        { disableLogger: true, routerConfig: { maxParamLength: Number.POSITIVE_INFINITY } },
+        { disableLogger: true, routerConfig: ONLY_PATHS_HONO_ALREADY_MATCHED },
       ).handler;
     }
     return respond(request);

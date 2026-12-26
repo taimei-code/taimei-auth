@@ -1,7 +1,10 @@
 import { Schema, SchemaTransformation } from "effect";
 
 const ID_MAX_LENGTH = 64;
-export const Id = Schema.String.check(Schema.isBetweenLength(1, ID_MAX_LENGTH));
+export const withoutNul = Schema.makeFilter((value: string) => !value.includes("\0"), {
+  expected: "NUL を含まない文字列",
+});
+export const Id = Schema.String.check(Schema.isBetweenLength(1, ID_MAX_LENGTH), withoutNul);
 
 const ID_OF_NOTHING = "";
 const isReadableId = (value: string) => value.length <= ID_MAX_LENGTH && !value.includes("\0");

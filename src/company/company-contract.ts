@@ -5,12 +5,12 @@ import { LastOwner } from "../membership/errors";
 import { Forbidden, NotFound } from "../failures";
 import { ORG_CODES } from "../../db/enums";
 import { RoleSchema } from "../membership/membership-contract";
-import { AccountDeleted, CompanyParams } from "../spa-contract-schemas";
+import { AccountDeleted, CompanyParams, withoutNul } from "../spa-contract-schemas";
 import { AlreadyExists } from "./errors";
 
 export const OrgCodeSchema = Schema.Literals(ORG_CODES);
 
-export const CompanyNameSchema = Schema.Trim.check(Schema.isBetweenLength(1, 100));
+export const CompanyNameSchema = Schema.Trim.check(Schema.isBetweenLength(1, 100), withoutNul);
 
 const CompanyInput = Schema.Struct({
   name: CompanyNameSchema,
