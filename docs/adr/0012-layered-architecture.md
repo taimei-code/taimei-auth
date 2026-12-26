@@ -83,6 +83,8 @@ OWNER の行だけを lock すると、待つ間に OWNER の顔ぶれが入れ�
 
 2026-12-26 に決めた (#880)。`Transaction.run` は、Postgres が待ち合いを見つけて中断した時 (`40P01`) だけ、transaction を最初からやり直す。やり直しは 2 回までで、中断のたびに Sentry へ warning を送る (tag は `component: transaction-deadlock`)。
 
+やり直す前に、1 回目は 20 ミリ秒ほど、2 回目は 40 ミリ秒ほどの間を置く (2026-12-26 に追加、#951)。すぐにやり直すと、待っていた相手より先に同じ lock を取り直し、もう一度待ち合うことがある。
+
 lock の順番だけで待ち合いを無くそうとすると、操作を足すたびにすべての組み合わせを考えることになる。渡した処理は複数回走ることがあるので、transaction の中に DB の外への作用を置かない。`afterCommit` で登録した処理は、commit した試行の分だけが 1 回走る。
 
 ### `invitation_accept_rejected` audit event の運用契約

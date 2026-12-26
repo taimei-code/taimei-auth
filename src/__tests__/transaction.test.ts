@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { Cause, Data, Effect, Exit } from "effect";
+import { Cause, Data, Duration, Effect, Exit } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { DbError } from "../errors";
 import { MembershipRepo } from "../repositories";
@@ -7,6 +7,7 @@ import { afterCommit, Transaction } from "../transaction";
 import { dbSuite } from "./scenario";
 import { recordSentry } from "./sentry-recorder";
 import { TestDb } from "./test-db";
+import { withClock } from "./test-layers";
 
 class Rejected extends Data.TaggedError("Rejected") {}
 
@@ -127,5 +128,16 @@ describe("Transaction.run", () => {
     expect(sentry.warnings().map(([, context]) => context?.tags?.component)).toEqual(
       failures.filter((failure) => failure === deadlock).map(() => "transaction-deadlock"),
     );
+  });
+
+  it("待ち合いで中断されると、相手が lock を取って進めるように、20 ミリ秒ほど、次は 40 ミリ秒ほど待ってからやり直す", function* () {
+    const pauses: number[] = [];
+    const recordingPauses = withClock(() => ({
+      sleep: (duration) => Effect.sync(() => void pauses.push(Duration.toMillis(duration))),
+    }));
+
+    yield* inTransaction(() => Effect.fail(deadlock)).pipe(recordingPauses, Effect.exit);
+
+    expect(pauses.map((pause) => Math.round(pause / 20))).toEqual([1, 2]);
   });
 });
