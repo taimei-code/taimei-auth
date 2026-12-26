@@ -167,6 +167,12 @@ const closeSubmitting = <Model, Msg, Events, R, L, Target, Draft, Submitted>(
     });
   });
 
+type SignInRequest = Readonly<{ _tag: "RequiredSignIn" }>;
+
+const isOtherThanSessionExpiry = <Failure extends string>(
+  failure: Failure,
+): failure is Exclude<Failure, "Unauthorized"> => failure !== "Unauthorized";
+
 const closeMessages = {
   RequestedCloseConfirmation: {},
   SettledConfirmationClose: {},
@@ -297,9 +303,24 @@ export const ConfirmationDialog = {
 
   closeThen: <Model, Msg, Events, R, L, Target, Draft, Submitted>(
     step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
-    event: NoInfer<Events>,
+    event: NoInfer<Exclude<Events, SignInRequest>>,
     focusAfterClose: FocusAfterClose,
   ) => closeSubmitting(step, [event], focusAfterClose),
+
+  whenRefused: <Model, Msg, Events, R, L, Target, Draft, Submitted, Failure extends string, Next>(
+    step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,
+    failure: Failure,
+    {
+      signIn,
+      otherwise,
+    }: Readonly<{
+      signIn: NoInfer<Extract<Events, SignInRequest>>;
+      otherwise: (failure: Exclude<Failure, "Unauthorized">) => Next;
+    }>,
+  ) =>
+    whileSubmitting(step, () =>
+      isOtherThanSessionExpiry(failure) ? otherwise(failure) : step.emit(signIn),
+    ),
 
   closeQuietly: <Model, Msg, Events, R, L, Target, Draft, Submitted>(
     step: ConfirmationStep<Model, Msg, Events, R, L, Target, Draft, Submitted>,

@@ -69,7 +69,6 @@ const RegistrationFailure = contractFailure([
 type RegistrationFailure = typeof RegistrationFailure.Type;
 
 const DeletionFailure = contractFailure(["RateLimited", "NotFound", "Unauthorized"]);
-type DeletionFailure = typeof DeletionFailure.Type;
 
 const PasskeySettingsMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
@@ -171,12 +170,15 @@ const whileRegistering = <Next>(
   next: () => Next,
 ): Next | PasskeySettingsModel => (isRegistering(model) ? next() : model);
 
-const eventOfFailure = (failure: RegistrationFailure | DeletionFailure): PasskeySettingsEvents =>
+const failedNotice = (failure: Parameters<typeof passkeyFailureText>[0]) =>
+  PasskeySettingsEvents.Notified({ tone: "Error", text: passkeyFailureText(failure) });
+
+const eventOfRegistrationFailure = (failure: RegistrationFailure): PasskeySettingsEvents =>
   failure === "Unauthorized"
     ? PasskeySettingsEvents.RequiredSignIn()
     : failure === "ReauthenticationRequired"
       ? PasskeySettingsEvents.RequiredReauthentication()
-      : PasskeySettingsEvents.Notified({ tone: "Error", text: passkeyFailureText(failure) });
+      : failedNotice(failure);
 
 const LIST_UNAVAILABLE = "パスキーの一覧を取得できませんでした。";
 
@@ -315,7 +317,7 @@ const PasskeySettingsNoDeps = Html.component({
       whileRegistering($.model, () => $.evolve({ registration: Registration.Idle() })),
     FailedRegisterPasskey: ($, { failure }) =>
       whileRegistering($.model, () =>
-        $.evolve({ registration: Registration.Idle() }).emit(eventOfFailure(failure)),
+        $.evolve({ registration: Registration.Idle() }).emit(eventOfRegistrationFailure(failure)),
       ),
     ClickedDelete: ($, { passkey }) =>
       whileIdle($.model, () => ConfirmationDialog.open($, { target: passkey, draft: null })),
@@ -336,7 +338,11 @@ const PasskeySettingsNoDeps = Html.component({
         moveFocusTo(PASSKEY_TITLE_ID),
       ),
     FailedDeletePasskey: ($, { failure }) =>
-      ConfirmationDialog.closeThen($, eventOfFailure(failure), returnFocusToOpener),
+      ConfirmationDialog.whenRefused($, failure, {
+        signIn: PasskeySettingsEvents.RequiredSignIn(),
+        otherwise: (refusal) =>
+          ConfirmationDialog.closeThen($, failedNotice(refusal), returnFocusToOpener),
+      }),
   },
   view: (h, model) =>
     PasskeyList.match(h.props.list, {

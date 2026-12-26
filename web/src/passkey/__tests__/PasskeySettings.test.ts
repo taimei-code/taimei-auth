@@ -309,6 +309,14 @@ describe("パスキーの削除", () => {
     expect(api.countOf(DELETE_SECOND)).toBe(0);
   });
 
+  it("削除の session が切れていたら、dialog を開いたままログインを頼む", function* () {
+    const { ui, api, emitted } = yield* confirmingDeletion();
+    api.on(DELETE_SECOND, refused("Unauthorized"));
+    yield* ui.click(CONFIRM);
+    yield* ui.sees(DIALOG);
+    expect(emitted).toEqual([PasskeySettingsEvents.RequiredSignIn()]);
+  });
+
   it("確認の dialog を出している間に一覧を読めなくなっても、dialog は残って閉じられる", function* () {
     const { ui, setProps } = yield* confirmingDeletion();
     yield* setProps({ list: PasskeyList.Failed({ failure: "Unexpected" }) });
