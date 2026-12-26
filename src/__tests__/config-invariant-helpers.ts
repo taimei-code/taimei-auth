@@ -237,3 +237,20 @@ export const readWorkflow = <S extends Decoder>(name: string, schema: S): S["Typ
 
 export const indexOfStepRunning = (steps: readonly { run?: string }[], fragment: string): number =>
   steps.findIndex(({ run = "" }) => run.includes(fragment));
+
+const Membership = Schema.Struct({
+  include: Schema.optionalKey(Schema.Array(Schema.String)),
+  exclude: Schema.optionalKey(Schema.Array(Schema.String)),
+  files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+export const memberOf = (project: string) => {
+  const { include = [], exclude = [], files = [] } = decodeJsonc(Membership, readRepoFile(project));
+  const fromRoot = (path: string) => join(dirname(project), path);
+  const globs = include.map((glob) => new Bun.Glob(fromRoot(glob)));
+  const listed = new Set(files.map(fromRoot));
+  const excludedDirs = exclude.map((dir) => `${fromRoot(dir)}/`);
+  return (file: string) =>
+    listed.has(file) ||
+    (globs.some((glob) => glob.match(file)) && !excludedDirs.some((dir) => file.startsWith(dir)));
+};

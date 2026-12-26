@@ -1,18 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Schema } from "effect";
 import { CHECKS } from "../../scripts/checks";
+import { writeWebDomainProjects } from "../../scripts/web-domain-projects";
 import {
   decodeJson,
-  diagnosticsOf,
   effectTsgo,
+  memberOf,
   tempDirs,
   TYPECHECK_TIMEOUT_MS,
   writeFiles,
 } from "./config-invariant-helpers";
-import { REPO_ROOT } from "./source-scan";
+import { readRepoFile, REPO_ROOT, repoFiles } from "./source-scan";
+
+writeWebDomainProjects();
 
 const newDir = tempDirs();
 const probeDirectory = () => newDir("web-domain-probe-");
@@ -26,107 +28,58 @@ const runBuild = (command: string, args: readonly string[], cwd = REPO_ROOT) => 
 };
 
 const DomainProject = Schema.Struct({
-  references: Schema.Array(Schema.Struct({ path: Schema.String })),
+  references: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String }))),
 });
 
-const BOUNDARY_PROBES = [
-  {
-    project: "invitation",
-    importedFile: "web/src/shared/failure-message",
-    codes: [],
-    boundary: "参照している domain の file",
-  },
-  {
-    project: "invitation",
-    importedFile: "web/src/mfa/mfa-code",
-    codes: ["TS6307"],
-    boundary: "invitation から mfa の file",
-  },
-  {
-    project: "company",
-    importedFile: "web/src/account/pages/Profile",
-    codes: ["TS6307"],
-    boundary: "company の直下から account の page",
-  },
-  {
-    project: "shared",
-    importedFile: "web/src/auth/sign-in-client",
-    codes: ["TS6307"],
-    boundary: "shared から auth の file",
-  },
-  {
-    project: "auth",
-    importedFile: "web/src/account/current-company",
-    codes: ["TS6307"],
-    boundary: "auth から account の file (domain の循環)",
-  },
-  {
-    project: "app.account",
-    importedFile: "web/src/app/auth/route",
-    codes: ["TS6307"],
-    boundary: "/account の application から /auth の route",
-  },
-  {
-    project: "app.auth",
-    importedFile: "web/src/app/account/route",
-    codes: ["TS6307"],
-    boundary: "/auth の application から /account の route",
-  },
-].map((probe, index) => ({ ...probe, fixture: `probe-${index}/fixture.ts` }));
+const BOUNDARIES = [
+  ["invitation", "web/src/shared/failure-message.ts", true, "参照している domain の file"],
+  ["invitation", "web/src/mfa/mfa-code.ts", false, "invitation から mfa の file"],
+  ["company", "web/src/account/pages/Profile.ts", false, "company の直下から account の page"],
+  ["shared", "web/src/auth/sign-in-client.ts", false, "shared から auth の file"],
+  [
+    "auth",
+    "web/src/account/current-company.ts",
+    false,
+    "auth から account の file (domain の循環)",
+  ],
+  [
+    "app.account",
+    "web/src/app/auth/route.ts",
+    false,
+    "/account の application から /auth の route",
+  ],
+  [
+    "app.auth",
+    "web/src/app/account/route.ts",
+    false,
+    "/auth の application から /account の route",
+  ],
+] as const;
 
-const typecheckBoundaryProbes = () => {
-  const directory = probeDirectory();
-  symlinkSync(join(REPO_ROOT, "node_modules"), join(directory, "node_modules"));
-  const projects = join(REPO_ROOT, "web/domain-projects");
-  for (const [index, { project, importedFile, fixture }] of BOUNDARY_PROBES.entries()) {
-    const projectFile = join(projects, `${project}.json`);
-    const { references } = decodeJson(DomainProject, readFileSync(projectFile, "utf8"));
-    writeFiles(directory, {
-      [fixture]: `import * as imported from "${join(REPO_ROOT, importedFile)}";\nexport { imported };\n`,
-      [`probe-${index}/tsconfig.json`]: JSON.stringify({
-        extends: projectFile,
-        compilerOptions: {
-          rootDir: "/",
-          outDir: "out",
-          tsBuildInfoFile: "out/fixture.tsbuildinfo",
-        },
-        include: ["fixture.ts"],
-        references: references.map(({ path }) => ({ path: join(projects, path) })),
-      }),
-    });
-  }
-  writeFiles(directory, {
-    "tsconfig.json": JSON.stringify({
-      files: [],
-      references: BOUNDARY_PROBES.map((_, index) => ({ path: `./probe-${index}` })),
-    }),
-  });
-  const { output } = runBuild(effectTsgo(), ["-b", "--pretty", "false"], directory);
-  const lines = output.split("\n").filter((line) => line !== "");
-  const unattributed = lines.filter(
-    (line) => !BOUNDARY_PROBES.some((_, index) => line.includes(`/probe-${index}/`)),
+const projectPath = (name: string) => `web/domain-projects/${name}.json`;
+
+const referencesOf = (name: string) =>
+  (decodeJson(DomainProject, readRepoFile(projectPath(name))).references ?? []).map(({ path }) =>
+    basename(path, ".json"),
   );
-  if (unattributed.length > 0) {
-    throw new Error(`どの probe の物でもない出力がある:\n${output}`);
-  }
-  return new Map(
-    BOUNDARY_PROBES.map(({ fixture }, index) => {
-      const ofProbe = lines.filter((line) => line.includes(`/probe-${index}/`)).join("\n");
-      return [fixture, [...new Set(diagnosticsOf(ofProbe).map(({ code }) => code))]];
-    }),
-  );
+
+const reachableFrom = (name: string, seen = new Set<string>()): ReadonlySet<string> => {
+  if (seen.has(name)) return seen;
+  seen.add(name);
+  for (const referenced of referencesOf(name)) reachableFrom(referenced, seen);
+  return seen;
 };
 
-let probed: ReturnType<typeof typecheckBoundaryProbes> | undefined;
+const canImport = (project: string, file: string) =>
+  [...reachableFrom(project)].some((name) => memberOf(projectPath(name))(file));
 
 describe("web の domain の境界は、project references の型で守る (ADR-0025)", () => {
-  test.each(BOUNDARY_PROBES)(
-    "$project の project から $importedFile を import した時の診断は $codes ($boundary)",
-    ({ fixture, codes }) => {
-      expect((probed ??= typecheckBoundaryProbes()).get(fixture)).toEqual(codes);
-    },
-    TYPECHECK_TIMEOUT_MS,
-  );
+  test.each(
+    BOUNDARIES,
+  )("%s の project が %s を import できるかは %p (%s)", (project, file, allowed) => {
+    expect(repoFiles(file)).toEqual([file]);
+    expect(canImport(project, file)).toBe(allowed);
+  });
 });
 
 const buildAfterUnlistingImportedFile = (

@@ -18,11 +18,11 @@ env:
 
 jobs:
   check:
-    name: ${{ matrix.job }}
+    name: ${{ matrix.check }}
     strategy:
       fail-fast: false
       matrix:
-        job: [check, lint, test, e2e, docker]
+        check: [check, lint, test --shard=1/2, test --shard=2/2, e2e --shard=1/2, e2e --shard=2/2, docker]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
@@ -31,4 +31,4 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: bun scripts/check.ts ${{ matrix.job }}
+      - run: bun scripts/check.ts ${{ matrix.check }}

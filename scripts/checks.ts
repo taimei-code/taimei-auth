@@ -11,14 +11,11 @@ export const PREPARATIONS = {
   workerTypes: "bun run types",
   domainProjects: "bun scripts/web-domain-projects.ts",
   database: "bash testing/postgres.sh",
-  browser:
-    "timeout 30 bunx playwright install --only-shell chromium || bunx playwright install --only-shell chromium",
   testingImage: "bash scripts/build-testing-image.sh",
 } as const;
 
 export type Preparation = keyof typeof PREPARATIONS;
 
-const DOMAIN_BOUNDARIES = "src/__tests__/domain-boundaries.test.ts";
 const FOR_TYPES = ["packages", "workerTypes", "domainProjects"] as const;
 
 export const CHECKS = {
@@ -30,7 +27,8 @@ export const CHECKS = {
   },
   types: {
     job: "check",
-    command: `node_modules/.bin/effect-tsgo tsc -b tsconfig.check.json --force --checkers 1 --builders 4 && bun test ${DOMAIN_BOUNDARIES}`,
+    command:
+      "node_modules/.bin/effect-tsgo tsc -b tsconfig.check.json --force --checkers 1 --builders 4",
     needs: FOR_TYPES,
   },
   lint: {
@@ -48,13 +46,13 @@ export const CHECKS = {
   shellcheck: { job: "lint", command: "git ls-files '*.sh' | xargs shellcheck" },
   unit: {
     job: "test",
-    command: `bun testing/run-tests.ts --path-ignore-patterns=${DOMAIN_BOUNDARIES}`,
+    command: "bun testing/run-tests.ts",
     needs: ["packages", "database"],
   },
   e2e: {
     job: "e2e",
     command: "bun run build:web:non-production && bun testing/e2e.ts",
-    needs: ["packages", "database", "browser"],
+    needs: ["packages", "database"],
   },
   productionTree: {
     job: "docker",

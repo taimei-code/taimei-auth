@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import { Schema } from "effect";
 import { writeWebDomainProjects } from "../../scripts/web-domain-projects";
 import {
@@ -8,6 +8,7 @@ import {
   decodeJsonc,
   diagnosticsOf,
   effectTsgo,
+  memberOf,
   readOxlintConfig,
   TYPECHECK_TIMEOUT_MS,
   typecheckProject,
@@ -167,23 +168,6 @@ test(
   },
   TYPECHECK_TIMEOUT_MS,
 );
-
-const Membership = Schema.Struct({
-  include: Schema.optionalKey(Schema.Array(Schema.String)),
-  exclude: Schema.optionalKey(Schema.Array(Schema.String)),
-  files: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-
-const memberOf = (project: string) => {
-  const { include = [], exclude = [], files = [] } = decodeJsonc(Membership, readRepoFile(project));
-  const fromRoot = (path: string) => join(dirname(project), path);
-  const globs = include.map((glob) => new Bun.Glob(fromRoot(glob)));
-  const listed = new Set(files.map(fromRoot));
-  const excludedDirs = exclude.map((dir) => `${fromRoot(dir)}/`);
-  return (file: string) =>
-    listed.has(file) ||
-    (globs.some((glob) => glob.match(file)) && !excludedDirs.some((dir) => file.startsWith(dir)));
-};
 
 const filesOutside = (sources: readonly string[], projects: readonly string[]) => {
   const memberships = projects.map(memberOf);
