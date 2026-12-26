@@ -32,7 +32,7 @@ const documentResponse = () => app().request(`${ORIGIN}/account`);
 const apiResponse = () => app().request(`${ORIGIN}/api/auth/ok`);
 
 describe("SPA の document と API の応答の security の header", () => {
-  test("SPA の document の応答は、強制の CSP で frame-ancestors 'none'・script-src 'self'・object-src 'none'・base-uri 'none' を持ち、X-Frame-Options: DENY を持つ", async () => {
+  test("SPA の document の応答は、強制の CSP で frame-ancestors 'none'・script-src 'self'・object-src 'none'・base-uri 'none'・文字列を DOM の sink に渡させない Trusted Types を持ち、X-Frame-Options: DENY を持つ", async () => {
     const response = await documentResponse();
     const directives = (response.headers.get("Content-Security-Policy") ?? "")
       .split(";")
@@ -44,6 +44,8 @@ describe("SPA の document と API の応答の security の header", () => {
         "script-src 'self'",
         "object-src 'none'",
         "base-uri 'none'",
+        "require-trusted-types-for 'script'",
+        "trusted-types 'none'",
       ]),
     );
     expect(response.headers.get("X-Frame-Options")).toBe("DENY");
