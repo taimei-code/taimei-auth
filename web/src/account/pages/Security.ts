@@ -64,6 +64,9 @@ const AFTER_DELETING_PASSKEY = "パスキーを削除しました";
 
 const LOW_RECOVERY_CODE_THRESHOLD = 3;
 
+const HOW_TO_GET_NEW_RECOVERY_CODES =
+  "控えていない時は、いったん無効にして登録し直すと、新しいコードが表示されます。";
+
 class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   "account/LoadSecuritySettings",
   {
@@ -141,6 +144,7 @@ const recoveryCodesRemainingView = <M>(
   View.build(h.p.class("mt-2 text-sm text-muted-foreground"), [
     `リカバリーコードの残り: ${remaining} 個`,
   ]),
+  View.build(h.p.class("mt-1 text-sm text-muted-foreground"), [HOW_TO_GET_NEW_RECOVERY_CODES]),
   remaining <= LOW_RECOVERY_CODE_THRESHOLD &&
     View.build(h.p.class("mt-1 text-sm text-destructive"), [
       describeRecoveryCodeShortage(remaining),

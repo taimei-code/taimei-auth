@@ -128,7 +128,8 @@ test("無効化の途中で「戻る」「進む」をしても、作り直し�
   await expect(page).toHaveURL(/\/account$/);
   await page.goForward();
   await expect(page).toHaveURL(/\/account\/security$/);
-  await page.waitForTimeout(500);
+  await expect(page.getByText("読み込み中…")).toBeVisible();
+  await expect(mfaRow(page)).toHaveCount(0);
   disabling.release();
 
   await expect(mfaRow(page).getByText("無効", { exact: true })).toBeVisible();

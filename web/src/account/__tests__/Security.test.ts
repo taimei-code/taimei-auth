@@ -182,12 +182,15 @@ describe("セキュリティの画面を開く", () => {
     [4, []],
     [3, [FEW_CODES]],
     [0, [NO_CODES]],
-  ] as const)("リカバリーコードの残りが %s 個の時の注意を出し分ける", function* ([
+  ] as const)("リカバリーコードの残りが %s 個の時の注意を出し分け、控えていない時の手順はいつも出す", function* ([
     remaining,
     shown,
   ]) {
     const { ui } = yield* openSecurity(routes(remaining));
-    yield* ui.sees(remainingText(remaining));
+    yield* ui.sees(
+      remainingText(remaining),
+      exact("控えていない時は、いったん無効にして登録し直すと、新しいコードが表示されます。"),
+    );
     for (const warning of [FEW_CODES, NO_CODES]) {
       yield* ui.expect(exact(warning)).toHaveCount(shown.some((each) => each === warning) ? 1 : 0);
     }
