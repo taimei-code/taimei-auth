@@ -25,25 +25,17 @@ const sendInvitationLink = Effect.fnUntraced(function* (grant: InviteGrant, toke
   );
 });
 
-const findOrInsertInvitation = Effect.fnUntraced(function* (grant: InviteGrant) {
+export const createInvitation = Effect.fnUntraced(function* (grant: InviteGrant) {
   const { companyId, email, role } = grant;
   const actorUserId = grant.actor.id;
   const invitations = yield* InvitationRepo;
   const tx = yield* Transaction;
 
-  const nowMillis = yield* Clock.currentTimeMillis;
-  const existing = yield* invitations.findActivePendingInvitation(
-    companyId,
-    email,
-    new Date(nowMillis),
-  );
-  if (existing) return { invitation: existing, reused: true };
-
   yield* spendInvitationAttempt(companyId);
-
-  const inserted = yield* tx.run(
+  const nowMillis = yield* Clock.currentTimeMillis;
+  const result = yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      const row = yield* invitations.insertInvitationToActiveCompany(t, {
+      const found = yield* invitations.findOrInsertPendingInvitation(t, new Date(nowMillis), {
         id: generateInvitationId(),
         companyId,
         email,
@@ -52,27 +44,23 @@ const findOrInsertInvitation = Effect.fnUntraced(function* (grant: InviteGrant) 
         expiresAt: new Date(nowMillis + INVITE_TTL_MS),
         invitedByUserId: actorUserId,
       });
-      if (!row) return yield* new Forbidden();
+      if (!found) return yield* new Forbidden();
+      if (found.reused) return found;
       yield* appendAuditInTx(t, {
         eventType: "invitation_sent",
         userId: actorUserId,
         payload: {
-          invitation_id: row.id,
+          invitation_id: found.invitation.id,
           company_id: companyId,
           invited_email: email,
           role,
           invited_by_user_id: actorUserId,
         },
       });
-      return row;
+      return found;
     }),
   );
 
-  return { invitation: inserted, reused: false };
-});
-
-export const createInvitation = Effect.fnUntraced(function* (grant: InviteGrant) {
-  const result = yield* findOrInsertInvitation(grant);
   yield* sendInvitationLink(grant, result.invitation.token);
   return result;
 });

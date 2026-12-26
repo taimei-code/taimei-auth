@@ -2,18 +2,23 @@ import { expect } from "bun:test";
 import { Effect } from "effect";
 import { authLayer, sessionOf } from "../membership/__tests__/test-layers";
 import { consumerSessionOf } from "../membership/consumer-session";
-import { MembershipRepo } from "../repositories";
+import { MembershipRepo, UserRepo } from "../repositories";
 
-const signedInAs = (prefix: string, userId: string) =>
-  authLayer(() => sessionOf(userId, { id: `${prefix}s-${userId}` }));
+export const consumerSessionAs = (prefix: string, userId: string) =>
+  Effect.gen(function* () {
+    const user = yield* UserRepo.use((users) => users.findUserById(userId));
+    const session = user && sessionOf(userId, { id: `${prefix}s-${userId}`, email: user.email });
+    return yield* consumerSessionOf(new Headers()).pipe(
+      Effect.provide(authLayer(() => session ?? null)),
+    );
+  });
 
 export const companySeenByConsumer = (prefix: string, userId: string) =>
-  consumerSessionOf(new Headers()).pipe(
+  consumerSessionAs(prefix, userId).pipe(
     Effect.map(({ currentCompany }) => ({
       companyId: currentCompany?.companyId,
       role: currentCompany?.role,
     })),
-    Effect.provide(signedInAs(prefix, userId)),
   );
 
 export const expectConsumerSeesAnActiveCompanyAndItsRole = (prefix: string, userId: string) =>

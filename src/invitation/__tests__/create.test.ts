@@ -1,18 +1,20 @@
 import { describe, expect } from "bun:test";
 import type { Role } from "@/db/repositories/membership";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { auditRowsFor, drained, expectFailure } from "../../__tests__/live-runner";
 import { dbSuite, post, UNREADABLE_BODY, world } from "../../__tests__/scenario";
 import { recordSentry } from "../../__tests__/sentry-recorder";
-import { authApiWith } from "../../__tests__/test-layers";
+import { authApiWith, signalThenWait } from "../../__tests__/test-layers";
 import { testKvStore } from "../../__tests__/test-ttl-store";
 import { ATTEMPT_BUDGETS, attemptBudgetKey } from "../../attempt-budget";
 import { tryAuthApi } from "../../errors";
 import { RateLimited } from "../../failures";
 import { buildAppAs } from "../../handlers/__tests__/helpers";
-import { inviteGrantForTest } from "../../membership/__tests__/verified-for-test";
+import { auditHeldOn } from "../../membership/__tests__/test-layers";
+import { inviteGrantForTest, memberForTest } from "../../membership/__tests__/verified-for-test";
 import { UserRepo } from "../../repositories";
 import { createInvitation } from "../create";
+import { revokeInvitation } from "../revoke";
 
 const { it } = dbSuite("create-inv-test-");
 const DAY_MS = 86_400_000;
@@ -114,16 +116,64 @@ describe("createInvitation (use-case)", () => {
     expect(yield* s.rows).toHaveLength(reused ? 1 : 2);
   });
 
-  it("未対応の招待がある email への再送は、試行枠が上限でも同じ招待を返し、枠を数えず audit も残さず、その token の Magic Link を 1 回送る", function* () {
+  it("未対応の招待がある email への再送は、同じ招待を返し、試行枠を 1 消費し、audit を残さず、その token の Magic Link を 1 回送る", function* () {
     const s = yield* scene("send-reused");
     const existing = yield* s.invite({ email: s.email });
-    s.presetRate("999");
+    s.presetRate("49");
     const result = yield* s.create();
 
     expect([result.reused, result.invitation.id]).toEqual([true, existing.id]);
-    expect(s.spent()).toBe("999");
+    expect(s.spent()).toBe("50");
     expect(yield* s.audits).toEqual([]);
     expect(s.links.sent).toEqual([{ email: s.email, callbackURL: acceptLink(existing.token) }]);
+  });
+
+  it("試行枠が上限なら、未対応の招待がある email への再送も RateLimited で、Magic Link を送らない", function* () {
+    const s = yield* scene("resend-limited");
+    yield* s.invite({ email: s.email });
+    s.presetRate("50");
+
+    expect((yield* Effect.flip(s.create()))._tag).toBe("RateLimited");
+    expect(s.links.sent).toEqual([]);
+  });
+
+  it("同じ email への招待を同時に 5 つ送っても、未対応の招待は 1 件で、どれもその token の Magic Link を送る", function* () {
+    const s = yield* scene("at-once");
+
+    const results = yield* Effect.all(
+      Array.from({ length: 5 }, () => s.create()),
+      { concurrency: "unbounded" },
+    );
+
+    const rows = yield* s.rows;
+    expect(rows).toHaveLength(1);
+    expect(results.filter(({ reused }) => !reused)).toHaveLength(1);
+    expect(new Set(results.map(({ invitation }) => invitation.id))).toEqual(new Set([rows[0]?.id]));
+    expect(yield* s.audits).toHaveLength(1);
+    expect(new Set(s.links.sent.map(({ callbackURL }) => callbackURL)).size).toBe(1);
+  });
+
+  it("取消の commit 前に始めた再送は、取り消した招待を使い回さず、新しい招待を作る", function* () {
+    const s = yield* scene("resend-revoking");
+    const existing = yield* s.invite({ email: s.email });
+    const revoked = yield* Deferred.make<void>();
+    const resent = yield* Deferred.make<void>();
+
+    const [, result] = yield* Effect.all(
+      [
+        revokeInvitation(memberForTest(s.owner.id, s.co, "ADMIN"), existing.id).pipe(
+          Effect.provide(auditHeldOn("invitation_revoked", signalThenWait(revoked, resent))),
+        ),
+        Deferred.await(revoked).pipe(
+          Effect.andThen(s.create()),
+          Effect.ensuring(Deferred.succeed(resent, undefined)),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+
+    expect(result.reused).toBe(false);
+    expect((yield* s.rows).map(({ status }) => status).sort()).toEqual(["PENDING", "REVOKED"]);
   });
 
   it("Magic Link の送信が失敗しても招待の作成は成功し、Sentry に warning と handler の tag で 1 件残す", function* () {

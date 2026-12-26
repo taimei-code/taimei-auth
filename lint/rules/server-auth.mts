@@ -76,13 +76,9 @@ export const serverAuthRules = {
     in: SRC,
     by: ["src/auth-wiring.ts", "src/session-check.ts"],
     calls: [".signOut"],
-    reads: ["user.revision"],
     message:
-      "session の user の revision を比べて古い session を終える (AuthApi.signOut) のは session-check.ts の verifiedUserOf だけ",
-    bad: [
-      "export const r = (api: { signOut(): void }) => api.signOut();",
-      "export const read = user.revision;",
-    ],
+      "user の email が session の発行の時と違う session を終える (AuthApi.signOut) のは session-check.ts の verifiedUserOf だけ",
+    bad: "export const r = (api: { signOut(): void }) => api.signOut();",
   },
   "api-error-shape-only-in-auth-wiring": {
     in: SRC,
