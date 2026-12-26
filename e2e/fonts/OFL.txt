@@ -1,5 +1,5 @@
 NotoSansJP-Regular.otf は https://github.com/notofonts/noto-cjk の commit 523d033d6cb47f4a80c58a35753646f5c3608a78 にある Sans/SubsetOTF/JP/NotoSansJP-Regular.otf を、変えずに置いた物である。
-AdobeIdentityCopyright 2014-2021 Adobe (http://www.adobe.com/). Noto is a trademark of Google Inc.Noto Sans JP RegularNoto Sans JPNotoSansJP-Regular-AlphabeticNotoSansJP-Regular-AlphabeticDigitsNotoSansJP-Regular-BopomofoNotoSansJP-Regular-DingbatsNotoSansJP-Regular-DingbatsDigitsNotoSansJP-Regular-GenericNotoSansJP-Regular-HDingbatsNotoSansJP-Regular-HKanaNotoSansJP-Regular-HWidthNotoSansJP-Regular-HWidthCJKNotoSansJP-Regular-HWidthDigitsNotoSansJP-Regular-HangulNotoSansJP-Regular-IdeographsNotoSansJP-Regular-KanaNotoSansJP-Regular-ProportionalNotoSansJP-Regular-ProportionalCJKNotoSansJP-Regular-ProportionalDigitsNotoSansJP-Regular-VKana
+© 2014-2021 Adobe (http://www.adobe.com/).
 
 This Font Software is licensed under the SIL Open Font License,
 Version 1.1.
