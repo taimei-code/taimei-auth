@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 import { Deferred, Effect } from "effect";
 import { drained, envForEachTest } from "../../../__tests__/live-runner";
+import { AuthApi } from "../../../auth-service";
 import { dbSuite } from "../../../__tests__/scenario";
 import {
   actorOf,
@@ -21,8 +22,11 @@ const { it } = dbSuite("mfa-activation-race-");
 
 envForEachTest({ APP_NAME: "taimei-test" });
 
-it("有効化の途中で第二要素を通らずにログインした session は、有効化の後に残らない", function* () {
-  const user = yield* seedUser("login");
+const activationDuringLogin = Effect.fnUntraced(function* <A, E, R>(
+  name: string,
+  afterLogin: (login: Headers) => Effect.Effect<A, E, R>,
+) {
+  const user = yield* seedUser(name);
   const actor = actorOf(user);
   const mine = yield* createSessionFor(user.id);
   const { totpUri, enrollmentId } = yield* enroll({ actor });
@@ -37,21 +41,40 @@ it("有効化の途中で第二要素を通らずにログインした session �
     activateMfaTotp: (...args) =>
       live.activateMfaTotp(...args).pipe(waitBefore(enabling, loggedIn)),
   }));
+  const loggingIn = Effect.gen(function* () {
+    yield* Deferred.await(enabling);
+    const { response } = yield* followMagicLink(link);
+    const headers = browserCookieHeaders(response);
+    expect(yield* sessionUserIdOf(headers)).toBe(user.id);
+    yield* afterLogin(headers);
+    return headers;
+  }).pipe(Effect.ensuring(Deferred.succeed(loggedIn, undefined)));
 
   const [, login] = yield* Effect.all(
     [
       drained(activate({ actor, headers: mine.headers, enrollmentId, code })).pipe(
         Effect.provide(holdBeforeEnabling),
       ),
-      Deferred.await(enabling).pipe(
-        Effect.andThen(followMagicLink(link)),
-        Effect.tap(() => Deferred.succeed(loggedIn, undefined)),
-      ),
+      loggingIn,
     ],
     { concurrency: "unbounded" },
   );
-
   expect(yield* mfaChallengeRequired(user.id)).toBe(true);
-  expect(yield* sessionUserIdOf(mine.headers)).toBe(user.id);
-  expect(yield* sessionUserIdOf(browserCookieHeaders(login.response))).toBeUndefined();
+  return { user, mine: mine.headers, login };
+});
+
+it("有効化の途中で第二要素を通らずにログインした session は、有効化の後に残らない", function* () {
+  const s = yield* activationDuringLogin("login", () => Effect.void);
+
+  expect(yield* sessionUserIdOf(s.mine)).toBe(s.user.id);
+  expect(yield* sessionUserIdOf(s.login)).toBeUndefined();
+});
+
+it("有効化の途中でログインした session が、操作中の session を切っても、第二要素を通らない session は残らない", function* () {
+  const s = yield* activationDuringLogin("counter-revoke", (login) =>
+    AuthApi.use((authApi) => authApi.revokeOtherSessions(login)),
+  );
+
+  expect(yield* sessionUserIdOf(s.mine)).toBeUndefined();
+  expect(yield* sessionUserIdOf(s.login)).toBeUndefined();
 });

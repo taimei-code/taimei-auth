@@ -1,8 +1,9 @@
 import { Clock, Effect, Match } from "effect";
 import { appendAuditBestEffort } from "../../audit/append";
+import { AuthApi } from "../../auth-service";
 import { MfaTotpRepo } from "../../repositories";
 import { getClientContext } from "../../request-context";
-import { captureException } from "../../sentry";
+import { captureCause } from "../../sentry";
 import { AlreadyEnabled, EnrollmentChanged, InvalidCode, MfaNotFound } from "../errors";
 import { notifyMfaEnabled } from "../notification-adapter";
 import { decryptValue, mfaKeyRing, secretCipher } from "./cipher";
@@ -10,14 +11,12 @@ import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
 import { matchTotpCode } from "./totp-engine";
 import type { Actor } from "../../account/actor-contract";
 
-const revokeSessionsStartedBeforeEnabled = (headers: Headers) =>
+const revokeSessionsStartedBeforeEnabled = (headers: Headers, userId: string) =>
   revokeOtherSessionsOrUnauthorized(headers).pipe(
-    Effect.catch((failure) =>
-      captureException(failure, {
-        level: "warning",
-        tags: { component: "mfa-activation-second-revoke" },
-      }),
+    Effect.catchTag("Unauthorized", () =>
+      AuthApi.use((authApi) => authApi.deleteUserSessions(userId)),
     ),
+    Effect.catch(captureCause({ tags: { component: "mfa-activation-second-revoke" } })),
   );
 
 export const activate = Effect.fnUntraced(function* (input: {
@@ -47,7 +46,6 @@ export const activate = Effect.fnUntraced(function* (input: {
     timestep,
   );
   if (!wonConcurrentActivation) return yield* new AlreadyEnabled();
-  yield* revokeSessionsStartedBeforeEnabled(input.headers);
 
   const { ip, userAgent } = getClientContext(input.headers);
   yield* appendAuditBestEffort({
@@ -56,5 +54,6 @@ export const activate = Effect.fnUntraced(function* (input: {
     payload: { ip, userAgent },
   });
   yield* notifyMfaEnabled(input.actor.email);
+  yield* revokeSessionsStartedBeforeEnabled(input.headers, input.actor.id);
   return { sessionChanges };
 });

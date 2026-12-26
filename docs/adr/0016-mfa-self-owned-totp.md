@@ -38,9 +38,9 @@ TOTP 検証、暗号保管、チャレンジ、session 発行の全書き込み�
 - チャレンジの要否は、一次認証成功後の after-hook が `mfa_totp.verified_at` の最小射影を読んで決める (+1 SELECT、
   PK で引く 1 行、secret 列には触れない)。flag の複製は再導入しない
 - 有効化と無効化は、操作した session 以外の session を revoke する
-- 検証順序: activate は復号とコード検証、revoke、確定 UPDATE、2 度目の revoke の順に行う。誤コードは他の session を失効させない。
+- 検証順序: activate は復号とコード検証、revoke、確定 UPDATE、記帳と通知、2 度目の revoke の順に行う。誤コードは他の session を失効させない。
   2 度目の revoke は、1 度目の後にまだ有効でないと読んで第二要素なしで始まったログインの session を切る
-  (2026-12-26 追記 (#877))。2 度目だけが失敗した時は、有効化を成功として返し、Sentry に warning を送る。
+  (2026-12-26 追記 (#877))。その間に操作中の session が切られていれば、利用者の session をすべて切る。2 度目が TTL store の失敗で終わった時は、有効化を成功として返し、Sentry に warning を送る。
   session の rotate は行わない。(2026-10-01 追記) disable も、コードの照合、revoke、コードの消費の順に行う。
   消費を revoke の後に置くので、revoke が拒否されても、送ったリカバリーコードは使用済みにならない
 - リカバリーコードは secret と同じ鍵 ring で可逆暗号にする (登録済み未有効の間に再表示する契約と hash 保管は

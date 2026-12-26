@@ -165,11 +165,12 @@ export const serverAuthRules = {
       "better-auth の退会の endpoint (deleteUser) を有効にしない。退会は delete-account.ts の use-case が行う",
     bad: "export const config = { user: { deleteUser: { enabled: true } } };",
   },
-  "delete-user-sessions-only-in-delete-account": {
+  "delete-user-sessions-only-in-listed-files": {
     in: SRC,
-    by: ["src/account/delete-account.ts", "src/auth-wiring.ts"],
+    by: ["src/account/delete-account.ts", "src/auth-wiring.ts", "src/mfa/totp/activate-mfa.ts"],
     calls: [".deleteUserSessions"],
-    message: "deleteUserSessions を呼ぶのは delete-account.ts と auth-wiring.ts だけ",
+    message:
+      "deleteUserSessions を呼ぶのは、アカウントを消した後の delete-account.ts、MFA を有効にした後の activate-mfa.ts、実装の auth-wiring.ts だけ",
     bad: "export const r = (store: { deleteUserSessions(): void }) => store.deleteUserSessions();",
   },
   "route-literals-only-in-primary-auth-routes": {

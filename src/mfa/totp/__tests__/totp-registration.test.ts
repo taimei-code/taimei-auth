@@ -323,7 +323,7 @@ describe("MFA の登録、有効化、無効化", () => {
     expect(yield* auditRowsFor(a.user.id, "mfa_enabled")).toHaveLength(1);
     expect(a.mailed).toEqual([`enabled:${a.user.email}`]);
     expect(sentry.warnings().map(([error, context]) => [error, context?.tags])).toEqual([
-      [down, { component: "mfa-activation-second-revoke" }],
+      [down.cause, { component: "mfa-activation-second-revoke" }],
     ]);
   });
 
