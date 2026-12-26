@@ -30,6 +30,16 @@ const ANNOUNCED_ENDPOINTS = {
 
 type Announced = typeof ANNOUNCED_ENDPOINTS;
 
+const SCREEN_ENDPOINTS = {
+  company: ["create"],
+  membership: ["list", "changeRole"],
+  account: ["memberships", "switchCompany", "avatarUploadToken"],
+} as const satisfies {
+  readonly [Group in keyof Announced]: ReadonlyArray<
+    Exclude<keyof SpaClient[Group], Announced[Group][number]>
+  >;
+};
+
 type AnnouncedRequests = {
   readonly [Group in keyof Announced]: Pick<
     SpaClient[Group],
@@ -49,9 +59,9 @@ const announcedRequestsOf = (client: SpaClient): AnnouncedRequests => ({
 
 const screenRequestsOf = (client: SpaClient): ScreenRequests => ({
   ...client,
-  company: Struct.omit(client.company, ANNOUNCED_ENDPOINTS.company),
-  membership: Struct.omit(client.membership, ANNOUNCED_ENDPOINTS.membership),
-  account: Struct.omit(client.account, ANNOUNCED_ENDPOINTS.account),
+  company: Struct.pick(client.company, SCREEN_ENDPOINTS.company),
+  membership: Struct.pick(client.membership, SCREEN_ENDPOINTS.membership),
+  account: Struct.pick(client.account, SCREEN_ENDPOINTS.account),
 });
 
 export class UnannouncedSpaRequests extends Context.Service<
