@@ -18,7 +18,6 @@ const PASSED = [
   ["多階層の path", "/account/security"],
   ["query を持つ招待の受諾の path", "/auth/signup/company?invitation_token=abcDEF-123"],
   ["trusted origin の URL", "https://app.taimei-code.com/dashboard?tab=1"],
-  ["大文字の host (URL parser が小文字にする)", "https://APP.TAIMEI-CODE.COM/dashboard"],
 ] as const;
 
 const REJECTED_PATHS = [
@@ -63,6 +62,17 @@ describe("validateSignInRedirect", () => {
 
   test.each(PASSED)("%s は同じ文字列のまま返し、記録しない", (_, url) => {
     expect(redirectOf(url)).toBe(url);
+    expect(captured).toEqual([]);
+  });
+
+  test.each([
+    ["大文字の host", "https://APP.TAIMEI-CODE.COM/dashboard"],
+    [
+      "// の無い scheme (browser は auth ホストの path と読む)",
+      "https:app.taimei-code.com/dashboard",
+    ],
+  ])("%s は、検査で読んだ URL の綴りで返す", (_, url) => {
+    expect(redirectOf(url)).toBe("https://app.taimei-code.com/dashboard");
     expect(captured).toEqual([]);
   });
 
