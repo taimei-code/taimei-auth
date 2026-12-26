@@ -12,12 +12,15 @@ import {
 } from "../attempt-budget";
 import { CLIENT_IP_HEADER } from "../client-ip";
 import { attemptBudgetMiddleware } from "../handlers/attempt-budget-hono";
-import type { TtlStore } from "../ttl-store-service";
+import { MemoryKvStore } from "../kv-store.memory";
+import { memoryBackend } from "../ttl-store";
+import { type TtlStore, ttlStoreLayer } from "../ttl-store-service";
 import { jsonPost } from "./scenario";
 import { recordSentry } from "./sentry-recorder";
 import { buildTestApp } from "./test-app";
 import { failingTtlStoreLayer, ttlStoreReturning } from "./test-layers";
 import { testKvStore } from "./test-ttl-store";
+import { elapseFrozenClock, freezeClockInEachTest } from "./ttl-store-rules";
 
 const perMinuteOfRoute = (limit: number, key: string) =>
   ({
@@ -148,6 +151,26 @@ test("Magic Link は、IP と宛先の大文字と小文字を変えながら送
   }
 
   expect(statuses).toEqual([200, 200, 200, 429]);
+});
+
+describe("枠が決めた窓の起点で数える", () => {
+  freezeClockInEachTest();
+
+  test.each([
+    ["送信の枠は、待つ間に試しても窓が過ぎれば使える", ATTEMPT_BUDGETS.magicLinkPerIp, true],
+    ["総当たりを止める枠は、待つ間に試すと使えないまま", ATTEMPT_BUDGETS.mfaDisablePerUser, false],
+  ] as const)("%s", async (_, budget, isUsable) => {
+    const store = ttlStoreLayer(memoryBackend(new MemoryKvStore()));
+    const attempt = () =>
+      resultOf(spendAttemptBudgetFailClosed({ ...budget, whenUncountable: "deny" }, "s"), store);
+    for (let used = 0; used < budget.maxAttempts(); used++) await attempt();
+    await elapseFrozenClock(budget.windowSeconds * 0.6);
+    expect(Result.isFailure(await attempt())).toBe(true);
+
+    await elapseFrozenClock(budget.windowSeconds * 0.6);
+
+    expect(Result.isSuccess(await attempt())).toBe(isUsable);
+  });
 });
 
 describe("attemptBudgetMiddleware", () => {
