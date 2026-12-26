@@ -17,7 +17,7 @@ PR に push するたびに、CI の結果を p50 で 176 秒、p99 で 495 秒�
 ## Decision
 
 1. **検査の command は `scripts/checks.ts` の表だけに書く**。行は `command`・`needs` (先に済ませる用意)・`job` を持ち、欠けると型エラーになる。`package.json` の `typecheck`・`lint`・`test`・`test:e2e` は、表の行を呼ぶ別名である。`bun audit` の除外の一覧だけは `package.json` の `audit` に残る (毎日の advisory の報告 `scripts/report-advisories.ts` も、そこから除外を読む)
-2. **CI の job の名前は、手元で `bun run check` に渡す引数と同じにする**。`e2e --shard=2/4` が落ちたら、`bun run check e2e --shard=2/4` で再現できる。例外は、必須の検査の旧い名前を報告する `e2e` と `docker` で、matrix の全部の結果を受けるだけである (#965 で消す)
+2. **CI の job の名前は、手元で `bun run check` に渡す引数と同じにする**。`e2e --shard=2/4` が落ちたら、`bun run check e2e --shard=2/4` で再現できる
 3. **CI は matrix 1 つで流す**。matrix のどの job も、checkout、setup-bun、`bun scripts/check.ts <名前>` の 3 step である。依存の install も表の用意なので、CI の準備のための composite action は作らない
 4. **1 つの run の job は 10 個までにする**。organization で同時に走らせられるのは 20 個で、超えると、重なった run が runner を待つ
 5. **runner は `ubuntu-24.04-arm` に固定する**。割り当て待ちが短く、今の試験と同じ major の PostgreSQL 16 が入っている
@@ -40,5 +40,4 @@ runner は 3 種類を比べた (1〜2 回ずつの測定)。`ubuntu-latest` (x6
 - PoC では、この形の 32 回で、待ち時間が p50 39 秒、p99 44 秒、失敗 0 だった
 - x64 では、merge の前に何も確かめなくなる。x64 だけの不具合 (lockfile に x64 用の binary が欠けるなど) は、deploy か publish が止まって分かる。壊れた物が出るのではなく止まる側なので、受け入れる
 - runner の PostgreSQL は、image の一覧に載っていない。無くなった時は `testing/postgres.sh` が compose の PostgreSQL を起こす。遅くなるだけで、落ちない
-- 表に job を足すか shard の数を変える時は、branch 保護の必須の検査も変える。足した名前は、branch 保護に書くまで必須にならない。旧い名前を必須のまま報告する job を先に足し、branch 保護を替え、その job を消す、の順に進める
-- 旧い必須の名前 `e2e` と `docker` は、matrix の全部の結果を受ける job が報告する。`if: always()` を外すと、matrix が落ちた時に skip になり、必須の検査を通った扱いになる
+- 表に job を足すか shard の数を変える時は、branch 保護の必須の検査も変える。足した名前は、branch 保護に書くまで必須にならない。名前が消える時は、matrix の全部の結果を受けて旧い名前を報告する job を先に足し、branch 保護を替え、その job を消す、の順に進める。その job は `needs: check` と `if: always()` を持ち、`test "${{ needs.check.result }}" = success` を流す。`if: always()` が無いと matrix が落ちた時に skip になり、結果を比べないと成功になって、どちらも必須の検査を通った扱いになる

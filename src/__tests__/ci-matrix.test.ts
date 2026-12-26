@@ -1,16 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "effect";
 import { CHECKS } from "../../scripts/checks";
+import { matrixNamesOf } from "../../scripts/ci-wait";
 import { readRepoFile } from "./source-scan";
 import { workflowFile } from "./workflow-file";
 
 const MOST_JOBS_WITHOUT_WAITING_WHEN_TWO_RUNS_OVERLAP = 10;
-const NAMES_REQUIRED_BEFORE_THE_MATRIX = ["e2e", "docker"];
 
 const Matrix = Schema.Struct({
   matrix: Schema.Struct({ check: Schema.Array(Schema.String) }),
 });
 
+const source = readRepoFile(".github/workflows/ci.yml");
+const everyKeyWritten = Bun.YAML.parse(source);
 const ci = workflowFile("ci.yml");
 const { check: names } = Schema.decodeUnknownSync(Matrix)(ci.jobs.check?.["strategy"]).matrix;
 const entries = names.map((name) => {
@@ -35,17 +37,18 @@ describe("CI は、検査の表の job を matrix で全部流す", () => {
   });
 
   test("1 つの run の job は 10 個までである (同時に走らせられるのは 20 個で、超えると、重なった run が runner を待つ)", () => {
-    expect(names.length + NAMES_REQUIRED_BEFORE_THE_MATRIX.length).toBeLessThanOrEqual(
+    expect(matrixNamesOf(source).reported.length).toBeLessThanOrEqual(
       MOST_JOBS_WITHOUT_WAITING_WHEN_TWO_RUNS_OVERLAP,
     );
   });
 
-  test("job は 2 種類だけで、matrix の job は表の行のほかに何も流さず、必須の検査の旧い名前の job は matrix の 1 つでも成功でなければ落ちる (always() が無いと skip に、continue-on-error があると成功になり、必須の検査を通った扱いになる)", () => {
-    const runner = { "runs-on": "ubuntu-24.04-arm", "timeout-minutes": 5 };
-    expect<unknown>(ci.jobs).toEqual({
+  test("job は matrix の 1 種類だけで、表の行のほかに何も流さない (continue-on-error や、command を流さない shell があると、落ちても成功になり、必須の検査を通った扱いになる)", () => {
+    expect(everyKeyWritten).not.toHaveProperty("defaults");
+    expect(everyKeyWritten).toHaveProperty("jobs", {
       check: {
-        ...runner,
         name: `\${{ matrix.check }}`,
+        "runs-on": "ubuntu-24.04-arm",
+        "timeout-minutes": 5,
         strategy: { "fail-fast": false, matrix: { check: names } },
         steps: [
           {
@@ -59,14 +62,6 @@ describe("CI は、検査の表の job を matrix で全部流す", () => {
           { run: `bun scripts/check.ts \${{ matrix.check }}` },
         ],
       },
-      required: {
-        ...runner,
-        name: `\${{ matrix.name }}`,
-        strategy: { "fail-fast": false, matrix: { name: NAMES_REQUIRED_BEFORE_THE_MATRIX } },
-        needs: "check",
-        if: "always()",
-        steps: [{ run: `test "\${{ needs.check.result }}" = success` }],
-      },
     });
   });
 
@@ -79,6 +74,6 @@ describe("CI は、検査の表の job を matrix で全部流す", () => {
 
   test("秘密の値と書き込みの権限を渡さない", () => {
     expect(ci.permissions).toEqual({ contents: "read" });
-    expect(readRepoFile(".github/workflows/ci.yml")).not.toMatch(/\bsecrets\b/);
+    expect(source).not.toMatch(/\bsecrets\b/);
   });
 });
