@@ -301,9 +301,9 @@ describe("web の domain project の型検査は、出力の cache に左右さ�
     expect(second.output).toContain("TS6307");
   });
 
-  test("typecheck は domain の project を --force で build し、--noCheck を付けない (--noCheck は TS6307 も出さなくなる)", () => {
+  test("typecheck は domain の project を含む全体を --force で build し、--noCheck を付けない (--noCheck は TS6307 も出さなくなる)", () => {
     const { scripts = {} } = readPackageJson();
-    expect(scripts.typecheck).toContain("tsc -b web/domain-projects/index.json --force");
+    expect(scripts.typecheck).toContain("tsc -b tsconfig.check.json --force");
     expect(scripts.typecheck).not.toContain("--noCheck");
   });
 });

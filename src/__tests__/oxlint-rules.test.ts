@@ -1,14 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Schema } from "effect";
@@ -24,7 +16,6 @@ import {
 } from "../../lint/oxlint-plugin.mjs";
 import {
   decodeJson,
-  decodeJsonc,
   readOxlintConfig,
   readPackageJson,
   type RuleSetting,
@@ -32,8 +23,6 @@ import {
 import { REPO_ROOT, repoFiles } from "./source-scan";
 
 const OXLINT = join(REPO_ROOT, "node_modules/.bin/oxlint");
-
-const EFFECT_OXLINT = [join(REPO_ROOT, "node_modules/.bin/effect-tsgo"), "oxlint"];
 
 const OxlintReport = Schema.Struct({
   diagnostics: Schema.Array(
@@ -63,41 +52,11 @@ const FIXTURE_ADRS: readonly File[] = [
 
 const fixtureConfig = {
   ...oxlintConfig,
-  ignorePatterns: [...(oxlintConfig.ignorePatterns ?? []), "node_modules/**"],
   jsPlugins: [{ name: "taimei", specifier: join(REPO_ROOT, "lint/oxlint-plugin.mts") }],
 };
 
-const withoutEffectRules = (rules: object = {}) =>
-  Object.fromEntries(Object.entries(rules).filter(([name]) => !name.startsWith("effecttsgo/")));
-
-const SYNTAX_LINT = {
-  command: [OXLINT],
-  config: {
-    ...fixtureConfig,
-    options: {},
-    plugins: ["typescript", "unicorn", "oxc", "import"],
-    rules: withoutEffectRules(fixtureConfig.rules),
-    overrides: fixtureConfig.overrides?.map((override) => ({
-      ...override,
-      rules: withoutEffectRules(override.rules),
-    })),
-  },
-};
-
-const TYPE_AWARE_LINT = { command: EFFECT_OXLINT, config: fixtureConfig };
-
-const RootPlugins = Schema.Struct({
-  compilerOptions: Schema.Struct({ plugins: Schema.Array(Schema.Unknown) }),
-});
-
-const { plugins } = decodeJsonc(
-  RootPlugins,
-  readFileSync(join(REPO_ROOT, "tsconfig.json"), "utf8"),
-).compilerOptions;
-
 const TYPE_AWARE_TSCONFIG = JSON.stringify({
   compilerOptions: {
-    plugins,
     strict: true,
     noEmit: true,
     target: "ES2023",
@@ -105,23 +64,9 @@ const TYPE_AWARE_TSCONFIG = JSON.stringify({
     moduleResolution: "bundler",
     skipLibCheck: true,
     types: [],
-    lib: ["ES2023", "DOM", "DOM.Iterable"],
   },
   include: ["**/*.ts"],
 });
-
-const COMPOSITE_TSCONFIG: File = {
-  path: "bounded/tsconfig.json",
-  source: JSON.stringify({
-    compilerOptions: { composite: true, noEmit: true, module: "esnext", types: [] },
-    include: ["inside/*.ts"],
-  }),
-};
-
-const OUTSIDE_COMPOSITE: File = {
-  path: "bounded/outside.ts",
-  source: "export const outside = 1;",
-};
 
 const MANIFESTS = ["package.json", "packages/auth-client/package.json"];
 
@@ -132,31 +77,30 @@ const lintFiles = async (
   files: readonly File[],
   mode: "Syntax" | "TypeAware" = "Syntax",
 ): Promise<readonly Diagnostic[]> => {
-  const sandbox = mkdtempSync(join(tmpdir(), "oxlint-rules-"));
-  fixtureDirs.push(sandbox);
-  const fixtureDir = join(sandbox, "repo");
-  const { command, config } = mode === "TypeAware" ? TYPE_AWARE_LINT : SYNTAX_LINT;
+  const fixtureDir = mkdtempSync(join(tmpdir(), "oxlint-rules-"));
+  fixtureDirs.push(fixtureDir);
   const written: readonly File[] = [
-    { path: "oxlint.config.mts", source: `export default ${JSON.stringify(config)};` },
+    { path: "oxlint.config.mts", source: `export default ${JSON.stringify(fixtureConfig)};` },
     { path: "packages/auth-client/src/types.ts", source: "export type Types = 1;" },
-    ...(mode === "TypeAware" ? [OUTSIDE_COMPOSITE] : []),
     ...files,
   ];
   for (const { path, source } of [
     ...written,
     ...FIXTURE_ADRS,
     ...MANIFESTS.map((path) => ({ path, source: readFileSync(join(REPO_ROOT, path), "utf8") })),
-    ...(mode === "TypeAware"
-      ? [{ path: "tsconfig.json", source: TYPE_AWARE_TSCONFIG }, COMPOSITE_TSCONFIG]
-      : []),
+    ...(mode === "TypeAware" ? [{ path: "tsconfig.json", source: TYPE_AWARE_TSCONFIG }] : []),
   ]) {
     mkdirSync(dirname(join(fixtureDir, path)), { recursive: true });
     writeFileSync(join(fixtureDir, path), `${source}\n`);
   }
-  symlinkSync(join(REPO_ROOT, "node_modules"), join(sandbox, "node_modules"));
-  const oxlint = Bun.spawn([...command, "--format", "json", "."], {
+  const typeAware = mode === "TypeAware" ? ["--type-aware"] : [];
+  const oxlint = Bun.spawn([OXLINT, ...typeAware, "--format", "json", "."], {
     cwd: fixtureDir,
     stdout: "pipe",
+    env: {
+      ...process.env,
+      OXLINT_TSGOLINT_PATH: join(REPO_ROOT, "node_modules/oxlint-tsgolint/bin/tsgolint.js"),
+    },
   });
   const report = await new Response(oxlint.stdout).text();
   const { diagnostics, number_of_files } = decodeJson(OxlintReport, report);
@@ -575,12 +519,11 @@ const TYPE_AWARE_CASES: readonly Case[] = [
       "restrict-template-expressions",
     ),
   ),
-  {
-    name: "型を使う lint: Promise を条件に使えない",
-    path: "src/type-aware/no-misused-promises.ts",
-    source: "export const ready = (pending: Promise<void>) => (pending ? 1 : 0);",
-    codes: ["typescript(no-misused-promises)", "typescript(TS2801)"],
-  },
+  typeAware(
+    "Promise を条件に使えない",
+    "export const ready = (pending: Promise<void>) => (pending ? 1 : 0);",
+    "no-misused-promises",
+  ),
   typeAware(
     "try の中の Promise を待たずに返せない",
     "export const load = async () => {\n  try {\n    return Promise.resolve(1);\n  } catch {\n    return 0;\n  }\n};",
@@ -688,93 +631,6 @@ const TYPE_AWARE_CASES: readonly Case[] = [
   },
 ];
 
-const EFFECT_UI_USE_SOURCE = [
-  'import { Route } from "effect/ui";',
-  'import { BrowserHost } from "effect/ui/html";',
-  'import { HtmlScene } from "effect/ui/html/testing";',
-  'import { Dialog } from "effect/ui/kit";',
-  'import { Story } from "effect/ui/testing";',
-  "export const uses = [Route.make, BrowserHost.mount, Dialog, Story.make, HtmlScene.make];",
-].join("\n");
-
-const toneLabelTaking = (parameterType: string) => `
-import { Schema } from "effect";
-
-export const Tone = Schema.Literals(["Success", "Error"]);
-export type Tone = typeof Tone.Type;
-
-export const toneLabel = (tone: ${parameterType}): string => tone;
-`;
-
-const MISSING_ERROR = `
-import { Effect } from "effect";
-
-export const swallow: Effect.Effect<void> = Effect.fail("boom");
-`;
-
-const typeChecked = (name: string, path: string, source: string, ...codes: string[]): Case => ({
-  name,
-  path,
-  source,
-  codes,
-});
-
-const TYPE_CHECK_CASES: readonly Case[] = [
-  typeChecked(
-    "型の誤りは lint で落ちる",
-    "src/type-check/type-error.ts",
-    'export const n: number = "x";',
-    "typescript(TS2322)",
-  ),
-  typeChecked(
-    "composite の project の一覧に無い file の import は lint で落ちる",
-    "bounded/inside/import-outside.ts",
-    'import { outside } from "../outside";\nexport const used = outside;',
-    "typescript(TS6307)",
-  ),
-  ...[
-    "web/src/probe.ts",
-    "web/non-production/probe.ts",
-    "web/src/probe/__tests__/probe.test.ts",
-  ].map((path) =>
-    typeChecked(`effect/ui の experimental API は ${path} で使える`, path, EFFECT_UI_USE_SOURCE),
-  ),
-  ...["src/experimental.ts", "infra/experimental.ts"].map((path) =>
-    typeChecked(
-      `effect/ui の experimental API は ${path} で使えない`,
-      path,
-      EFFECT_UI_USE_SOURCE,
-      "effecttsgo(experimental-api-usage)",
-    ),
-  ),
-  ...["src/type-check/tone.ts", "src/type-check/tone.test.ts"].map((path) =>
-    typeChecked(
-      `effect の言語サービスが勧める書き方から外れた ${path} は落ちる`,
-      path,
-      toneLabelTaking("typeof Tone.Type"),
-      "effecttsgo(unnecessary-typeof-type)",
-    ),
-  ),
-  typeChecked(
-    "勧めのとおりに型の名前で書いた file は通る",
-    "src/type-check/named-tone.ts",
-    toneLabelTaking("Tone"),
-  ),
-  typeChecked(
-    "Effect の error の型の不足は落ちる",
-    "src/type-check/missing-error.ts",
-    MISSING_ERROR,
-    "effecttsgo(missing-effect-error)",
-    "typescript(TS2322)",
-  ),
-  typeChecked(
-    "test の file では Effect の error の型の不足の診断を重ねない (型の誤りは残る)",
-    "src/type-check/missing-error.test.ts",
-    MISSING_ERROR,
-    "typescript(TS2322)",
-  ),
-];
-
 const found = new Map<File, readonly string[]>();
 const LINT_ALL_FIXTURES_TIMEOUT_MS = 60_000;
 
@@ -786,8 +642,7 @@ beforeAll(async () => {
     ...BUILT_IN_CASES,
   ];
   for (const entry of await lintEach(syntax)) found.set(...entry);
-  for (const entry of await lintEach([...TYPE_AWARE_CASES, ...TYPE_CHECK_CASES], "TypeAware"))
-    found.set(...entry);
+  for (const entry of await lintEach(TYPE_AWARE_CASES, "TypeAware")) found.set(...entry);
 }, LINT_ALL_FIXTURES_TIMEOUT_MS);
 
 afterAll(() => {
@@ -833,15 +688,6 @@ describe("lint は参照先を辿り、書き方を変えた違反を止める",
 describe("lint は別の値を指す名前と、行の範囲の外の書き方を止めず、通る", () => {
   test.each(ENGINE_PROBES.filter(({ stops }) => !stops))("$rule: $name", (probe) => {
     expect(found.get(probe)).not.toContain(`taimei(${probe.rule})`);
-  });
-});
-
-const isTypeCheckCode = (code: string) =>
-  code.startsWith("effecttsgo(") || code.startsWith("typescript(TS");
-
-describe("lint は型の誤りと Effect の診断も出す", () => {
-  test.each([...TYPE_CHECK_CASES])("$name", (testCase) => {
-    expect(found.get(testCase)?.filter(isTypeCheckCode)).toEqual(testCase.codes.toSorted());
   });
 });
 
@@ -902,10 +748,7 @@ const isOff = (setting: RuleSetting) => {
 const oxlintRuleInfos = () =>
   decodeJson(
     OxlintRuleInfos,
-    spawnSync(OXLINT, ["--rules", "--format", "json"], {
-      cwd: mkdtempSync(join(tmpdir(), "oxlint-catalog-")),
-      encoding: "utf8",
-    }).stdout,
+    spawnSync(OXLINT, ["--rules", "--format", "json"], { encoding: "utf8" }).stdout,
   );
 
 const enabledTypeAwareRuleNames = (): string[] => {
@@ -957,15 +800,11 @@ const disableDirectivesOutsideNextLineForm = (text: string) =>
 const existingRepoFiles = () => repoFiles().filter((file) => existsSync(join(REPO_ROOT, file)));
 
 describe("lint の設定と行の表は、repo の実物と食い違わない", () => {
-  test("package.json の lint は Effect の診断を持つ oxlint を、型を使う規則と型検査を有効にした設定で走らせる", () => {
+  test("package.json の lint は、oxlint に --type-aware を渡す", () => {
     const { scripts = {} } = readPackageJson();
-    expect(scripts.lint?.startsWith("effect-tsgo oxlint ")).toBe(true);
-    expect(oxlintConfig.options).toEqual({
-      typeAware: true,
-      typeCheck: true,
-      denyWarnings: true,
-      reportUnusedDisableDirectives: "error",
-    });
+    const oxlintArguments = (scripts.lint ?? "").split("&&")[0]?.trim().split(/\s+/) ?? [];
+    expect(oxlintArguments[0]).toBe("oxlint");
+    expect(oxlintArguments).toContain("--type-aware");
   });
 
   test("有効にした型を使う rule は、どれも指摘を期待する fixture がある", () => {
