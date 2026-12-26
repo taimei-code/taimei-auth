@@ -30,7 +30,7 @@ const prepare = (name: Preparation): Promise<boolean> => {
   return running;
 };
 
-const ready = async (name: string, { command, needs = [] }: Step, live = false) =>
+const ready = async (name: string, { command, needs }: Step, live = false) =>
   (await Promise.all(needs.map(prepare))).every(Boolean) && run(name, command, live);
 
 const NEEDS_DEV_ENVIRONMENT_DOWN: Job = "docker";

@@ -3,17 +3,17 @@ import { startServers } from "./servers";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
-const installBrowser = async () => {
-  const install = () =>
-    Bun.spawn(["bunx", "playwright", "install", "--only-shell", "chromium"], {
-      cwd: REPO_ROOT,
-      stdio: ["ignore", "ignore", "inherit"],
-      timeout: 30_000,
-    }).exited;
-  if ((await install()) !== 0 && (await install()) !== 0) throw new Error("browser を入れられない");
+const succeed = async (command: string[]) => {
+  const child = Bun.spawn(command, { cwd: REPO_ROOT, stdout: "ignore", stderr: "pipe" });
+  if ((await child.exited) !== 0) {
+    throw new Error(`${command.join(" ")} が失敗した\n${await new Response(child.stderr).text()}`);
+  }
 };
 
-const [servers] = await Promise.all([startServers(), installBrowser()]);
+const [servers] = await Promise.all([
+  succeed(["bun", "run", "build:web:non-production"]).then(startServers),
+  succeed(["bunx", "playwright", "install", "--only-shell", "chromium"]),
+]);
 const playwright = Bun.spawn(["bunx", "playwright", "test", ...process.argv.slice(2)], {
   cwd: REPO_ROOT,
   stdio: ["inherit", "inherit", "inherit"],
