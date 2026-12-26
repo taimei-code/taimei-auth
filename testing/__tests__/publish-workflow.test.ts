@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "effect";
+import { CHECKS } from "../../scripts/checks";
 import {
   indexOfStepRunning,
   readWorkflow as readWorkflowAs,
@@ -65,11 +66,11 @@ describe("試験用の server は、出す前に pack した package から起�
   });
 
   test("PR の CI と publish は、試験用の server をまとめ、pack した package だけで起動して確かめる。publish は、同じ commit からまとめ、package を出す準備と npm publish の前に済ませる", () => {
-    const { steps: checks } = readWorkflow("ci.yml").jobs.docker ?? { steps: [] };
     const steps = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
     const smoke = indexOfStepRunning(steps, PACKED_SERVER_SMOKE);
 
-    expect(indexOfStepRunning(checks, PACKED_SERVER_SMOKE)).toBeGreaterThanOrEqual(0);
+    expect(PACKED_SERVER_SMOKE).toEndWith(CHECKS.packedServer.command);
+    expect(CHECKS.packedServer.needs).toContain("testingServer");
     expect(smoke).toBeGreaterThan(indexOfStepRunning(steps, "bun run build:packages"));
     expect(smoke).toBeLessThan(indexOfStepRunning(steps, "prepublishOnly"));
     expect(smoke).toBeLessThan(indexOfStepRunning(steps, "npm publish"));

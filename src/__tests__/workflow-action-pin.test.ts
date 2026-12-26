@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { CHECKS } from "../../scripts/checks";
 import { REPO_ROOT, workflowFileNames } from "./config-invariant-helpers";
 import { compositeAction, stepsOf, workflowFile } from "./workflow-file";
 import { readRepoFile, repoFiles } from "./source-scan";
@@ -17,6 +18,7 @@ test("CI と image の bun install は、install script を走らせない (ADR-
   const installs = [
     "Dockerfile",
     "scripts/build-production-tree.sh",
+    "scripts/checks.ts",
     ...workflowFileNames().map((name) => `.github/workflows/${name}`),
     ...actionNames.map((name) => `.github/actions/${name}/action.yml`),
   ].flatMap((path) => readRepoFile(path).match(/^(?!\s*#).*\bbun install (?=-).*$/gm) ?? []);
@@ -51,14 +53,13 @@ describe("GitHub Actions が使う物の版", () => {
     expect(`${Bun.version}.`).toStartWith(`${pinned}.`);
   });
 
-  test("ci.yml の shellcheck は、対象の dir を列挙しない (新しい dir の script が検査から漏れる)", () => {
-    const runs = stepsOf(workflowFile("ci.yml")).flatMap(({ run }) => run ?? []);
-    expect(runs.filter((run) => /shellcheck .*scripts\/\*\.sh/.test(run))).toEqual([]);
+  test("shellcheck の対象は git の一覧から取り、dir を列挙しない (新しい dir の script が検査から漏れる)", () => {
+    expect(CHECKS.shellcheck.command).toBe("git ls-files '*.sh' | xargs shellcheck");
   });
 });
 
 test("workflow・action・script は、apt を呼ばない (配布元が詰まると、CI が何分も止まる)", () => {
-  const files = repoFiles(".github", "*.sh", "package.json");
+  const files = repoFiles(".github", "*.sh", "package.json", "scripts/checks.ts");
   const callsApt = (text: string) => /--with-deps\b|\binstall-deps\b|\bapt(-get)?\s/.test(text);
   expect(files.length).toBeGreaterThan(20);
   expect(files.filter((path) => callsApt(readRepoFile(path)))).toEqual([]);
