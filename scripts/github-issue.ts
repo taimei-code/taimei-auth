@@ -28,11 +28,11 @@ const issuesOf = (json: unknown): ReadonlyArray<Issue> => {
   });
 };
 
-const github = ({ label, title }: LabeledIssue) => {
+export const githubRepository = () => {
   const apiUrl = requiredEnv("GITHUB_API_URL");
   const repository = requiredEnv("GITHUB_REPOSITORY");
   const token = requiredEnv("GITHUB_TOKEN");
-  const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+  return async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const response = await fetch(`${apiUrl}/repos/${repository}${path}`, {
       method,
       headers: {
@@ -46,6 +46,10 @@ const github = ({ label, title }: LabeledIssue) => {
     ensure(response.ok, `${method} ${path} が ${response.status} で失敗した`);
     return response.json();
   };
+};
+
+const github = ({ label, title }: LabeledIssue) => {
+  const call = githubRepository();
   return {
     openIssues: async () =>
       issuesOf(await call("GET", `/issues?labels=${label}&state=open&per_page=100`)).filter(
@@ -57,23 +61,17 @@ const github = ({ label, title }: LabeledIssue) => {
   };
 };
 
-const notListedIn = <Item extends Readonly<{ key: string }>>(
-  previousBody: string | null,
-  listedKeys: RegExp,
-  items: ReadonlyArray<Item>,
-) => {
-  const listed = new Set(
-    previousBody
+const keysListedIn = (body: string | null, listedKeys: RegExp): ReadonlySet<string> =>
+  new Set(
+    body
       ?.match(listedKeys)?.[1]
       ?.split(",")
       .map((key) => key.trim()),
   );
-  return items.filter(({ key }) => !listed.has(key));
-};
 
 export const syncLabeledIssue = async <Item extends Readonly<{ key: string }>>(
   target: LabeledIssue,
-  body: string,
+  bodyKnowing: string | ((alreadyListed: ReadonlySet<string>) => string),
   items: ReadonlyArray<Item>,
   commentOn: (added: ReadonlyArray<Item>) => string,
 ) => {
@@ -81,11 +79,13 @@ export const syncLabeledIssue = async <Item extends Readonly<{ key: string }>>(
   const issues = await api.openIssues();
   ensure(issues.length <= 1, `label ${target.label} の open の issue が ${issues.length} 件ある`);
   const [issue] = issues;
+  const alreadyListed = keysListedIn(issue?.body ?? null, target.listedKeys);
+  const body = typeof bodyKnowing === "string" ? bodyKnowing : bodyKnowing(alreadyListed);
   if (issue === undefined) {
     await api.create(body);
     return;
   }
-  const added = notListedIn(issue.body, target.listedKeys, items);
+  const added = items.filter(({ key }) => !alreadyListed.has(key));
   if (added.length > 0) {
     await api.comment(issue.number, commentOn(added));
   }
