@@ -112,6 +112,7 @@ IaC の道具は alchemy v2 と OpenTofu を比べ、alchemy v2 を選んだ。�
 17. **deploy は `deploy.yml` の 1 本で、staging の job が通った時だけ本番の job に進む** (本番の job に `needs: staging` を付ける)。
     - 起動の条件は、main の CI の成功か、main での手動の dispatch である。dispatch に入力欄は設けず、staging を飛ばす経路は作らない。stage 名と branch は workflow に固定で書く。
     - CI が終わった時に main の先頭でなくなっていた commit は、deploy も publish もしない (2026-12-26 に追加、#945)。次の commit の CI が成功した時に、その中身を含めて出る。この条件が効くのは CI の run の流し直しまでで、古い `Deploy` の run そのものを流し直すと、その run の commit が出る。
+    - main の CI は commit ごとに並べて流し、打ち切らない (2026-12-26 に追加、#946)。group を共有すると、前の commit の CI を待つ分だけ deploy が遅れる。待てる run は 1 つだけなので、続けて merge すると、待っている commit の CI が取り消される。後の commit の CI が先に終わっても、上の条件が古い commit を止める。
     - 前の commit の CI が終わる前に次を merge すると、2 つの commit の migration は 1 回の deploy でまとめて当たり、前の commit の Worker は本番で動かない。次の commit の CI が成功しなければ (失敗、cancel、`[skip ci]`)、直すまでどちらも出ない。
     - staging と本番の job は同じ commit を checkout する (`workflow_run` の `head_sha`、手動の dispatch では起動した時の `github.sha`)。staging の job を待つ間に main が進んでも、本番は staging が確かめた commit を出す。
     - staging と本番の job には、それぞれ job の `concurrency` を付ける。alchemy には lock が無く、同時に deploy すると後から出した方が残る。
