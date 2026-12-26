@@ -1,9 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { activeCompany, activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { db } from "../client";
-import { company, type OrgCode } from "../schema";
-import { type DbOrTx, firstRow, insertedRow } from "../transaction";
+import { company, membership, type OrgCode } from "../schema";
+import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
 
 export const generateCompanyId = (): string => `cmp_${nanoid(24)}`;
 
@@ -12,6 +12,22 @@ export type { OrgCode };
 
 export const findCompanyById = async (id: string, txOrDb: DbOrTx = db) =>
   txOrDb.select().from(company).where(eq(company.id, id)).limit(1).then(firstRow);
+
+export const lockCompanyById = async (tx: DbTx, id: string) =>
+  tx.select().from(company).where(eq(company.id, id)).for("no key update").then(firstRow);
+
+export async function lockCompaniesOfUser(tx: DbTx, userId: string): Promise<void> {
+  const joined = tx
+    .select({ companyId: membership.companyId })
+    .from(membership)
+    .where(eq(membership.userId, userId));
+  await tx
+    .select({ id: company.id })
+    .from(company)
+    .where(inArray(company.id, joined))
+    .orderBy(company.id)
+    .for("no key update");
+}
 
 export const insertCompany = async (
   params: { id: string; name: string; orgCode: OrgCode },

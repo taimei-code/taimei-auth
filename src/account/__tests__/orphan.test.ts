@@ -4,6 +4,7 @@ import { auditPayloadsOf, inTx } from "../../__tests__/live-runner";
 import { dbSuite, world } from "../../__tests__/scenario";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
+import { holdUntilReleased } from "../../__tests__/test-layers";
 import { storedSessionsOf } from "../../__tests__/test-ttl-store";
 import { addCompany } from "../../company/create";
 import { auditHeldOn } from "../../membership/__tests__/test-layers";
@@ -71,7 +72,7 @@ it.each([
   const adding = addCompany(user.id, {
     name: w.db.ids.companyName("added"),
     orgCode: "PERSONAL",
-  }).pipe(Effect.provide(auditHeldOn("company_created", written, release)));
+  }).pipe(Effect.provide(auditHeldOn("company_created", holdUntilReleased(written, release))));
   const removal = removeMember(
     removalGrantForTest({
       actorUserId: w.owner.id,

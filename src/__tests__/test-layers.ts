@@ -1,5 +1,12 @@
 import { type Context, Deferred, Effect, Layer, Ref } from "effect";
-import { AuditLog, HealthRepo, MembershipRepo, RepositoriesLive, UserRepo } from "../repositories";
+import {
+  AuditLog,
+  HealthRepo,
+  InvitationRepo,
+  MembershipRepo,
+  RepositoriesLive,
+  UserRepo,
+} from "../repositories";
 import { AuthApi } from "../auth-service";
 import { authApiLive } from "../auth-wiring";
 import { AuthApiError, DbError, TtlStoreError } from "../errors";
@@ -50,16 +57,35 @@ const overriding =
     ).pipe(Layer.provide(RepositoriesLive));
 
 export const auditLogWith = overriding(AuditLog);
+export const invitationRepoWith = overriding(InvitationRepo);
 export const membershipRepoWith = overriding(MembershipRepo);
 export const userRepoWith = overriding(UserRepo);
 
-export const holdBeforeCommit =
-  (written: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
-  <A, E>(write: Effect.Effect<A, E>) =>
-    write.pipe(
-      Effect.tap(() => Deferred.succeed(written, undefined)),
+export type Step = <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+
+export const holdUntilReleased =
+  (reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>): Step =>
+  (step) =>
+    step.pipe(
+      Effect.tap(() => Deferred.succeed(reached, undefined)),
       Effect.tap(() => Deferred.await(release)),
     );
+
+export const reachedOrSkipped = (event: Deferred.Deferred<void>) =>
+  Deferred.await(event).pipe(Effect.timeoutOption("500 millis"));
+
+const signalAndWait = (reached: Deferred.Deferred<void>, until: Deferred.Deferred<void>) =>
+  Deferred.succeed(reached, undefined).pipe(Effect.andThen(reachedOrSkipped(until)));
+
+export const signalThenWait =
+  (reached: Deferred.Deferred<void>, until: Deferred.Deferred<void>): Step =>
+  (step) =>
+    step.pipe(Effect.tap(() => signalAndWait(reached, until)));
+
+export const waitBefore =
+  (reached: Deferred.Deferred<void>, until: Deferred.Deferred<void>): Step =>
+  (step) =>
+    signalAndWait(reached, until).pipe(Effect.andThen(step));
 
 export const failingSessionDeletion = Effect.gen(function* () {
   const db = yield* TestDb;

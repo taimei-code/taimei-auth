@@ -5,24 +5,28 @@ import { dbSuite, world } from "../../__tests__/scenario";
 import { createSessionFor, sessionUserIdOf } from "../../__tests__/session-helpers";
 import {
   failingSessionDeletion,
+  holdUntilReleased,
   membershipRepoWith,
+  signalThenWait,
   userRepoWith,
+  waitBefore,
 } from "../../__tests__/test-layers";
-import { TestDb } from "../../__tests__/test-db";
+import { ownerIdsOf, TestDb } from "../../__tests__/test-db";
 import { addCompany } from "../../company/create";
+import { acceptInvitation } from "../../invitation/accept";
 import { auditHeldOn } from "../../membership/__tests__/test-layers";
-import { transferGrantForTest } from "../../membership/__tests__/verified-for-test";
+import {
+  acceptGrantForTest,
+  removalGrantForTest,
+  transferGrantForTest,
+} from "../../membership/__tests__/verified-for-test";
+import { removeMember } from "../../membership/remove";
 import { transferOwnership } from "../../membership/transfer-ownership";
 import { deleteAccountUnlessLastOwner } from "../delete-account";
 import { auditPayloadsOf } from "../../__tests__/live-runner";
 
 const { it } = dbSuite("delacc-test-");
 const { exceptions: sentry } = recordSentry();
-
-const ownerIdsOf = (companyId: string) =>
-  TestDb.use((db) => db.readMembershipsOfCompany(companyId)).pipe(
-    Effect.map((rows) => rows.filter((m) => m.role === "OWNER").map((m) => m.userId)),
-  );
 
 it("所属の無い user の退会は、account と session を消し、account_delete を空の payload で記帳する", function* () {
   const db = yield* TestDb;
@@ -120,12 +124,14 @@ const deletionDuring = Effect.fnUntraced(function* <A, E, R>(
   const release = yield* Deferred.make<void>();
   const lockRequested = yield* Deferred.make<void>();
   const signalLockRequest = membershipRepoWith((live) => ({
-    lockOwnerMembershipsOfUserCompanies: (...args) =>
+    lockMembershipChangesOfUser: (...args) =>
       Deferred.succeed(lockRequested, undefined).pipe(
-        Effect.andThen(live.lockOwnerMembershipsOfUserCompanies(...args)),
+        Effect.andThen(live.lockMembershipChangesOfUser(...args)),
       ),
   }));
-  const writing = write.pipe(Effect.provide(auditHeldOn(eventType, written, release)));
+  const writing = write.pipe(
+    Effect.provide(auditHeldOn(eventType, holdUntilReleased(written, release))),
+  );
   const deletion = Deferred.await(written).pipe(
     Effect.andThen(deleteAccountUnlessLastOwner(userId)),
     Effect.provide(signalLockRequest),
@@ -166,6 +172,57 @@ it("事業所の追加の commit 前に始めた本人の退会は、commit を�
 
   expect(deleted._tag).toBe("LastOwner");
   expect(yield* ownerIdsOf(result.company.id)).toEqual([user.id]);
+});
+
+it("退会の途中で本人が OWNER 招待を受諾し、もう 1 人の OWNER が抜けても、事業所に OWNER が 1 人残る", function* () {
+  const w = yield* world("join-race");
+  const leaving = yield* w.join("leaving", "NONE");
+  yield* w.join("remaining", "MEMBER");
+  const { token } = yield* w.invite({ email: leaving.email, role: "OWNER" });
+  const invitation = yield* w.db.readInvitationByToken(token);
+  if (!invitation) throw new Error("seed failed");
+  const [aboutToSerialize, joined, ownersCounted, otherLeft] = yield* Effect.all([
+    Deferred.make<void>(),
+    Deferred.make<void>(),
+    Deferred.make<void>(),
+    Deferred.make<void>(),
+  ]);
+  const deletionInSteps = membershipRepoWith((live) => ({
+    lockMembershipChangesOfUser: (...args) =>
+      live.lockMembershipChangesOfUser(...args).pipe(waitBefore(aboutToSerialize, joined)),
+    findCompaniesBlockingUserDeletion: (...args) =>
+      live
+        .findCompaniesBlockingUserDeletion(...args)
+        .pipe(signalThenWait(ownersCounted, otherLeft)),
+  }));
+
+  yield* Effect.all(
+    [
+      deleteAccountUnlessLastOwner(leaving.id).pipe(Effect.provide(deletionInSteps), Effect.exit),
+      Deferred.await(aboutToSerialize).pipe(
+        Effect.andThen(acceptInvitation(acceptGrantForTest({ actor: leaving, invitation }))),
+        Effect.exit,
+        Effect.tap(() => Deferred.succeed(joined, undefined)),
+      ),
+      Deferred.await(ownersCounted).pipe(
+        Effect.andThen(
+          removeMember(
+            removalGrantForTest({
+              actorUserId: w.owner.id,
+              targetUserId: w.owner.id,
+              companyId: w.co,
+              targetRole: "OWNER",
+            }),
+          ),
+        ),
+        Effect.exit,
+        Effect.tap(() => Deferred.succeed(otherLeft, undefined)),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  expect(yield* ownerIdsOf(w.co)).toHaveLength(1);
 });
 
 it("TTL store の session 削除は commit の後に行い、失敗しても退会は成功して Sentry に記録する", function* () {

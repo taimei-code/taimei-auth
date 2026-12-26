@@ -5,7 +5,7 @@ import type { DbError } from "../errors";
 import { LastOwner } from "./errors";
 import { orNotFound } from "../failures";
 import { becomeCurrentOnJoin, reassignCurrentAfterLeaving } from "./current-company";
-import { MembershipRepo } from "../repositories";
+import { CompanyRepo, MembershipRepo } from "../repositories";
 
 type Write = (
   repo: MembershipRepo["Service"],
@@ -18,7 +18,7 @@ const keepingAnOwner = Effect.fnUntraced(function* (
   ...writes: readonly [Write, ...Write[]]
 ) {
   const repo = yield* MembershipRepo;
-  yield* repo.lockOwnerMembershipsOfCompany(tx, companyId);
+  yield* CompanyRepo.use((companies) => companies.lockCompanyById(tx, companyId));
   yield* Effect.forEach(writes, (write) => write(repo, tx).pipe(orNotFound), { discard: true });
   if ((yield* repo.countOwnerMemberships(tx, companyId)) < 1) return yield* new LastOwner();
 });
