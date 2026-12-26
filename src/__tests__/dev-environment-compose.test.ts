@@ -6,6 +6,7 @@ import { readRepoFile } from "./source-scan";
 
 const DevCompose = Schema.Struct({
   services: Schema.Struct({
+    "auth-postgres": Schema.Struct({ command: Schema.Array(Schema.String) }),
     "auth-service": Schema.Struct({
       command: Schema.Array(Schema.String),
       volumes: Schema.Array(
@@ -45,6 +46,10 @@ describe("開発環境の wrangler の手元の状態は名前付き volume に�
       (typeof mount === "object" && mount.source) || "",
     );
   });
+});
+
+test("auth-postgres は、bun run test を 3 つの worktree で同時に流しても足りる数の接続を受ける (1 つで 36 本ほど使うので、既定の上限の 100 では足りない)", () => {
+  expect(devCompose.services["auth-postgres"].command).toContain("max_connections=400");
 });
 
 const NON_PRODUCTION_DEVELOPMENT_ENVIRONMENT_FILE =

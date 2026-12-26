@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 type Domain = "auth" | "account" | "company" | "invitation" | "membership" | "mfa" | "passkey";
@@ -111,7 +111,9 @@ export const writeWebDomainProjects = () => {
   const names = [...Object.keys(PROJECTS), "core"].toSorted();
   const index = { files: [], references: references(names) };
   for (const [name, body] of Object.entries({ ...PROJECTS, index })) {
-    writeFileSync(join(DIRECTORY, `${name}.json`), `${JSON.stringify(body, null, 2)}\n`);
+    const path = join(DIRECTORY, `${name}.json`);
+    const content = `${JSON.stringify(body, null, 2)}\n`;
+    if (!existsSync(path) || readFileSync(path, "utf8") !== content) writeFileSync(path, content);
   }
   return names.map((name) => join(DIRECTORY, `${name}.json`));
 };

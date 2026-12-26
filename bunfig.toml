@@ -2,6 +2,7 @@
 preload = [
   "./testing/__tests__/build-sdk.ts",
   "./testing/redirect-hosts-plugin.ts",
+  "./testing/__tests__/worker-database.ts",
   "./testing/__tests__/preload.ts",
 ]
 

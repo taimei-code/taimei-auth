@@ -57,9 +57,6 @@ jobs:
       - name: SDK の破壊的変更の検査
         run: bun packages/auth-client/checks/compare-api-copies.ts origin/main
 
-      - name: Apply migrations
-        run: bun run db:migrate && bun run db:migrate-manual
-
       - name: Check (SDK build, lint, typecheck, test)
         run: bun run check
 
