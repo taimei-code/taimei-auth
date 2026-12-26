@@ -1,6 +1,10 @@
-import { Context, Effect, Layer, Option, Queue, Stream } from "effect";
+import { Context, Effect, Layer, Option, PubSub, Stream } from "effect";
 
-export type LeftPageOutcome = "CompanyChanged" | "MfaEnabled";
+export type LeftPageOutcome =
+  | "CompanyChanged"
+  | "MfaEnabled"
+  | "PasskeyRegistered"
+  | "PasskeyRegistrationFailed";
 
 export class LeftPageSignal extends Context.Service<
   LeftPageSignal,
@@ -15,7 +19,7 @@ export class LeftPageSignal extends Context.Service<
 >()("shared/LeftPageSignal") {
   static readonly layer = Layer.effect(
     LeftPageSignal,
-    Effect.map(Queue.unbounded<LeftPageOutcome>(), (outcomes) => {
+    Effect.map(PubSub.unbounded<LeftPageOutcome>(), (outcomes) => {
       let enteredPages = 0;
       return {
         raisedIfPageLeft: (request, outcomeOf) =>
@@ -26,11 +30,11 @@ export class LeftPageSignal extends Context.Service<
                 ? Effect.void
                 : Option.match(outcomeOf(response), {
                     onNone: () => Effect.void,
-                    onSome: (outcome) => Queue.offer(outcomes, outcome),
+                    onSome: (outcome) => PubSub.publish(outcomes, outcome),
                   }),
             );
           }).pipe(Effect.uninterruptible),
-        raised: Stream.fromQueue(outcomes),
+        raised: Stream.fromPubSub(outcomes),
         enteredPage: Effect.sync(() => {
           enteredPages += 1;
         }),

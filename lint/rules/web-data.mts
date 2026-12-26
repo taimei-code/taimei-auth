@@ -11,6 +11,7 @@ import {
 import {
   ANNOUNCED_CHANGES,
   MFA_CHANGES,
+  PASSKEY_CHANGES,
   caughtTagsOf,
   COMPANY_OPERATIONS,
   companyOperationOutsideExclusion,
@@ -200,10 +201,10 @@ export const webDataRules = {
   },
   "unannounced-requests-only-in-announced-changes": {
     in: WEB_SRC,
-    by: [ANNOUNCED_CHANGES, MFA_CHANGES],
+    by: [ANNOUNCED_CHANGES, MFA_CHANGES, PASSKEY_CHANGES],
     check: namedImport(SPA_HTTP_CLIENT_MODULE, ["UnannouncedSpaRequests"]),
     message:
-      "知らせを伴わない素の変更の要求 (UnannouncedSpaRequests) を読むのは account/announced-changes.ts と mfa/mfa-changes.ts だけ。画面は announcedChanges と mfaChanges の関数で送る。素のまま送ると、page を離れた後の成功を application が知らず、事業所の状態を読み直さないか、作り直した page が MFA の古い状態を出すか、退会が済んでもログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
+      "知らせを伴わない素の変更の要求 (UnannouncedSpaRequests) を読むのは account/announced-changes.ts・mfa/mfa-changes.ts・passkey/passkey-changes.ts だけ。画面は announcedChanges・mfaChanges・passkeyChanges の関数で送る。素のまま送ると、page を離れた後の成功を application が知らず、事業所の状態を読み直さないか、作り直した page が MFA かパスキーの古い状態を出すか、退会が済んでもログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
     at: "web/src/company/pages/UnannouncedProbe.ts",
     bad: 'import { UnannouncedSpaRequests } from "../../shared/spa-http-client"; import "effect/ui";',
   },
@@ -249,15 +250,15 @@ export const webDataRules = {
     reads: [
       "OwnAccountDeletedSignal.layer",
       "LeftPageSignal.layer",
-      "MfaChangesInFlight.layer",
+      "SecurityChangesInFlight.layer",
       "LatestAvatarUpload.layer",
     ],
     message:
-      "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・LeftPageSignal・MfaChangesInFlight・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
+      "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・LeftPageSignal・SecurityChangesInFlight・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
     bad: [
       "export const provided = OwnAccountDeletedSignal.layer;",
       "export const a = LeftPageSignal.layer;",
-      "export const c = MfaChangesInFlight.layer;",
+      "export const c = SecurityChangesInFlight.layer;",
       "export const b = LatestAvatarUpload.layer;",
     ],
   },

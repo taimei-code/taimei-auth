@@ -1,12 +1,13 @@
-import { Array, Effect, Schema } from "effect";
-import { Command, Component, UiSchema, View } from "effect/ui";
+import { Array, Effect, Match, Result, Schema, Stream } from "effect";
+import { Command, Component, Subscription, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { MfaChangesInFlight } from "../../mfa/mfa-changes";
 import { MfaDisabling } from "../../mfa/mfa-disabling";
 import { MfaEnrollment } from "../../mfa/mfa-enrollment";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
 import { staleNoticeOf, textsWhenDone, unavailableText } from "../../shared/failure-message";
+import { LeftPageSignal } from "../../shared/left-page-signal";
+import { SecurityChangesInFlight } from "../../shared/security-changes-in-flight";
 import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { alertTextView } from "../../shared/ui/alert-text-view";
@@ -39,6 +40,7 @@ const SecurityMessage = UiSchema.TaggedEnum({
   ClosedAfterEnablingMfa: {},
   DisabledMfa: {},
   RegisteredPasskey: {},
+  FailedRegistrationAfterLeavingPage: {},
   DeletedPasskey: {},
   NotifiedPasskey: { tone: NoticeTone, text: Schema.String },
   RequiredReauthenticationSetting: {},
@@ -70,7 +72,7 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* MfaChangesInFlight;
+      const inFlight = yield* SecurityChangesInFlight;
       return () =>
         Effect.andThen(inFlight.settled, () =>
           Effect.all(
@@ -96,6 +98,20 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
     }),
   );
 }
+
+const registrationEndedAfterLeavingPage = Stream.unwrap(
+  LeftPageSignal.useSync(({ raised }) =>
+    Stream.filterMap(raised, (outcome) =>
+      Match.value(outcome).pipe(
+        Match.when("PasskeyRegistered", () => Result.succeed(SecurityMessage.RegisteredPasskey())),
+        Match.when("PasskeyRegistrationFailed", () =>
+          Result.succeed(SecurityMessage.FailedRegistrationAfterLeavingPage()),
+        ),
+        Match.orElse(Result.fail),
+      ),
+    ),
+  ),
+);
 
 const SecurityModel = Schema.Struct({
   settings: SecuritySettings,
@@ -204,18 +220,27 @@ const SecurityNoDeps = Html.component({
         doneNotice,
       ),
     FailedLoadSecuritySettings: ($, { failure }) =>
-      Array.isReadonlyArrayEmpty($.model.unannouncedActions)
-        ? $.evolve({ settings: () => SecuritySettings.Failed({ failure }) })
-        : announcing($, (actionText) =>
-            PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
-          ),
+      announcing(
+        $.evolve({
+          settings: (settings) =>
+            SecuritySettings.guards.Loaded(settings)
+              ? settings
+              : SecuritySettings.Failed({ failure }),
+        }),
+        (actionText) =>
+          PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+      ),
     ClosedAfterEnablingMfa: ($) => reloadAfter($, AFTER_ENABLING).run(focusMfaTitle),
     DisabledMfa: ($) => reloadAfter($, AFTER_DISABLING).run(focusMfaTitle),
     RegisteredPasskey: ($) => reloadAfter($, AFTER_REGISTERING_PASSKEY),
+    FailedRegistrationAfterLeavingPage: ($) => $.run(LoadSecuritySettings.make()),
     DeletedPasskey: ($) => reloadAfter($, AFTER_DELETING_PASSKEY),
     NotifiedPasskey: ($, { tone, text }) => $.emit(PageEvents.Notified({ tone, text })),
     RequiredReauthenticationSetting: ($) => $.emit(PageEvents.RequiredReauthentication()),
   },
+  subscriptions: () => [
+    Subscription.make("registrationEndedAfterLeavingPage", registrationEndedAfterLeavingPage),
+  ],
   view: (h, { settings }) =>
     View.build(h.div, [
       accountPageHeaderView(h, "セキュリティ", "認証方法とセキュリティ設定"),

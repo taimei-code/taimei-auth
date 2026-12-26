@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -21,9 +21,8 @@ import {
   UNEXPECTED_FAILURE,
   wire,
 } from "../../shared/__tests__/screen";
+import { securityServices } from "../../shared/__tests__/security-services";
 import { passkeyOnWire } from "../../shared/__tests__/wire-rows";
-import { MfaChangesInFlight } from "../../mfa/mfa-changes";
-import { LeftPageSignal } from "../../shared/left-page-signal";
 import { PageEvents } from "../page-contracts";
 import { Security } from "../pages/Security";
 import { failed, succeeded } from "./account-page";
@@ -89,14 +88,7 @@ const openSecurity = (api = routes()) =>
   Effect.gen(function* () {
     yield* passkeyBrowser();
     return yield* screenOf(
-      HtmlPlay.make(
-        Security.pipe(
-          Component.provide(
-            Layer.mergeAll(api.layer, LeftPageSignal.layer, MfaChangesInFlight.layer),
-          ),
-        ),
-        {},
-      ),
+      HtmlPlay.make(Security.pipe(Component.provide(securityServices(api))), {}),
       api,
     );
   });

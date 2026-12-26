@@ -21,7 +21,7 @@ import {
   wire,
 } from "../../shared/__tests__/screen";
 import { MfaEnrollment, MfaEnrollmentEvents } from "../mfa-enrollment";
-import { mfaServices } from "./mfa-services";
+import { securityServices } from "../../shared/__tests__/security-services";
 
 const ENROLL = "POST /api/account/mfa/enroll";
 const ACTIVATE = "POST /api/account/mfa/activate";
@@ -70,7 +70,7 @@ const LEAVING = [
 
 const openEnrollment = Effect.fnUntraced(function* (enroll: Reply = answer(ENROLLMENT)) {
   const api = wire({ [ENROLL]: enroll, [ACTIVATE]: answer({ ok: true }) });
-  const play = yield* HtmlPlay.make(MfaEnrollment.pipe(Component.provide(mfaServices(api))), {
+  const play = yield* HtmlPlay.make(MfaEnrollment.pipe(Component.provide(securityServices(api))), {
     showsOpener: true,
   });
   const opened = yield* screenOf(Effect.succeed(play), api);

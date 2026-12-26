@@ -16,7 +16,7 @@ import {
   wire,
 } from "../../shared/__tests__/screen";
 import { MfaDisabling, MfaDisablingEvents } from "../mfa-disabling";
-import { mfaServices } from "./mfa-services";
+import { securityServices } from "../../shared/__tests__/security-services";
 
 const DISABLE_MFA = "POST /api/account/mfa/disable";
 
@@ -37,7 +37,7 @@ const INVALID_CODE = "入力されたコードが正しくありません。";
 const openDisabling = Effect.fnUntraced(function* () {
   const api = wire({ [DISABLE_MFA]: answer({ ok: true }) });
   return yield* screenOf(
-    HtmlPlay.make(MfaDisabling.pipe(Component.provide(mfaServices(api))), {
+    HtmlPlay.make(MfaDisabling.pipe(Component.provide(securityServices(api))), {
       showsOpener: true,
     }),
     api,
