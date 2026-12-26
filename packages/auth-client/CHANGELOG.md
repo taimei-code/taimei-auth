@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.1.0 — 2026-12-26
+
+SDK の変更は無い。本番以外の package と版をそろえるために上げる。
+
 ## 8.0.0 — 2026-12-17
 
 SDK が配るものを、consumer の API 契約 (`./consumer-api`) と URL builder (root) だけにした。7.1.0 の Deprecated に並べたものを消した。7.1.0 の移行を終えた consumer は import を変えずに上げられる。

@@ -1,6 +1,6 @@
 {
   "name": "@taimei-code/auth-client-non-production",
-  "version": "8.0.0",
+  "version": "8.1.0",
   "description": "taimei-auth を本番以外 (試験の環境、開発環境、開発者ホーム、試験 API) で使うための道具",
   "type": "module",
   "main": "dist/index.js",
@@ -33,7 +33,7 @@
     "prepublishOnly": "bun run check:testing-fragment && bun run check:testing-server && bun run build"
   },
   "peerDependencies": {
-    "@taimei-code/auth-client": "8.0.0"
+    "@taimei-code/auth-client": "8.1.0"
   },
   "devDependencies": {
     "typescript": "7.0.2"
