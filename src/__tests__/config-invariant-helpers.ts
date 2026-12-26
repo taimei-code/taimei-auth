@@ -174,25 +174,51 @@ export const diagnosticsOf = (output: string): readonly Diagnostic[] =>
         ];
   });
 
-export function typecheckFixture({
-  prefix,
-  fileName,
-  source,
-}: {
-  prefix: string;
-  fileName: string;
-  source: string;
-}): TypecheckResult {
-  return typecheckProject({
+const SYNTAX_ERROR = /^TS1\d{3}$/;
+
+export function typecheckSources(
+  prefix: string,
+  files: Readonly<Record<string, string>>,
+): ReadonlyMap<string, readonly string[]> {
+  const { exitCode, output } = typecheckProject({
     prefix,
-    files: { [fileName]: source },
+    files,
     tsconfig: {
       extends: join(REPO_ROOT, "tsconfig.json"),
       compilerOptions: { composite: false, rootDir: "/" },
-      include: [fileName],
+      include: Object.keys(files),
       exclude: [],
     },
   });
+  const codes = new Map(Object.keys(files).map((file) => [file, new Set<string>()]));
+  const diagnostics = diagnosticsOf(output);
+  const disagreesWithExitCode = (diagnostics.length === 0) !== (exitCode === 0);
+  const stoppedBeforeTypes = diagnostics.some(({ code }) => SYNTAX_ERROR.test(code));
+  const outsideFiles = diagnostics.some(({ location }) => !codes.has(location?.file ?? ""));
+  if (disagreesWithExitCode || stoppedBeforeTypes || outsideFiles) {
+    throw new Error(
+      `例の file ごとの診断として読めない (終了コード ${exitCode}、構文の誤り、例の外の誤り):\n${output}`,
+    );
+  }
+  for (const { location, code } of diagnostics) codes.get(location?.file ?? "")?.add(code);
+  return new Map([...codes].map(([file, found]) => [file, [...found]]));
+}
+
+const ShownConfig = Schema.Struct({
+  compilerOptions: Schema.Struct({ noEmit: Schema.optionalKey(Schema.Boolean) }),
+  files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+export function showConfig(project: string) {
+  const { stdout } = spawnSync(effectTsgo(), ["--showConfig", "-p", project], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  const { compilerOptions, files = [] } = decodeJson(ShownConfig, stdout);
+  return {
+    noEmit: compilerOptions.noEmit === true,
+    files: files.map((file) => join(dirname(project), file)),
+  };
 }
 
 const PackageDependencies = Schema.Struct({

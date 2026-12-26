@@ -16,6 +16,7 @@
     "non-production/**/*.ts",
     "non-production/**/*.tsx",
     "vite.config.ts",
+    "web-base-path.ts",
     "tailwind.config.ts",
     "postcss.config.ts"
   ]
