@@ -17,7 +17,7 @@ import { recordSentry } from "./sentry-recorder";
 
 const userRow = userRowOf("u1", { revision: 7 });
 const session = sessionOf("u1", { revision: 7 });
-const staleSession = sessionOf("u1", { revision: 3 });
+const sessionOfPreviousEmail = sessionOf("u1", { email: "previous@example.com" });
 
 describe("checkSession は有効な session の判定を 1 か所で返す", () => {
   const layerOf = (found: Session | null, users: UserRow[]) =>
@@ -89,22 +89,25 @@ describe("verifiedUserOf は確かめた user 行を返すか、NotSignedIn で�
   test.each([
     ["session が無い", null, [userRow]],
     ["user 行が無い", session, []],
-    ["revision が古い", staleSession, [userRow]],
+    ["メールアドレスが session を作った時と違う", sessionOfPreviousEmail, [userRow]],
   ])("%s時は NotSignedIn で失敗する", async (_, found, users) => {
     expect(await verify(found, users)).toEqual(Exit.fail(new NotSignedIn()));
   });
 
-  test("revision が同じ時は session を終えずに、user 行を返す", async () => {
+  test.each([
+    ["写しが同じ", session],
+    ["名前と写真の保存で、session の写しの revision だけが古い", sessionOf("u1", { revision: 3 })],
+  ])("%s時は session を終えずに、user 行を返す", async (_, found) => {
     const signOut = signOutDone();
 
-    expect(await verify(session, [userRow], signOut)).toEqual(Exit.succeed(userRow));
+    expect(await verify(found, [userRow], signOut)).toEqual(Exit.succeed(userRow));
     expect(signOut).not.toHaveBeenCalled();
   });
 
-  test("revision が古い時は、同じ request の header で session を終える", async () => {
+  test("メールアドレスが違う時は、同じ request の header で session を終える", async () => {
     const signOut = signOutDone();
 
-    await verify(staleSession, [userRow], signOut);
+    await verify(sessionOfPreviousEmail, [userRow], signOut);
 
     expect(signOut.mock.calls.map(([headers]) => headers.get("cookie"))).toEqual(["c"]);
   });
@@ -112,7 +115,7 @@ describe("verifiedUserOf は確かめた user 行を返すか、NotSignedIn で�
   test("session を終えられなくても NotSignedIn で失敗し、Sentry に consumerApiSession の名前で送る", async () => {
     const signOut = mock((_: Headers) => Effect.fail(new AuthApiError({ cause: "down" })));
 
-    const exit = await verify(staleSession, [userRow], signOut);
+    const exit = await verify(sessionOfPreviousEmail, [userRow], signOut);
 
     expect(exit).toEqual(Exit.fail(new NotSignedIn()));
     expect(sentry.exceptions.map(([, context]) => context?.tags)).toEqual([

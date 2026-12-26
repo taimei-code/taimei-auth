@@ -146,7 +146,7 @@ describe("consumer の API の session", () => {
     expect((await answered(getSession(app)))[1]).toMatchObject({ justSignedUp });
   });
 
-  test("session が無い・user が削除済み・revision が古い、のどれも一覧を読まずに、Cache-Control 付きの 401 NotSignedIn", async () => {
+  test("session が無い・user が削除済み・メールアドレスが変わった、のどれも一覧を読まずに、Cache-Control 付きの 401 NotSignedIn", async () => {
     const owner = ownerAt(longAgo);
     const unreadable = membershipRepoFailing(new Error("must not be read"));
     const layers = [
@@ -157,7 +157,7 @@ describe("consumer の API の session", () => {
         unreadable,
       ),
       Layer.mergeAll(
-        authLayer(() => sessionOf(owner.id, { revision: owner.revision + 1 })),
+        authLayer(() => sessionOf(owner.id, { email: "previous@example.com" })),
         userRepoLayer([owner]),
         unreadable,
       ),
