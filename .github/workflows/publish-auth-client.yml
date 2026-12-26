@@ -19,6 +19,21 @@ jobs:
       contents: write # tag の push に要る
       packages: write
 
+    services:
+      postgres:
+        image: postgres:16.8-alpine3.21
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: auth
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -56,6 +71,12 @@ jobs:
       - name: Build auth-client and auth-client-non-production
         if: steps.ver.outputs.published == 'false'
         run: bun run build:packages
+
+      - name: Bundle the testing server, start the packed package on the host and sign in with the testing client
+        if: steps.ver.outputs.published == 'false'
+        env:
+          DATABASE_URL: postgres://postgres:password@localhost:5432/auth
+        run: bun run build:testing-server && bun testing/smoke/packed-server.ts
 
       - name: Build the testing image with the SDK version
         if: steps.ver.outputs.published == 'false'

@@ -117,6 +117,9 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Start the packed testing server on the host and sign in with the testing client
+        run: bun run build:testing-server && bun testing/smoke/packed-server.ts
+
       - name: Install Playwright browser
         run: bunx playwright install --with-deps chromium
 

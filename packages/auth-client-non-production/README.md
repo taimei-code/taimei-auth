@@ -1,6 +1,6 @@
 # @taimei-code/auth-client-non-production
 
-taimei-auth (認証サービス) を本番以外で使うための package。試験の環境の compose の断片、開発環境につなぐ上書き、開発環境の固定の値の file、開発者ホームの URL、試験 API の client を提供する。consumer の本番のコードが使うものは `@taimei-code/auth-client` (SDK) にある。
+taimei-auth (認証サービス) を本番以外で使うための package。試験の環境の compose の断片と起動の command、開発環境につなぐ上書き、開発環境の固定の値の file、開発者ホームの URL、試験 API の client を提供する。consumer の本番のコードが使うものは `@taimei-code/auth-client` (SDK) にある。
 
 ## 導入
 
@@ -43,6 +43,26 @@ include:
 - `include:` は host の `node_modules` を読むので、compose を起動する前に、この package を host に install しておく。
 - 断片は auth ホスト専用の DB を起動する。利用者・事業所・所属と session、ログインの試行回数の制限の計数は compose の volume に残り、`docker compose down` の後の `up` でも消えない。消すには `docker compose down -v` を使う。
 - 手元の確認で host から auth ホストに届かせる時は、override の file で `taimei-auth` に `ports` を足す。host で待ち受ける address は `127.0.0.1:3100:3100` のように loopback に限る。
+
+### Docker を使わずに起動する
+
+`bunx --no-install taimei-auth-testing` は、断片と同じ試験用の server を host の process で起動する。image を取得しないので、`docker login` もエミュレーションも要らない。Bun 1.4 以降が要る。
+
+```sh
+DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/auth \
+TAIMEI_AUTH_URL=http://auth.example.localhost:3100 \
+TAIMEI_AUTH_COOKIE_DOMAIN=example.localhost \
+TAIMEI_AUTH_CONSUMER_ORIGINS=http://app.example.localhost:3000 \
+TAIMEI_AUTH_APP_NAME=example \
+bunx --no-install taimei-auth-testing
+```
+
+- 変数は「起動」の表と同じ意味で、`TAIMEI_AUTH_HOSTNAME` だけを使わない。加えて `DATABASE_URL` が必須で、taimei-auth だけが使う空の DB を渡す。手元の host の DB だけを受け、consumer の表がある DB は拒む
+- `--no-install` を付けると、package を入れていない場所で打った時に、公開の npm から同じ名前の package を取らずに止まる
+- 変数が足りない時、port が使用中の時、`APP_ENV` に本番以外でない値が入っている時も、DB に書く前に理由を出して 0 以外で終わる
+- migrate を終えて `/health` が 200 を返すと使える。DB の中身は command を止めても残る
+- `127.0.0.1` だけで待ち受ける。別の container や別の machine からは届かない
+- consumer の `.env` を読まない。上の変数のほかの環境変数は、`DATABASE_URL` に無い利用者名とパスワードを補う `USER` と `HOME` だけが server に届く
 
 ### 開発環境につなぐ
 

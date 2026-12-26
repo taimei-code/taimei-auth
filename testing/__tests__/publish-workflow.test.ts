@@ -26,6 +26,7 @@ const Workflow = Schema.Struct({
 const readWorkflow = (name: string) => readWorkflowAs(name, Workflow);
 
 const SMOKE = "scripts/testing-image-smoke.sh";
+const PACKED_SERVER_SMOKE = "bun run build:testing-server && bun testing/smoke/packed-server.ts";
 
 describe("試験の環境の image と断片は、出す前に断片のとおりに起動して確かめる", () => {
   test("PR の CI の docker job は、image の probe の後に断片で起動してログインまで通す", () => {
@@ -54,6 +55,17 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
 
     expect(smoke).toBeGreaterThanOrEqual(0);
     expect(smoke).toBeLessThan(indexOfStepRunning(steps, "docker push"));
+    expect(smoke).toBeLessThan(indexOfStepRunning(steps, "npm publish"));
+  });
+
+  test("PR の CI と publish は、試験用の server をまとめ、pack した package だけで起動して確かめる。publish は、同じ commit からまとめ、package を出す準備と npm publish の前に済ませる", () => {
+    const { steps: checks } = readWorkflow("ci.yml").jobs.e2e ?? { steps: [] };
+    const steps = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
+    const smoke = indexOfStepRunning(steps, PACKED_SERVER_SMOKE);
+
+    expect(indexOfStepRunning(checks, PACKED_SERVER_SMOKE)).toBeGreaterThanOrEqual(0);
+    expect(smoke).toBeGreaterThan(indexOfStepRunning(steps, "bun run build:packages"));
+    expect(smoke).toBeLessThan(indexOfStepRunning(steps, "prepublishOnly"));
     expect(smoke).toBeLessThan(indexOfStepRunning(steps, "npm publish"));
   });
 

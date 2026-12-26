@@ -14,8 +14,12 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "taimei-auth-testing": "server/testing/start-on-host.js"
+  },
   "files": [
     "dist",
+    "server",
     "compose.yml",
     "compose.development.yml",
     "development-environment.env",
@@ -25,7 +29,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.json",
     "api": "bun run build && rm -rf api && mkdir api && cp dist/*.d.ts api/",
     "check:testing-fragment": "grep -q 'taimei-auth-testing@sha256:' compose.yml",
-    "prepublishOnly": "bun run check:testing-fragment && bun run build"
+    "check:testing-server": "test -s server/testing/start-on-host.js && test -s server/web/dist/index.html",
+    "prepublishOnly": "bun run check:testing-fragment && bun run check:testing-server && bun run build"
   },
   "peerDependencies": {
     "@taimei-code/auth-client": "8.0.0"
