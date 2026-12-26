@@ -60,6 +60,7 @@ const isTestFunction = (callee: AstNode | undefined): boolean => {
 };
 
 export const UNSAFE_TYPE_EXCEPTIONS: Readonly<Record<string, readonly string[]>> = {
+  "db/audited-user-agent.ts": ["印は、長さを切った値にだけここで付ける"],
   "db/client.ts": [
     "Pool.query の 7 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
     "Pool.connect の 2 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
