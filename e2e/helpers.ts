@@ -18,7 +18,7 @@ export const BASE_URL = String(process.env.AUTH_BASE_URL);
 
 type CompanyRequest = SignedInUserRequest["companies"][number];
 
-export const COMPANY = "e2e-co";
+const COMPANY = "e2e-co";
 
 export const newUser = ({
   name = "E2E User",
@@ -41,7 +41,7 @@ export const addColleague = (
   { name, role }: { name: string; role: CompanyRequest["role"] },
 ): Promise<SignedInUser> => newUser({ name, companies: [{ companyId, role }] });
 
-export const SWITCH_COMPANIES = { a: "e2e-co-switch-a", b: "e2e-co-switch-b" };
+const SWITCH_COMPANIES = { a: "e2e-co-switch-a", b: "e2e-co-switch-b" };
 
 export const signInOwnerOfTwoCompanies = async (page: Page) => {
   const user = await newUser({
@@ -63,10 +63,9 @@ export const newEmail = (label: string): string => `e2e-${label}-${randomUUID()}
 
 export const addVirtualAuthenticator = async (
   page: Page,
-  { userVerified = true, presence = true }: { userVerified?: boolean; presence?: boolean } = {},
+  { userVerified = true }: { userVerified?: boolean } = {},
 ): Promise<{
   verifyUser: () => Promise<unknown>;
-  refuseUser: () => Promise<unknown>;
   storedCount: () => Promise<number>;
 }> => {
   const cdp = await page.context().newCDPSession(page);
@@ -78,14 +77,12 @@ export const addVirtualAuthenticator = async (
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: userVerified,
-      automaticPresenceSimulation: presence,
+      automaticPresenceSimulation: true,
     },
   });
   return {
     verifyUser: () =>
       cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: true }),
-    refuseUser: () =>
-      cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false }),
     storedCount: async () =>
       (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length,
   };
