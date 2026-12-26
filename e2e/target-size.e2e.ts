@@ -99,3 +99,7 @@ test("背の低い画面でも、dialog は画面に収まり、中を scroll �
   await submit.scrollIntoViewIfNeeded();
   await expect(submit).toBeInViewport({ ratio: 1 });
 });
+
+test("壊した試験", () => {
+  expect(1).toBe(2);
+});
