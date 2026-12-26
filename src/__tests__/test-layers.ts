@@ -1,4 +1,4 @@
-import { type Context, Deferred, Effect, Layer, Ref } from "effect";
+import { Clock, type Context, Deferred, Effect, Layer, Ref } from "effect";
 import {
   AuditLog,
   CompanyRepo,
@@ -66,6 +66,22 @@ export const membershipRepoWith = overriding(MembershipRepo);
 export const mfaTotpRepoWith = overriding(MfaTotpRepo);
 export const passkeyRepoWith = overriding(PasskeyRepo);
 export const userRepoWith = overriding(UserRepo);
+
+export const withClock =
+  (override: (live: Clock.Clock) => Partial<Clock.Clock>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Clock.clockWith((live) =>
+      Effect.provideService(effect, Clock.Clock, {
+        currentTimeMillisUnsafe: () => live.currentTimeMillisUnsafe(),
+        currentTimeMillis: live.currentTimeMillis,
+        currentTimeNanosUnsafe: () => live.currentTimeNanosUnsafe(),
+        currentTimeNanos: live.currentTimeNanos,
+        monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: live.monotonicTimeNanos,
+        sleep: (duration) => live.sleep(duration),
+        ...override(live),
+      }),
+    );
 
 export type Step = <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 

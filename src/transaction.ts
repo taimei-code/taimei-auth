@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Predicate } from "effect";
+import { Context, Effect, Exit, Layer, Predicate, Schedule } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { runInTransaction } from "@/db/transaction";
 import { DbError, tryDb } from "./errors";
@@ -71,6 +71,9 @@ const runCommittingHooks = <A, E, R>(
 
 const DEADLOCK_DETECTED = "40P01";
 const RETRIES_AFTER_DEADLOCK = 2;
+const PAUSE_UNTIL_THE_OTHER_SIDE_TAKES_THE_LOCK = Schedule.exponential("20 millis").pipe(
+  Schedule.jittered,
+);
 
 const hasDeadlockCode = (error: unknown): boolean =>
   Predicate.isObject(error) && (error.code === DEADLOCK_DETECTED || hasDeadlockCode(error.cause));
@@ -83,7 +86,11 @@ const reportDeadlock = captureCause({ tags: { component: "transaction-deadlock" 
 const runRetryingDeadlock = <A, E, R>(f: (tx: DbTx) => Effect.Effect<A, E, R>) =>
   runCommittingHooks(f).pipe(
     Effect.tapError((failure) => (isDeadlock(failure) ? reportDeadlock(failure) : Effect.void)),
-    Effect.retry({ while: isDeadlock, times: RETRIES_AFTER_DEADLOCK }),
+    Effect.retry({
+      while: isDeadlock,
+      times: RETRIES_AFTER_DEADLOCK,
+      schedule: PAUSE_UNTIL_THE_OTHER_SIDE_TAKES_THE_LOCK,
+    }),
   );
 
 export const TransactionLive = Layer.succeed(
