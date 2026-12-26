@@ -71,13 +71,14 @@ const openProfile = Effect.fnUntraced(function* ({
 });
 
 describe("プロフィールを開く", () => {
-  it("session を読むまで何も出さず、届くと見出し・変えられないメールアドレス・名前・写真・退会を出す", function* () {
+  it("session を読むまでは focus の移り先になる見出しだけを出し、届くと変えられないメールアドレス・名前・写真・退会を出す", function* () {
     const api = uploadingWire();
     const session = api.hold(SESSION);
     const { ui } = yield* openProfile({ api });
-    yield* ui.misses(HEADING, NAME);
-    yield* session.answer(Response.json(sessionOf("山田", null)));
     yield* ui.expect(HEADING).toHaveAttributes({ id: ACCOUNT_PAGE_TITLE_ID, tabindex: "-1" });
+    yield* ui.misses(NAME);
+    yield* session.answer(Response.json(sessionOf("山田", null)));
+    yield* ui.sees(HEADING);
     yield* ui.expect(HtmlLocator.label("メールアドレス")).toBeDisabled();
     yield* ui.expect(HtmlLocator.label("メールアドレス")).toHaveValue(SELF.email);
     yield* ui.expect(NAME).toHaveValue("山田");
@@ -117,7 +118,7 @@ describe("プロフィールを開く", () => {
     const { ui, emitted } = yield* openProfile({
       api: uploadingWire({ [SESSION]: answer(null) }),
     });
-    yield* ui.misses(HEADING, ALERT);
+    yield* ui.misses(NAME, ALERT);
     expect(emitted).toEqual([SIGN_IN_REQUIRED]);
   });
 

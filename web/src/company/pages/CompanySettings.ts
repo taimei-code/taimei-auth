@@ -235,7 +235,7 @@ const CompanySettingsNoDeps = Html.component({
   },
   view: (h, model) => {
     const { companyMemberships } = h.props;
-    return Option.match(
+    const page = Option.match(
       Option.all([
         maybeEditedCompany(companyMemberships, model),
         maybeCurrentMembership(companyMemberships),
@@ -244,7 +244,6 @@ const CompanySettingsNoDeps = Html.component({
         onNone: () => readOnlyView(h, companyMemberships),
         onSome: ([edited, { companyId, companyName }]) =>
           View.build(h.div, [
-            accountPageHeaderView(h, "事業所設定", "事業所名と事業形態の編集"),
             companyFormView(h, edited, model, h.reads.operations.isCompanyChanging),
             separatorView(h, "my-10"),
             CompanyDeletion(h, {
@@ -265,6 +264,10 @@ const CompanySettingsNoDeps = Html.component({
           ]),
       },
     );
+    return View.build(h.div, [
+      accountPageHeaderView(h, "事業所設定", "事業所名と事業形態の編集"),
+      page,
+    ]);
   },
 });
 

@@ -59,6 +59,7 @@
 @layer base {
   body {
     @apply bg-background text-foreground font-sans;
+    overflow-wrap: anywhere;
   }
 
   :where(button:not(:disabled), a[href]):active {

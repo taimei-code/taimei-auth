@@ -100,10 +100,14 @@ describe("事業所の設定の画面", () => {
       CompanyMemberships.Unavailable({ failure: "TimedOut" }),
       "事業所の情報を取得できませんでした。応答が時間切れになりました。ページを再読み込みしてください。",
     ],
-  ])("%sには、理由だけを出して、編集も削除もさせない", function* ([, companyMemberships, shown]) {
+  ])("%sには、見出しと理由だけを出して、編集も削除もさせない", function* ([
+    ,
+    companyMemberships,
+    shown,
+  ]) {
     const { ui } = yield* openSettings({ companyMemberships });
-    yield* ui.sees(Locator.text(shown, { exact: true }));
-    yield* ui.misses(HEADING, SAVE, OPEN_DELETION);
+    yield* ui.sees(HEADING, Locator.text(shown, { exact: true }));
+    yield* ui.misses(SAVE, OPEN_DELETION);
   });
 
   it("変えた名前を前後の空白を除いて選んだ事業形態と一緒に送り、成功で事業所の状態の読み直しを頼む", function* () {

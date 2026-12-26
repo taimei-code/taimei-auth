@@ -347,7 +347,7 @@ const pendingRowView = (
       h.div
         .class("min-w-0")
         .children(
-          h.p.class("font-medium text-foreground [overflow-wrap:anywhere]").children(email),
+          h.p.class("font-medium text-foreground").children(email),
           h.p
             .class("text-xs text-muted-foreground")
             .children(`${roleLabelJa(role)} / 期限 ${expiresAtText}`),

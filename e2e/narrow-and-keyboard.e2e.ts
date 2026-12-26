@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { routeEndpoint } from "./contract-mock";
 import { BASE_URL, reseedFixture, signInWithMagicLink, SWITCH_EMAIL } from "./helpers";
 
 const PAGES = [
@@ -47,6 +48,29 @@ test("幅 320px で、アカウント管理画面のどの画面も横に scroll
   }
 });
 
+test("幅 320px で、区切りの無い長い事業所名があっても横に scroll しない", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  const company = {
+    id: "membership-long",
+    company_id: "co-long",
+    company_name: "x".repeat(100),
+    company_org_code: "CORPORATE",
+    role: "OWNER",
+    joined_at: "2026-01-01T00:00:00.000Z",
+  };
+  await routeEndpoint(page, "account.memberships", (route) =>
+    route.fulfill({ json: { current_company_id: "co-long", memberships: [company] } }),
+  );
+  for (const path of ["/account", "/account/companies", "/account/company-settings"]) {
+    await openLoaded(page, path);
+    expect.soft((await outsideViewport(page)).scrollsBy, path).toBe(0);
+  }
+  await page.getByRole("button", { name: "削除する" }).click();
+  await expect(page.getByRole("dialog", { name: "事業所削除の確認" })).toHaveCSS("opacity", "1");
+  expect(await outsideViewport(page)).toEqual({ scrollsBy: 0, clipped: [] });
+});
+
 test("開いて最初の Tab で「本文へ移動」に届き、Enter で本文の見出しへ focus が移る", async ({
   page,
 }) => {
@@ -67,8 +91,8 @@ test("sidebar の link と「戻る」で画面が変わると、新しい画面
   page,
 }) => {
   await signInWithMagicLink(page, SWITCH_EMAIL);
-  await openLoaded(page, "/account");
-  for (const [name] of PAGES.slice(1)) {
+  await openLoaded(page, "/account/company-settings");
+  for (const [name] of PAGES) {
     await page.getByRole("link", { name }).click();
     await expect(titleOf(page)).toHaveText(name);
     await expect(titleOf(page)).toBeFocused();
@@ -91,4 +115,14 @@ test("所属事業所とメンバーの一覧は ul と li で、行のボタン
   await expect(leaving).toHaveCount(2);
   const names = await leaving.evaluateAll((buttons) => buttons.map((each) => each.textContent));
   expect(new Set(names).size).toBe(2);
+
+  await openLoaded(page, "/account/members");
+  await expect(
+    page
+      .getByRole("main")
+      .getByRole("listitem")
+      .getByRole("button", {
+        name: /^E2E SwitchAMate \(e2e-switch-a-mate@example\.com\) を\s?削除$/,
+      }),
+  ).toBeVisible();
 });

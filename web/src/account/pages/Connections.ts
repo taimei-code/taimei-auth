@@ -73,7 +73,7 @@ const accountRowView = <M>(h: Html.H<M>, account: LinkedAccountRow): View.Elemen
           .attr("translate", "no")
           .children(providerLabel(account.providerId)),
         h.p
-          .class("text-sm text-muted-foreground [overflow-wrap:anywhere]")
+          .class("text-sm text-muted-foreground")
           .attr("translate", "no")
           .children(account.accountId),
       ),

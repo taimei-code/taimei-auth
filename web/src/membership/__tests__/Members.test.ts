@@ -174,10 +174,10 @@ describe("メンバーの画面を開く", () => {
       "事業所の情報を取得できませんでした。応答が時間切れになりました。ページを再読み込みしてください。",
       CompanyMemberships.Unavailable({ failure: "TimedOut" }),
     ],
-  ])("現在の事業所が無いと「%s」だけを出し、何も読まない", function* ([shown, state]) {
+  ])("現在の事業所が無いと見出しと「%s」だけを出し、何も読まない", function* ([shown, state]) {
     const { ui, api } = yield* openMembers({ state });
-    yield* ui.sees(Locator.text(shown));
-    yield* ui.misses(HEADING, LIST_REGION, INVITE_REGION);
+    yield* ui.sees(HEADING, Locator.text(shown));
+    yield* ui.misses(LIST_REGION, INVITE_REGION);
     expect(api.countOf(LIST)).toBe(0);
   });
 });

@@ -28,7 +28,10 @@ const OPEN = button(/のオーナーを委譲$/);
 const DIALOG = HtmlLocator.role("dialog", { name: "オーナーを委譲" });
 const CLOSE = button("閉じる");
 const CHOOSE = button(/ に委譲$/);
-const rowOf = (label: string) => Locator.text(`${label}${label} に委譲`);
+const rowOf = (label: string) => {
+  const shown = `${label} (${label}@example.com)`;
+  return Locator.text(`${shown}${shown} に委譲`);
+};
 const chooseOf = (label: string) => Locator.inside(rowOf(label), CHOOSE);
 const spinnerOf = (label: string) => Locator.inside(rowOf(label), SPINNER);
 const LOADING = Locator.text("読み込み中…");

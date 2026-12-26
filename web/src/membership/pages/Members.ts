@@ -51,7 +51,7 @@ import {
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView, SelectLabel } from "../../shared/ui/select-view";
 import { NoticeTone } from "../../shared/notice-tone";
-import { memberLabel } from "../member-label";
+import { distinctMemberLabel, memberLabel } from "../member-label";
 
 const Member = Schema.Struct({
   userId: Schema.String,
@@ -321,7 +321,7 @@ const operationsView = (
     }),
     buttonView(h, {
       label: "削除",
-      accessibleNamePrefix: `${member.label} (${member.email}) を`,
+      accessibleNamePrefix: `${distinctMemberLabel(member)} を`,
       type: "button",
       look: "ghostSmall",
       submission: Submission.Idle(),
@@ -347,15 +347,13 @@ const memberRowView = (
         .class("min-w-0")
         .children(
           h.p
-            .class("font-medium text-foreground [overflow-wrap:anywhere]")
+            .class("font-medium text-foreground")
             .children(
               member.label,
               isSelf(state.model, member) &&
                 h.span.class("ml-2 text-xs text-muted-foreground").children("(自分)"),
             ),
-          h.p
-            .class("text-xs text-muted-foreground [overflow-wrap:anywhere]")
-            .children(member.email),
+          h.p.class("text-xs text-muted-foreground").children(member.email),
         ),
       View.build(h.div.class("flex shrink-0 items-center gap-2"), [
         isOperatingOn(state.model, member) &&
@@ -524,13 +522,12 @@ const MembersNoDeps = Html.component({
   },
   view: (h, model) => {
     const { isCompanyChanging } = h.reads.operations;
-    return CompanyMemberships.match(h.props.companyMemberships, {
+    const page = CompanyMemberships.match(h.props.companyMemberships, {
       NoCompany: () => listEmptyView(h, "事業所が見つかりません。"),
       Unavailable: ({ failure }) => unavailableView(h, failure),
       Unselected: () => unselectedView(h),
       Current: ({ current: { companyId, role: actorRole } }) =>
         View.build(h.div, [
-          accountPageHeaderView(h, "メンバー", "事業所のメンバー一覧と招待"),
           memberListView(h, { actorRole, model, isCompanyChanging }),
           removalDialogView(h, model.confirmation, isCompanyChanging),
           canManage(actorRole) && [
@@ -549,6 +546,10 @@ const MembersNoDeps = Html.component({
           ],
         ]),
     });
+    return View.build(h.div, [
+      accountPageHeaderView(h, "メンバー", "事業所のメンバー一覧と招待"),
+      page,
+    ]);
   },
 });
 

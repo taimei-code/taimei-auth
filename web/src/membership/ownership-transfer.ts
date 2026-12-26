@@ -18,9 +18,13 @@ import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { focusOpener } from "../shared/ui/focus-target";
 import { loadingStatusView } from "../shared/ui/icon-view";
-import { memberLabel } from "./member-label";
+import { distinctMemberLabel, memberLabel } from "./member-label";
 
-const Candidate = Schema.Struct({ userId: Schema.String, label: Schema.String });
+const Candidate = Schema.Struct({
+  userId: Schema.String,
+  label: Schema.String,
+  email: Schema.String,
+});
 type Candidate = typeof Candidate.Type;
 
 const Candidates = UiSchema.TaggedEnum({
@@ -72,7 +76,11 @@ class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadC
             OwnershipTransferMessage.SucceededLoadCandidates({
               candidates: members
                 .filter((member) => member.user_id !== selfUserId)
-                .map((member) => ({ userId: member.user_id, label: memberLabel(member) })),
+                .map((member) => ({
+                  userId: member.user_id,
+                  label: memberLabel(member),
+                  email: member.user_email,
+                })),
             }),
           ),
           messageOnFailure({
@@ -148,10 +156,10 @@ const candidateRowView = (
         "flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm",
       ),
     [
-      h.span.class("min-w-0 [overflow-wrap:anywhere]").children(candidate.label),
+      h.span.class("min-w-0").children(distinctMemberLabel(candidate)),
       buttonView(h, {
         label: "委譲",
-        accessibleNamePrefix: `${candidate.label} に`,
+        accessibleNamePrefix: `${distinctMemberLabel(candidate)} に`,
         type: "button",
         look: "primarySmall",
         submission: submissionWhile(Option.contains(maybeSubmittedUserId, candidate.userId)),

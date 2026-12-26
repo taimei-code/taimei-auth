@@ -154,9 +154,7 @@ const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, sta
     [
       h.div.children(
         h.p
-          .class(
-            "flex flex-wrap items-center gap-2 font-medium text-foreground [overflow-wrap:anywhere]",
-          )
+          .class("flex flex-wrap items-center gap-2 font-medium text-foreground")
           .children(
             companyName,
             isCurrent &&
