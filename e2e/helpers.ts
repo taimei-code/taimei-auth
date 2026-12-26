@@ -59,6 +59,14 @@ export const signInOwnerOfTwoCompanies = async (page: Page) => {
   return { user, mateA, mateB };
 };
 
+export const discardSession = async (page: Page): Promise<void> => {
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+};
+
+export const expireSessionUnderOpenPage = (page: Page): Promise<void> =>
+  page.context().clearCookies();
+
 export const newEmail = (label: string): string => `e2e-${label}-${randomUUID()}@example.com`;
 
 export const addVirtualAuthenticator = async (

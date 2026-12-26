@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import {
   authEntryUrl,
   BASE_URL,
+  discardSession,
   expectDocumentRequestedFor,
   mailedLink,
   newEmail,
@@ -23,7 +24,7 @@ const invitedByNewOwner = async (page: Page, email: string): Promise<string> => 
     data: { email, role: "MEMBER" },
   });
   expect(response.status()).toBe(200);
-  await page.context().clearCookies();
+  await discardSession(page);
   return invitationTokenIn(await mailedLink(email));
 };
 

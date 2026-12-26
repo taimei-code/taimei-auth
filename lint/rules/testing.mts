@@ -210,6 +210,14 @@ export const testingRules = {
     bad: 'import { test } from "@playwright/test";',
     ok: 'import { expect } from "@playwright/test";',
   },
+  "clear-cookies-only-in-helpers": {
+    in: E2E,
+    by: ["e2e/helpers.ts"],
+    reads: [".clearCookies"],
+    message:
+      "cookie を消すのは helpers.ts の discardSession (画面を閉じてから消す) か expireSessionUnderOpenPage (開いた画面の session が切れる spec)。画面の要求が飛んでいる間に消すと、401 を受けた SPA が自分でログイン画面へ移り、次の page.goto が net::ERR_ABORTED で落ちたり落ちなかったりする",
+    bad: "browser.context.clearCookies();",
+  },
   "page-route-only-in-contract-mock": {
     in: E2E,
     by: ["e2e/contract-mock.ts"],
