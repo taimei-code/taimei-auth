@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Exit, Schema } from "effect";
-import { IsoDateTime } from "../spa-contract-schemas";
+import { IsoDateTime, WireStruct } from "../spa-contract-schemas";
 
 const decodes = (value: string) => Exit.isSuccess(Schema.decodeExit(IsoDateTime)(value));
 
@@ -21,4 +21,17 @@ test("SPA の契約の日時は、Date#toISOString と同じ文字列に encode 
   const instant = "2026-11-02T03:04:05.678Z";
 
   expect(Schema.encodeSync(IsoDateTime)(Schema.decodeSync(IsoDateTime)(instant))).toBe(instant);
+});
+
+test("SPA の契約の struct は wire の欄を snake_case で書き、encode は宣言に無い欄を落とす (handler は行をそのまま返し、招待の token のような欄はここで落ちる)", () => {
+  const Row = WireStruct({ companyId: Schema.String, joinedAt: IsoDateTime });
+  const row = { companyId: "co", joinedAt: new Date("2026-11-02T03:04:05.678Z"), token: "secret" };
+
+  const wire = Schema.encodeUnknownSync(Schema.toCodecJson(Row))(row);
+
+  expect(wire).toEqual({ company_id: "co", joined_at: "2026-11-02T03:04:05.678Z" });
+  expect(Schema.decodeUnknownSync(Schema.toCodecJson(Row))(wire)).toEqual({
+    companyId: "co",
+    joinedAt: row.joinedAt,
+  });
 });

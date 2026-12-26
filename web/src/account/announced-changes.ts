@@ -6,7 +6,7 @@ import { LeftPageSignal } from "../shared/left-page-signal";
 import { UnannouncedSpaRequests } from "../shared/spa-http-client";
 import { OwnAccountDeletedSignal } from "./own-account-deleted-signal";
 
-type Removed = Readonly<{ account_deleted: boolean }>;
+type Removed = Readonly<{ accountDeleted: boolean }>;
 
 export const announcedChanges = Effect.gen(function* () {
   const requests = yield* UnannouncedSpaRequests;
@@ -20,10 +20,10 @@ export const announcedChanges = Effect.gen(function* () {
   ) =>
     Effect.map(
       leftPage.raisedIfPageLeft(
-        accountDeleted.raisedAfter(request, ({ account_deleted }) => account_deleted),
-        ({ account_deleted }) => (account_deleted ? Option.none() : Option.some("CompanyChanged")),
+        accountDeleted.raisedAfter(request, (answer) => answer.accountDeleted),
+        ({ accountDeleted }) => (accountDeleted ? Option.none() : Option.some("CompanyChanged")),
       ),
-      ({ account_deleted }) => (account_deleted ? Component.noop : whenAccountRemains),
+      ({ accountDeleted }) => (accountDeleted ? Component.noop : whenAccountRemains),
     );
   return {
     company: {
@@ -48,8 +48,8 @@ export const announcedChanges = Effect.gen(function* () {
         args: Parameters<typeof requests.membership.remove<"decoded-only">>[0],
         whenRemoved: (isAccountDeleted: boolean) => M,
       ) =>
-        Effect.map(requests.membership.remove(args), ({ account_deleted }) =>
-          whenRemoved(account_deleted),
+        Effect.map(requests.membership.remove(args), ({ accountDeleted }) =>
+          whenRemoved(accountDeleted),
         ),
     },
     account: {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Schema } from "effect";
+import { Exit, Schema } from "effect";
 import { SignedIn } from "../../spa-contract-schemas";
 import { MfaEnrollment, MfaStatus } from "../mfa-contract";
 
@@ -9,7 +9,7 @@ const enrollment = {
   recovery_codes: ["c1"],
 };
 
-test.each<[string, Schema.Top, unknown, boolean]>([
+test.each<[string, Schema.ConstraintDecoder<unknown>, unknown, boolean]>([
   ["登録の応答がどれも空でない", MfaEnrollment, enrollment, true],
   ["登録の応答の totp_uri が空", MfaEnrollment, { ...enrollment, totp_uri: "" }, false],
   ["登録の応答の enrollment_id が空", MfaEnrollment, { ...enrollment, enrollment_id: "" }, false],
@@ -23,5 +23,5 @@ test.each<[string, Schema.Top, unknown, boolean]>([
     false,
   ],
 ])("%sと decode の可否が決まる", (_, schema, value, decodes) => {
-  expect(Schema.is(schema)(value)).toBe(decodes);
+  expect(Exit.isSuccess(Schema.decodeUnknownExit(schema)(value))).toBe(decodes);
 });

@@ -92,8 +92,8 @@ class VerifyCode extends Command.Service<VerifyCode>()("mfa/VerifyCode", {
       const client = yield* SpaHttpClient;
       return ({ code, kind }) =>
         Effect.gen(function* () {
-          const { redirect_url } = yield* client.mfaChallenge.verify({ payload: { code, kind } });
-          return MfaChallengePageMessage.SucceededVerifyCode({ redirectUrl: redirect_url });
+          const { redirectUrl } = yield* client.mfaChallenge.verify({ payload: { code, kind } });
+          return MfaChallengePageMessage.SucceededVerifyCode({ redirectUrl });
         }).pipe(
           messageOnFailure({
             failure: VerifyFailure,

@@ -19,26 +19,13 @@ export const AccountHandlers = HttpApiBuilder.group(SpaApi, "account", (handlers
   handlers.handleAll({
     memberships: Effect.fnUntraced(function* () {
       const actor = yield* CurrentActor;
-      const rows = yield* activeMembershipsOf(actor.id);
-      return {
-        current_company_id: currentCompanyIdAmong(actor, rows),
-        memberships: rows.map((row) => ({
-          id: row.id,
-          company_id: row.companyId,
-          company_name: row.companyName,
-          company_org_code: row.companyOrgCode,
-          role: row.role,
-          joined_at: row.joinedAt.toISOString(),
-        })),
-      };
+      const memberships = yield* activeMembershipsOf(actor.id);
+      return { currentCompanyId: currentCompanyIdAmong(actor, memberships), memberships };
     }, dieOnBoundary),
     switchCompany: Effect.fnUntraced(function* ({ payload }) {
       const actor = yield* CurrentActor;
-      const result = yield* switchCurrentCompany({
-        userId: actor.id,
-        companyId: payload.company_id,
-      });
-      return { ok: true as const, company_id: result.companyId };
+      const { companyId } = yield* switchCurrentCompany({ userId: actor.id, ...payload });
+      return { ok: true as const, companyId };
     }, dieOnBoundary),
     deleteAccount: Effect.fnUntraced(function* () {
       const actor = yield* CurrentActor;

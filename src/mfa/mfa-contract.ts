@@ -6,7 +6,7 @@ import {
   type WithinSessionAttemptBudget,
 } from "../account/reauthentication-contract";
 import { RateLimited } from "../failures";
-import { Ok, SignedIn } from "../spa-contract-schemas";
+import { Ok, SignedIn, WireStruct } from "../spa-contract-schemas";
 import {
   AlreadyEnabled,
   ChallengeExpired,
@@ -20,20 +20,20 @@ const MfaCode = Schema.String.check(Schema.isBetweenLength(1, 64));
 const CodeKind = Schema.Literals(["totp", "recovery_code"]);
 export type MfaCodeKind = typeof CodeKind.Type;
 
-export const MfaStatus = Schema.Struct({
+export const MfaStatus = WireStruct({
   enabled: Schema.Boolean,
-  recovery_codes_remaining: Schema.Finite,
+  recoveryCodesRemaining: Schema.Finite,
 });
 
-export const MfaEnrollment = Schema.Struct({
-  totp_uri: Schema.String.check(Schema.isMinLength(1)),
-  recovery_codes: Schema.mutable(Schema.Array(Schema.String)).check(Schema.isMinLength(1)),
-  enrollment_id: Schema.String.check(Schema.isMinLength(1)),
+export const MfaEnrollment = WireStruct({
+  totpUri: Schema.String.check(Schema.isMinLength(1)),
+  recoveryCodes: Schema.mutable(Schema.Array(Schema.String)).check(Schema.isMinLength(1)),
+  enrollmentId: Schema.String.check(Schema.isMinLength(1)),
 });
 
-const ActivateRequest = Schema.Struct({
+const ActivateRequest = WireStruct({
   code: MfaCode,
-  enrollment_id: Schema.String.check(Schema.isMinLength(1)),
+  enrollmentId: Schema.String.check(Schema.isMinLength(1)),
 });
 const CodeWithKind = Schema.Struct({ code: MfaCode, kind: CodeKind });
 const ChallengeState = Schema.Struct({ pending: Schema.Boolean });

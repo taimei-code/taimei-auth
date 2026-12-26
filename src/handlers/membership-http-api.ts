@@ -18,17 +18,7 @@ export const MembershipHandlers = HttpApiBuilder.group(SpaApi, "membership", (ha
   handlers.handleAll({
     list: Effect.fnUntraced(function* ({ params }) {
       const member = yield* requireMembershipOf(yield* CurrentActor, params.companyId, "MEMBER");
-      const members = yield* listMembers(member);
-      return {
-        members: members.map((m) => ({
-          membership_id: m.membershipId,
-          user_id: m.userId,
-          user_name: m.userName,
-          user_email: m.userEmail,
-          role: m.role,
-          joined_at: m.joinedAt.toISOString(),
-        })),
-      };
+      return { members: yield* listMembers(member) };
     }, dieOnBoundary),
     changeRole: Effect.fnUntraced(function* ({ params, payload }) {
       const grant = yield* requireRoleChange({
@@ -47,13 +37,13 @@ export const MembershipHandlers = HttpApiBuilder.group(SpaApi, "membership", (ha
         targetUserId: params.targetUserId,
       });
       const result = yield* removeMember(grant);
-      return { ok: true as const, account_deleted: result.accountDeleted };
+      return { ok: true as const, ...result };
     }, dieOnBoundary),
     transferOwnership: Effect.fnUntraced(function* ({ params, payload }) {
       const grant = yield* requireTransferOwnership({
         actor: yield* CurrentActor,
         companyId: params.companyId,
-        toUserId: payload.to_user_id,
+        toUserId: payload.toUserId,
       });
       yield* transferOwnership(grant);
       return { ok: true as const };

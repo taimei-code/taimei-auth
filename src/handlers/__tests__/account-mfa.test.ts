@@ -53,10 +53,10 @@ const signedUp = Effect.fnUntraced(function* (name: string) {
 
 const enrollBy = Effect.fnUntraced(function* (session: TestSession, on: Hono = app) {
   const enrollment = bodyOf(yield* send(ENROLL, session, undefined, on), MfaEnrollment);
-  const secret = secretFromTotpUri(enrollment.totp_uri);
+  const secret = secretFromTotpUri(enrollment.totpUri);
   const activation = Effect.map(totpCode(secret), (code) => ({
     code,
-    enrollment_id: enrollment.enrollment_id,
+    enrollment_id: enrollment.enrollmentId,
   }));
   return { enrollment, secret, activation };
 });
@@ -222,7 +222,7 @@ describe("MFA の登録と有効化は、発行から 10 分以内の session �
     const again = yield* createSessionFor(user.id);
     const replayed = yield* enrollBy(again);
 
-    expect(replayed.enrollment.enrollment_id).toBe(first.enrollment.enrollment_id);
+    expect(replayed.enrollment.enrollmentId).toBe(first.enrollment.enrollmentId);
     expect(replayed.secret).toBe(first.secret);
     expect(yield* send(ACTIVATE, again, yield* replayed.activation)).toEqual(ok({ ok: true }));
     expect(yield* statusOf(again)).toEqual(ok({ enabled: true, recovery_codes_remaining: 10 }));
