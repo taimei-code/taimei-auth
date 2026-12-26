@@ -3,7 +3,7 @@ import type { OrgCode } from "@/db/repositories/company";
 import type { DbTx } from "@/db/transaction";
 import { appendAuditInTx } from "../audit/append";
 import { NotFound } from "../failures";
-import type { VerifiedMember } from "../membership/guard";
+import { requireMembershipOf, type VerifiedMember } from "../membership/guard";
 import { Transaction } from "../transaction";
 import { isActiveCompany } from "./policy";
 import { CompanyRepo } from "../repositories";
@@ -21,8 +21,9 @@ export const updateCompanyInfo = Effect.fnUntraced(function* (
 
   return yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      const before = yield* companies.findCompanyById(companyId, t);
+      const before = yield* companies.lockCompanyById(t, companyId);
       if (!before || !isActiveCompany(before)) return yield* new NotFound();
+      yield* requireMembershipOf(member.actor, companyId, "OWNER", t);
       const row = yield* companies.updateCompany(companyId, input, t);
       if (!row) return yield* new NotFound();
       yield* appendAuditInTx(t, {

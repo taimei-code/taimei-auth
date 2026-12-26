@@ -8,15 +8,14 @@ import type { RoleChangeGrant } from "./guard";
 export const changeRole = Effect.fnUntraced(function* (grant: RoleChangeGrant) {
   const { targetUserId, companyId, nextRole } = grant;
   const actorUserId = grant.actor.id;
-  const beforeRole = grant.targetRole;
-
-  if (beforeRole === nextRole) return;
+  if (grant.targetRole === nextRole) return;
 
   const tx = yield* Transaction;
 
   yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      yield* applyRoleChange(t, { targetUserId, companyId, nextRole });
+      const { beforeRole } = yield* applyRoleChange(t, grant);
+      if (beforeRole === nextRole) return;
       yield* appendAuditInTx(t, {
         eventType: "role_changed",
         userId: actorUserId,

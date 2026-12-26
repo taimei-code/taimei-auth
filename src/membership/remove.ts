@@ -7,16 +7,16 @@ import { applyRemoval } from "./apply-change";
 import type { RemovalGrant } from "./guard";
 
 export const removeMember = Effect.fnUntraced(function* (grant: RemovalGrant) {
-  const { targetUserId, companyId, targetRole } = grant;
+  const { targetUserId, companyId } = grant;
   const actorUserId = grant.actor.id;
   const tx = yield* Transaction;
 
   return yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      yield* applyRemoval(t, { targetUserId, companyId });
+      const { removedRole } = yield* applyRemoval(t, grant);
       yield* appendAuditInTx(
         t,
-        membershipRemovedEntry(actorUserId, { companyId, userId: targetUserId, role: targetRole }),
+        membershipRemovedEntry(actorUserId, { companyId, userId: targetUserId, role: removedRole }),
       );
       const removal = yield* deleteAccountIfOrphaned(targetUserId, t, "member-remove");
       return { accountDeleted: removal === "deleted" };

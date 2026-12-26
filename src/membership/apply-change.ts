@@ -5,6 +5,14 @@ import type { DbError } from "../errors";
 import { LastOwner } from "./errors";
 import { orNotFound } from "../failures";
 import { becomeCurrentOnJoin, reassignCurrentAfterLeaving } from "./current-company";
+import {
+  type OwnershipTransferGrant,
+  type RemovalGrant,
+  requireRemoval,
+  requireRoleChange,
+  requireTransferOwnership,
+  type RoleChangeGrant,
+} from "./guard";
 import { CompanyRepo, MembershipRepo } from "../repositories";
 
 type Write = (
@@ -12,24 +20,30 @@ type Write = (
   tx: DbTx,
 ) => Effect.Effect<MembershipRow | undefined, DbError>;
 
-const keepingAnOwner = Effect.fnUntraced(function* (
+const keepingAnOwner = Effect.fnUntraced(function* <
+  Grant extends { readonly companyId: string },
+  Rechecked,
+  E,
+  R,
+>(
   tx: DbTx,
-  companyId: string,
+  grant: Grant,
+  recheckedBy: (grant: Grant, tx: DbTx) => Effect.Effect<Rechecked, E, R>,
   ...writes: readonly [Write, ...Write[]]
 ) {
+  const { companyId } = grant;
   const repo = yield* MembershipRepo;
   yield* CompanyRepo.use((companies) => companies.lockCompanyById(tx, companyId));
+  const rechecked = yield* recheckedBy(grant, tx);
   yield* Effect.forEach(writes, (write) => write(repo, tx).pipe(orNotFound), { discard: true });
   if ((yield* repo.countOwnerMemberships(tx, companyId)) < 1) return yield* new LastOwner();
+  return rechecked;
 });
 
-export const applyRoleChange = (
-  tx: DbTx,
-  change: { targetUserId: string; companyId: string; nextRole: Role },
-) =>
-  keepingAnOwner(tx, change.companyId, (repo, t) =>
-    repo.updateMembershipRole(change.targetUserId, change.companyId, change.nextRole, t),
-  );
+export const applyRoleChange = (tx: DbTx, grant: RoleChangeGrant) =>
+  keepingAnOwner(tx, grant, requireRoleChange, (repo, t) =>
+    repo.updateMembershipRole(grant.targetUserId, grant.companyId, grant.nextRole, t),
+  ).pipe(Effect.map(({ targetRole }) => ({ beforeRole: targetRole })));
 
 export const applyJoin = (
   tx: DbTx,
@@ -41,10 +55,13 @@ export const applyJoin = (
       .pipe(Effect.andThen(repo.insertMembership(row, tx))),
   ).pipe(Effect.tap(() => becomeCurrentOnJoin(tx, row.userId, row.companyId)));
 
-export const applyRemoval = (tx: DbTx, change: { targetUserId: string; companyId: string }) =>
-  keepingAnOwner(tx, change.companyId, (repo, t) =>
-    repo.deleteMembership(change.targetUserId, change.companyId, t),
-  ).pipe(Effect.andThen(reassignCurrentAfterLeaving(tx, change.companyId, [change.targetUserId])));
+export const applyRemoval = (tx: DbTx, grant: RemovalGrant) =>
+  keepingAnOwner(tx, grant, requireRemoval, (repo, t) =>
+    repo.deleteMembership(grant.targetUserId, grant.companyId, t),
+  ).pipe(
+    Effect.map(({ targetRole }) => ({ removedRole: targetRole })),
+    Effect.tap(() => reassignCurrentAfterLeaving(tx, grant.companyId, [grant.targetUserId])),
+  );
 
 export const applyCompanyRemoval = (tx: DbTx, companyId: string) =>
   MembershipRepo.use((repo) => repo.removeMembershipsOfCompany(companyId, tx)).pipe(
@@ -57,13 +74,11 @@ export const applyCompanyRemoval = (tx: DbTx, companyId: string) =>
     ),
   );
 
-export const applyTransfer = (
-  tx: DbTx,
-  change: { actorUserId: string; toUserId: string; companyId: string },
-) =>
+export const applyTransfer = (tx: DbTx, grant: OwnershipTransferGrant) =>
   keepingAnOwner(
     tx,
-    change.companyId,
-    (repo, t) => repo.updateMembershipRole(change.toUserId, change.companyId, "OWNER", t),
-    (repo, t) => repo.updateMembershipRole(change.actorUserId, change.companyId, "ADMIN", t),
+    grant,
+    requireTransferOwnership,
+    (repo, t) => repo.updateMembershipRole(grant.toUserId, grant.companyId, "OWNER", t),
+    (repo, t) => repo.updateMembershipRole(grant.actor.id, grant.companyId, "ADMIN", t),
   );
