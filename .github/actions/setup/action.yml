@@ -1,6 +1,8 @@
 name: Setup
 description: Install bun and the dependencies
 
+inputs: {}
+
 runs:
   using: composite
   steps:

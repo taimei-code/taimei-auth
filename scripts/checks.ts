@@ -42,7 +42,7 @@ export const CHECKS = {
     needs: ["generated"],
   },
   shellcheck: { job: "lint", command: "git ls-files '*.sh' | xargs shellcheck" },
-  unit: { job: "test", command: "bun testing/run-tests.ts", needs: ["generated", "database"] },
+  unit: { job: "test", command: "bun testing/run-tests.ts --reporter=junit --reporter-outfile=junit.xml", needs: ["generated", "database"] },
   e2e: {
     job: "e2e",
     command: "node_modules/.bin/playwright test",

@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [check, lint, test, e2e, docker]
+        job: [check, test]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
@@ -32,3 +32,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: bun scripts/check.ts ${{ matrix.job }}
+      - name: Slowest test files
+        if: always() && matrix.job == 'test'
+        run: |
+          python3 - <<'PY'
+          import re, collections
+          rows = collections.Counter(); count = collections.Counter()
+          text = open("junit.xml", encoding="utf-8").read()
+          for m in re.finditer(r'<testcase [^>]*?time="([\d.]+)"[^>]*?file="([^"]*)"', text):
+              rows[m[2]] += float(m[1]); count[m[2]] += 1
+          print("sum", round(sum(rows.values()), 1), "files", len(rows))
+          for f, t in rows.most_common(45): print(f"SLOW {t:6.2f} {count[f]:4d} {f}")
+          PY

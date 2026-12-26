@@ -44,7 +44,7 @@ export const stepsOf = (workflow: WorkflowFile, job?: string) =>
     .flatMap(([, { steps = [] }]) => steps);
 
 const CompositeAction = Schema.Struct({
-  inputs: Schema.optionalKey(Schema.Record(Schema.String, UnknownRecord)),
+  inputs: Schema.Record(Schema.String, UnknownRecord),
   runs: Schema.Struct({ steps: Schema.Array(Step) }),
 });
 
