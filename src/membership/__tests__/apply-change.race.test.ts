@@ -20,6 +20,7 @@ import {
   meetOrBlock,
   membershipRepoWith,
   reachedOrBlocked,
+  releaseOnceBlocked,
   signalThenWait,
   untilBlocked,
   userRepoWith,
@@ -168,8 +169,7 @@ it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜
     Effect.ensuring(Deferred.succeed(successorLeft, undefined)),
   );
   const startBothWaits = Deferred.await(transferred).pipe(
-    Effect.andThen(untilBlocked(2)),
-    Effect.andThen(Deferred.succeed(bothWaiting, undefined)),
+    Effect.andThen(releaseOnceBlocked(bothWaiting, 2)),
   );
   const [, promotion] = yield* Effect.all(
     [

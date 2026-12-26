@@ -90,6 +90,9 @@ export const untilBlocked = (waiters = 1) =>
     Effect.asVoid,
   );
 
+export const releaseOnceBlocked = (release: Deferred.Deferred<void>, waiters = 1) =>
+  untilBlocked(waiters).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
+
 export const reachedOrBlocked = (event: Deferred.Deferred<void>, waiters = 1) =>
   Effect.raceFirst(Deferred.await(event), untilBlocked(waiters));
 
