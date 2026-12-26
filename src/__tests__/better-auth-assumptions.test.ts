@@ -7,6 +7,7 @@ import { CLIENT_IP_HEADER } from "../client-ip";
 import { checkSession } from "../session-check";
 import { dbSuite } from "./scenario";
 import {
+  callAuth,
   ageStoredSession,
   browserCookieHeaders,
   createSessionCookieNotationsFor,
@@ -35,22 +36,6 @@ const sessionFor = (headers: Headers) =>
   Effect.promise(() => auth.api.getSession({ headers })).pipe(
     Effect.map((resolved) => resolved?.session),
   );
-
-const callAuth = (path: string, headers: Headers, body?: unknown) => {
-  const url = `http://localhost:3100/api/auth/${path}`;
-  const sent = new Headers(headers);
-  sent.set("content-type", "application/json");
-  return Effect.promise(() =>
-    auth.handler(
-      new Request(
-        url,
-        body === undefined
-          ? { headers: sent }
-          : { method: "POST", headers: sent, body: JSON.stringify(body) },
-      ),
-    ),
-  );
-};
 
 const storedSession = (token: string) =>
   Effect.map(

@@ -1,6 +1,8 @@
 declare const ttlKeyBrand: unique symbol;
 
 export type TtlKey = string & { readonly [ttlKeyBrand]: "TtlKey" };
+export type SessionTokenKey = string & { readonly [ttlKeyBrand]: "SessionTokenKey" };
+export type StoredKey = TtlKey | SessionTokenKey;
 
 export const OWN_KEY_PREFIXES = [
   "rate-limit:magic-link:ip",
@@ -40,13 +42,15 @@ const hasSubjectAfter = (key: string, prefix: string) =>
 export const isSessionToken = (value: unknown): value is string =>
   typeof value === "string" && SESSION_TOKEN.test(value);
 
-export const betterAuthKey = (key: string): TtlKey | null =>
+export const betterAuthKey = (key: string): StoredKey | null =>
   isSessionToken(key) ||
   hasSubjectAfter(key, SESSION_INDEX_PREFIX) ||
   hasSubjectAfter(key, VERIFICATION_PREFIX) ||
   hasSubjectAfter(key, REVOKED_SESSIONS_PREFIX)
     ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- better-auth の key の印は形を確かめた betterAuthKey だけが付ける
-      (key as TtlKey)
+      (key as StoredKey)
     : null;
+
+export const isSessionTokenKey = (key: StoredKey): key is SessionTokenKey => isSessionToken(key);
 
 export const isSessionIndexKey = (key: TtlKey): boolean => key.startsWith(SESSION_INDEX_PREFIX);

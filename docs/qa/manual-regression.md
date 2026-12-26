@@ -67,6 +67,7 @@
   2. 期限切れの link を開く
 - **期待結果**: session は作られず、エラー (EXPIRED_TOKEN 系) 付きで sign-in 画面へ戻される
 - **追加の手順 (本番の TTL store の getAndDelete)**: `wrangler dev` か本番で magic link を発行し、同じ link を 2 つのタブでほぼ同時に開く。確認用の値は DO の input gate が get と delete を 1 つにするので、session ができるのは 1 つのタブだけであること (bun の test の偽の storage には input gate が無く、DO の原子性は見ない。`src/__tests__/kv-store-do.test.ts`、`src/__tests__/kv-store-memory.test.ts`)
+- **追加の手順 (TTL store の writeSession)**: `wrangler dev` で同じ利用者の session を 2 つ作り、片方から `POST /api/auth/update-user` を並行に送り続けながら、もう片方で `POST /api/auth/revoke-other-sessions` を送る。送り終えた後、失効させた session の `GET /api/auth/get-session` が `null` を返すこと。印を読む操作と書く操作を DO の input gate が 1 つにするので、何度繰り返しても `null` になる
 
 ## QA-MR-06: 実機の認証アプリでの TOTP 登録・検証 (QR スキャン)
 

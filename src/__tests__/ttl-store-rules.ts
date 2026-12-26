@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bu
 import { Schema } from "effect";
 import { SessionIndexJson } from "../session-index";
 import { ownKey } from "../ttl-key";
+import { sessionTokenKeyOf } from "./test-ttl-store";
 import type { TtlStoreBackend } from "../ttl-store";
 
 export const TTL_RULE_KEY_PREFIX = ownKey("health", "ttl-rule-");
@@ -12,6 +13,12 @@ export type TtlStoreUnderRule = {
   readonly backend: TtlStoreBackend;
   readonly elapse: (seconds: number) => Promise<void>;
 };
+
+export const SESSION_RULE_KEY_PREFIX = "ttlrule";
+const newSessionKey = () =>
+  sessionTokenKeyOf(
+    `${SESSION_RULE_KEY_PREFIX}${crypto.randomUUID().replaceAll("-", "")}`.slice(0, 32),
+  );
 
 const TEN_YEARS = 10 * 365 * 24 * 60 * 60;
 
@@ -50,6 +57,23 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       expect(await backend.get(k("deleted"))).toBeNull();
       expect(await backend.get(k("kept"))).toBe("2");
     });
+
+    rule(
+      "終えた session には、遅れて届いた書き込みも、まだ書いていなかった session の書き込みも残らない",
+      async ({ backend, elapse }) => {
+        const written = newSessionKey();
+        const neverWritten = newSessionKey();
+        await backend.writeSession(written, "{}", 3600);
+        expect(await backend.get(written)).toBe("{}");
+
+        for (const key of [written, neverWritten]) {
+          await backend.endSession(key);
+          await elapse(9 * 60);
+          await backend.writeSession(key, "{}", 3600);
+          expect(await backend.get(key)).toBeNull();
+        }
+      },
+    );
 
     rule("TTL の内側では値を読め、TTL を過ぎると null", async ({ backend, elapse }) => {
       await backend.set(k("ttl"), "v", 60);

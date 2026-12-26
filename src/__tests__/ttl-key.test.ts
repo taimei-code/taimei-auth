@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MemoryKvStore } from "../kv-store.memory";
 import { challengeKey } from "../mfa/totp/login-challenge";
+import type { SessionTokenKey } from "../ttl-key";
 import type { TtlStoreBackend } from "../ttl-store";
 import { TtlStore } from "../ttl-store-service";
 import {
@@ -73,5 +74,17 @@ describe("TTL store の key の接頭辞", () => {
       ),
     ];
     expect(passRawStrings).toBeFunction();
+  });
+
+  test("session token の key は、失効の印を見ない set・delete・getAndDelete に渡せない (typecheck が固定する)", () => {
+    const skipEndedMark = (backend: TtlStoreBackend, session: SessionTokenKey) => [
+      // @ts-expect-error
+      backend.set(session, "{}"),
+      // @ts-expect-error
+      backend.delete(session),
+      // @ts-expect-error
+      backend.getAndDelete(session),
+    ];
+    expect(skipEndedMark).toBeFunction();
   });
 });

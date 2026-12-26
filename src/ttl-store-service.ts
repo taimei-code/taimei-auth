@@ -33,6 +33,8 @@ export const ttlStoreLayer = (backend: TtlStoreBackend) =>
       set: (key, value, ttl) => attemptOnce(() => backend.set(key, value, ttl)),
       delete: (key) => attemptOnce(() => backend.delete(key)),
       getAndDelete: (key) => attemptOnce(() => backend.getAndDelete(key)),
+      writeSession: (key, value, ttl) => attemptOnce(() => backend.writeSession(key, value, ttl)),
+      endSession: (key) => attemptOnce(() => backend.endSession(key)),
       mergeSessionIndex: (key, value) => attemptOnce(() => backend.mergeSessionIndex(key, value)),
       incrementRateWindow: (key, windowSec) =>
         attemptOnce(() => backend.incrementRateWindow(key, windowSec)),

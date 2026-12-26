@@ -1,6 +1,6 @@
 import type { KvStore } from "./kv-store.do";
 import type { MemoryKvStore } from "./kv-store.memory";
-import { HEALTH_PING_KEY, type TtlKey } from "./ttl-key";
+import { HEALTH_PING_KEY, type SessionTokenKey, type StoredKey, type TtlKey } from "./ttl-key";
 import { type Change, ttlRules } from "./ttl-rules";
 
 export type RateWindowResult = { count: number };
@@ -12,13 +12,15 @@ export function toRateWindowResult(count: number): RateWindowResult {
   return { count };
 }
 
-export type TtlStoreBackend<Key extends string = TtlKey> = {
-  get(key: Key): Promise<string | null>;
-  set(key: Key, value: string, ttl?: number): Promise<void>;
-  delete(key: Key): Promise<void>;
-  getAndDelete(key: Key): Promise<string | null>;
-  mergeSessionIndex(key: Key, value: string): Promise<void>;
-  incrementRateWindow(key: Key, windowSec: number): Promise<RateWindowResult>;
+export type TtlStoreBackend = {
+  get(key: StoredKey): Promise<string | null>;
+  set(key: TtlKey, value: string, ttl?: number): Promise<void>;
+  delete(key: TtlKey): Promise<void>;
+  getAndDelete(key: TtlKey): Promise<string | null>;
+  writeSession(key: SessionTokenKey, value: string, ttl?: number): Promise<void>;
+  endSession(key: SessionTokenKey): Promise<void>;
+  mergeSessionIndex(key: TtlKey, value: string): Promise<void>;
+  incrementRateWindow(key: TtlKey, windowSec: number): Promise<RateWindowResult>;
   ping(): Promise<void>;
 };
 
@@ -26,7 +28,14 @@ export type KvStoreNamespace = DurableObjectNamespace<KvStore>;
 
 type KvStoreStub = Pick<
   KvStore,
-  "get" | "set" | "delete" | "getAndDelete" | "mergeSessionIndex" | "incrementWindow"
+  | "get"
+  | "set"
+  | "delete"
+  | "getAndDelete"
+  | "writeSession"
+  | "endSession"
+  | "mergeSessionIndex"
+  | "incrementWindow"
 >;
 
 export function durableObjectBackend(ns: {
@@ -36,12 +45,14 @@ export function durableObjectBackend(ns: {
     throw new Error(
       "durableObjectBackend: Workers では KV_STORE binding が必須 (in-memory へは落とさない)",
     );
-  const stub = (key: TtlKey) => ns.getByName(key);
+  const stub = (key: StoredKey) => ns.getByName(key);
   return {
     get: (key) => stub(key).get(),
     set: (key, value, ttl) => stub(key).set(value, ttl),
     delete: (key) => stub(key).delete(),
     getAndDelete: (key) => stub(key).getAndDelete(),
+    writeSession: (key, value, ttl) => stub(key).writeSession(value, ttl),
+    endSession: (key) => stub(key).endSession(),
     mergeSessionIndex: (key, value) => stub(key).mergeSessionIndex(value),
     incrementRateWindow: async (key, windowSec) =>
       toRateWindowResult(await stub(key).incrementWindow(windowSec)),
@@ -51,10 +62,10 @@ export function durableObjectBackend(ns: {
   };
 }
 
-export function atomicBackend<Key extends string>(
-  transact: (key: Key, change: Change) => Promise<string | null>,
+export function atomicBackend(
+  transact: (key: StoredKey, change: Change) => Promise<string | null>,
   ping: () => Promise<void>,
-): TtlStoreBackend<Key> {
+): TtlStoreBackend {
   return {
     get: (key) => transact(key, ttlRules.get),
     set: async (key, value, ttl) => {
@@ -64,6 +75,12 @@ export function atomicBackend<Key extends string>(
       await transact(key, ttlRules.delete);
     },
     getAndDelete: (key) => transact(key, ttlRules.getAndDelete),
+    writeSession: async (key, value, ttl) => {
+      await transact(key, ttlRules.writeSession(value, ttl));
+    },
+    endSession: async (key) => {
+      await transact(key, ttlRules.endSession);
+    },
     mergeSessionIndex: async (key, value) => {
       await transact(key, ttlRules.mergeSessionIndex(value));
     },

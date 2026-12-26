@@ -71,6 +71,22 @@ export const createSessionCookieNotationsFor = (userId: string) =>
     };
   });
 
+export const callAuth = (path: string, headers: Headers, body?: unknown) => {
+  const url = `${AUTH_ORIGIN}/api/auth/${path}`;
+  const sent = new Headers(headers);
+  sent.set("content-type", "application/json");
+  return Effect.promise(() =>
+    auth.handler(
+      new Request(
+        url,
+        body === undefined
+          ? { headers: sent }
+          : { method: "POST", headers: sent, body: JSON.stringify(body) },
+      ),
+    ),
+  );
+};
+
 export const sessionUserIdOf = (headers: Headers) =>
   AuthApi.use((authApi) => authApi.getSession(headers)).pipe(
     Effect.map((session) => session?.user.id),

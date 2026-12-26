@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { durableObjectBackend } from "../ttl-store";
-import { betterAuthKeyOf } from "./test-ttl-store";
+import { ownKey } from "../ttl-key";
 import {
   describeFrozenClockTtlStoreRules,
   elapseFrozenClock,
@@ -78,6 +78,8 @@ const namespaceWith = (behaviour: (name: string) => object) => {
       delete: unused,
       getAndDelete: unused,
       incrementWindow: unused,
+      writeSession: unused,
+      endSession: unused,
       mergeSessionIndex: unused,
       ...behaviour(name),
     }),
@@ -97,12 +99,9 @@ test("Durable Object の TTL store は、session の一覧の合わせ込みを 
     mergeSessionIndex: async (value: string) => void calls.push([name, value]),
   }));
 
-  await durableObjectBackend(namespace).mergeSessionIndex(
-    betterAuthKeyOf("active-sessions-user-1"),
-    "[]",
-  );
+  await durableObjectBackend(namespace).mergeSessionIndex(ownKey("health", "session-index"), "[]");
 
-  expect(calls).toEqual([["active-sessions-user-1", "[]"]]);
+  expect(calls).toEqual([["health:session-index", "[]"]]);
 });
 
 describe("KvStore の alarm (偽の storage では試験が鳴らす。workerd が鳴らすことは e2e と QA で観測する)", () => {
@@ -128,17 +127,6 @@ describe("KvStore の alarm (偽の storage では試験が鳴らす。workerd �
     expect(counted.alarm.at).toBe(inSeconds(120));
     expect(merged.alarm.at).toBe(inSeconds(300));
     expect(ended.alarm.at).toBe(inSeconds(600));
-  });
-
-  test("writeSession は値を置き、endSession の後は何も書かない", async () => {
-    const { object } = newObject();
-    await object.writeSession("{}", 60);
-    expect(await object.get()).toBe("{}");
-
-    await object.endSession();
-    await object.writeSession("{}", 60);
-
-    expect(await object.get()).toBeNull();
   });
 
   test("期限の切れた値は alarm の前でも読めず、読むだけでは storage から消さない", async () => {

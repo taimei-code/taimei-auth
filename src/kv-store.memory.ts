@@ -1,39 +1,39 @@
-import type { TtlKey } from "./ttl-key";
+import type { StoredKey } from "./ttl-key";
 import { type Change, type Entry, liveEntry, ttlRules } from "./ttl-rules";
 
 export class MemoryKvStore {
-  private readonly entries = new Map<TtlKey, Entry>();
+  private readonly entries = new Map<StoredKey, Entry>();
 
-  private live(key: TtlKey): Entry | null {
+  private live(key: StoredKey): Entry | null {
     const entry = liveEntry(this.entries.get(key), Date.now());
     if (!entry) this.entries.delete(key);
     return entry;
   }
 
-  transact(key: TtlKey, change: Change): string | null {
+  transact(key: StoredKey, change: Change): string | null {
     const { next, value } = change(this.live(key), Date.now());
     if (next === null) this.entries.delete(key);
     else if (next !== "keep") this.entries.set(key, next);
     return value;
   }
 
-  get(key: TtlKey): string | null {
+  get(key: StoredKey): string | null {
     return this.transact(key, ttlRules.get);
   }
 
-  set(key: TtlKey, value: string, ttlSec?: number): void {
+  set(key: StoredKey, value: string, ttlSec?: number): void {
     this.transact(key, ttlRules.set(value, ttlSec));
   }
 
-  delete(key: TtlKey): void {
+  delete(key: StoredKey): void {
     this.entries.delete(key);
   }
 
-  keys(prefix: string): TtlKey[] {
+  keys(prefix: string): StoredKey[] {
     return [...this.entries.keys()].filter((k) => k.startsWith(prefix) && this.live(k) !== null);
   }
 
-  ttl(key: TtlKey): number {
+  ttl(key: StoredKey): number {
     const entry = this.live(key);
     if (!entry) return -2;
     if (entry.expiresAt === null) return -1;
