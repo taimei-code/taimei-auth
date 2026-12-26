@@ -24,7 +24,7 @@ async function readEmailWithoutCloningBody(c: Context): Promise<string> {
   const body = await c.req
     .json<Record<string, unknown>>()
     .catch(() => ({}) as Record<string, unknown>);
-  return typeof body?.email === "string" ? body.email : "unknown";
+  return typeof body?.email === "string" ? body.email.toLowerCase() : "unknown";
 }
 
 export const BETTER_AUTH_METHODS = ["GET", "POST"] as const;

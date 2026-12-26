@@ -10,9 +10,12 @@ import {
   spendAttemptBudgetFailOpen,
   type WhenUncountable,
 } from "../attempt-budget";
+import { CLIENT_IP_HEADER } from "../client-ip";
 import { attemptBudgetMiddleware } from "../handlers/attempt-budget-hono";
 import type { TtlStore } from "../ttl-store-service";
+import { jsonPost } from "./scenario";
 import { recordSentry } from "./sentry-recorder";
+import { buildTestApp } from "./test-app";
 import { failingTtlStoreLayer, ttlStoreReturning } from "./test-layers";
 import { testKvStore } from "./test-ttl-store";
 
@@ -119,6 +122,26 @@ test("fail-closed 版は上限未満なら残りの試行回数を返す", async
   expect(await resultOf(spendDenying, ttlStoreReturning({ count: 3 }))).toEqual(
     Result.succeed({ attemptsLeft: 2 }),
   );
+});
+
+test("Magic Link は、IP と宛先の大文字と小文字を変えながら送っても、同じ宛先へは合わせて 3 通までで、4 通目は 429", async () => {
+  const app = buildTestApp();
+  const name = `budget${crypto.randomUUID().slice(0, 8)}`;
+  const spellings = [name, name.toUpperCase(), `B${name.slice(1)}`, `BU${name.slice(2)}`];
+
+  const statuses: number[] = [];
+  for (const [index, spelling] of spellings.entries()) {
+    const response = await app.request(
+      "/api/auth/sign-in/magic-link",
+      jsonPost(
+        { email: `${spelling}@example.com` },
+        { [CLIENT_IP_HEADER]: `198.51.100.${index + 1}` },
+      ),
+    );
+    statuses.push(response.status);
+  }
+
+  expect(statuses).toEqual([200, 200, 200, 429]);
 });
 
 describe("attemptBudgetMiddleware", () => {
