@@ -49,6 +49,24 @@ export const testingRules = {
       "DB の行を作る試験は src/__tests__/scenario.ts の dbSuite で書く。dbSuite が DB に届くかを確かめ、試験の前後に行を消す",
     bad: 'import { testDbLayer } from "./test-db";',
   },
+  "no-sleep-in-server-tests": {
+    in: ["src/**/__tests__/**"],
+    tests: true,
+    by: [
+      "src/__tests__/better-auth-assumptions.test.ts",
+      "src/handlers/__tests__/passkey-registration.test.ts",
+      "src/handlers/__tests__/run-route.test.ts",
+    ],
+    calls: ["Effect.sleep", "Bun.sleep", "Effect.delay", "Effect.timeoutOption"],
+    message:
+      "相手が lock で止まるのを待つ時は test-layers.ts の untilBlocked・reachedOrBlocked・twoMeetOrBlock、時間切れは TestClock で進める。決めた時間を待つ試験は、遅い runner で落ちる (deadlock の試験が落ちた)",
+    at: "src/__tests__/probe.race.test.ts",
+    bad: [
+      'export const skip = step.pipe(Effect.timeoutOption("500 millis"));',
+      'export const wait = Effect.sleep("50 millis");',
+      "export const wait = () => Bun.sleep(50);",
+    ],
+  },
   "no-module-mock": {
     in: REPO,
     tests: true,

@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { ManagedRuntime, Schema } from "effect";
+import { Layer, ManagedRuntime, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { auth } from "../auth";
 import { TtlStoreError } from "../errors";
 import { MemoryKvStore } from "../kv-store.memory";
@@ -10,6 +11,9 @@ import { ttlStoreLayer } from "../ttl-store-service";
 import { betterAuthKeyOf } from "./test-ttl-store";
 
 const SESSION_TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+
+const runtimeOver = (backend: TtlStoreBackend) =>
+  ManagedRuntime.make(Layer.merge(ttlStoreLayer(backend), TestClock.layer()));
 
 const storageOver = (backend: TtlStoreBackend) =>
   betterAuthStorage(ManagedRuntime.make(ttlStoreLayer(backend)));
@@ -74,22 +78,23 @@ describe("better-auth の TTL store の入口", () => {
 
   test("backend の失敗は TtlStoreError として better-auth に返る", async () => {
     const down = () => Promise.reject(new Error("backend down"));
-    const storage = storageOver({ ...memoryBackend(new MemoryKvStore()), get: down });
+    const runtime = runtimeOver({ ...memoryBackend(new MemoryKvStore()), get: down });
+    const rejected = rejectionOf(betterAuthStorage(runtime).get(SESSION_TOKEN));
 
-    expect(await rejectionOf(storage.get(SESSION_TOKEN))).toBeInstanceOf(TtlStoreError);
+    await runtime.runPromise(TestClock.adjust("1 second"));
+
+    expect(await rejected).toBeInstanceOf(TtlStoreError);
   });
 
   test("backend が応答しない時は、TTL store の timeout で失敗し、better-auth を待たせ続けない", async () => {
     const silent = () => new Promise<string | null>(() => {});
-    const storage = storageOver({
-      ...memoryBackend(new MemoryKvStore()),
-      getAndDelete: silent,
-    });
+    const runtime = runtimeOver({ ...memoryBackend(new MemoryKvStore()), getAndDelete: silent });
+    const rejected = rejectionOf(betterAuthStorage(runtime).getAndDelete?.("verification:abc"));
 
-    const rejection = await rejectionOf(storage.getAndDelete?.("verification:abc"));
+    await runtime.runPromise(TestClock.adjust("2 seconds"));
 
-    expect(rejection).toBeInstanceOf(TtlStoreError);
-  }, 5_000);
+    expect(await rejected).toBeInstanceOf(TtlStoreError);
+  });
 
   test("利用者ごとの session の一覧は、同じ一覧を読んだ 2 つの作成が順に書いても、両方の session を残す", async () => {
     const store = new MemoryKvStore();

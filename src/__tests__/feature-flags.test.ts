@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Layer, Logger } from "effect";
+import { Effect, Fiber, Layer, Logger } from "effect";
+import { TestClock } from "effect/testing";
 import {
   FEATURE_FLAGS_BINDING,
   FeatureFlags,
@@ -40,7 +41,12 @@ const evaluate = async (
   });
   const value = await Effect.runPromise(
     FeatureFlags.use((flags) => flags.isOn("example", context)).pipe(
-      Effect.provide(Layer.mergeAll(flagshipFeatureFlags(env), Logger.layer([countWarnings]))),
+      Effect.forkChild,
+      Effect.tap(() => TestClock.adjust("2 seconds")),
+      Effect.flatMap(Fiber.join),
+      Effect.provide(
+        Layer.mergeAll(flagshipFeatureFlags(env), Logger.layer([countWarnings]), TestClock.layer()),
+      ),
     ),
   );
   return { value, warnings };
