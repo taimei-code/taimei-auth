@@ -74,7 +74,7 @@ export const CHECKS = {
   productionTree: {
     job: "docker",
     command: 'bash scripts/build-production-tree.sh "$(mktemp -d)"',
-    needs: [],
+    needs: ["dependencies"],
   },
   stagingBundle: {
     job: "docker",
