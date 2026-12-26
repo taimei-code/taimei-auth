@@ -21,7 +21,6 @@ const DevCompose = Schema.Struct({
       env_file: Schema.Array(Schema.String),
       environment: UnknownRecord,
       ports: Schema.Array(Schema.String),
-      networks: Schema.Record(Schema.String, Schema.NullOr(UnknownRecord)),
     }),
   }),
   volumes: UnknownRecord,
@@ -67,12 +66,9 @@ describe("開発環境は固定の値を、consumer も読む 本番以外の pa
     expect(environmentNames.filter((name) => name.startsWith("AUTH_SERVICE_KEY"))).toEqual([]);
   });
 
-  test("auth-service の network の上の別名、PORT、公開する port は、本番以外の package の file の auth の住所と同じ host と port である (consumer は file の住所で auth に届く)", () => {
+  test("auth-service の PORT と host に公開する port は、本番以外の package の file の auth の住所と同じ port である (consumer は file の住所で auth に届く)", () => {
     const authUrl = new URL(fixedValues().AUTH_SERVICE_URL ?? "");
 
-    expect(
-      Object.values(authService.networks).flatMap((network) => network?.aliases ?? []),
-    ).toContain(authUrl.hostname);
     expect(String(authService.environment.PORT)).toBe(authUrl.port);
     expect(authService.ports).toContain(`${authUrl.port}:${authUrl.port}`);
   });

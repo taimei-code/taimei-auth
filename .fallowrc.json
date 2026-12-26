@@ -5,7 +5,6 @@
     "testing/start-on-host.ts",
     "testing/check-host.ts",
     "testing/bundle-server.ts",
-    "testing/dev-environment-relay.ts",
     "testing/worker.ts",
     "testing/dev-worker.ts",
     "testing/staging-worker.ts",
