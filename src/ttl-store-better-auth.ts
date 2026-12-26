@@ -33,9 +33,10 @@ export const betterAuthStorage = (
           : store.getAndDelete(parsed),
       ),
     delete: (key) =>
-      unlessUnknownKey(key, undefined, (store, parsed) =>
-        isSessionTokenKey(parsed) ? store.endSession(parsed) : store.delete(parsed),
-      ),
+      unlessUnknownKey(key, undefined, (store, parsed) => {
+        if (isSessionTokenKey(parsed)) return store.endSession(parsed);
+        return isSessionIndexKey(parsed) ? Effect.void : store.delete(parsed);
+      }),
     increment: () =>
       Promise.reject(
         new Error("TTL store: better-auth の rate limit は使わないので increment は書かない"),

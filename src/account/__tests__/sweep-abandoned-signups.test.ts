@@ -3,7 +3,7 @@ import { Effect, Exit, Layer } from "effect";
 import { dbSuite } from "../../__tests__/scenario";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
-import { storedSessionsOf } from "../../__tests__/test-ttl-store";
+import { areSessionsStored } from "../../__tests__/test-ttl-store";
 import { DbError } from "../../errors";
 import { sweepAbandonedSignups } from "../sweep-abandoned-signups";
 import { membershipRepoWith, userRepoWith } from "../../__tests__/test-layers";
@@ -46,9 +46,7 @@ it.each([
   const survives = [!execute, !execute, true, true];
   const users = yield* Effect.forEach(sessions, ({ userId }) => db.readUser(userId));
   expect(users.map((row) => row !== undefined)).toEqual(survives);
-  expect(yield* storedSessionsOf(sessions)).toEqual(
-    survives.map((live) => ({ session: live, index: live })),
-  );
+  expect(yield* areSessionsStored(sessions)).toEqual(survives);
 });
 
 it("後の候補の tx が失敗しても、先に commit した user の削除と session の削除は残る", function* () {
@@ -74,5 +72,5 @@ it("後の候補の tx が失敗しても、先に commit した user の削除�
 
   expect(Exit.isFailure(exit)).toBe(true);
   expect(yield* db.readUser(first.userId)).toBeUndefined();
-  expect(yield* storedSessionsOf([first])).toEqual([{ session: false, index: false }]);
+  expect(yield* areSessionsStored([first])).toEqual([false]);
 });
