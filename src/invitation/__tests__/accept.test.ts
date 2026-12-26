@@ -4,9 +4,17 @@ import { auditPayloadsOf, expectFailure, withSpy } from "../../__tests__/live-ru
 import { dbSuite, world, type World } from "../../__tests__/scenario";
 import { auditLogWith, membershipRepoWith, signalThenWait } from "../../__tests__/test-layers";
 import { DbError } from "../../errors";
-import { acceptGrantForTest } from "../../membership/__tests__/verified-for-test";
+import type { Role } from "@/db/repositories/membership";
+import {
+  acceptGrantForTest,
+  memberForTest,
+  removalGrantForTest,
+} from "../../membership/__tests__/verified-for-test";
+import { removeMember } from "../../membership/remove";
 import { acceptInvitation } from "../accept";
 import { ExpiredOrUsed } from "../errors";
+import { pendingInvitationsOf } from "../pending-invitations";
+import { revokeInvitation } from "../revoke";
 
 const { it } = dbSuite("acc-test-");
 const REJECTED = "invitation_accept_rejected";
@@ -144,6 +152,57 @@ describe("acceptInvitation", () => {
 
     expect(yield* s.roleOf(s.invitee)).toBe("MEMBER");
     expect(yield* s.status).toBe("ACCEPTED");
+  });
+
+  const afterInviterLeft = Effect.fnUntraced(function* (role: Role) {
+    const w = yield* world(`inviter-left-${role}`);
+    const inviter = yield* w.join("inviter", "OWNER");
+    const invitee = yield* w.join("invitee", "NONE");
+    const { token } = yield* w.invite({ email: invitee.email, role, invitedByUserId: inviter.id });
+    yield* removeMember(
+      removalGrantForTest({
+        actorUserId: w.owner.id,
+        targetUserId: inviter.id,
+        companyId: w.co,
+        targetRole: "OWNER",
+      }),
+    );
+    expect(yield* w.db.readUser(inviter.id)).toBeUndefined();
+    const invitation = yield* w.db.readInvitationByToken(token);
+    if (!invitation) throw new Error("招待が消えた");
+    return {
+      ...w,
+      invitee,
+      invitation,
+      accept: acceptInvitation(acceptGrantForTest({ actor: invitee, invitation })),
+    };
+  });
+
+  it.each([
+    ["MEMBER"],
+    ["ADMIN"],
+  ] as const)("%s の招待は、招待した人のアカウントが消えた後でも、期限内なら受諾できる", function* ([
+    role,
+  ]) {
+    const s = yield* afterInviterLeft(role);
+
+    expect(yield* s.accept).toEqual({ companyId: s.co });
+    expect(yield* s.roleOf(s.invitee)).toBe(role);
+  });
+
+  it("OWNER の招待は、招待した人のアカウントが消えると受諾できず、未対応の一覧に残って取り消せる", function* () {
+    const s = yield* afterInviterLeft("OWNER");
+
+    const rejected = yield* withWarnSpy(() => Effect.flip(s.accept));
+
+    expectFailure(rejected, ExpiredOrUsed);
+    expect(yield* auditPayloadsOf(s.invitee.id, REJECTED)).toMatchObject([
+      { invited_by_user_id: null, inviter: { _tag: "Missing" } },
+    ]);
+    const admin = memberForTest(s.owner.id, s.co, "ADMIN");
+    expect((yield* pendingInvitationsOf(admin)).map(({ id }) => id)).toEqual([s.invitation.id]);
+    yield* revokeInvitation(admin, s.invitation.id);
+    expect(yield* pendingInvitationsOf(admin)).toEqual([]);
   });
 
   it("拒否の audit の書き込みが失敗しても、結果は ExpiredOrUsed のままで、warning は出る", function* () {

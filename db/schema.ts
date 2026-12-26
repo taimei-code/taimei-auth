@@ -264,7 +264,7 @@ export const invitation = pgTable(
     acceptedAt: timestamp("accepted_at"),
     revokedAt: timestamp("revoked_at"),
     usedAt: timestamp("used_at"),
-    invitedByUserId: userReference("invited_by_user_id"),
+    invitedByUserId: text("invited_by_user_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [

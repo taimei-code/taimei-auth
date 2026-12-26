@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test";
 import { Effect } from "effect";
 import { dbSuite, world } from "../../__tests__/scenario";
+import { UserRepo } from "../../repositories";
 import { resolveInvitationEmailContext } from "../../email/dispatch-magic-link";
 
 const { it } = dbSuite("rec-test-");
@@ -12,8 +13,7 @@ const acceptPage = (token: string) => `/auth/signup/accept-invitation?invitation
 
 const CONTEXT = {
   companyName: "rec-test-co-rec",
-  inviterName: "招待 花子",
-  inviterEmail: "rec-test-rec-inviter@example.com",
+  inviter: { name: "招待 花子", email: "rec-test-rec-inviter@example.com" },
   roleLabel: "管理者",
 };
 
@@ -67,7 +67,18 @@ describe("resolveInvitationEmailContext", () => {
   it("招待者の名前の見えない制御文字は除く", function* () {
     const token = yield* invited("MEMBER", "招待\r\n花子\u202E");
     const context = yield* resolveInvitationEmailContext(magicLinkUrl(acceptPage(token)));
-    expect<string | undefined>(context?.inviterName).toBe("招待花子");
+    expect<string | undefined>(context?.inviter?.name).toBe("招待花子");
+  });
+
+  it("招待した人のアカウントが消えた後は、招待者を null で返す", function* () {
+    const w = yield* world("gone");
+    const inviter = yield* w.db.seedUser("gone-inviter");
+    const { token } = yield* w.invite({ role: "MEMBER", invitedByUserId: inviter.id });
+    yield* UserRepo.use((users) => users.deleteUser(inviter.id));
+
+    const context = yield* resolveInvitationEmailContext(magicLinkUrl(acceptPage(token)));
+
+    expect(context?.inviter).toBeNull();
   });
 
   it.each([

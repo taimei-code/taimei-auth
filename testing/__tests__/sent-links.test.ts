@@ -10,8 +10,7 @@ const invitationTo = (url: string): InvitationEmailParams => ({
   inviteeEmail: EMAIL,
   url,
   companyName: toDisplayText("Acme"),
-  inviterName: toDisplayText("Owner"),
-  inviterEmail: toDisplayText("owner@example.com"),
+  inviter: { name: toDisplayText("Owner"), email: toDisplayText("owner@example.com") },
   roleLabel: "メンバー",
 });
 const magicLinkTo = (callbackURL: string, token = "t") =>

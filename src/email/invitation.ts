@@ -11,24 +11,38 @@ import {
 } from "./layout";
 import type { DisplayText } from "./sanitize";
 
+export type Inviter = { readonly name: DisplayText; readonly email: DisplayText };
+
+export const invitationTitle = ({
+  inviter,
+  companyName,
+}: {
+  inviter: Inviter | null;
+  companyName: DisplayText;
+}): string => {
+  const from = inviter === null ? "" : `${inviter.name || inviter.email} さんから`;
+  return `${from}「${companyName}」への招待`;
+};
+
+const inviterLine = ({ name, email }: Inviter): string =>
+  name === "" ? `${email} さんから` : `${name} さん (${email}) から`;
+
 export const invitationEmail = (props: {
   url: string;
   appName: string;
   companyName: DisplayText;
-  inviterName: DisplayText;
-  inviterEmail: DisplayText;
+  inviter: Inviter | null;
   inviteeEmail: string;
   roleLabel: string;
   supportEmail: string;
   abuseUrl: string;
 }): EmailBody => ({
   appName: props.appName,
-  preview: `${props.inviterName} さんから「${props.companyName}」への招待`,
+  preview: invitationTitle(props),
   logo: "hidden",
   title: "事業所への招待",
   intro: [
-    `${props.inviterName} さん (${props.inviterEmail}) から`,
-    br,
+    ...(props.inviter === null ? [] : [inviterLine(props.inviter), br]),
     `「${props.companyName}」への参加 (${props.roleLabel}) に招待されています。`,
   ],
   main: [

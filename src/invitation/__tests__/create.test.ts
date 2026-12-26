@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test";
+import type { Role } from "@/db/repositories/membership";
 import { Effect } from "effect";
 import { auditRowsFor, drained, expectFailure } from "../../__tests__/live-runner";
 import { dbSuite, post, UNREADABLE_BODY, world } from "../../__tests__/scenario";
@@ -10,6 +11,7 @@ import { tryAuthApi } from "../../errors";
 import { RateLimited } from "../../failures";
 import { buildAppAs } from "../../handlers/__tests__/helpers";
 import { inviteGrantForTest } from "../../membership/__tests__/verified-for-test";
+import { UserRepo } from "../../repositories";
 import { createInvitation } from "../create";
 
 const { it } = dbSuite("create-inv-test-");
@@ -90,6 +92,26 @@ describe("createInvitation (use-case)", () => {
     expect(s.links.sent).toEqual([
       { email: s.email, callbackURL: acceptLink(result.invitation.token) },
     ]);
+  });
+
+  it.each<[string, Role | undefined, boolean]>([
+    ["OWNER のままなら、同じ招待を使い回す", "OWNER", true],
+    ["ADMIN に降格した後は、受諾できないので新しい招待を作る", "ADMIN", false],
+    ["アカウントが消えた後は、受諾できないので新しい招待を作る", undefined, false],
+  ])("OWNER の招待がある email への再送は、招待した人が %s", function* ([, inviterRole, reused]) {
+    const s = yield* scene("resend-owner");
+    const inviter = yield* s.join("resend-inviter", inviterRole ?? "NONE");
+    const existing = yield* s.invite({
+      email: s.email,
+      role: "OWNER",
+      invitedByUserId: inviter.id,
+    });
+    if (inviterRole === undefined) yield* UserRepo.use((users) => users.deleteUser(inviter.id));
+
+    const result = yield* s.create();
+
+    expect([result.reused, result.invitation.id === existing.id]).toEqual([reused, reused]);
+    expect(yield* s.rows).toHaveLength(reused ? 1 : 2);
   });
 
   it("未対応の招待がある email への再送は、試行枠が上限でも同じ招待を返し、枠を数えず audit も残さず、その token の Magic Link を 1 回送る", function* () {

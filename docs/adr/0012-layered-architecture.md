@@ -53,7 +53,9 @@ OWNER 招待受諾の再検証は entry (tx 外) ではなく、accept use-case 
 `invitation.role === "OWNER"` の accept は accept tx 内で「招待者 (`invitedByUserId`) が現在も OWNER である」ことを、(`invitedByUserId`, `invitation.companyId`) の 1 行を `SELECT ... FOR SHARE` で lock しつつ再検証する。ADMIN / MEMBER の招待は対象外にする。
 
 - **OWNER**: 一度作られると、他の OWNER が降格させるには canChangeRole の OWNER ガードをくぐる必要があり、事後の撤回コストが高い。降格済み / 除名済みの inviter からの OWNER 追加は、作る時点で止める。
-- **ADMIN / MEMBER**: 有効期限内 (24h) に招待者が降格 / 退会した後で受諾しても、他の OWNER が事後に role 変更 / 除名で撤回できる。招待者が退会する正規のケース (招待して当日退職し、翌日に被招待者が受諾する) を壊すため、再検証の対象にしない。
+- **ADMIN / MEMBER**: 有効期限内 (24h) に招待者が降格 / 退会した後で受諾しても、他の OWNER が事後に role 変更 / 除名で撤回できる。招待者が退会する正規のケース (招待して当日退職し、翌日に被招待者が受諾する) を壊すため、再検証の対象にしない。招待した人のアカウントが消えても招待は残す (`invitation.invited_by_user_id` は `ON DELETE SET NULL`。2026-12-26 追記 (#875)。それまでは連鎖して消え、この正規のケースが 404 になっていた)。除名でも同じで、除名された人が出した招待を無効にしたい時は、管理者が一覧から取り消す。
+
+受諾できなくなった OWNER の招待は、自動では取り消さない。管理者が一覧から取り消せて、長くても 24 時間で一覧から消える。同じ宛先を招待し直した時は使い回さず、新しい招待を作る。自動で取り消すには、降格・委譲・除名・退会のすべてに招待の取消と記帳を足すことになる。
 
 `verifyInviter(found)` は `src/membership/policy.ts` に置き、lookup 結果を `Accept | Reject(seen)` の直和型に判定する。`seen` は拒否時に見た招待者の状態 (`Demoted(role)` / `Missing`) で、拒否の規則が広がる時は `verifyInviter` の分岐と `seen` の枝だけを足す。use-case は `Reject` を拒否に変換するだけで規則を持たない。未知の invitedRole は DB の CHECK 制約により存在しない (ADR-0018)。
 
@@ -75,7 +77,7 @@ OWNER の行だけを lock すると、待つ間に OWNER の顔ぶれが入れ�
 
 所属を足す `applyJoin` は事業所の行を取らない。呼ぶ側は、同じ transaction で作った事業所か、未対応の招待の行のどちらかを持っていること。同じ transaction で作った行は、ほかの transaction から見えないので、上の順番に入れない。事業所の削除は未対応の招待を取り消してから所属を消すので、招待の行を持つ受諾とは同時に進まない。
 
-招待の受諾だけは、招待の行を先に取り、その後で 1 を取る。アカウントを消すと本人が出した招待と所属も一緒に消えるので、OWNER 招待の受諾は、招待した人のアカウントが消える操作 (退会、除名、事業所の削除) と待ち合うことがある。同じ人の退会と事業所の切り替えも同じである。これらの待ち合いは順番では無くさず、中断された側をやり直して扱う (#880)。
+招待の受諾だけは、招待の行を先に取り、その後で 1 を取る。アカウントを消すと本人の所属が消え、本人が出した招待の `invited_by_user_id` も null になるので、OWNER 招待の受諾は、招待した人のアカウントが消える操作 (退会、除名、事業所の削除) と待ち合うことがある。同じ人の退会と事業所の切り替えも同じである。これらの待ち合いは順番では無くさず、中断された側をやり直して扱う (#880)。
 
 ### 待ち合いで中断された transaction のやり直し
 
@@ -86,7 +88,7 @@ lock の順番だけで待ち合いを無くそうとすると、操作を足す
 ### `invitation_accept_rejected` audit event の運用契約
 
 - **発火経路**: acceptInvitation use-case の reject (double_accept / inviter_not_owner_or_missing)
-- **payload keys** (固定): `invitation_id` / `company_id` / `invited_by_user_id` / `attempted_role` / `inviter` / `reason`。`inviter` は再検証で見た招待者の状態 `{ _tag: "Demoted", role }` / `{ _tag: "Missing" }` で、double_accept では `null` になる (2026-09-17 より前の行は旧 key `inviter_current_role` を持つ)。**PII (email など) は含めない**。invitation_id から辿れる
+- **payload keys** (固定): `invitation_id` / `company_id` / `invited_by_user_id` / `attempted_role` / `inviter` / `reason`。`invited_by_user_id` は、招待者のアカウントが消えていれば `null` になる。`inviter` は再検証で見た招待者の状態 `{ _tag: "Demoted", role }` / `{ _tag: "Missing" }` で、double_accept では `null` になる (2026-09-17 より前の行は旧 key `inviter_current_role` を持つ)。**PII (email など) は含めない**。invitation_id から辿れる
 - **at-least-once の近似**: accept tx を rollback した後、console.warn (structured payload の JSON) を先に出力し、その後に別 tx で audit_log に記帳する。INSERT が isolate の crash や DB 断で落ちても、wrangler tail に痕跡が残る。正常な accept 経路では warn / audit を発火しない
 - **監視クエリ**: Datadog logs は `logs("service:taimei-auth invitation_accept_rejected").index("*").rollup("count").last("5m") > 3`。長期の傾向は `SELECT payload FROM audit_log WHERE event_type = 'invitation_accept_rejected' AND created_at > now() - interval '1 day'`
 - **alert 閾値**: 5 分間で 3 件超 (`> 3 / 5m`)。false-positive を抑えるため、散発の 1 件ではページしない。誤検知が続く場合はこの ADR を re-open して調整する
