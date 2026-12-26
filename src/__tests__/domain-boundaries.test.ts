@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { Schema } from "effect";
 import { writeWebDomainProjects } from "../../scripts/web-domain-projects";
@@ -47,4 +48,9 @@ describe("web の domain の project が import できる file は、references 
     expect(repoFiles(file)).toEqual([file]);
     expect(importableFrom(project)).not.toContain(file);
   });
+});
+
+test("domain の project の表は、中身が変わらなければ file を書き直さない (並べて流した試験が、書いている途中の JSON を読む)", () => {
+  const writtenAt = () => writeWebDomainProjects().map((path) => statSync(path).mtimeMs);
+  expect(writtenAt()).toEqual(writtenAt());
 });
