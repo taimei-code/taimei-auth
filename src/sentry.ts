@@ -1,4 +1,4 @@
-import { Effect, Predicate, Record } from "effect";
+import { Effect } from "effect";
 
 const TRANSPORT_HANDLER_TAGS = ["spaApi", "consumerApi", "runRoute", "runMiddleware"] as const;
 
@@ -17,7 +17,7 @@ export type SentryHandlerTag =
 export type CaptureContext = {
   level?: "fatal" | "error" | "warning" | "info" | "debug";
   tags?: { readonly handler?: SentryHandlerTag; readonly [key: string]: string | undefined };
-  extra?: { readonly [key: string]: unknown };
+  extra?: Record<string, unknown>;
 };
 
 export interface SentryBackend {
@@ -70,23 +70,13 @@ export const captureCauseAs =
 type SentryEventRequest = {
   method?: string;
   url?: string;
-  headers?: { readonly [name: string]: string };
+  headers?: Record<string, string>;
   data?: unknown;
   cookies?: unknown;
   query_string?: unknown;
 };
 
-const FIELDS_HOLDING_ERROR_TEXT = [
-  "message",
-  "exception",
-  "breadcrumbs",
-  "extra",
-  "contexts",
-] as const;
-
-export type SentryEvent = {
-  [Field in (typeof FIELDS_HOLDING_ERROR_TEXT)[number]]?: unknown;
-} & { request?: SentryEventRequest };
+export type SentryEvent = { message?: string; request?: SentryEventRequest };
 
 const FORWARDED_REQUEST_HEADERS = new Set([
   "accept",
@@ -103,7 +93,7 @@ const urlWithoutQuery = (url: string): string => {
   return parsed.toString();
 };
 
-const withoutRequestSecrets = <E extends SentryEvent>(event: E): E => {
+export const withoutRequestSecrets = <E extends SentryEvent>(event: E): E => {
   const { request } = event;
   if (!request) return event;
   return {
@@ -120,29 +110,8 @@ const withoutRequestSecrets = <E extends SentryEvent>(event: E): E => {
   };
 };
 
-const SQL_VALUES_IN_DRIZZLE_MESSAGE = /\nparams: [\s\S]*?(?=\n {4}at |$)/g;
-
-const withoutSqlValuesIn = (value: unknown): unknown => {
-  if (typeof value === "string") return value.replace(SQL_VALUES_IN_DRIZZLE_MESSAGE, "");
-  if (Array.isArray(value)) return value.map(withoutSqlValuesIn);
-  return Predicate.isObject(value) ? Record.map(value, withoutSqlValuesIn) : value;
-};
-
-const withoutSqlValues = <E extends SentryEvent>(event: E): E => ({
-  ...event,
-  ...Object.fromEntries(
-    FIELDS_HOLDING_ERROR_TEXT.filter((field) => event[field] !== undefined).map((field) => [
-      field,
-      withoutSqlValuesIn(event[field]),
-    ]),
-  ),
-});
-
-export const withoutSecrets = <E extends SentryEvent>(event: E): E =>
-  withoutSqlValues(withoutRequestSecrets(event));
-
 export const SENTRY_REQUEST_PRIVACY = {
   sendDefaultPii: false,
-  beforeSend: withoutSecrets,
-  beforeSendTransaction: withoutSecrets,
+  beforeSend: withoutRequestSecrets,
+  beforeSendTransaction: withoutRequestSecrets,
 } as const;

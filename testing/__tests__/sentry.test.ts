@@ -9,7 +9,7 @@ import {
   SENTRY_REQUEST_PRIVACY,
   type SentryEvent,
   setSentryBackend,
-  withoutSecrets,
+  withoutRequestSecrets,
 } from "../../src/sentry";
 import { captureThrown } from "../../src/handlers/client-facing-error";
 import { initBunSentry } from "../sentry-bun";
@@ -135,7 +135,7 @@ describe("Sentry の SDK は既定で request の header・本文・query を ev
       },
     };
 
-    expect(withoutSecrets(event)).toEqual({
+    expect(withoutRequestSecrets(event)).toEqual({
       message: "m",
       request: {
         method: "POST",
@@ -147,7 +147,7 @@ describe("Sentry の SDK は既定で request の header・本文・query を ev
 
   test("request を持たない event はそのまま返す", () => {
     const event: SentryEvent = { message: "m" };
-    expect(withoutSecrets(event)).toEqual(event);
+    expect(withoutRequestSecrets(event)).toBe(event);
   });
 
   test("Sentry の SDK を初期化する file はすべて、送る前に request の secret を落とす設定を渡す", () => {
@@ -164,14 +164,15 @@ describe("Sentry の SDK は既定で request の header・本文・query を ev
   });
 });
 
-describe("drizzle の失敗の message は SQL に渡した値を含むので、Sentry へ送る前に落とす", () => {
+describe("drizzle の失敗は、patches/ の patch で SQL に渡した値を message に入れない (Sentry は stack の行も message も送り、frame として読んだ行は beforeSend から消せない)", () => {
   const SECRET = "invitee@example.com";
   const { it } = dbSuite("sentry-sql-values-");
-  const failedQuery = UserRepo.use((users) => users.findUserById(`${SECRET}\n改行の後の値\0`)).pipe(
+  const failedQuery = UserRepo.use((users) =>
+    users.findUserById(`${SECRET}\n    at 改行の後の値\0`),
+  ).pipe(
     Effect.flip,
     Effect.map(({ cause }) => {
-      if (!(cause instanceof Error) || !cause.message.includes(SECRET))
-        throw new Error("失敗の message に、渡した値が無い");
+      if (!(cause instanceof Error)) throw new Error("DB の失敗が Error でない");
       return cause;
     }),
   );
@@ -213,7 +214,7 @@ describe("drizzle の失敗の message は SQL に渡した値を含むので、
           message: String(error.stack),
           data: { arguments: [error.message, error] },
         });
-        scope.setExtra("reason", error.message);
+        scope.setExtra("reason", error);
         client.captureException(new Error(error.message), {}, scope);
       },
     ],
