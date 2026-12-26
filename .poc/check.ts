@@ -1,31 +1,28 @@
 import { spawn } from "node:child_process";
 
-type Job = "static" | "test" | "e2e" | "image";
+type Job = "check" | "test" | "e2e" | "docker";
 type Check = { readonly job: Job; readonly command: string; readonly needs?: readonly Preparation[] };
 
 const PREPARATIONS = {
-  packages: "bun run types && bun scripts/web-domain-projects.ts && bun run build:packages",
+  generated: "bun run generate",
   database: "bun run db:migrate && bun run db:migrate-manual",
   browser: "timeout 30 bunx playwright install --only-shell chromium || bunx playwright install --only-shell chromium",
+  "testing-server": "bun run build:testing-server",
 } as const;
 type Preparation = keyof typeof PREPARATIONS;
 
-const TSC = '"$(node_modules/.bin/effect-tsgo get-exe-path)"';
-
 const CHECKS: Record<string, Check> = {
-  "types:server": { job: "static", command: `${TSC} --noEmit -p tsconfig.json`, needs: ["packages"] },
-  "types:testing": { job: "static", command: `${TSC} --noEmit -p testing/tsconfig.json`, needs: ["packages"] },
-  "types:web": { job: "static", command: `${TSC} --noEmit -p web/tsconfig.json`, needs: ["packages"] },
-  "types:sdk": { job: "static", command: `${TSC} --noEmit -p packages/auth-client/tsconfig.json && ${TSC} --noEmit -p packages/auth-client/checks/tsconfig.json`, needs: ["packages"] },
-  "types:web-domains": { job: "static", command: `bash scripts/typecheck-web-domain-projects.sh ${TSC} web/domain-projects/index.json`, needs: ["packages"] },
-  oxlint: { job: "static", command: "node_modules/.bin/oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives", needs: ["packages"] },
-  format: { job: "static", command: "node_modules/.bin/biome format" },
-  "dead-code": { job: "static", command: "node_modules/.bin/fallow dead-code", needs: ["packages"] },
-  audit: { job: "static", command: "bun run audit" },
-  shellcheck: { job: "static", command: "git ls-files '*.sh' | xargs shellcheck" },
-  "production-tree": { job: "static", command: 'bash scripts/build-production-tree.sh "$(mktemp -d)"' },
-  unit: { job: "test", command: "bash .poc/unit.sh", needs: ["packages", "database"] },
-  e2e: { job: "e2e", command: "bun run test:e2e", needs: ["packages", "database", "browser"] },
+  types: { job: "check", command: "node_modules/.bin/effect-tsgo tsc -b tsconfig.check.json --force --checkers 1 --builders 4", needs: ["generated"] },
+  oxlint: { job: "check", command: "node_modules/.bin/oxlint --type-aware --disable-nested-config --deny-warnings --report-unused-disable-directives", needs: ["generated"] },
+  format: { job: "check", command: "node_modules/.bin/biome format" },
+  "dead-code": { job: "check", command: "node_modules/.bin/fallow dead-code && node_modules/.bin/fallow audit", needs: ["generated"] },
+  "release-age": { job: "check", command: "bun scripts/check-lockfile-release-age.ts HEAD^1" },
+  audit: { job: "check", command: "bun run audit" },
+  "sdk-compatibility": { job: "check", command: "bun packages/auth-client/checks/compare-api-copies.ts HEAD^1" },
+  shellcheck: { job: "check", command: "git ls-files '*.sh' | xargs shellcheck" },
+  "production-tree": { job: "check", command: 'bash scripts/build-production-tree.sh "$(mktemp -d)"' },
+  unit: { job: "test", command: "bash .poc/unit.sh", needs: ["generated", "database"] },
+  e2e: { job: "e2e", command: "bun run test:e2e", needs: ["generated", "database", "browser"] },
 };
 
 const [, , only] = process.argv;
