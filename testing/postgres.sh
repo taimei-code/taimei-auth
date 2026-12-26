@@ -9,7 +9,7 @@ port="${BASH_REMATCH[2]}"
 answers() { (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null; }
 
 if answers; then exit 0; fi
-initdb=$(find /usr/lib/postgresql -name initdb 2>/dev/null | sort -V | tail -1)
+initdb=$({ find /usr/lib/postgresql -name initdb 2>/dev/null || true; } | sort -V | tail -1)
 if [[ -z "${CI:-}" || -z "$initdb" ]]; then exec docker compose up -d --wait auth-postgres; fi
 
 data=/dev/shm/taimei-auth-postgres
