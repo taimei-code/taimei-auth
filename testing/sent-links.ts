@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { AuthApi } from "../src/auth-service";
-import { EmailSender } from "../src/email/sender";
+import { EmailSender, type Mail, type SecurityNotice } from "../src/email/sender";
 import {
   invitationLogLine,
   magicLinkLogLine,
@@ -47,19 +47,31 @@ export const magicLinkUrlFor = Effect.fnUntraced(function* (email: string, callb
   return url;
 });
 
-const logLine = (line: string) => Effect.sync(() => console.log(line));
+const logLineOf = (mail: Mail | SecurityNotice): string => {
+  switch (mail._tag) {
+    case "Welcome":
+      return `${WELCOME_EMAIL_LOG} ${mail.to}`;
+    case "MagicLink":
+      return magicLinkLogLine(mail.to, mail.url);
+    case "Invitation":
+      return invitationLogLine(mail.to, mail.url);
+    case "MfaEnabled":
+      return mfaNotificationLogLine("enabled", mail.to);
+    case "MfaDisabled":
+      return mfaNotificationLogLine("disabled", mail.to);
+    case "PasskeyChanged":
+      return passkeyNotificationLogLine(mail.change, mail.to);
+  }
+};
+
+const recorded = (mail: Mail | SecurityNotice) => {
+  const log = Effect.sync(() => console.log(logLineOf(mail)));
+  return "url" in mail ? record(mail.to, mail.url).pipe(Effect.andThen(log)) : log;
+};
 
 export const recordingEmailSenderService = EmailSender.of({
-  sendWelcome: (email) => logLine(`${WELCOME_EMAIL_LOG} ${email}`),
-  sendMagicLink: (email, url) =>
-    record(email, url).pipe(Effect.andThen(logLine(magicLinkLogLine(email, url)))),
-  sendInvitation: (params) =>
-    record(params.inviteeEmail, params.url).pipe(
-      Effect.andThen(logLine(invitationLogLine(params.inviteeEmail, params.url))),
-    ),
-  sendMfaEnabled: (email) => logLine(mfaNotificationLogLine("enabled", email)),
-  sendMfaDisabled: (email) => logLine(mfaNotificationLogLine("disabled", email)),
-  sendPasskeyChanged: ({ change, email }) => logLine(passkeyNotificationLogLine(change, email)),
+  send: recorded,
+  sendSecurityNotice: recorded,
 });
 
 export const recordingEmailSender: Layer.Layer<EmailSender> = Layer.succeed(

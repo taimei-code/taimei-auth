@@ -40,9 +40,9 @@ export const resolveInvitationEmailContext = Effect.fnUntraced(function* (magicL
 export const dispatchMagicLink = Effect.fnUntraced(function* (email: string, url: string) {
   const sender = yield* EmailSender;
   const invitationContext = yield* resolveInvitationEmailContext(url);
-  if (invitationContext) {
-    yield* sender.sendInvitation({ inviteeEmail: email, url, ...invitationContext });
-    return;
-  }
-  yield* sender.sendMagicLink(email, url);
+  yield* sender.send(
+    invitationContext
+      ? { _tag: "Invitation", to: email, url, ...invitationContext }
+      : { _tag: "MagicLink", to: email, url },
+  );
 });

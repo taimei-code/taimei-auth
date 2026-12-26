@@ -25,8 +25,7 @@ const sendingWith = (notify: Notify, outcome: Effect.Effect<void, EmailError>) =
   const sender = Layer.succeed(
     EmailSender,
     partial<EmailSender["Service"]>({
-      sendMfaEnabled: () => outcome,
-      sendMfaDisabled: () => outcome,
+      sendSecurityNotice: () => outcome,
     }),
   );
   return Effect.runPromise(drained(Effect.provide(notify("u@example.com"), sender)));

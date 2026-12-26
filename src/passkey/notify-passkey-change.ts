@@ -8,9 +8,10 @@ export const notifyPasskeyChanged = (params: {
   readonly aaguid: string;
 }) =>
   notifyInBackground("passkey-notification", (sender) =>
-    sender.sendPasskeyChanged({
+    sender.sendSecurityNotice({
+      _tag: "PasskeyChanged",
+      to: params.email,
       change: params.change,
-      email: params.email,
       providerName: passkeyProviderNameOf(params.aaguid),
     }),
   );
