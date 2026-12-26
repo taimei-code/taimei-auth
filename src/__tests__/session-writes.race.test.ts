@@ -1,5 +1,5 @@
-import { expect, spyOn } from "bun:test";
-import { Deferred, Effect } from "effect";
+import { afterEach, expect, setSystemTime, spyOn } from "bun:test";
+import { Deferred, Effect, Schema } from "effect";
 import { auth } from "../auth";
 import { AuthApi } from "../auth-service";
 import { consumerSessionOf } from "../membership/consumer-session";
@@ -8,9 +8,23 @@ import { withSpy } from "./live-runner";
 import { dbSuite } from "./scenario";
 import { callAuth, createSessionFor, sessionUserIdOf, type TestSession } from "./session-helpers";
 import { seedUser } from "./test-db";
-import { betterAuthKeyOf, sessionTokenKeyOf, testTtlStore } from "./test-ttl-store";
+import { betterAuthKeyOf, sessionTokenKeyOf, testKvStore, testTtlStore } from "./test-ttl-store";
 
 const { it } = dbSuite("session-race-test-");
+afterEach(() => {
+  setSystemTime();
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const decodeCopy = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      session: Schema.Struct({ expiresAt: Schema.String }),
+      user: Schema.Struct({ name: Schema.String }),
+    }),
+  ),
+);
 
 const holdFirstWriteOf = Effect.fnUntraced(function* (isHeld: (key: SessionTokenKey) => boolean) {
   const reached = yield* Deferred.make<void>();
@@ -82,6 +96,23 @@ it("名前と写真を同時に保存して、写しが入れ替わって届い�
   const saved = { name: "Renamed", image: "https://example.com/avatar.png" };
   expect(yield* snapshotOf(session)).toMatchObject(saved);
   expect((yield* consumerSessionOf(session.headers)).user).toMatchObject(saved);
+});
+
+it("名前の保存が書き戻す前に session の期限が延びても、延びた期限と新しい名前の両方が残る", function* () {
+  const user = yield* seedUser("refresh-while-saving");
+  const session = yield* createSessionFor(user.id);
+  const whileSaveIsHeld = yield* holdFirstWriteOf(() => true);
+
+  const refreshTwoDaysLater = Effect.suspend(() => {
+    setSystemTime(new Date(Date.now() + 2 * DAY_MS));
+    return snapshotOf(session);
+  });
+
+  yield* whileSaveIsHeld(saveProfile(session, { name: "Renamed" }), refreshTwoDaysLater);
+
+  const stored = decodeCopy(testKvStore.get(sessionTokenKeyOf(session.token)));
+  expect(stored.user.name).toBe("Renamed");
+  expect(Date.parse(stored.session.expiresAt) - Date.now()).toBeGreaterThan(6 * DAY_MS);
 });
 
 it("ログインと名前の保存が重なっても、ログインした session は consumer app から見て切れない", function* () {

@@ -23,8 +23,15 @@ describe("利用者ごとの session の一覧を、同時に書いても項目�
     expect(tokensOf(second.value)).toEqual(["s0", "s2", "s1"]);
   });
 
-  test("同じ token は書き込む側の期限にする", () => {
-    const merged = mergeSessionIndex(listOf(entry("s0", 60)), listOf(entry("s0", 300)), NOW);
+  test.each([
+    ["書き込む側が遅い", 60, 300],
+    ["保存済みの側が遅い (期限を延ばした後に、延ばす前の一覧が届いた)", 300, 60],
+  ])("同じ token が両方にあれば、期限の遅いほうを残す: %s", (_, stored, incoming) => {
+    const merged = mergeSessionIndex(
+      listOf(entry("s0", stored)),
+      listOf(entry("s0", incoming)),
+      NOW,
+    );
 
     expect(decodeEntries(merged.value)).toEqual([entry("s0", 300)]);
   });
