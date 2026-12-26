@@ -6,6 +6,7 @@ import { orgCodeLabelJa } from "@core/company/org-code";
 import { roleLabelJa } from "@core/membership/role-label";
 
 import { readSession, updateSignedInUser } from "../../auth/sign-in-client";
+import { SessionExpiry } from "../../shared/session-expiry";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
 import {
@@ -60,14 +61,13 @@ const ProfileMessage = UiSchema.TaggedEnum({
     user: SignedInUser,
     isUploadingAvatar: Schema.Boolean,
   },
-  FailedLoadSession: { failure: Schema.Literals(["Unauthorized", "Unexpected"]) },
+  FailedLoadSession: {},
   UpdatedName: { value: Schema.String },
   SubmittedProfileForm: {},
   SucceededSaveProfile: {},
-  FailedSaveProfile: { failure: Schema.Literals(["Unauthorized", "UserNotUpdated"]) },
+  FailedSaveProfile: {},
   SelectedAvatarFiles: { files: Schema.Array(ChosenFile) },
   SettledUploadAvatar: { outcome: AvatarUploadOutcome },
-  RequiredSignInAccountDeletion: {},
 });
 type ProfileMessage = typeof ProfileMessage.Type;
 
@@ -91,13 +91,15 @@ class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const latestUpload = yield* LatestAvatarUpload;
+      const sessionExpiry = yield* SessionExpiry;
       const readSessionAfterUploadState = Effect.gen(function* () {
         const isUploadingAvatar = yield* latestUpload.isRunning;
         const { data, error } = yield* readSession;
         if (data === null) {
-          return ProfileMessage.FailedLoadSession({
-            failure: error === null ? "Unauthorized" : "Unexpected",
-          });
+          if (error === null) {
+            return yield* sessionExpiry.leave;
+          }
+          return ProfileMessage.FailedLoadSession();
         }
         const { name, email, image } = data.user;
         const maybeImageUrl = Option.fromNullishOr(image).pipe(Option.filter(String.isNonEmpty));
@@ -108,9 +110,7 @@ class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", 
       });
       return () =>
         readSessionAfterUploadState.pipe(
-          Effect.catchTag("UnknownError", () =>
-            Effect.succeed(ProfileMessage.FailedLoadSession({ failure: "Unexpected" })),
-          ),
+          Effect.catchTag("UnknownError", () => Effect.succeed(ProfileMessage.FailedLoadSession())),
         );
     }),
   );
@@ -120,13 +120,18 @@ class SaveProfile extends Command.Service<SaveProfile>()("account/SaveProfile", 
   args: { name: Schema.String },
   success: ProfileMessage,
 }) {
-  static readonly layer = this.toLayer(({ name }) =>
-    updateSignedInUser({ name }).pipe(
-      Effect.as(ProfileMessage.SucceededSaveProfile()),
-      Effect.catchTag(["Unauthorized", "UserNotUpdated"], ({ _tag: failure }) =>
-        Effect.succeed(ProfileMessage.FailedSaveProfile({ failure })),
-      ),
-    ),
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sessionExpiry = yield* SessionExpiry;
+      return ({ name }) =>
+        updateSignedInUser({ name }).pipe(
+          Effect.as(ProfileMessage.SucceededSaveProfile()),
+          Effect.catchTags({
+            Unauthorized: () => sessionExpiry.leave,
+            UserNotUpdated: () => Effect.succeed(ProfileMessage.FailedSaveProfile()),
+          }),
+        );
+    }),
   );
 }
 
@@ -286,12 +291,8 @@ const ProfileNoDeps = Html.component({
           ...(isUploadingAvatar ? [awaitAvatarUpload] : []),
         ),
       ),
-    FailedLoadSession: ($, { failure }) =>
-      whileLoading($.model, () =>
-        failure === "Unauthorized"
-          ? $.emit(PageEvents.RequiredSignIn())
-          : $.evolve({ profile: ProfileState.Unavailable() }),
-      ),
+    FailedLoadSession: ($) =>
+      whileLoading($.model, () => $.evolve({ profile: ProfileState.Unavailable() })),
     UpdatedName: ($, { value }) =>
       unlessSubmitting($.model, "save", (present) =>
         $.evolve(revised(present, { nameDraft: value })),
@@ -310,13 +311,11 @@ const ProfileNoDeps = Html.component({
           PageEvents.Notified({ tone: "Success", text: "保存しました。" }),
         ),
       ),
-    FailedSaveProfile: ($, { failure }) =>
+    FailedSaveProfile: ($) =>
       whileSubmitting($.model, "save", (present) =>
-        failure === "Unauthorized"
-          ? $.emit(PageEvents.RequiredSignIn())
-          : $.evolve(revised(present, { save: Submission.Idle() })).emit(
-              PageEvents.Notified({ tone: "Error", text: SAVE_FAILED }),
-            ),
+        $.evolve(revised(present, { save: Submission.Idle() })).emit(
+          PageEvents.Notified({ tone: "Error", text: SAVE_FAILED }),
+        ),
       ),
     SelectedAvatarFiles: ($, { files }) =>
       unlessSubmitting($.model, "avatar", (present) =>
@@ -342,15 +341,10 @@ const ProfileNoDeps = Html.component({
                 avatar: Submission.Rejected({ message: IMAGE_NOT_SAVED }),
               }),
             ),
-          NotSent: ({ failure }) =>
-            failure === "Unauthorized"
-              ? $.emit(PageEvents.RequiredSignIn())
-              : $.evolve(
-                  revised(present, { avatar: Submission.Rejected({ message: UPLOAD_FAILED }) }),
-                ),
+          NotSent: () =>
+            $.evolve(revised(present, { avatar: Submission.Rejected({ message: UPLOAD_FAILED }) })),
         }),
       ),
-    RequiredSignInAccountDeletion: ($) => $.emit(PageEvents.RequiredSignIn()),
   },
   view: (h, model) =>
     ProfileState.match(model.profile, {
@@ -372,9 +366,7 @@ const ProfileNoDeps = Html.component({
             avatarView(h, present),
           ]),
           separatorView(h, "my-10"),
-          AccountDeletion(h, {
-            onEmit: { RequiredSignIn: () => ProfileMessage.RequiredSignInAccountDeletion() },
-          }),
+          AccountDeletion(h, {}),
         ]),
     }),
 });

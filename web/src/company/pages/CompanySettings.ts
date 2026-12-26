@@ -43,7 +43,7 @@ const CompanySettingsModel = Schema.Struct({
 });
 type CompanySettingsModel = typeof CompanySettingsModel.Type;
 
-const UpdateCompanyFailure = contractFailure(["Forbidden", "NotFound", "Unauthorized"]);
+const UpdateCompanyFailure = contractFailure(["Forbidden", "NotFound"]);
 
 const CompanySettingsMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
@@ -53,7 +53,6 @@ const CompanySettingsMessage = UiSchema.TaggedEnum({
   FailedUpdateCompany: { failure: UpdateCompanyFailure },
   DeletedCompany: { companyName: Schema.String },
   NotifiedDeletion: { tone: NoticeTone, text: Schema.String },
-  RequiredSignInDeletion: {},
 });
 type CompanySettingsMessage = typeof CompanySettingsMessage.Type;
 
@@ -217,19 +216,13 @@ const CompanySettingsNoDeps = Html.component({
     FailedUpdateCompany: ($, { failure }) =>
       isSubmitting($.model.save)
         ? $.evolve({ save: Submission.Idle() }).emit(
-            failure === "Unauthorized"
-              ? CompanySettingsPageEvents.RequiredSignIn()
-              : CompanySettingsPageEvents.Notified({
-                  tone: "Error",
-                  text: FAILURE_MESSAGES[failure],
-                }),
+            CompanySettingsPageEvents.Notified({ tone: "Error", text: FAILURE_MESSAGES[failure] }),
           )
         : $.model,
     DeletedCompany: ($, { companyName }) =>
       $.emit(CompanySettingsPageEvents.DeletedCompany({ companyName })),
     NotifiedDeletion: ($, { tone, text }) =>
       $.emit(CompanySettingsPageEvents.Notified({ tone, text })),
-    RequiredSignInDeletion: ($) => $.emit(CompanySettingsPageEvents.RequiredSignIn()),
   },
   view: (h, model) => {
     const { companyMemberships } = h.props;
@@ -256,7 +249,6 @@ const CompanySettingsNoDeps = Html.component({
                   CompanySettingsMessage.DeletedCompany({ companyName: deleted.companyName }),
                 Notified: ({ tone, text }) =>
                   CompanySettingsMessage.NotifiedDeletion({ tone, text }),
-                RequiredSignIn: () => CompanySettingsMessage.RequiredSignInDeletion(),
               },
             }),
           ]),

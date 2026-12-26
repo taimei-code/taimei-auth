@@ -15,7 +15,7 @@ export const RAW_HTML_PROPERTY = /^(innerHTML|outerHTML|srcdoc)$/i;
 
 export const ROUTER_KEEPING_TYPED_URL = "web/src/app/router-keeping-typed-url.ts";
 
-export const CHILDREN_WITHOUT_EVENTS = ["CopyResult"];
+export const CHILDREN_WITHOUT_EVENTS = ["AccountDeletion", "CopyResult"];
 
 export const isArrowIgnoringArgument = (node: AstNode | undefined) =>
   node?.type === "ArrowFunctionExpression" &&

@@ -53,9 +53,7 @@ export const CurrentCompanyModel = Schema.Struct({
 });
 export type CurrentCompanyModel = typeof CurrentCompanyModel.Type;
 
-const LoadCompanyStateFailure = contractFailure(["Unauthorized"]);
-const SwitchCompanyFailure = contractFailure(["Forbidden", "Unauthorized"]);
-const RefreshFailure = contractFailure(["Unauthorized"]);
+const SwitchCompanyFailure = contractFailure(["Forbidden"]);
 
 export const RefreshTexts = Schema.Struct({
   maybeDoneText: Schema.Option(Schema.String),
@@ -65,7 +63,7 @@ export type RefreshTexts = typeof RefreshTexts.Type;
 
 export const currentCompanyMessages = {
   SucceededLoadCompanyState: { state: CompanyMemberships },
-  FailedLoadCompanyState: { failure: LoadCompanyStateFailure },
+  FailedLoadCompanyState: { failure: UndistinguishedFailure },
   SucceededSwitchCompany: {},
   FailedSwitchCompany: { failure: SwitchCompanyFailure },
   SucceededRefreshCompanyState: {
@@ -75,7 +73,7 @@ export const currentCompanyMessages = {
   },
   FailedRefreshCompanyState: {
     refreshNumber: Schema.Int,
-    failure: RefreshFailure,
+    failure: UndistinguishedFailure,
     texts: RefreshTexts,
   },
 } as const;
@@ -139,7 +137,7 @@ export class LoadCompanyState extends Command.Service<LoadCompanyState>()(
           Effect.provideService(SpaHttpClient, client),
           Effect.map((state) => CurrentCompanyMessage.SucceededLoadCompanyState({ state })),
           messageOnFailure({
-            failure: LoadCompanyStateFailure,
+            failure: UndistinguishedFailure,
             toMessage: (failure) => CurrentCompanyMessage.FailedLoadCompanyState({ failure }),
           }),
         );
@@ -189,7 +187,7 @@ export class RefreshCompanyState extends Command.Service<RefreshCompanyState>()(
             }),
           ),
           messageOnFailure({
-            failure: RefreshFailure,
+            failure: UndistinguishedFailure,
             toMessage: (failure) =>
               CurrentCompanyMessage.FailedRefreshCompanyState({
                 refreshNumber,

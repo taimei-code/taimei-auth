@@ -212,6 +212,6 @@ describe("MFA の無効化の失敗", () => {
     opened.api.on(DISABLE_MFA, refused("Unauthorized"));
     yield* submit(opened);
     yield* opened.ui.sees(DIALOG);
-    expect(opened.emitted).toEqual([MfaDisablingEvents.RequiredSignIn()]);
+    expect([opened.emitted, opened.api.signInRequired()]).toEqual([[], true]);
   });
 });

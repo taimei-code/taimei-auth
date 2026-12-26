@@ -9,7 +9,6 @@ import {
   failed,
   onAccountPage,
   RELOAD_FAILED,
-  SIGN_IN_REQUIRED,
   succeeded,
 } from "../../account/__tests__/account-page";
 import { PageOperations } from "../../account/page-operations";
@@ -150,13 +149,6 @@ describe("招待の form と招待中の一覧", () => {
       .expect(ALERT)
       .toHaveText(`${UNAVAILABLE}応答が時間切れになりました。ページを再読み込みしてください。`);
   });
-
-  it("一覧の取得で session が切れていたら、ログインを頼む", function* () {
-    const api = defaultApi();
-    api.on(LIST, refused("Unauthorized"));
-    const { emitted } = yield* openInvitations({ api });
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
-  });
 });
 
 describe("招待の送信", () => {
@@ -268,7 +260,6 @@ describeOperation("招待の送信", {
       yield* ui.expect(EMAIL).toHaveValue("new@example.com");
       yield* ui.enabled(EMAIL, ROLE, INVITE);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });
 
 describe("招待の取り消し", () => {
@@ -316,14 +307,6 @@ describe("招待の取り消し", () => {
     yield* ui.enabled(revokeOf(FIRST.email));
     expect(emitted).toEqual([failed(text)]);
   });
-
-  it("取り直しで session が切れていたら、知らせずにログインを頼む", function* () {
-    const api = defaultApi();
-    const { ui, emitted } = yield* openInvitations({ api });
-    api.on(LIST, refused("Unauthorized"));
-    yield* ui.click(revokeOf(FIRST.email));
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
-  });
 });
 
 describeOperation("招待の取り消し", {
@@ -346,7 +329,6 @@ describeOperation("招待の取り消し", {
       yield* ui.enabled(REVOKE);
       yield* ui.misses(SPINNER);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });
 
 describe("送信と取り消しが重なる", () => {
@@ -432,7 +414,6 @@ const WatchedInvitations = Html.component({
         props: propsOf(REDIRECT),
         onEmit: {
           Notified: () => ({ _tag: "Ignored" }) as const,
-          RequiredSignIn: () => ({ _tag: "Ignored" }) as const,
         },
       }),
       Watcher(h, { key: "watcher" }),

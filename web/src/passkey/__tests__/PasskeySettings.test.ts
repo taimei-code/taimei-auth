@@ -326,7 +326,6 @@ describeOperation("パスキーの登録", {
       expect(emitted).toEqual([notified(text)]);
       yield* ui.enabled(REGISTER_BUTTON, DELETE_UNNAMED);
     }),
-  signInRequired: PasskeySettingsEvents.RequiredSignIn(),
 });
 
 describe("パスキーの削除", () => {
@@ -379,7 +378,7 @@ describe("パスキーの削除", () => {
     api.on(DELETE_SECOND, refused("Unauthorized"));
     yield* ui.click(CONFIRM);
     yield* ui.sees(DIALOG);
-    expect(emitted).toEqual([PasskeySettingsEvents.RequiredSignIn()]);
+    expect([emitted, api.signInRequired()]).toEqual([[], true]);
   });
 
   it("確認の dialog を出している間に一覧を読めなくなっても、dialog は残って閉じられる", function* () {
@@ -410,5 +409,4 @@ describeOperation("パスキーの削除", {
       yield* ui.click(DELETE_UNNAMED);
       yield* ui.sees(DIALOG);
     }),
-  signInRequired: PasskeySettingsEvents.RequiredSignIn(),
 });

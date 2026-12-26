@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { onAccountPage, SIGN_IN_REQUIRED } from "../../account/__tests__/account-page";
+import { onAccountPage } from "../../account/__tests__/account-page";
 import { describeOperation } from "../../shared/__tests__/operation-rules";
 import {
   ALERT,
@@ -111,7 +111,7 @@ describe("オーナーの委譲の候補", () => {
     yield* ui.click(CLOSE);
     yield* ui.finishClosingDialog;
     yield* list.answer(refused("Unauthorized"));
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
+    expect([emitted, api.signInRequired()]).toEqual([[], true]);
   });
 
   it("閉じて開き直した後に届いた、前に開いた時の一覧は出さない", function* () {
@@ -196,5 +196,4 @@ describeOperation("オーナーの委譲", {
       yield* ui.enabled(chooseOf("mate"), chooseOf("other"));
       expect(emitted).toEqual([]);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });

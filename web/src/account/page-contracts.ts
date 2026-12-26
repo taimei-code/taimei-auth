@@ -28,7 +28,6 @@ const NoPageProps = Schema.Struct({});
 
 const PAGE_EVENT_FIELDS = {
   Notified: { tone: NoticeTone, text: Schema.String },
-  RequiredSignIn: {},
   RequiredReauthentication: {},
 };
 

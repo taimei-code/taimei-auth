@@ -41,6 +41,5 @@ export const onAccountPage = (api: Wire, operations = { isCompanyChanging: false
 
 export const succeeded = (text: string) => PageEvents.Notified({ tone: "Success", text });
 export const failed = (text: string) => PageEvents.Notified({ tone: "Error", text });
-export const SIGN_IN_REQUIRED = PageEvents.RequiredSignIn();
 
 export const RELOAD_FAILED = "表示の更新に失敗しました。ページを再読み込みしてください。";

@@ -17,6 +17,7 @@ import {
 
 import { LatestAvatarUpload } from "../../account/avatar-upload";
 import { type LeftPageOutcome, LeftPageSignal } from "../../shared/left-page-signal";
+import { SessionExpiry } from "../../shared/session-expiry";
 import { MfaChangesInFlight } from "../../mfa/mfa-changes";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
@@ -108,7 +109,7 @@ const AccountMessage = UiSchema.TaggedEnum({
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
   ClickedSkipToContent: {},
   SettledNavigation: { isRestoringScroll: Schema.Boolean },
-  RequiredSignInPage: {},
+  ExpiredSession: {},
   RequiredReauthenticationPage: {},
   UpdatedCompanyStatePage: { texts: RefreshTexts },
   DeletedCompanyPage: { companyName: Schema.String },
@@ -144,6 +145,10 @@ const accountDeleted = Stream.fromEffect(
   OwnAccountDeletedSignal.use(({ raised }) => Effect.as(raised, AccountMessage.DeletedAccount())),
 );
 
+const sessionExpired = Stream.fromEffect(
+  SessionExpiry.use(({ expired }) => Effect.as(expired, AccountMessage.ExpiredSession())),
+);
+
 const MFA_ENABLED_AFTER_LEAVING_PAGE =
   "多要素認証 (MFA) を有効にしましたが、画面を移ったためリカバリーコードを表示できませんでした。控えるには、セキュリティの画面で無効にしてから、もう一度登録してください。";
 
@@ -166,7 +171,6 @@ const enteredPage = (pageKey: string) =>
 const pageEventHandlers = {
   Notified: ({ tone, text }: Extract<PageEvents, { readonly _tag: "Notified" }>) =>
     AccountMessage.NotifiedPage({ tone, text }),
-  RequiredSignIn: () => AccountMessage.RequiredSignInPage(),
   RequiredReauthentication: () => AccountMessage.RequiredReauthenticationPage(),
 };
 
@@ -314,9 +318,7 @@ const AccountAppNoDeps = Html.component({
         ? $.run(LeaveToCompanySignup.make())
         : becomingReady($, state),
     FailedLoadCompanyState: ($, { failure }) =>
-      failure === "Unauthorized"
-        ? $.run(LeaveToSignIn.make())
-        : becomingReady($, CompanyMemberships.Unavailable({ failure })),
+      becomingReady($, CompanyMemberships.Unavailable({ failure })),
     SelectedCompany: ($, { companyId }) =>
       onCompany($, (company) =>
         $.reads.operations.isPageOperating || !canSwitchTo(company, companyId)
@@ -328,9 +330,7 @@ const AccountAppNoDeps = Html.component({
     FailedSwitchCompany: ($, { failure }) =>
       onCompany($, (company) =>
         withCompany($, switchSettled(company)).run(
-          failure === "Unauthorized"
-            ? LeaveToSignIn.make()
-            : ShowNotice.make({ tone: "Error", text: SWITCH_FAILURE_TEXTS[failure] }),
+          ShowNotice.make({ tone: "Error", text: SWITCH_FAILURE_TEXTS[failure] }),
         ),
       ),
     SucceededRefreshCompanyState: ($, { refreshNumber, state, maybeDoneText }) =>
@@ -347,9 +347,6 @@ const AccountAppNoDeps = Html.component({
       onCompany($, (company) => {
         const next = refreshSettled(company);
         const settled = withCompany($, next);
-        if (failure === "Unauthorized") {
-          return settled.run(LeaveToSignIn.make());
-        }
         return isShownStateUpToNewerRefresh(next, refreshNumber)
           ? settled.run(...doneNotices(texts.maybeDoneText))
           : settled.run(
@@ -367,7 +364,7 @@ const AccountAppNoDeps = Html.component({
             ShowNotice.make({ tone: "Error", text: SIGN_OUT_FAILED }),
           ),
     NotifiedPage: ($, { tone, text }) => $.run(ShowNotice.make({ tone, text })),
-    RequiredSignInPage: ($) => $.run(LeaveToSignIn.make()),
+    ExpiredSession: ($) => $.run(LeaveToSignIn.make()),
     RequiredReauthenticationPage: ($) => $.run(LeaveToReauthentication.make()),
     UpdatedCompanyStatePage: ($, { texts }) => refreshing($, texts),
     DeletedCompanyPage: ($, { companyName }) =>
@@ -392,6 +389,7 @@ const AccountAppNoDeps = Html.component({
       ),
     ),
     Subscription.make("accountDeleted", accountDeleted),
+    Subscription.make("sessionExpired", sessionExpired),
     Subscription.make("settledAfterLeavingPage", settledAfterLeavingPage),
     ...(Entry.guards.Ready(model.entry)
       ? [enteredPage(pageKeyOf(model.route, model.entry.company.state))]

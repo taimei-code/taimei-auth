@@ -5,11 +5,7 @@ import { Html } from "effect/ui/html";
 import { announcedChanges } from "../account/announced-changes";
 import { PageOperations } from "../account/page-operations";
 import { transportOutcomeTexts, unavailableText } from "../shared/failure-message";
-import {
-  contractFailure,
-  messageOnFailure,
-  UndistinguishedFailure,
-} from "../shared/spa-contract-failure";
+import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
 import { alertTextView, maybeAlertTextView } from "../shared/ui/alert-text-view";
@@ -43,23 +39,20 @@ const Target = Schema.Struct({ companyId: Schema.String, companyName: Schema.Str
 
 const Submitted = Schema.Struct({ userId: Schema.String });
 
-const RequestFailure = contractFailure(["Unauthorized"]);
-
 const OwnershipTransferMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ShowedOpener: {},
   ClickedTransferOwnership: {},
   SucceededLoadCandidates: { candidates: Schema.Array(Candidate) },
-  FailedLoadCandidates: { failure: RequestFailure },
+  FailedLoadCandidates: { failure: UndistinguishedFailure },
   ClickedTransfer: { candidate: Candidate },
   SucceededTransferOwnership: { memberLabel: Schema.String },
-  FailedTransferOwnership: { failure: RequestFailure },
+  FailedTransferOwnership: { failure: UndistinguishedFailure },
 });
 type OwnershipTransferMessage = typeof OwnershipTransferMessage.Type;
 
 export const OwnershipTransferEvents = UiSchema.TaggedEnum({
   TransferredOwnership: { memberLabel: Schema.String },
-  RequiredSignIn: {},
 });
 
 class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadCandidates", {
@@ -84,7 +77,7 @@ class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadC
             }),
           ),
           messageOnFailure({
-            failure: RequestFailure,
+            failure: UndistinguishedFailure,
             asUnexpected: ["Forbidden"],
             toMessage: (failure) => OwnershipTransferMessage.FailedLoadCandidates({ failure }),
           }),
@@ -111,7 +104,7 @@ class TransferOwnership extends Command.Service<TransferOwnership>()(
               OwnershipTransferMessage.SucceededTransferOwnership({ memberLabel: candidate.label }),
             ),
             messageOnFailure({
-              failure: RequestFailure,
+              failure: UndistinguishedFailure,
               asUnexpected: [
                 "Forbidden",
                 "NotFound",
@@ -231,12 +224,10 @@ const OwnershipTransferNoDeps = Html.component({
         candidates: Candidates.Loaded({ candidates }),
       })),
     FailedLoadCandidates: ($, { failure }) =>
-      failure === "Unauthorized"
-        ? $.emit(OwnershipTransferEvents.RequiredSignIn())
-        : ConfirmationDialog.reviseDraft($, (draft) => ({
-            ...draft,
-            candidates: Candidates.Failed({ failure }),
-          })),
+      ConfirmationDialog.reviseDraft($, (draft) => ({
+        ...draft,
+        candidates: Candidates.Failed({ failure }),
+      })),
     ClickedTransfer: ($, { candidate }) =>
       $.reads.operations.isCompanyChanging
         ? $.model
@@ -254,14 +245,10 @@ const OwnershipTransferNoDeps = Html.component({
         returnFocusToOpener,
       ),
     FailedTransferOwnership: ($, { failure }) =>
-      ConfirmationDialog.whenRefused($, failure, {
-        signIn: OwnershipTransferEvents.RequiredSignIn(),
-        otherwise: (refusal) =>
-          ConfirmationDialog.returnToConfirming($, (draft) => ({
-            ...draft,
-            maybeTransferFailure: Option.some(refusal),
-          })),
-      }),
+      ConfirmationDialog.returnToConfirming($, (draft) => ({
+        ...draft,
+        maybeTransferFailure: Option.some(failure),
+      })),
   },
   view: (h, { confirmation }) =>
     View.build(h.div.class("contents"), [

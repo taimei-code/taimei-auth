@@ -35,28 +35,6 @@ Html.component({
   view: (h) => h.div,
 });
 
-const SignInEvents = UiSchema.TaggedEnum({ Reported: {}, RequiredSignIn: {} });
-
-Html.component({
-  name: "ClosingForSignInProbe",
-  model: Schema.Struct({ confirmation: Confirmation }),
-  message: Message,
-  events: SignInEvents,
-}).make({
-  init: () => ({ confirmation: ConfirmationDialog.init }),
-  update: {
-    ...ConfirmationDialog.closeHandlers,
-    PressedClose: ($) =>
-      ConfirmationDialog.closeThen(
-        $,
-        // @ts-expect-error ログインの依頼は dialog を開いたまま whenRefused が出す
-        SignInEvents.RequiredSignIn(),
-        returnFocusToOpener,
-      ),
-  },
-  view: (h) => h.div,
-});
-
 Html.component({
   name: "SwappedHandlersProbe",
   model: Schema.Struct({ confirmation: Confirmation }),

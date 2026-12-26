@@ -9,7 +9,6 @@ import {
   failed,
   membershipOf,
   onAccountPage,
-  SIGN_IN_REQUIRED,
 } from "../../account/__tests__/account-page";
 import { CompanyMemberships, type Membership, Switching } from "../../account/current-company";
 import { CompaniesPageEvents } from "../../account/page-contracts";
@@ -226,7 +225,6 @@ describeOperation("事業所からの離脱", {
       expect(emitted).toEqual([failed(text)]);
       yield* ui.enabled(LEAVE_OF_A);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });
 
 describe("追加と委譲の dialog からの知らせ", () => {
@@ -252,20 +250,12 @@ describe("追加と委譲の dialog からの知らせ", () => {
         "事業所を作成しました",
       ),
     ],
-    ["追加の session 切れ", refused("Unauthorized"), SIGN_IN_REQUIRED],
-  ])("%sを、作った事業所の名前かログインの依頼にして伝える", function* ([, reply, event]) {
+  ])("%sを、作った事業所の名前にして伝える", function* ([, reply, event]) {
     const { ui, api, emitted } = yield* openCompanies();
     api.on(ADD, reply);
     yield* ui.click(OPEN_ADDITION);
     yield* ui.type(HtmlLocator.label("事業所名"), "新事業所");
     yield* ui.click(button("作成する"));
     expect(emitted).toEqual([event]);
-  });
-
-  it("委譲の候補の読み込みが session 切れなら、ログインを頼む", function* () {
-    const { ui, api, emitted } = yield* refusedAsSoleOwner;
-    api.on(CANDIDATES, refused("Unauthorized"));
-    yield* ui.click(OPEN_TRANSFER);
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
   });
 });

@@ -1,14 +1,7 @@
 import { describe, expect } from "bun:test";
 import { type Duration, Effect, Fiber, Layer } from "effect";
 
-import {
-  it,
-  networkDown,
-  passes,
-  type Reply,
-  undeclared,
-  type Wire,
-} from "../../shared/__tests__/screen";
+import { it, networkDown, passes, undeclared, type Wire } from "../../shared/__tests__/screen";
 import { SPA_RESPONSE_LIMIT } from "../../shared/spa-http-client";
 import {
   AvatarUploadOutcome,
@@ -26,7 +19,6 @@ import {
 
 const SENT_BUT_NOT_SAVED = AvatarUploadOutcome.SentButNotSaved({ imageUrl: UPLOADED_IMAGE_URL });
 const NOT_SENT = AvatarUploadOutcome.NotSent({ failure: "Unexpected" });
-const SIGNED_OUT = AvatarUploadOutcome.NotSent({ failure: "Unauthorized" });
 
 const uploading = (api: Wire) =>
   api.connected.pipe(
@@ -35,8 +27,6 @@ const uploading = (api: Wire) =>
       UploadAvatar.layer.pipe(Layer.provide(Layer.merge(LatestAvatarUpload.layer, api.layer))),
     ),
   );
-
-const signedOut = undeclared(401, "Unauthorized");
 
 const afterStalling = Effect.fnUntraced(function* (
   api: Wire,
@@ -59,12 +49,18 @@ describe("プロフィール写真の送信", () => {
     expect(api.countOf(UPDATE_USER)).toBe(0);
   });
 
-  it.each<[string, Reply, AvatarUploadOutcome]>([
-    ["通信の失敗", networkDown, SENT_BUT_NOT_SAVED],
-    ["session 切れ", signedOut, SIGNED_OUT],
-  ])("送った後の保存が%sなら、それに応じた結果にする", function* ([, reply, outcome]) {
+  it("送った後の保存が通信の失敗なら、送れた写真の URL を返す", function* () {
     yield* blobStore();
-    expect(yield* uploading(uploadingWire({ [UPDATE_USER]: reply }))).toEqual(outcome);
+    const api = uploadingWire({ [UPDATE_USER]: networkDown });
+    expect(yield* uploading(api)).toEqual(SENT_BUT_NOT_SAVED);
+  });
+
+  it("送った後の保存で session が切れていたら、結果を返さずにログインを頼む", function* () {
+    yield* blobStore();
+    const api = uploadingWire({ [UPDATE_USER]: undeclared(401, "Unauthorized") });
+    const running = yield* Effect.forkChild(uploading(api), { startImmediately: true });
+    yield* api.requested(UPDATE_USER);
+    expect([running.pollUnsafe(), api.signInRequired()]).toEqual([undefined, true]);
   });
 
   it("写真の送信が応答しないままなら、上限の時間で打ち切り、送れなかったことにする", function* () {

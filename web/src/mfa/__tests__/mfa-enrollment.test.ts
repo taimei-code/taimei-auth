@@ -65,7 +65,6 @@ const ENROLLMENT_CHANGED = "登録情報が更新されました。もう一度�
 const RATE_LIMITED = "操作の回数が上限に達しました。しばらく待ってからもう一度お試しください。";
 
 const LEAVING = [
-  ["Unauthorized", MfaEnrollmentEvents.RequiredSignIn()],
   ["ReauthenticationRequired", MfaEnrollmentEvents.RequiredReauthentication()],
 ] as const;
 
