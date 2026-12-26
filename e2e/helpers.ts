@@ -14,7 +14,7 @@ import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from "../src/mfa/totp/totp-parameter
 import { SIGN_IN_LANDING_PATH } from "../web/src/shared/landing-paths";
 import { totpStepAt, waitBeforeTotpCodeMs } from "./totp-step";
 
-export const BASE_URL = "http://localhost:3110";
+export const BASE_URL = String(process.env.AUTH_BASE_URL);
 
 type CompanyRequest = SignedInUserRequest["companies"][number];
 

@@ -116,12 +116,6 @@ jobs:
       - name: Start the packed testing server on the host and sign in with the testing client
         run: bun run build:testing-server && bun testing/smoke/packed-server.ts
 
-      - name: Install Playwright browser and a Japanese font
-        run: bash e2e/install-browser.sh
-
-      - name: Apply migrations
-        run: bun run db:migrate && bun run db:migrate-manual
-
       - name: E2E test
         run: bun run test:e2e
 

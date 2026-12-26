@@ -196,7 +196,7 @@
 - **契機の path**: `src/worker.ts`、`testing/non-production-worker.ts`、`src/handlers/consumer-http-api.ts`、`src/handlers/web-handler-http-api.ts`
 - **前提**: bun の試験 (`testing/__tests__/worker-entries.test.ts`) は `cloudflare:workers` を差し替えて入口を動かすので、workerd が名前付き entrypoint を見つけて呼ぶことは確かめない。このケースは e2e の入口を `wrangler dev` で動かし、binding を張った別の Worker から呼ぶ。手順 1 の前提は `bun run test:e2e` と同じである (`e2e/CLAUDE.md`)
 - **手順**:
-  1. 本 repo で `bash e2e/start-server.sh` を起動し、`curl -s -o /dev/null -w '%{http_code}' http://localhost:3110/health` が `200` を返すまで待つ
+  1. 本 repo で `bun run serve:e2e` を起動し、server の URL (以下 `<server>`) が出るまで待つ。`/health` が答えてから出る
   2. repo の外の空の dir に、次の `wrangler.jsonc` と `probe-worker.js` を置く
 
      ```jsonc
@@ -222,6 +222,6 @@
 
   3. 手順 1 の起動が済んでから、その dir で本 repo の `node_modules/.bin/wrangler dev --port 8793 --inspector-port 9333` を起動する。手順 1 の server の起動中に probe を起動した時は、binding の行が `[connected]` でも、要求が `Network connection lost` で返ったことがある (2026-12-13)。その時は、手順 1 の server が file の変更で読み直した後に届いた
   4. `curl -s http://127.0.0.1:8793/consumer-api/session` と `curl -s -X POST -H 'content-type: application/json' -d '{"companyId":"cmp_xxxxxxxxxxxxxxxxxxxxxxxx","userIds":[]}' http://127.0.0.1:8793/consumer-api/check-memberships` を送る
-  5. 同じ 2 つを、probe を通さずに `http://localhost:3110` (公開の default export) へ送る
+  5. 同じ 2 つを、probe を通さずに `<server>` (公開の default export) へ送る
   6. 後片付け: probe と手順 1 の server を止め、手順 2 の dir を消す
 - **期待結果**: 手順 4 は `{"status":401,"body":"{\"_tag\":\"NotSignedIn\"}"}` と `{"status":200,"body":"{\"_tag\":\"NotFound\"}"}` を返す (DB に届く `check-memberships` も名前付き entrypoint で応える)。手順 5 は、session が `200` で SPA の `index.html` を返し、`check-memberships` が `405` を返す (どちらも consumer の API 契約の応答ではない)

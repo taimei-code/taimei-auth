@@ -13,6 +13,7 @@ import {
 } from "./ast.mts";
 
 export const importedNameOf = (specifier: AstNode): string | undefined => {
+  if (specifier.type === "ImportDefaultSpecifier") return "default";
   const imported = specifier.type === "ExportSpecifier" ? specifier.local : specifier.imported;
   return imported?.name ?? stringOf(imported);
 };

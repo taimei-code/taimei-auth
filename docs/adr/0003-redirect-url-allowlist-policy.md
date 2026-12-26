@@ -30,7 +30,7 @@ server が転送する時は、検査した文字列ではなく、それを解�
 - **完全一致 regex**: `endsWith(".taimei-code.com")` のような suffix match は `evil-taimei-code.com` を通してしまう典型的なバグの原因になる。完全一致ならこの攻撃面は無い
 - **Punycode の正規化を URL parser に任せる**: JavaScript の `URL` は IDN を Punycode に自動で正規化する。Cyrillic の homograph (а: U+0430) を含む host は `xn--` で始まるため regex に一致せず弾かれる。大文字も小文字に変換される (URL spec)
 - **userinfo の明示的な拒否**: parser を通せば hostname は結局 `evil.com` に解決され allowlist で弾かれるが、意図しない解釈経路を予防的に塞ぐため明示的にも拒否する
-- **localhost の完全一致 (本番以外だけ)**: e2e (`localhost:3110`) で `redirect_url=http://localhost:3110/account` を通すため。完全一致なので `localhost.evil.com` は弾かれる
+- **localhost の完全一致 (本番以外だけ)**: e2e (`localhost` の、起動ごとに変わる port) で `redirect_url=http://localhost:<port>/account` を通すため。完全一致なので `localhost.evil.com` は弾かれる
 - **max(2048)**: 主要ブラウザや nginx の既定の URL 長制限は 2048〜8192 byte である。安全側の 2048 を採る
 
 ## Consequences
