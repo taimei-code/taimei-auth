@@ -35,6 +35,8 @@ type Diagnostic = (typeof OxlintReport.Type)["diagnostics"][number];
 
 type File = { readonly path: string; readonly source: string };
 
+type Mode = "Syntax" | "TypeAware";
+
 const FIXTURE_ADRS: readonly File[] = [
   {
     path: "docs/adr/9001-old.md",
@@ -69,12 +71,7 @@ const MANIFESTS = ["package.json", "packages/auth-client/package.json"];
 const fixtureDirs: string[] = [];
 const lintedFileCounts: { readonly written: number; readonly linted: number }[] = [];
 
-const lintFiles = async (
-  files: readonly File[],
-  mode: "Syntax" | "TypeAware" = "Syntax",
-): Promise<readonly Diagnostic[]> => {
-  const fixtureDir = mkdtempSync(join(tmpdir(), "oxlint-rules-"));
-  fixtureDirs.push(fixtureDir);
+const writeFixture = (root: string, files: readonly File[], mode: Mode) => {
   const written: readonly File[] = [
     { path: "oxlint.config.mts", source: `export default ${JSON.stringify(fixtureConfig)};` },
     { path: "packages/auth-client/src/types.ts", source: "export type Types = 1;" },
@@ -86,9 +83,21 @@ const lintFiles = async (
     ...MANIFESTS.map((path) => ({ path, source: readFileSync(join(REPO_ROOT, path), "utf8") })),
     ...(mode === "TypeAware" ? [{ path: "tsconfig.json", source: TYPE_AWARE_TSCONFIG }] : []),
   ]) {
-    mkdirSync(dirname(join(fixtureDir, path)), { recursive: true });
-    writeFileSync(join(fixtureDir, path), `${source}\n`);
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), `${source}\n`);
   }
+  return written.length;
+};
+
+const lintRoots = async (
+  roots: readonly (readonly File[])[],
+  mode: Mode = "Syntax",
+): Promise<readonly (readonly Diagnostic[])[]> => {
+  const fixtureDir = mkdtempSync(join(tmpdir(), "oxlint-rules-"));
+  fixtureDirs.push(fixtureDir);
+  const written = roots.map((files, index) =>
+    writeFixture(join(fixtureDir, `root-${index}`), files, mode),
+  );
   const typeAware = mode === "TypeAware" ? ["--type-aware"] : [];
   const oxlint = Bun.spawn([OXLINT, ...typeAware, "--format", "json", "."], {
     cwd: fixtureDir,
@@ -100,13 +109,23 @@ const lintFiles = async (
   });
   const report = await new Response(oxlint.stdout).text();
   const { diagnostics, number_of_files } = decodeJson(OxlintReport, report);
-  lintedFileCounts.push({ written: written.length, linted: number_of_files });
-  return diagnostics;
+  lintedFileCounts.push({
+    written: written.reduce((sum, count) => sum + count, 0),
+    linted: number_of_files,
+  });
+  return roots.map((_, index) => {
+    const prefix = `root-${index}/`;
+    return diagnostics
+      .filter(({ filename }) => filename.startsWith(prefix))
+      .map((diagnostic) => ({ ...diagnostic, filename: diagnostic.filename.slice(prefix.length) }));
+  });
 };
+
+const lintFiles = async (files: readonly File[]) => (await lintRoots([files]))[0] ?? [];
 
 const lintEach = async (
   files: readonly File[],
-  mode: "Syntax" | "TypeAware" = "Syntax",
+  mode: Mode = "Syntax",
 ): Promise<ReadonlyMap<File, readonly string[]>> => {
   const groups: File[][] = [];
   for (const file of files) {
@@ -114,16 +133,15 @@ const lintEach = async (
     if (group === undefined) groups.push([file]);
     else group.push(file);
   }
-  const linted = await Promise.all(
-    groups.map(async (group) => {
-      const diagnostics = await lintFiles(group, mode);
-      return group.map((file) => {
-        const codes = diagnostics.filter(({ filename }) => filename === file.path);
+  const linted = await lintRoots(groups, mode);
+  return new Map(
+    groups.flatMap((group, index) =>
+      group.map((file) => {
+        const codes = (linted[index] ?? []).filter(({ filename }) => filename === file.path);
         return [file, [...new Set(codes.map(({ code }) => code))].toSorted()] as const;
-      });
-    }),
+      }),
+    ),
   );
-  return new Map(linted.flat());
 };
 
 const ruleCodes = (codes: readonly string[] = []) =>

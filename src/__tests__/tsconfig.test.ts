@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { Schema } from "effect";
 import { writeWebDomainProjects } from "../../scripts/web-domain-projects";
 import {
@@ -168,41 +168,44 @@ test(
   TYPECHECK_TIMEOUT_MS,
 );
 
-const filesOf = async (project: string) => {
-  const listed = Bun.spawn([effectTsgo(), "--listFilesOnly", "-p", project], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-  });
-  return (await new Response(listed.stdout).text())
-    .split("\n")
-    .filter((file) => file !== "")
-    .map((file) => relative(REPO_ROOT, file));
+const Membership = Schema.Struct({
+  include: Schema.optionalKey(Schema.Array(Schema.String)),
+  exclude: Schema.optionalKey(Schema.Array(Schema.String)),
+  files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+const memberOf = (project: string) => {
+  const { include = [], exclude = [], files = [] } = decodeJsonc(Membership, readRepoFile(project));
+  const fromRoot = (path: string) => join(dirname(project), path);
+  const globs = include.map((glob) => new Bun.Glob(fromRoot(glob)));
+  const listed = new Set(files.map(fromRoot));
+  const excludedDirs = exclude.map((dir) => `${fromRoot(dir)}/`);
+  return (file: string) =>
+    listed.has(file) ||
+    (globs.some((glob) => glob.match(file)) && !excludedDirs.some((dir) => file.startsWith(dir)));
 };
 
-const filesOutside = async (sources: readonly string[], projects: readonly string[]) => {
-  const covered = new Set((await Promise.all(projects.map(filesOf))).flat());
-  return sources.filter((file) => !covered.has(file));
+const filesOutside = (sources: readonly string[], projects: readonly string[]) => {
+  const memberships = projects.map(memberOf);
+  return sources.filter((file) => !memberships.some((isMember) => isMember(file)));
 };
 
-test(
-  "lint が見る TS の file は、どれも tsconfig のどれかに入る (入らない file は型が解決できず、型を使う lint が中身と関係なく止める)",
-  async () => {
-    const ignored = (readOxlintConfig().ignorePatterns ?? []).map((glob) => new Bun.Glob(glob));
-    const sources = repoFiles().filter(
-      (file) => /\.(ts|tsx|mts)$/.test(file) && !ignored.some((glob) => glob.match(file)),
-    );
-    expect(sources.length).toBeGreaterThan(500);
-    expect(await filesOutside(sources, repoFiles(":(glob)**/tsconfig.json"))).toEqual([]);
-  },
-  TYPECHECK_TIMEOUT_MS,
-);
+test("lint が見る TS の file は、どれも tsconfig のどれかの include に入る (入らない file は型が解決できず、型を使う lint が中身と関係なく止める)", () => {
+  const ignored = (readOxlintConfig().ignorePatterns ?? []).map((glob) => new Bun.Glob(glob));
+  const sources = repoFiles().filter(
+    (file) => /\.(ts|tsx|mts)$/.test(file) && !ignored.some((glob) => glob.match(file)),
+  );
+  expect(sources.length).toBeGreaterThan(500);
+  expect(filesOutside(sources, repoFiles(":(glob)**/tsconfig.json"))).toEqual([]);
+});
 
-test(
-  "web/src の TS の file は、2 つの application を起こす main.ts のほかは、どれも domain の project に入る (入らない file は、domain の境界の検査を受けない)",
-  async () => {
-    const sources = repoFiles(":(glob)web/src/**/*.ts", ":(glob)web/src/**/*.tsx");
-    expect(sources.length).toBeGreaterThan(100);
-    expect(await filesOutside(sources, domainProjects)).toEqual(["web/src/main.ts"]);
-  },
-  TYPECHECK_TIMEOUT_MS,
-);
+test("web/src の TS の file は、2 つの application を起こす main.ts のほかは、どれも domain の project に入る (入らない file は、domain の境界の検査を受けない)", () => {
+  const sources = repoFiles(":(glob)web/src/**/*.ts", ":(glob)web/src/**/*.tsx");
+  expect(sources.length).toBeGreaterThan(100);
+  expect(
+    filesOutside(
+      sources,
+      domainProjects.map((path) => relative(REPO_ROOT, path)),
+    ),
+  ).toEqual(["web/src/main.ts"]);
+});
