@@ -13,7 +13,11 @@ concurrency:
 
 jobs:
   facts:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-26.04-arm, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -25,7 +29,7 @@ jobs:
           nproc; lscpu | grep -E "Model name|MHz|L3"; free -m | sed -n 2p; df -h / /dev/shm | tail -2
           docker version --format 'docker client {{.Client.Version}} server {{.Server.Version}}'; docker info --format 'driver {{.Driver}} {{.DriverStatus}}'; docker buildx version
           ls /usr/lib/postgresql; for p in /usr/lib/postgresql/*/bin/postgres; do "$p" --version; done
-          google-chrome --version; node --version; bun --version; which chromium || true; ls ~/.cache/ms-playwright 2>/dev/null || true
+          google-chrome --version || true; chromium --version || true; node --version; bun --version; which chromium || true; ls ~/.cache/ms-playwright 2>/dev/null || true
       - name: postgres from the runner image on tmpfs
         run: |
           bash .poc/timed.sh "initdb+start (runner image)" bash .poc/start-runner-postgres.sh 5433
@@ -51,12 +55,16 @@ jobs:
         run: |
           bash .poc/timed.sh "playwright headless shell download, no apt" bunx playwright install --only-shell chromium
           bash .poc/timed.sh "launch headless shell" node .poc/launch-browser.cjs shell
-          bash .poc/timed.sh "launch preinstalled chrome" node .poc/launch-browser.cjs chrome
+          bash .poc/timed.sh "launch preinstalled chrome" node .poc/launch-browser.cjs chrome || true
       - name: typecheck and lint phases
         run: bash .poc/static-phases.sh
 
-  serial-baseline:
-    runs-on: ubuntu-latest
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-26.04-arm, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
