@@ -252,6 +252,17 @@ describe("acceptInvitation", () => {
     expect(yield* s.audits("invitation_accepted")).toEqual([]);
   });
 
+  it("guard を通った後に取り消された招待の受諾は ExpiredOrUsed になり、revoked の audit を残す", function* () {
+    const s = yield* scene("revoked-after-guard");
+    yield* revokeInvitation(memberForTest(s.owner.id, s.co, "ADMIN"), s.inv.id);
+
+    expectFailure(yield* withWarnSpy(() => Effect.flip(s.accept)), ExpiredOrUsed);
+
+    expect(yield* s.audits(REJECTED)).toEqual([
+      { ...s.rejection("MEMBER"), inviter: null, reason: "revoked" },
+    ]);
+  });
+
   it("同じ招待を同時に 2 回受諾すると、片方だけが成功し、もう片方は ExpiredOrUsed で double_accept の audit を残す", function* () {
     const s = yield* scene("concurrent");
 

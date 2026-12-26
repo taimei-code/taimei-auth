@@ -9,6 +9,7 @@ import { generateMembershipId } from "../id-generator";
 import { applyJoin } from "../membership/apply-change";
 import { verifyInviter } from "../membership/policy";
 import { ExpiredOrUsed } from "./errors";
+import { unacceptableReasonOf } from "./policy";
 import { InvitationRepo, MembershipRepo } from "../repositories";
 import { Transaction } from "../transaction";
 
@@ -19,12 +20,6 @@ class Unacceptable extends Data.TaggedError("Unacceptable")<{
 }> {
   readonly inviter = null;
 }
-
-const REASON_BY_STATUS = {
-  ACCEPTED: "double_accept",
-  REVOKED: "revoked",
-  PENDING: "expired",
-} as const satisfies Record<InvitationRow["status"], UnacceptableReason>;
 
 class InviterNotOwner extends Data.TaggedError("InviterNotOwner")<{
   readonly inviter: InviterSeen;
@@ -43,7 +38,7 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
     const accepted = yield* invitations.markInvitationAccepted(invitation.id, now, t);
     if (!accepted) {
       const seen = yield* invitations.findInvitationByToken(invitation.token, t);
-      return yield* new Unacceptable({ reason: REASON_BY_STATUS[(seen ?? invitation).status] });
+      return yield* new Unacceptable({ reason: unacceptableReasonOf(seen) });
     }
 
     if (invitation.role === "OWNER") {
