@@ -34,7 +34,7 @@ export const fileInputView = <M>(h: Html.H<M>, config: FileInputViewConfig<M>): 
       h.label
         .attr("for", config.id)
         .class(
-          "inline-flex cursor-pointer items-center gap-2 rounded-sm text-sm text-primary hover:underline peer-focus-visible:ring-2 peer-focus-visible:ring-ring [&_svg]:size-4",
+          "inline-flex min-h-target cursor-pointer items-center gap-2 rounded-sm text-sm text-primary hover:underline peer-focus-visible:ring-2 peer-focus-visible:ring-ring [&_svg]:size-4",
         ),
       submitting ? [spinnerView(h), config.submittingLabel] : [iconView(h, Upload), config.label],
     ),

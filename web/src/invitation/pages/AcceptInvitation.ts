@@ -85,25 +85,23 @@ const failedView = <M>(h: Html.H<M>, message: string): View.Element<M> =>
       "relative flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 md:p-10",
     ),
     [
-      h.div
-        .class(`${cardClassNames.root} w-full max-w-sm`)
-        .children(
-          h.div
-            .class(cardClassNames.header)
-            .children(
-              h.h1.class(cardClassNames.title).children("招待を受諾できませんでした"),
-              h.div.class(cardClassNames.description).children(message),
-            ),
-          h.div
-            .class(cardClassNames.content)
-            .children(
-              h.span
-                .class("text-sm")
-                .children(
-                  externalLinkView(h, { label: "アカウントに戻る", href: ACCOUNT_HOME_PATH }),
-                ),
-            ),
+      h.div.class(`${cardClassNames.root} w-full max-w-sm`).children(
+        h.div
+          .class(cardClassNames.header)
+          .children(
+            h.h1.class(cardClassNames.title).children("招待を受諾できませんでした"),
+            h.div.class(cardClassNames.description).children(message),
+          ),
+        h.div.class(cardClassNames.content).children(
+          h.span.class("text-sm").children(
+            externalLinkView(h, {
+              label: "アカウントに戻る",
+              href: ACCOUNT_HOME_PATH,
+              isStandalone: true,
+            }),
+          ),
         ),
+      ),
     ],
   );
 
