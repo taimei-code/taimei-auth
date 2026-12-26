@@ -9,6 +9,7 @@ import type { InviteGrant } from "../membership/guard";
 import { captureCause } from "../sentry";
 import { Transaction } from "../transaction";
 import { acceptInvitationPath } from "./accept-path";
+import { Forbidden } from "../failures";
 import { InvitationRepo } from "../repositories";
 import { spendInvitationAttempt } from "./attempt-budget";
 
@@ -42,18 +43,16 @@ const findOrInsertInvitation = Effect.fnUntraced(function* (grant: InviteGrant) 
 
   const inserted = yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      const row = yield* invitations.insertInvitation(
-        {
-          id: generateInvitationId(),
-          companyId,
-          email,
-          role,
-          token: generateInvitationToken(),
-          expiresAt: new Date(nowMillis + INVITE_TTL_MS),
-          invitedByUserId: actorUserId,
-        },
-        t,
-      );
+      const row = yield* invitations.insertInvitationToActiveCompany(t, {
+        id: generateInvitationId(),
+        companyId,
+        email,
+        role,
+        token: generateInvitationToken(),
+        expiresAt: new Date(nowMillis + INVITE_TTL_MS),
+        invitedByUserId: actorUserId,
+      });
+      if (!row) return yield* new Forbidden();
       yield* appendAuditInTx(t, {
         eventType: "invitation_sent",
         userId: actorUserId,
