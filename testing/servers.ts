@@ -126,7 +126,7 @@ export const startServers = async (): Promise<Servers> => {
     rmSync(state, { recursive: true, force: true });
   };
   try {
-    await Promise.all([migrate(database.url), run(["bun", "run", "build:web:non-production"])]);
+    await migrate(database.url);
     mkdirSync(state, { recursive: true });
     const port = await portChosenByTheOs();
     const baseUrl = `http://localhost:${port}`;

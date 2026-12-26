@@ -42,8 +42,9 @@ describe("CI は、検査の表の job を matrix で全部流す", () => {
     );
   });
 
-  test("名前が e2e の job は、matrix の 1 つでも成功でなければ落ちる (always() が無いと skip になり、必須の検査を通った扱いになる)", () => {
-    expect(ci.jobs.e2e).toMatchObject({
+  test("必須の検査の旧い名前の job は、matrix の 1 つでも成功でなければ落ちる (always() が無いと skip になり、必須の検査を通った扱いになる)", () => {
+    expect(ci.jobs.required).toMatchObject({
+      strategy: { matrix: { name: ["e2e", "docker"] } },
       needs: "check",
       if: "always()",
       steps: [{ run: `test "\${{ needs.check.result }}" = success` }],

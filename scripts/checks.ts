@@ -1,6 +1,6 @@
 import { env } from "node:process";
 
-export type Job = "check" | "lint" | "test" | "e2e" | "docker";
+export type Job = "check" | "lint" | "test" | "e2e";
 
 export type Step = {
   readonly command: string;
@@ -18,9 +18,7 @@ export type Preparation =
   | "domainProjects"
   | "database"
   | "nonProductionWeb"
-  | "testingServer"
-  | "images"
-  | "testingImage";
+  | "testingServer";
 
 const BASE = env.GITHUB_ACTIONS === undefined ? "origin/main" : "HEAD^1";
 
@@ -32,17 +30,11 @@ export const PREPARATIONS: Readonly<Record<Preparation, Step>> = {
   },
   nodeInMemory: { command: 'cat "$(command -v node)" >/dev/null', needs: [] },
   database: { command: "bash testing/postgres.sh", needs: [] },
-  images: { command: "bash scripts/pull-testing-images.sh", needs: [] },
   packages: { command: "bun run build:packages", needs: ["dependencies", "nodeInMemory"] },
   workerTypes: { command: "bun run types", needs: ["dependencies", "nodeInMemory"] },
   domainProjects: { command: "bun scripts/web-domain-projects.ts", needs: [] },
   nonProductionWeb: { command: "bun run build:web:non-production", needs: ["packages"] },
   testingServer: { command: "bun testing/bundle-server.ts", needs: ["nonProductionWeb"] },
-  testingImage: {
-    command:
-      "docker build -q -f testing/Dockerfile -t taimei-auth-testing packages/auth-client-non-production/server",
-    needs: ["testingServer", "images"],
-  },
 };
 
 const FOR_TYPES = ["packages", "workerTypes", "domainProjects"] as const;
@@ -74,25 +66,20 @@ export const CHECKS = {
   },
   shellcheck: { job: "lint", command: "git ls-files '*.sh' | xargs shellcheck", needs: [] },
   unit: { job: "test", command: "bun testing/run-tests.ts", needs: ["packages", "database"] },
-  e2e: { job: "e2e", command: "bun testing/e2e.ts", needs: ["packages", "database"] },
+  e2e: { job: "e2e", command: "bun testing/e2e.ts", needs: ["nonProductionWeb", "database"] },
   productionTree: {
     job: "lint",
     command: 'bash scripts/build-production-tree.sh "$(mktemp -d)"',
     needs: ["dependencies"],
   },
   stagingBundle: {
-    job: "docker",
+    job: "lint",
     command: "bash scripts/bundle-staging.sh",
     needs: ["nonProductionWeb"],
   },
   packedServer: {
-    job: "docker",
+    job: "lint",
     command: "bun testing/smoke/packed-server.ts",
     needs: ["testingServer", "database"],
-  },
-  testingImage: {
-    job: "docker",
-    command: "bash scripts/testing-image-smoke.sh taimei-auth-testing",
-    needs: ["testingImage"],
   },
 } satisfies Record<string, Check>;

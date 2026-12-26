@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "effect";
-import { CHECKS, PREPARATIONS } from "../../scripts/checks";
+import { CHECKS } from "../../scripts/checks";
 import {
   indexOfStepRunning,
   readWorkflow as readWorkflowAs,
@@ -26,17 +26,9 @@ const Workflow = Schema.Struct({
 
 const readWorkflow = (name: string) => readWorkflowAs(name, Workflow);
 
-const SMOKE = "scripts/testing-image-smoke.sh";
 const PACKED_SERVER_SMOKE = "bun run build:testing-server && bun testing/smoke/packed-server.ts";
 
-describe("試験の環境の image と断片は、出す前に断片のとおりに起動して確かめる", () => {
-  test("PR の CI は、まとめた server を写した image を作ってから、断片で起動してログインまで通す", () => {
-    expect(CHECKS.testingImage.command).toStartWith(`bash ${SMOKE} `);
-    expect(CHECKS.testingImage.needs).toEqual(["testingImage"]);
-    expect(PREPARATIONS.testingImage.command).toContain("-f testing/Dockerfile");
-    expect(PREPARATIONS.testingImage.needs).toContain("testingServer");
-  });
-
+describe("試験用の server は、出す前に pack した package から起動して確かめる", () => {
   test("publish は、main の CI が成功した後か main からの手動の起動でだけ始まる (deploy と同じ条件)", () => {
     const publish = readWorkflow("publish-auth-client.yml");
 
@@ -49,13 +41,10 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
     expect(publish.jobs.publish?.if).toBe(readWorkflow("deploy.yml").jobs.deploy?.if);
   });
 
-  test("publish は、image の push と npm publish の前に断片で起動して確かめる", () => {
+  test("publish は、Docker の image を作らず、送りもしない (consumer に配る起動の方法は package の command の 1 つ)", () => {
     const steps = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
-    const smoke = indexOfStepRunning(steps, SMOKE);
 
-    expect(smoke).toBeGreaterThanOrEqual(0);
-    expect(smoke).toBeLessThan(indexOfStepRunning(steps, "docker push"));
-    expect(smoke).toBeLessThan(indexOfStepRunning(steps, "npm publish"));
+    expect(steps.filter(({ run = "" }) => /\bdocker\b/.test(run))).toEqual([]);
   });
 
   test("PR の CI と publish は、試験用の server をまとめ、pack した package だけで起動して確かめる。publish は、同じ commit からまとめ、package を出す準備と npm publish の前に済ませる", () => {
@@ -78,13 +67,13 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
     const sdk = publishIn("packages/auth-client");
     const nonProduction = publishIn("packages/auth-client-non-production");
 
-    expect(sdk).toBeGreaterThan(indexOfStepRunning(steps, SMOKE));
+    expect(sdk).toBeGreaterThan(indexOfStepRunning(steps, PACKED_SERVER_SMOKE));
     expect(nonProduction).toBeGreaterThan(sdk);
     expect(nonProduction).toBeLessThan(indexOfStepRunning(steps, "git tag"));
     expect(steps[nonProduction]?.if).toBe(steps[sdk]?.if);
   });
 
-  test("publish は、本番以外の package の断片の検査と build を SDK の npm publish の前に済ませる (SDK の後に失敗しうるのを registry への送信だけにする)", () => {
+  test("publish は、本番以外の package の中身の検査と build を SDK の npm publish の前に済ませる (SDK の後に失敗しうるのを registry への送信だけにする)", () => {
     const steps = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
     const prepare = steps.findIndex(
       (step) =>
@@ -92,7 +81,7 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
         (step.run ?? "").includes("prepublishOnly"),
     );
 
-    expect(prepare).toBeGreaterThan(indexOfStepRunning(steps, "generate-testing-fragment.sh"));
+    expect(prepare).toBeGreaterThan(indexOfStepRunning(steps, PACKED_SERVER_SMOKE));
     expect(prepare).toBeLessThan(indexOfStepRunning(steps, "npm publish"));
   });
 });

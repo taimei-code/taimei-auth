@@ -108,7 +108,7 @@
 ## QA-MR-09: consumer が受け取る試験用の image の画面と版上げ
 
 - **契機**: Dockerfile の stage 構成 / `packages` の COPY 方式、試験の環境 (`testing/`・`db/testing/`)、本番以外の画面、本番以外の package、断片と publish の手順を変える PR
-- **契機の path**: `Dockerfile`、`testing/**`、`db/testing/**`、`packages/auth-client-non-production/*.yml`、`packages/auth-client-non-production/*.env`、`packages/auth-client-non-production/src/**`、`web/non-production/**`、`web/vite.config.ts`、`scripts/generate-testing-fragment.sh`、`scripts/testing-image-smoke.sh`、`.github/workflows/publish-auth-client.yml`
+- **契機の path**: `Dockerfile`、`testing/**`、`db/testing/**`、`packages/auth-client-non-production/*.env`、`packages/auth-client-non-production/src/**`、`web/non-production/**`、`web/vite.config.ts`、`.github/workflows/publish-auth-client.yml`
 - **前提**: consumer は試験用の image を build せず、本番以外の package に同梱した compose の断片が、publish の workflow が出した image を digest で参照する (ADR-0020 の Decision 1・2)。断片のとおりに起動した image と、本番以外の package の上書きの file (`packages/auth-client-non-production/compose.development.yml`) を足して開発環境への中継として同じ image を起動した container の、起動と応答は `scripts/testing-image-smoke.sh` が確かめ、PR の CI の docker job と publish の workflow が同じ script を流す。このケースは browser でしか見られない画面と、版上げで volume を引き継ぐことを見る。port 3100 と開発環境の network `taimei-network` が競合するため、本 repo の compose を先に落とす (`docker compose down`)。SDK と本番以外の package を build しておく (`bun run build:packages`)。`qa` を使う手順は、次で試験の値と断片を起動する関数を入れた同じ shell で、repo の root から実行する: `export TAIMEI_AUTH_URL=http://localhost:3100 TAIMEI_AUTH_HOSTNAME=localhost TAIMEI_AUTH_COOKIE_DOMAIN= TAIMEI_AUTH_CONSUMER_ORIGINS=http://localhost:3000 TAIMEI_AUTH_APP_NAME=qa-mr-09; unset TAIMEI_AUTH_SECRET; qa() { printf 'services:\n  taimei-auth:\n    image: taimei-auth-testing:local\n    ports: ["127.0.0.1:3100:3100"]\n' | docker compose -p qa-mr-09 -f packages/auth-client-non-production/compose.template.yml -f - "$@"; }`
 - **手順**:
   1. `docker build --platform linux/amd64 --target dev -t taimei-auth-testing:local .` (`packages/auth-client-non-production/compose.template.yml` の `taimei-auth` の `platform` に合わせる。手順 5 も同じ)
@@ -179,7 +179,7 @@
 ## QA-MR-14: 実物の consumer (taimei) を開発環境につなぎ、開発環境のログインが consumer から見える
 
 - **契機**: 開発環境の compose、本番以外の package の compose の上書きの file、開発環境の固定の値の file、試験用の image の中継を変える PR
-- **契機の path**: `docker-compose.yml`、`packages/auth-client-non-production/compose.development.yml`、`packages/auth-client-non-production/development-environment.env`、`testing/dev-environment-relay.ts`
+- **契機の path**: `docker-compose.yml`、`packages/auth-client-non-production/development-environment.env`、`testing/dev-environment-relay.ts`
 - **前提**: 中継の起動と応答は `scripts/testing-image-smoke.sh` が確かめる。このケースは、実物の consumer の compose と開発環境を組み合わせた時の、browser のログインと失敗の止まり方を見る。macOS で行う (Linux の host は範囲の外)。taimei の repo を手元に置き、その `bun install` で入る `@taimei-code/auth-client-non-production` が上書きの file を含む版である。taimei の image を build するので、taimei の `NPM_TOKEN` が有効である。taimei の compose と開発環境の compose は、どちらも `down -v` を使わない (taimei の DB は 2 つの場面で同じものを使い続け、手順 7 がそれを見る)。起動は開発環境が先、taimei が後で、落とす時は taimei が先である。以下、「開発環境」は本 repo の compose、「つなぐ方」は taimei の `bun run up:auth-dev`、「つながない方」は taimei の `docker compose up --build --watch` を指す
 - **手順**:
   1. 本 repo で `docker compose up --build --watch` で開発環境を起動し、taimei の repo でつなぐ方を起動する。`http://app.taimei-code.localhost:3001/dev-home` を開いて `dev-owner@example.com` を選び、`http://app.taimei-code.localhost:3001/dashboard/teams` でチームを 1 つ作る

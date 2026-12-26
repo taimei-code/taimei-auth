@@ -12,8 +12,12 @@ const CODE_PATH_IN_CODE_SPAN =
 
 const DELETED_OR_BUILT_FILES = [
   "management/backfill-orphan-cleanup.ts",
+  "packages/auth-client-non-production/compose.development.yml",
+  "packages/auth-client-non-production/compose.template.yml",
+  "scripts/testing-image-smoke.sh",
   "scripts/typecheck.sh",
   "scripts/update-foldkit-reference.sh",
+  "src/__tests__/testing-fragment.test.ts",
   "src/account/backfill-orphan-cleanup.ts",
   "src/index.ts",
   "src/redis.ts",

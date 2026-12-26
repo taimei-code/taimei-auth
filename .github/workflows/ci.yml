@@ -33,7 +33,6 @@ jobs:
           - e2e --shard=2/4
           - e2e --shard=3/4
           - e2e --shard=4/4
-          - docker
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
@@ -49,7 +48,12 @@ jobs:
 
       - run: bun scripts/check.ts ${{ matrix.check }}
 
-  e2e:
+  required:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [e2e, docker]
     needs: check
     if: always()
     runs-on: ubuntu-24.04-arm

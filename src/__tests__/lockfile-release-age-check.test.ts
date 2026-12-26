@@ -38,7 +38,6 @@ describe("bun.lock の公開日時の検査は、CI の PR で、依存を入れ
       "dependencies",
       "nodeInMemory",
       "database",
-      "images",
       "domainProjects",
       "audit",
       "shellcheck",

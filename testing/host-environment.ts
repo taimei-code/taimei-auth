@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { requireLocalDatabase } from "../db/testing/local-database";
 import { testAppEnvUnlessGivenProduction } from "./serve-only-outside-production";
 
-const GivenByConsumer = Schema.Struct({
+export const GivenByConsumer = Schema.Struct({
   DATABASE_URL: Schema.NonEmptyString,
   TAIMEI_AUTH_URL: Schema.NonEmptyString,
   TAIMEI_AUTH_COOKIE_DOMAIN: Schema.String,
