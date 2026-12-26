@@ -1,12 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import {
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
-  watchMainFrameNavigations,
-} from "./helpers";
-
-test.beforeEach(() => reseedFixture("switch"));
+import { expect, type Page } from "@playwright/test";
+import { signInOwnerOfTwoCompanies, test, watchMainFrameNavigations } from "./helpers";
 
 const companyRow = (page: Page, name: string) =>
   page.getByRole("main").getByRole("listitem").filter({ hasText: name });
@@ -14,7 +7,7 @@ const companyRow = (page: Page, name: string) =>
 test("唯一のオーナーがキーボードで「抜ける」を押して拒まれると、focus は同じ場所の「オーナーを委譲」にあり、dialog を Esc で閉じるとそこへ戻り、委譲した後は再読み込みなしで抜けられる", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await page.goto("/account/companies");
   const rowA = companyRow(page, "e2e-co-switch-a");
   const transfer = rowA.getByRole("button", { name: "オーナーを委譲" });

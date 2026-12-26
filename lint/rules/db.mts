@@ -36,20 +36,20 @@ export const dbRules = {
       "src の test の DB 接触は TestDb の面 (src/__tests__/test-db.ts) に閉じる。db/ を値で import しない (型の import は可)",
     bad: 'import { findUser } from "@/db/repositories/user";',
   },
-  "db-import-in-e2e-only-db-testing": {
+  "no-db-import-in-e2e": {
     in: E2E,
-    target: /^db\/(?!testing\/)/,
+    target: /^db\//,
     message:
-      "e2e が値で import する db/ は db/testing/* だけ (seed・観測・cleanup の実体は db/ が持つ。spec の process に pg の Pool を開くと閉じる手段が無く、runner が止まらない)",
+      "e2e は db/ を値で import しない。利用者と事業所は helpers.ts の signInNewUser・newUser (試験 API) で作る。spec の process に pg の Pool を開くと閉じる手段が無く、runner が止まらない",
     bad: 'import { findUser } from "@/db/repositories/user";',
   },
   "db-testing-import-only-in-listed-files": {
     in: REPO,
     tests: true,
-    by: ["db/**", "testing/**", "src/__tests__/test-db.ts", "e2e/fixtures.ts"],
+    by: ["db/**", "testing/**", "src/__tests__/test-db.ts"],
     target: /^db\/testing(\/|$)/,
     message:
-      "db/testing/* (test の seed・観測・cleanup) を値で import するのは、src の test の面 src/__tests__/test-db.ts (ADR-0017)、e2e の seed (e2e/fixtures.ts)、本番以外の entry の testing/** (ADR-0020・ADR-0022) だけ",
+      "db/testing/* (test の seed・観測・cleanup) を値で import するのは、src の test の面 src/__tests__/test-db.ts (ADR-0017)、本番以外の entry の testing/** (ADR-0020・ADR-0022) だけ",
     bad: 'import { createSeed } from "@/db/testing/seed";',
   },
   "non-production-database-mark-only-in-tests": {

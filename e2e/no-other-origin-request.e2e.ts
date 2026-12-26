@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
-import { authEntryUrl, BASE_URL } from "./helpers";
+import { authEntryUrl, BASE_URL, test } from "./helpers";
 
 const otherOriginRequestsWhileOpening = async (page: Page, url: string, heading: string) => {
   const requested: string[] = [];

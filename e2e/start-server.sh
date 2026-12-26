@@ -10,8 +10,6 @@ if [[ -f .env ]]; then
 fi
 
 bun run build:web:non-production
-bun run e2e/seed.ts
-: > e2e/.server.log
 state_of_this_run=.wrangler/e2e-state
 rm -rf "$state_of_this_run"
 
@@ -22,4 +20,4 @@ export APP_ENV=development APP_NAME="${APP_NAME:-taimei}" PORT=3110
 export AUTH_SERVICE_URL=http://localhost:3110 AUTH_TRUSTED_ORIGINS=http://localhost:3110 AUTH_COOKIE_DOMAIN=
 export AUTH_SECRET="${AUTH_SECRET:-test-auth-secret-for-bun-test-and-e2e-32chars}"
 export X_LOCAL_OBSERVABILITY=false
-bash scripts/wrangler-dev.sh --config testing/wrangler.jsonc --persist-to "$state_of_this_run" --define TAIMEI_AUTH_E2E_LOGIN_LINKS:true 2>&1 | tee -a e2e/.server.log
+bash scripts/wrangler-dev.sh --config testing/wrangler.jsonc --persist-to "$state_of_this_run" --define TAIMEI_AUTH_E2E_LOGIN_LINKS:true

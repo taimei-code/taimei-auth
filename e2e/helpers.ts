@@ -1,27 +1,73 @@
-import { execFileSync } from "node:child_process";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
-import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { type APIRequestContext, test as base, expect, type Page } from "@playwright/test";
-import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
-import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from "../src/mfa/totp/totp-parameters";
+import {
+  createTestingClient,
+  type SignedInUser,
+  type SignedInUserRequest,
+  TESTING_PATH,
+} from "@taimei-code/auth-client-non-production";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { FlagOf } from "../src/feature-flag-contract";
 import type { FEATURE_FLAG_REGISTRY } from "../src/feature-flag-registry";
-import { sentLinkIn } from "../testing/local-delivery-log";
+import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from "../src/mfa/totp/totp-parameters";
 import { SIGN_IN_LANDING_PATH } from "../web/src/shared/landing-paths";
-import type { ConsumableFixture } from "./fixture-names";
 import { totpStepAt, waitBeforeTotpCodeMs } from "./totp-step";
 
-const REPO_ROOT = join(__dirname, "..");
-const SERVER_LOG = join(__dirname, ".server.log");
 export const BASE_URL = "http://localhost:3110";
 
-export const SWITCH_EMAIL = "e2e-switch@example.com";
+type CompanyRequest = SignedInUserRequest["companies"][number];
 
-export const MFA_EMAIL = "e2e-mfa@example.com";
+const COMPANY = "e2e-co";
 
-export const PASSKEY_EMAIL = "e2e-passkey@example.com";
+export const newUser = ({
+  name = "E2E User",
+  companies = [{ name: COMPANY, role: "OWNER" }],
+  returnTo = `${BASE_URL}/account`,
+}: Partial<SignedInUserRequest> = {}): Promise<SignedInUser> =>
+  createTestingClient(BASE_URL).createSignedInUser({ name, companies, returnTo });
+
+export const signInNewUser = async (
+  page: Page,
+  request: Partial<SignedInUserRequest> = {},
+): Promise<SignedInUser> => {
+  const user = await newUser(request);
+  await page.goto(user.loginUrl);
+  return user;
+};
+
+export const addColleague = (
+  companyId: string,
+  { name, role }: { name: string; role: CompanyRequest["role"] },
+): Promise<SignedInUser> => newUser({ name, companies: [{ companyId, role }] });
+
+const SWITCH_COMPANIES = { a: "e2e-co-switch-a", b: "e2e-co-switch-b" };
+
+export const signInOwnerOfTwoCompanies = async (page: Page) => {
+  const user = await newUser({
+    name: "E2E Switch",
+    companies: [
+      { name: SWITCH_COMPANIES.a, role: "OWNER" },
+      { name: SWITCH_COMPANIES.b, role: "OWNER" },
+    ],
+  });
+  const [companyA, companyB] = user.companyIds;
+  if (companyA === undefined || companyB === undefined) throw new Error("事業所が 2 つ無い");
+  const mateA = await addColleague(companyA, { name: "E2E SwitchAMate", role: "MEMBER" });
+  const mateB = await addColleague(companyB, { name: "E2E SwitchBMate", role: "MEMBER" });
+  await page.goto(user.loginUrl);
+  return { user, mateA, mateB };
+};
+
+export const discardSession = async (page: Page): Promise<void> => {
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+};
+
+export const expireSessionUnderOpenPage = (page: Page): Promise<void> =>
+  page.context().clearCookies();
+
+export const newEmail = (label: string): string => `e2e-${label}-${randomUUID()}@example.com`;
 
 export const addVirtualAuthenticator = async (
   page: Page,
@@ -69,7 +115,12 @@ const featureFlagSwitchesOf = (request: APIRequestContext) => {
 
 export type FeatureFlagSwitches = ReturnType<typeof featureFlagSwitchesOf>;
 
+const uniqueClientIp = (): string => `10.${[...randomBytes(3)].join(".")}`;
+
 export const test = base.extend<{ featureFlags: FeatureFlagSwitches }>({
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use) => {
+    await use({ ...extraHTTPHeaders, "cf-connecting-ip": uniqueClientIp() });
+  },
   featureFlags: async ({ request }, use) => {
     await use(featureFlagSwitchesOf(request));
     expect((await request.post(`${FEATURE_FLAGS_PATH}/reset`, { data: {} })).status()).toBe(200);
@@ -105,9 +156,10 @@ export const accountsSignInUrl = (path: "/auth/" | "/auth/signup" = "/auth/") =>
 };
 
 export const openSecurity = async (page: Page) => {
-  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  const user = await signInNewUser(page);
   await page.goto("/account/security");
   await expect(passkeyRow(page)).toBeVisible();
+  return user;
 };
 
 export const companySwitcher = (page: Page) =>
@@ -115,13 +167,6 @@ export const companySwitcher = (page: Page) =>
 
 export const noticeText = (page: Page, text: string) =>
   page.getByRole("paragraph").filter({ hasText: text });
-
-export const reseedFixture = (name: ConsumableFixture): void => {
-  execFileSync("bun", ["run", join(__dirname, "seed.ts"), name], {
-    stdio: "inherit",
-    cwd: REPO_ROOT,
-  });
-};
 
 export const watchMainFrameNavigations = (page: Page): { count: () => number } => {
   let count = 0;
@@ -158,21 +203,25 @@ export const authEntryUrl = (opts: { invitationToken?: string } = {}): string =>
   return url.toString();
 };
 
-export const sentLinkAfter = async (
-  email: string,
-  send: () => Promise<unknown>,
-): Promise<string> => {
-  const logSizeBeforeSend = statSync(SERVER_LOG).size;
-  await send();
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const lines = readFileSync(SERVER_LOG).subarray(logSizeBeforeSend).toString("utf8").split("\n");
-    const link = sentLinkIn(lines, email);
-    if (link) return link;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  throw new Error(
-    `no email to ${email} was logged in ${SERVER_LOG} after byte ${logSizeBeforeSend}`,
-  );
+export const mailedLink = async (email: string): Promise<string> => {
+  const links: string[] = [];
+  await expect
+    .poll(
+      async () => {
+        const response = await fetch(`${BASE_URL}${TESTING_PATH}/sent-links`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: new URL(BASE_URL).origin },
+          body: JSON.stringify({ email }),
+        });
+        if (!response.ok) throw new Error(`sent-links が ${response.status} を返した`);
+        const url = fieldOf(await response.json(), "url");
+        if (typeof url === "string") links.push(url);
+        return links.length;
+      },
+      { message: `${email} へ送ったメールの link を受け取る`, timeout: 10_000 },
+    )
+    .toBe(1);
+  return links.join();
 };
 
 export const expectSignInLanding = async (page: Page): Promise<void> => {
@@ -235,10 +284,9 @@ export const passMfaChallenge = async (page: Page, secret: string): Promise<void
 
 export const sendMagicLinkFromForm = async (page: Page, email: string): Promise<string> => {
   await page.getByPlaceholder("you@example.com").fill(email);
-  return sentLinkAfter(email, async () => {
-    await page.getByRole("button", { name: "Magic Link を送信" }).click();
-    await expect(page.getByText("を送信しました")).toBeVisible();
-  });
+  await page.getByRole("button", { name: "Magic Link を送信" }).click();
+  await expect(page.getByText("を送信しました")).toBeVisible();
+  return mailedLink(email);
 };
 
 export const signInThroughMagicLinkForm = async (page: Page, email: string): Promise<string> => {

@@ -207,14 +207,6 @@ export const testingRules = {
     ],
     ok: 'import { HtmlPlay } from "effect/ui/html/testing";',
   },
-  "fixtures-import-only-in-seed": {
-    in: E2E,
-    by: ["e2e/seed.ts"],
-    valueImport: /(^|\/)fixtures$/,
-    message:
-      "e2e の spec は DB を import しない。fixtures.ts を import するのは seed.ts だけで、spec は helpers.ts の reseedFixture (子 process) で行を作り直す。spec の process に pg の Pool を開くと閉じる手段が無く、runner が止まらない",
-    bad: 'import * as fixtures from "./fixtures";',
-  },
   "page-route-only-in-contract-mock": {
     in: E2E,
     by: ["e2e/contract-mock.ts"],
@@ -222,14 +214,6 @@ export const testingRules = {
     message:
       "SPA の API のモックは contract-mock.ts の routeEndpoint で張る (path と method を契約から取る)。契約の外の応答は routeOutsideContract で張る",
     bad: 'browser.page.route("/api");',
-  },
-  "server-log-only-in-helpers": {
-    in: E2E,
-    by: ["e2e/helpers.ts"],
-    text: /\.server\.log/,
-    message:
-      "送ったメールの URL は helpers.ts の sentLinkAfter で、その操作より後に log に出た行から読む (server の log は spec をまたいで残るので、同じ email の古い行を拾わないため)",
-    bad: 'export const log = "e2e/.server.log";',
   },
   "feature-flag-switch-only-in-helpers": {
     in: E2E,

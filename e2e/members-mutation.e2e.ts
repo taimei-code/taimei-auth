@@ -1,23 +1,16 @@
-import { expect, type Page, test } from "@playwright/test";
-import {
-  companySwitcher,
-  noticeText,
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
-} from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { companySwitcher, newEmail, noticeText, signInOwnerOfTwoCompanies, test } from "./helpers";
 import { declaredFailure, holdRequest, routeEndpoint } from "./contract-mock";
 
-test.beforeEach(() => reseedFixture("switch"));
-
-const mateRoleSelect = (page: Page) =>
-  page.getByRole("combobox", { name: "e2e-switch-a-mate@example.com の役割" });
+const mateRoleSelect = (page: Page, mateEmail: string) =>
+  page.getByRole("combobox", { name: `${mateEmail} の役割` });
 
 const memberList = (page: Page) => page.getByRole("region", { name: "メンバー一覧" });
 
 const openMembers = async (page: Page) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  const { mateA } = await signInOwnerOfTwoCompanies(page);
   await page.goto("/account/members");
+  return mateA.email;
 };
 
 for (const { outcome, answer, shownAfter } of [
@@ -32,8 +25,7 @@ for (const { outcome, answer, shownAfter } of [
   test(`focus のある select で役割を変えると、送信中も、${outcome}後も、focus はその select にあり、送信中は別の役割を選べない`, async ({
     page,
   }) => {
-    await openMembers(page);
-    const role = mateRoleSelect(page);
+    const role = mateRoleSelect(page, await openMembers(page));
     await expect(role).toHaveValue("MEMBER");
     const held = await holdRequest(page, "membership.changeRole", answer);
 
@@ -79,7 +71,7 @@ test("招待を送る間、focus を招待の役割の select へ移していて
   await openMembers(page);
   const role = page.getByRole("combobox", { name: "役割", exact: true });
   const held = await holdRequest(page, "invitation.create");
-  await page.getByLabel("メールアドレス").fill("e2e-switch-invitee@example.com");
+  await page.getByLabel("メールアドレス").fill(newEmail("invitee"));
   await role.focus();
   await page.evaluate(() => document.querySelector("form")?.requestSubmit());
 
