@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
-import { Effect } from "effect";
+import { ownerIdsOf } from "../../__tests__/test-db";
+import { Effect, Exit } from "effect";
 import { dbSuite, world } from "../../__tests__/scenario";
 import { transferOwnership } from "../transfer-ownership";
 import { transferGrantForTest } from "./verified-for-test";
@@ -22,20 +23,22 @@ it("委譲すると相手が OWNER に、本人が ADMIN になり、ownership_t
   ]);
 });
 
-it("同じ OWNER から別の 2 人への並行の委譲は、どちらも成功し、本人は ADMIN になる", function* () {
+it("同じ OWNER から別の 2 人への並行の委譲は、1 件だけが成功し、残りは Forbidden で、OWNER は 1 人のまま", function* () {
   const w = yield* world("race");
   const first = yield* w.join("first", "ADMIN");
   const second = yield* w.join("second", "ADMIN");
 
-  yield* Effect.all([transfer(w.owner.id, first.id, w.co), transfer(w.owner.id, second.id, w.co)], {
-    concurrency: "unbounded",
-  });
+  const exits = yield* Effect.forEach(
+    [first, second],
+    ({ id }) => Effect.exit(transfer(w.owner.id, id, w.co)),
+    { concurrency: "unbounded" },
+  );
 
-  expect([yield* w.roleOf(first), yield* w.roleOf(second), yield* w.roleOf(w.owner)]).toEqual([
-    "OWNER",
-    "OWNER",
-    "ADMIN",
-  ]);
+  const refused = exits.filter(Exit.isFailure);
+  expect(refused).toHaveLength(1);
+  expect((yield* Effect.flip(refused[0] ?? Exit.void))._tag).toBe("Forbidden");
+  expect(yield* ownerIdsOf(w.co)).toHaveLength(1);
+  expect(yield* w.roleOf(w.owner)).toBe("ADMIN");
 });
 
 it.each([

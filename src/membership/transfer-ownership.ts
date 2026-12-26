@@ -12,7 +12,7 @@ export const transferOwnership = Effect.fnUntraced(function* (grant: OwnershipTr
 
   yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      yield* applyTransfer(t, { actorUserId, toUserId, companyId });
+      yield* applyTransfer(t, grant);
       yield* appendAuditInTx(t, {
         eventType: "ownership_transferred",
         userId: actorUserId,

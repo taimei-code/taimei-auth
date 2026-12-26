@@ -1,6 +1,7 @@
 import { Clock, Effect } from "effect";
 import type { InvitationRow } from "@/db/repositories/invitation";
 import type { Role } from "@/db/repositories/membership";
+import type { DbTx } from "@/db/transaction";
 import type { Actor } from "../account/actor-contract";
 import { Forbidden, InvalidArgument, NotFound, Unauthorized } from "../failures";
 import { EmailMismatch, ExpiredOrUsed } from "../invitation/errors";
@@ -44,8 +45,8 @@ export const requireActor = Effect.fnUntraced(
   Effect.catchTag(["AuthApiError", "DbError"], failClosedAsUnauthorized),
 );
 
-const membershipOf = (userId: string, companyId: string) =>
-  MembershipRepo.use((repo) => repo.findMembership(userId, companyId));
+const membershipOf = (userId: string, companyId: string, tx?: DbTx) =>
+  MembershipRepo.use((repo) => repo.findMembership(userId, companyId, tx));
 
 type Scope = { readonly actor: Actor; readonly companyId: string };
 export type VerifiedMember<R extends Role = "MEMBER"> = Verified<
@@ -56,14 +57,15 @@ export const requireMembershipOf = Effect.fnUntraced(function* <R extends Role>(
   actor: Actor,
   companyId: string,
   minRole: R,
+  tx?: DbTx,
 ) {
-  const role = (yield* membershipOf(actor.id, companyId))?.role;
+  const role = (yield* membershipOf(actor.id, companyId, tx))?.role;
   if (role === undefined || !isAtLeast(role, minRole)) return yield* new Forbidden();
   return verified({ actor, companyId, role }) as VerifiedMember<R>;
 });
 
-const requireTarget = Effect.fnUntraced(function* (userId: string, companyId: string) {
-  const membership = yield* membershipOf(userId, companyId);
+const requireTarget = Effect.fnUntraced(function* (userId: string, companyId: string, tx?: DbTx) {
+  const membership = yield* membershipOf(userId, companyId, tx);
   if (!membership) return yield* new NotFound();
   return membership.role;
 });
@@ -73,9 +75,10 @@ export type RoleChangeGrant = Verified<
 >;
 export const requireRoleChange = Effect.fnUntraced(function* (
   opts: Scope & { targetUserId: string; nextRole: Role },
+  tx?: DbTx,
 ) {
-  const { role } = yield* requireMembershipOf(opts.actor, opts.companyId, "ADMIN");
-  const targetRole = yield* requireTarget(opts.targetUserId, opts.companyId);
+  const { role } = yield* requireMembershipOf(opts.actor, opts.companyId, "ADMIN", tx);
+  const targetRole = yield* requireTarget(opts.targetUserId, opts.companyId, tx);
   if (!canChangeRole(role, targetRole, opts.nextRole)) return yield* new Forbidden();
   return verified({ ...opts, targetRole }) satisfies RoleChangeGrant;
 });
@@ -83,11 +86,14 @@ export const requireRoleChange = Effect.fnUntraced(function* (
 export type RemovalGrant = Verified<
   Scope & { readonly targetUserId: string; readonly targetRole: Role }
 >;
-export const requireRemoval = Effect.fnUntraced(function* (opts: Scope & { targetUserId: string }) {
-  const { role } = yield* requireMembershipOf(opts.actor, opts.companyId, "MEMBER");
+export const requireRemoval = Effect.fnUntraced(function* (
+  opts: Scope & { targetUserId: string },
+  tx?: DbTx,
+) {
+  const { role } = yield* requireMembershipOf(opts.actor, opts.companyId, "MEMBER", tx);
   const isSelf = opts.actor.id === opts.targetUserId;
   if (!canAttemptRemoval(role, isSelf)) return yield* new Forbidden();
-  const targetRole = yield* requireTarget(opts.targetUserId, opts.companyId);
+  const targetRole = yield* requireTarget(opts.targetUserId, opts.companyId, tx);
   if (!canRemoveTarget(role, isSelf, targetRole)) return yield* new Forbidden();
   return verified({ ...opts, targetRole }) satisfies RemovalGrant;
 });
@@ -95,10 +101,11 @@ export const requireRemoval = Effect.fnUntraced(function* (opts: Scope & { targe
 export type OwnershipTransferGrant = Verified<Scope & { readonly toUserId: string }>;
 export const requireTransferOwnership = Effect.fnUntraced(function* (
   opts: Scope & { toUserId: string },
+  tx?: DbTx,
 ) {
   if (opts.toUserId === opts.actor.id) return yield* new InvalidArgument({});
-  yield* requireMembershipOf(opts.actor, opts.companyId, "OWNER");
-  const targetRole = yield* requireTarget(opts.toUserId, opts.companyId);
+  yield* requireMembershipOf(opts.actor, opts.companyId, "OWNER", tx);
+  const targetRole = yield* requireTarget(opts.toUserId, opts.companyId, tx);
   if (targetRole === "OWNER") return yield* new AlreadyOwner();
   return verified(opts) satisfies OwnershipTransferGrant;
 });
