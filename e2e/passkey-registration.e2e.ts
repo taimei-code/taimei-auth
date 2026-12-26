@@ -63,6 +63,29 @@ test("確認を拒んで取り消すと、一覧は変わらず、誤りも出�
   await expect(passkeyItems(page)).toHaveCount(1);
 });
 
+test("登録の検証で拒まれたパスキーは、authenticator からも消え、一覧にも出ない", async ({
+  page,
+}) => {
+  const authenticator = await addVirtualAuthenticator(page);
+  await openSecurity(page);
+  const storedAtRequest: number[] = [];
+  await routeEndpoint(page, "passkey.register", async (route) => {
+    storedAtRequest.push(await authenticator.storedCount());
+    const sent = route.request().postData() ?? "";
+    await route.continue({
+      postData: sent.replace(/"attestationObject":"[^"]*"/, '"attestationObject":"AAAA"'),
+    });
+  });
+
+  await registerPasskeyButton(page).click();
+
+  await expect(page.getByText(RETRY_PROMPT).first()).toBeVisible();
+  await expect.poll(authenticator.storedCount).toBe(0);
+  expect(storedAtRequest).toEqual([1]);
+  await page.reload();
+  await expect(passkeyRow(page)).toContainText("登録したパスキーはありません");
+});
+
 test("browser の作成が options の示す時間を過ぎて失敗すると、やり直しを促す文言が出る", async ({
   page,
 }) => {

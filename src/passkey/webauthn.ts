@@ -85,7 +85,7 @@ export const authentication = defineCeremony({
   decode: (stored) => ({ redirectUrl: stored === "" ? undefined : stored }),
 });
 
-const isStorableCredentialId = Schema.is(
+export const isStorableCredentialId = Schema.is(
   Schema.String.check(
     Schema.isPattern(/^[A-Za-z0-9_-]+$/),
     Schema.isMaxLength(PASSKEY_CREDENTIAL_ID_MAX_BASE64URL_LENGTH),
