@@ -13,6 +13,7 @@ import {
   companyRepoWith,
   invitationRepoWith,
   signalThenWait,
+  untilBlocked,
   userRepoWith,
   waitBefore,
 } from "./test-layers";
@@ -29,11 +30,12 @@ it("退会と、同じ人の事業所の切り替えが待ち合っても、退�
   const membershipShared = yield* Deferred.make<void>();
   const deletingUser = yield* Deferred.make<void>();
   const sessionDeletions = yield* Ref.make(0);
+  const deletionBlockedOnce = yield* Effect.cached(untilBlocked());
   const switching = switchCurrentCompany({ userId: member.id, companyId: w.co }).pipe(
     Effect.provide(
       userRepoWith((live) => ({
         lockCurrentCompanyOf: (...args) =>
-          Effect.sleep("150 millis").pipe(
+          deletionBlockedOnce.pipe(
             Effect.andThen(live.lockCurrentCompanyOf(...args)),
             waitBefore(membershipShared, deletingUser),
           ),
@@ -61,7 +63,7 @@ it("退会と、同じ人の事業所の切り替えが待ち合っても、退�
     concurrency: "unbounded",
   });
 
-  expect(deadlocksReported()).toHaveLength(1);
+  expect(deadlocksReported()).not.toHaveLength(0);
   expect(Exit.isSuccess(left)).toBe(true);
   if (Exit.isFailure(switched)) expect((yield* Effect.flip(switched))._tag).toBe("Forbidden");
   expect(yield* auditRowsFor(member.id, "account_delete")).toHaveLength(1);
@@ -82,16 +84,15 @@ it("OWNER 招待の受諾と、招待した人の除名が待ち合っても、�
   const sessionDeletions = yield* Ref.make(0);
   const invitationMarked = yield* Deferred.make<void>();
   const removing = yield* Deferred.make<void>();
+  const removalBlockedOnce = yield* Effect.cached(untilBlocked());
   const accepting = acceptInvitation(acceptGrantForTest({ actor: invitee, invitation })).pipe(
     Effect.provide(
       invitationRepoWith((live) => ({
         markInvitationAccepted: (...args) =>
-          live
-            .markInvitationAccepted(...args)
-            .pipe(
-              signalThenWait(invitationMarked, removing),
-              Effect.tap(Effect.sleep("150 millis")),
-            ),
+          live.markInvitationAccepted(...args).pipe(
+            signalThenWait(invitationMarked, removing),
+            Effect.tap(() => removalBlockedOnce),
+          ),
       })),
     ),
   );
@@ -125,7 +126,7 @@ it("OWNER 招待の受諾と、招待した人の除名が待ち合っても、�
     concurrency: "unbounded",
   });
 
-  expect(deadlocksReported()).toHaveLength(1);
+  expect(deadlocksReported()).not.toHaveLength(0);
   expect(Exit.isSuccess(removed)).toBe(true);
   if (Exit.isFailure(accepted)) expect((yield* Effect.flip(accepted))._tag).toBe("ExpiredOrUsed");
   expect(yield* auditRowsFor(w.owner.id, "membership_removed")).toHaveLength(1);

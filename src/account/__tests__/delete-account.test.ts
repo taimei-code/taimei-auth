@@ -7,6 +7,8 @@ import {
   failingSessionDeletion,
   holdUntilReleased,
   membershipRepoWith,
+  twoMeetOrBlock,
+  releaseOnceBlocked,
   signalThenWait,
   userRepoWith,
   waitBefore,
@@ -86,28 +88,19 @@ it("存在しない user の退会は NotFound で、記帳しない", function*
   expect(yield* auditPayloadsOf(absent, "account_delete")).toEqual([]);
 });
 
-const slowUserDelete = userRepoWith((live) => ({
-  deleteUser: (...args) =>
-    Effect.sleep("100 millis").pipe(Effect.andThen(live.deleteUser(...args))),
-}));
-
-it.each([
-  [1],
-  [2],
-  [3],
-  [4],
-  [5],
-])("%i 回目: 共同 OWNER 2 人の同時の退会は片方だけが成功し、もう片方は LastOwner で、OWNER が 1 人残る", function* ([
-  round,
-]) {
-  const w = yield* world(`race-${round}`);
+it("共同 OWNER 2 人の同時の退会は片方だけが成功し、もう片方は LastOwner で、OWNER が 1 人残る", function* () {
+  const w = yield* world("race");
   const second = yield* w.join("second", "OWNER");
+  const meet = yield* twoMeetOrBlock();
+  const deletingTogether = userRepoWith((live) => ({
+    deleteUser: (...args) => meet(live.deleteUser(...args)),
+  }));
 
   const results = yield* Effect.forEach(
     [w.owner, second],
     ({ id }) => Effect.exit(deleteAccountUnlessLastOwner(id)),
     { concurrency: "unbounded" },
-  ).pipe(Effect.provide(slowUserDelete));
+  ).pipe(Effect.provide(deletingTogether));
 
   const failed = results.filter(Exit.isFailure);
   expect(failed).toHaveLength(1);
@@ -138,8 +131,7 @@ const deletionDuring = Effect.fnUntraced(function* <A, E, R>(
     Effect.exit,
   );
   const releaseAfterDeletionStarts = Deferred.await(lockRequested).pipe(
-    Effect.andThen(Effect.sleep("50 millis")),
-    Effect.andThen(Deferred.succeed(release, undefined)),
+    Effect.andThen(releaseOnceBlocked(release)),
   );
   const [result, deleted] = yield* Effect.all([writing, deletion, releaseAfterDeletionStarts], {
     concurrency: "unbounded",

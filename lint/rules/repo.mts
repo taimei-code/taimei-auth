@@ -330,10 +330,11 @@ export const repoRules = {
           "src/__tests__/feature-gate.test.ts",
         ].map((path) => [path, ["effect/http-api", "effect/http"]]),
       ),
+      "src/**/__tests__/**": ["effect/testing"],
     },
     anyImport: /^effect\//,
     message:
-      "effect は root から import する。effect/http や effect/sql などの area module は @stability unstable で、minor で breaking し得る。使えるのは、契約 (*-contract.ts と spa-contract-table.ts) と契約の endpoint を試験に配る表の effect/http-api と、Hono に載せる実装 (handlers/*-http-api.ts) と image の smoke の effect/http-api・effect/http だけ (docs/adr/0017-effect-v4-full-adoption.md)",
+      "effect は root から import する。effect/http や effect/sql などの area module は @stability unstable で、minor で breaking し得る。使えるのは、契約 (*-contract.ts と spa-contract-table.ts) と契約の endpoint を試験に配る表の effect/http-api と、Hono に載せる実装 (handlers/*-http-api.ts) と image の smoke の effect/http-api・effect/http と、試験の時計の effect/testing (src の __tests__ の下) だけ (docs/adr/0017-effect-v4-full-adoption.md)",
     at: ["src/probe.ts", "src/__tests__/probe.ts", "testing/probe.ts", "src/probe-contract.ts"],
     bad: [
       'import "effect/http";',
