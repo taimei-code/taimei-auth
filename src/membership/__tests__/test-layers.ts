@@ -1,4 +1,4 @@
-import { type Duration, Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
 import type { AuditLogEntry } from "@/db/repositories/audit-log";
 import type { InvitationRow } from "@/db/repositories/invitation";
 import type { MemberRow, MembershipRow, Role } from "@/db/repositories/membership";
