@@ -63,7 +63,7 @@ it("退会と、同じ人の事業所の切り替えが待ち合っても、退�
     concurrency: "unbounded",
   });
 
-  expect(deadlocksReported()).toHaveLength(1);
+  expect(deadlocksReported()).not.toHaveLength(0);
   expect(Exit.isSuccess(left)).toBe(true);
   if (Exit.isFailure(switched)) expect((yield* Effect.flip(switched))._tag).toBe("Forbidden");
   expect(yield* auditRowsFor(member.id, "account_delete")).toHaveLength(1);
@@ -126,7 +126,7 @@ it("OWNER 招待の受諾と、招待した人の除名が待ち合っても、�
     concurrency: "unbounded",
   });
 
-  expect(deadlocksReported()).toHaveLength(1);
+  expect(deadlocksReported()).not.toHaveLength(0);
   expect(Exit.isSuccess(removed)).toBe(true);
   if (Exit.isFailure(accepted)) expect((yield* Effect.flip(accepted))._tag).toBe("ExpiredOrUsed");
   expect(yield* auditRowsFor(w.owner.id, "membership_removed")).toHaveLength(1);

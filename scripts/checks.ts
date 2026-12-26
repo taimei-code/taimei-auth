@@ -21,7 +21,7 @@ export type Preparation =
   | "images"
   | "testingImage";
 
-const BASE = env.CI === undefined ? "origin/main" : "HEAD^1";
+const BASE = env.GITHUB_ACTIONS === undefined ? "origin/main" : "HEAD^1";
 
 export const PREPARATIONS: Readonly<Record<Preparation, Step>> = {
   dependencies: {
