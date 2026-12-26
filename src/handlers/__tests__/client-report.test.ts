@@ -28,7 +28,7 @@ describe("SPA が読めなかった応答の報告を受ける口", () => {
     const response = await send(REPORT);
 
     expect(response.status).toBe(200);
-    expect(sentry.messages.slice(before)).toMatchObject([
+    expect(sentry.messages.slice(before)).toEqual([
       {
         message: "SPA が応答を読めなかった: membership.list",
         context: {
@@ -50,6 +50,14 @@ describe("SPA が読めなかった応答の報告を受ける口", () => {
 
     expect((await send(body)).status).toBe(400);
     expect(sentry.messages.slice(before)).toEqual([]);
+  });
+
+  test("決まった path の endpoint を、id を持つ path の endpoint と取り違えない", async () => {
+    const before = sentry.messages.length;
+
+    await send({ ...REPORT, method: "POST", path: "/api/account/companies/add" });
+
+    expect(sentry.messages[before]?.context?.tags?.endpoint).toBe("company.add");
   });
 
   test("契約に無い path は 404 で、Sentry に残さない", async () => {

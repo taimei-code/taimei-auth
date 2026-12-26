@@ -6,7 +6,7 @@ import {
 import { Array, Cause, Match, Option, Schema, SchemaIssue } from "effect";
 import { HttpClientError } from "effect/http";
 
-const LOWEST_REFUSAL_STATUS = 400;
+const SERVER_FAILURE_STATUS = 500;
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
 
@@ -24,10 +24,10 @@ const positionsOf = ({ issue }: Schema.SchemaError): ReadonlyArray<string> =>
     ),
   ).slice(0, REPORTED_POSITIONS_MAX);
 
-const isBrokenSuccess = (error: unknown): boolean =>
+const isOutsideContract = (error: unknown): boolean =>
   HttpClientError.isHttpClientError(error) &&
   Match.value(error.reason).pipe(
-    Match.tag("DecodeError", ({ response }) => response.status < LOWEST_REFUSAL_STATUS),
+    Match.tag("DecodeError", ({ response }) => response.status < SERVER_FAILURE_STATUS),
     Match.orElse(() => false),
   );
 
@@ -37,6 +37,6 @@ export const unreadablePositionsOf = (
   const failures = cause.reasons.filter(Cause.isFailReason).map(({ error }) => error);
   return Option.orElse(
     Option.map(Array.findFirst(failures, Schema.isSchemaError), positionsOf),
-    () => (failures.some(isBrokenSuccess) ? Option.some([WHOLE_BODY]) : Option.none()),
+    () => (failures.some(isOutsideContract) ? Option.some([WHOLE_BODY]) : Option.none()),
   );
 };

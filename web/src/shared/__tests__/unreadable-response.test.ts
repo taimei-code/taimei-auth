@@ -61,10 +61,11 @@ describe("SPA が読めなかった応答の報告", () => {
     expect(api.bodyOf(REPORT)).toMatchObject({ positions: ["(body)"] });
   });
 
-  it("失敗の応答の種類が契約に無くて読めない時も送る", function* () {
-    const { api } = yield* readingWith(() =>
-      Response.json({ _tag: "AddedLater" }, { status: 403 }),
-    );
+  it.each([
+    ["宣言した status", 403],
+    ["宣言していない status", 409],
+  ])("%sで、契約に無い種類の失敗が届いた時も送る", function* ([, status]) {
+    const { api } = yield* readingWith(() => Response.json({ _tag: "AddedLater" }, { status }));
 
     expect(api.countOf(REPORT)).toBe(1);
   });
@@ -84,7 +85,6 @@ describe("SPA が読めなかった応答の報告", () => {
     const { api, exit } = yield* readingWith(brokenRows, networkDown);
 
     expect(api.countOf(REPORT)).toBe(1);
-    expect(exit._tag).toBe(reported.exit._tag);
-    expect(exit._tag).toBe("Failure");
+    expect(yield* Effect.flip(exit)).toEqual(yield* Effect.flip(reported.exit));
   });
 });

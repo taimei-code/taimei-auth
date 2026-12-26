@@ -9,7 +9,7 @@ export const WHOLE_BODY = "(body)";
 
 const FieldPosition = Schema.String.check(
   Schema.isMaxLength(REPORTED_TEXT_MAX_LENGTH),
-  Schema.isPattern(/^(\(body\)|[\w.[\]]+)$/),
+  Schema.isPattern(/^(\(body\)|[\w.[\]-]+)$/),
 );
 
 export class ClientReportBudget extends HttpApiMiddleware.Service<ClientReportBudget>()(

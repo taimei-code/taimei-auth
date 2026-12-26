@@ -1,15 +1,21 @@
-import { Effect } from "effect";
+import { Array, Effect, Order } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { NotFound } from "../failures";
 import { captureMessage } from "../sentry";
 import { SpaApi } from "../spa-contract";
-import { spaEndpointTable } from "../spa-contract-table";
+import { type SpaEndpoint, spaEndpointTable } from "../spa-contract-table";
 
-const knownEndpoints = spaEndpointTable().map(({ name, method, path }) => ({
-  name,
-  method,
-  pattern: new RegExp(`^${path.replace(/:\w+/g, "[^/]+")}$`),
-}));
+const fixedPathsFirst = Order.mapInput(Order.Boolean, ({ path }: SpaEndpoint) =>
+  path.includes(":"),
+);
+
+const knownEndpoints = Array.sort(spaEndpointTable(), fixedPathsFirst).map(
+  ({ name, method, path }) => ({
+    name,
+    method,
+    pattern: new RegExp(`^${path.replace(/:\w+/g, "[^/]+")}$`),
+  }),
+);
 
 export const ClientReportHandlers = HttpApiBuilder.group(SpaApi, "clientReport", (handlers) =>
   handlers.handle(
