@@ -87,7 +87,7 @@ export const networkDown = () => Promise.reject(new TypeError("network down"));
 
 const arrived = Effect.gen(function* () {
   for (let turn = 0; turn < 3; turn += 1) {
-    yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
     yield* TestHost.settle;
   }
 });
