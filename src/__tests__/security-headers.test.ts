@@ -54,13 +54,14 @@ describe("SPA の document と API の応答の security の header", () => {
   test.each([
     ["SPA の document", documentResponse],
     ["API", apiResponse],
-  ] as const)("%s の応答は X-Content-Type-Options: nosniff と Referrer-Policy: strict-origin-when-cross-origin を持つ", async (_, respond) => {
+  ] as const)("%s の応答は X-Content-Type-Options: nosniff と Referrer-Policy: strict-origin-when-cross-origin と Cross-Origin-Resource-Policy: same-origin を持つ", async (_, respond) => {
     const { headers } = await respond();
 
-    expect([headers.get("X-Content-Type-Options"), headers.get("Referrer-Policy")]).toEqual([
-      "nosniff",
-      "strict-origin-when-cross-origin",
-    ]);
+    expect(
+      ["X-Content-Type-Options", "Referrer-Policy", "Cross-Origin-Resource-Policy"].map((name) =>
+        headers.get(name),
+      ),
+    ).toEqual(["nosniff", "strict-origin-when-cross-origin", "same-origin"]);
   });
 
   test("app に組んだ sign-out の応答は Clear-Site-Data を持つ", async () => {
