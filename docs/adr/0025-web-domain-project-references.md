@@ -19,7 +19,7 @@ TypeScript の project references で確かめた振る舞いは次のとおり�
 
 ## Decision
 
-1. web の domain ごとに、domain の直下 (`web/domain-projects/<domain>.json`) と、page と test (`<domain>.pages.json`) の 2 つの project を置く。`shared`・`app`・web が使う `@core` の file (`core.json`) は 1 つずつにする。手で書くのは `base.json` と `core.json` だけで、残りは `scripts/web-domain-projects.ts` の依存の表から `bun run typecheck` が作り、git の対象から外す (2026-12-25 改訂: 前は 20 本を手で書いた。#863)。`index.json` が全体を束ね、`bun run typecheck` が `tsc -b --force` で毎回 build し直す (2026-12-07 改訂: 前は `--force` を付けなかった)。`app` は、直下の file (`app.json`)、2 つの application (`app.auth.json`・`app.account.json`)、test (`app.tests.json`) の 4 つに分ける。2 つの application は互いを参照しない (2026-12-24 改訂: 前は 1 つだった。もう一方の application の route へ、document を読み直さずに移る code が型を通っていた。#801)
+1. web の domain ごとに、domain の直下 (`web/domain-projects/<domain>.json`) と、page と test (`<domain>.pages.json`) の 2 つの project を置く。`shared`・`app`・web が使う `@core` の file (`core.json`) は 1 つずつにする。手で書くのは `base.json` と `core.json` だけで、残りは `scripts/web-domain-projects.ts` の依存の表から `bun run typecheck` が作り、git の対象から外す (2026-12-25 改訂: 前は 20 本を手で書いた。#863)。`index.json` が全体を束ね、root の `tsconfig.check.json` がそれを repo のほかの project と一緒に参照する。`bun run typecheck` は `tsc -b tsconfig.check.json --force` の 1 回で、全部を毎回検査し直す (2026-12-07 改訂: 前は `--force` を付けなかった。2026-12-26 改訂: 前は project ごとに `tsc` を起動した。#947)。`app` は、直下の file (`app.json`)、2 つの application (`app.auth.json`・`app.account.json`)、test (`app.tests.json`) の 4 つに分ける。2 つの application は互いを参照しない (2026-12-24 改訂: 前は 1 つだった。もう一方の application の route へ、document を読み直さずに移る code が型を通っていた。#801)
 2. domain をまたぐ import は、その domain の project の `references` から (推移的に) 届く domain だけに許す。粒度は domain であり、相手の file までは絞らない
 3. page の project を参照するのは `app` と、同じ domain の page と test の project だけである。`shared` は `core` のほかを参照しない
 4. 規則「domain の import は循環しない」は「domain の project の参照は循環しない」と読む。page から直下への参照は module の循環を作らないので、page を含めた domain の単位の循環は見ない
@@ -38,8 +38,8 @@ TypeScript の project references で確かめた振る舞いは次のとおり�
 
 - 参照から届く domain の file なら、どの file でも import できる (例: account から `mfa/copy-result.ts`)。ADR-0015 より緩い
 - domain の依存を足すときは、`scripts/web-domain-projects.ts` の表に足す。足さずに import すると TS6307 になる
-- 参照される project は宣言 (`.d.ts`) を出すので、export の推論された型が宣言に書けない時 (TS2742 など) は、`web/tsconfig.json` の検査が通っても `tsc -b` だけが落ちる。export に型の注記を書いて直す
+- 参照される project は宣言 (`.d.ts`) を出すので、export の推論された型が宣言に書けない時 (TS2742 など) は、`web/tsconfig.json` の検査が通っても domain の project の検査だけが落ちる。export に型の注記を書いて直す
 - web が使う `@core` の module が新しい file を import すると、`core.json` の `files` に足すまで TS6307 になる
 - tsc が Context に書いた cache の振る舞いを直すと `src/__tests__/web-domain-structure.test.ts` の「tsc -b は、出力の cache が残っていると…」の test が落ちる。その時は Decision 1 の `--force` とこの test を外せる (2026-12-07 改訂)
-- local の `bun run typecheck` は `tsc -b --force` の分だけ長くなる (約 1.5 秒。全体は約 3.6 秒)。CI は出力の cache を持たないので、所要時間は変わらない (2026-12-07 改訂: `--force` を付ける前は、cache があれば全体で約 2.2 秒だった)
+- 型検査の CPU 時間は `tsc` の検査器の数で増える。`--checkers 1 --builders 4` にすると、project ごとに `tsc` を起動した時の約 25.5 秒が約 15.6 秒になる (2026-12-26 に手元で 3 回ずつ測った値の中央)
 - 型で守るようになった検査は `src/__tests__/web-domain-structure.test.ts` から消した。barrel・`lib`/`components`・`pages` の置き場・`@core` の specifier と同じ path の file を web に置かないこと・`web/src` 直下の file の検査は残る

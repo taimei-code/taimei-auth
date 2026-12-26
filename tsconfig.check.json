@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.json" },
+    { "path": "./testing/tsconfig.json" },
+    { "path": "./web/tsconfig.json" },
+    { "path": "./packages/auth-client/tsconfig.json" },
+    { "path": "./packages/auth-client/checks/tsconfig.json" },
+    { "path": "./web/domain-projects/index.json" }
+  ]
+}
