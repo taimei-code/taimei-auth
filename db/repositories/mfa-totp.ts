@@ -59,13 +59,22 @@ export const activateMfaTotp = async (userId: string, enrollmentId: string, used
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length === 1);
 
-export const consumeTotpTimestep = async (userId: string, timestep: number) =>
+export const consumeTotpTimestep = async ({
+  userId,
+  enrollmentId,
+  timestep,
+}: {
+  userId: string;
+  enrollmentId: string;
+  timestep: number;
+}) =>
   db
     .update(mfaTotp)
     .set({ lastUsedTimestep: timestep })
     .where(
       and(
         eq(mfaTotp.userId, userId),
+        eq(mfaTotp.enrollmentId, enrollmentId),
         isNotNull(mfaTotp.verifiedAt),
         lt(mfaTotp.lastUsedTimestep, timestep),
       ),

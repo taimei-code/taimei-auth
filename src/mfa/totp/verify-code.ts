@@ -6,7 +6,9 @@ import { codeCipher, decryptText, decryptValue, mfaKeyRing, secretCipher } from 
 import { requireEnabled } from "./registration";
 import { matchTotpCode } from "./totp-engine";
 
-type MatchedOwnedCode = { kind: "totp"; timestep: number } | { kind: "recovery_code"; id: string };
+type MatchedOwnedCode =
+  | { kind: "totp"; enrollmentId: string; timestep: number }
+  | { kind: "recovery_code"; id: string };
 
 export const matchOwnedCode = Effect.fnUntraced(function* (
   userId: string,
@@ -21,7 +23,7 @@ export const matchOwnedCode = Effect.fnUntraced(function* (
     const secret = yield* Effect.promise(() => decryptValue(ring, secretCipher(row), userId));
     const timestep = matchTotpCode(secret, input.code, yield* Clock.currentTimeMillis);
     if (timestep === null) return yield* new InvalidCode();
-    return { kind: "totp", timestep } satisfies MatchedOwnedCode;
+    return { kind: "totp", enrollmentId: row.enrollmentId, timestep } satisfies MatchedOwnedCode;
   }
 
   for (const candidate of yield* mfa.listUnusedRecoveryCodes(userId)) {
@@ -38,7 +40,7 @@ export const consumeMatchedCode = Effect.fnUntraced(function* (
 ) {
   const consumed = yield* MfaTotpRepo.use((mfa) =>
     matched.kind === "totp"
-      ? mfa.consumeTotpTimestep(userId, matched.timestep)
+      ? mfa.consumeTotpTimestep({ userId, ...matched })
       : mfa.consumeRecoveryCode(userId, matched.id),
   );
   if (!consumed) return yield* new InvalidCode();
