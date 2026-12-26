@@ -1,6 +1,6 @@
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TtlStore } from "../../ttl-store-service";
 import { resetDisableAttempts } from "../disable-attempt-budget";
 import { activate } from "../totp/activate-mfa";
@@ -22,11 +22,28 @@ export function secretFromTotpUri(totpUri: string): string {
 }
 
 export const totpCode = (secret: string, stepOffset = 0): Effect.Effect<string> =>
-  Effect.promise(() => {
-    const otp = createOTP(secret, { period: TOTP_PERIOD_SECONDS, digits: TOTP_DIGITS });
-    if (stepOffset === 0) return otp.totp();
-    const counter = Math.floor(Date.now() / (TOTP_PERIOD_SECONDS * 1000)) + stepOffset;
-    return otp.hotp(counter);
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) =>
+      Effect.promise(() =>
+        createOTP(secret, { period: TOTP_PERIOD_SECONDS, digits: TOTP_DIGITS }).hotp(
+          Math.floor(now / (TOTP_PERIOD_SECONDS * 1000)) + stepOffset,
+        ),
+      ),
+    ),
+  );
+
+export const withinOneTotpStep = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Clock.clockWith((live) => {
+    const now = live.currentTimeMillisUnsafe();
+    return Effect.provideService(effect, Clock.Clock, {
+      currentTimeMillisUnsafe: () => now,
+      currentTimeMillis: Effect.succeed(now),
+      currentTimeNanosUnsafe: () => live.currentTimeNanosUnsafe(),
+      currentTimeNanos: live.currentTimeNanos,
+      monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+      monotonicTimeNanos: live.monotonicTimeNanos,
+      sleep: (duration) => live.sleep(duration),
+    });
   });
 
 export const wrongTotpCode = (secret: string): Effect.Effect<string> =>
@@ -59,12 +76,18 @@ export const enableMfaFor = (user: { id: string; email: string }) =>
     const actor = actorOf(user);
     const enrolled = yield* enroll({ actor });
     const secret = secretFromTotpUri(enrolled.totpUri);
-    yield* activate({
-      actor,
-      headers: session.headers,
-      code: yield* totpCode(secret, PREVIOUS_TIMESTEP_LEAVES_CURRENT_FOR_LATER_CHECKS),
-      enrollmentId: enrolled.enrollmentId,
-    });
+    yield* withinOneTotpStep(
+      totpCode(secret, PREVIOUS_TIMESTEP_LEAVES_CURRENT_FOR_LATER_CHECKS).pipe(
+        Effect.flatMap((code) =>
+          activate({
+            actor,
+            headers: session.headers,
+            code,
+            enrollmentId: enrolled.enrollmentId,
+          }),
+        ),
+      ),
+    );
     yield* resetDisableAttempts(user.id);
     const { recoveryCodes, enrollmentId } = enrolled;
     return { actor, secret, recoveryCodes, enrollmentId, session };

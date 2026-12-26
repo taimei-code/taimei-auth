@@ -26,6 +26,7 @@ import {
   findMfaTotpRow,
   secretFromTotpUri,
   totpCode,
+  withinOneTotpStep,
   wrongTotpCode,
 } from "../../__tests__/helpers";
 import { disableAttemptsKey } from "../../disable-attempt-budget";
@@ -323,7 +324,11 @@ describe("MFA の登録、有効化、無効化", () => {
   it("audit の書き込みに失敗しても有効化と無効化は成功し、Sentry に event を残す", function* () {
     const a = yield* enrolledAccount("audit-fail", { auditFails: true });
 
-    yield* a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret, -1));
+    yield* withinOneTotpStep(
+      totpCode(a.secret, -1).pipe(
+        Effect.flatMap((code) => a.activate(a.enrollment.enrollmentId, code)),
+      ),
+    );
     expect((yield* findMfaTotpRow(a.user.id))?.verifiedAt).not.toBeNull();
     yield* a.disable(yield* totpCode(a.secret));
 
