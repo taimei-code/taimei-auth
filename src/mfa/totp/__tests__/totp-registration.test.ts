@@ -29,14 +29,7 @@ import {
   wrongTotpCode,
 } from "../../__tests__/helpers";
 import { disableAttemptsKey } from "../../disable-attempt-budget";
-import {
-  AlreadyEnabled,
-  EnrollmentChanged,
-  InvalidCode,
-  Locked,
-  MfaNotFound,
-  NotEnabled,
-} from "../../errors";
+import { AlreadyEnabled, EnrollmentChanged, InvalidCode, Locked, NotEnabled } from "../../errors";
 import type { MfaCodeKind } from "../../mfa-contract";
 import { activate } from "../activate-mfa";
 import { mfaChallengeRequired, readOwnedMfaStatus } from "../registration";
@@ -115,7 +108,7 @@ describe("MFA の登録、有効化、無効化", () => {
   envForEachTest({ APP_NAME: "taimei-test" });
 
   it.each([
-    ["未登録", false, MfaNotFound],
+    ["未登録", false, EnrollmentChanged],
     ["登録済みで未有効", true, EnrollmentChanged],
   ] as const)("%sの user は MFA が無効で、チャレンジが要らず、無効化とコードの照合は NotEnabled、覚えの無い識別子の有効化は失敗し、何も残さない", function* ([
     name,
@@ -336,6 +329,17 @@ describe("MFA の登録、有効化、無効化", () => {
 
     expect(yield* countMfaTotpRows(a.user.id)).toBe(0);
     expect(sentry.auditFailureEvents()).toEqual(["mfa_enabled", "mfa_disabled"]);
+  });
+
+  it("使い終えたコードでの無効化は InvalidCode で、ほかの session を切らず、MFA は有効のまま残る", function* () {
+    const a = yield* enabledAccount("disable-spent");
+    const code = yield* totpCode(a.secret);
+    yield* a.run(useCode(a.user.id, { code, kind: "totp" }));
+
+    expect(yield* Effect.flip(a.disable(code))).toBeInstanceOf(InvalidCode);
+
+    expect(a.revokes).toEqual([]);
+    expect(yield* a.status).toMatchObject({ enabled: true });
   });
 
   it("コードの照合の後に別の経路が登録を消すと、無効化は InvalidCode で止まり、mfa_disabled も通知も出さない", function* () {

@@ -1,6 +1,6 @@
 import { Clock, Effect } from "effect";
 import type { DbTx } from "@/db/transaction";
-import { appendAuditInTx } from "../audit/append";
+import { appendAuditInTx, invitationRevokedEntry } from "../audit/append";
 import { AuthApi } from "../auth-service";
 import { runInBackground } from "../background";
 import { getAppUrl } from "../email/settings";
@@ -45,6 +45,12 @@ export const createInvitation = Effect.fnUntraced(function* (grant: InviteGrant)
         invitedByUserId: actorUserId,
       });
       if (!found) return yield* new Forbidden();
+      for (const { id } of found.superseded) {
+        yield* appendAuditInTx(
+          t,
+          invitationRevokedEntry(actorUserId, { invitationId: id, companyId }),
+        );
+      }
       if (found.reused) return found;
       yield* appendAuditInTx(t, {
         eventType: "invitation_sent",

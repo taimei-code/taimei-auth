@@ -4,7 +4,7 @@ import { AuthApi } from "../../auth-service";
 import { MfaTotpRepo } from "../../repositories";
 import { getClientContext } from "../../request-context";
 import { captureCause } from "../../sentry";
-import { AlreadyEnabled, EnrollmentChanged, InvalidCode, MfaNotFound } from "../errors";
+import { AlreadyEnabled, EnrollmentChanged, InvalidCode } from "../errors";
 import { notifyMfaEnabled } from "../notification-adapter";
 import { decryptValue, mfaKeyRing, secretCipher } from "./cipher";
 import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
@@ -27,7 +27,7 @@ export const activate = Effect.fnUntraced(function* (input: {
 }) {
   const mfa = yield* MfaTotpRepo;
   const { row } = yield* Match.valueTags(yield* mfa.findMfaTotp(input.actor.id), {
-    Unregistered: () => Effect.fail(new MfaNotFound()),
+    Unregistered: () => Effect.fail(new EnrollmentChanged()),
     Enabled: () => Effect.fail(new AlreadyEnabled()),
     Unverified: Effect.succeed,
   });
@@ -45,7 +45,13 @@ export const activate = Effect.fnUntraced(function* (input: {
     row.enrollmentId,
     timestep,
   );
-  if (!wonConcurrentActivation) return yield* new AlreadyEnabled();
+  if (!wonConcurrentActivation) {
+    return yield* Match.valueTags(yield* mfa.findMfaTotp(input.actor.id), {
+      Enabled: () => Effect.fail(new AlreadyEnabled()),
+      Unregistered: () => Effect.fail(new EnrollmentChanged()),
+      Unverified: () => Effect.fail(new EnrollmentChanged()),
+    });
+  }
 
   const { ip, userAgent } = getClientContext(input.headers);
   yield* appendAuditBestEffort({

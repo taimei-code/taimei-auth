@@ -22,7 +22,7 @@ export const matchOwnedCode = Effect.fnUntraced(function* (
   if (input.kind === "totp") {
     const secret = yield* Effect.promise(() => decryptValue(ring, secretCipher(row), userId));
     const timestep = matchTotpCode(secret, input.code, yield* Clock.currentTimeMillis);
-    if (timestep === null) return yield* new InvalidCode();
+    if (timestep === null || timestep <= row.lastUsedTimestep) return yield* new InvalidCode();
     return { kind: "totp", enrollmentId: row.enrollmentId, timestep } satisfies MatchedOwnedCode;
   }
 

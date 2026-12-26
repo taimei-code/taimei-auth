@@ -204,11 +204,11 @@ describe("MFA の無効化の失敗", () => {
     yield* opened.ui.expect(CODE_ERROR).toHaveText(TIMED_OUT);
   });
 
-  it("session が切れていたら、閉じてログインを頼む", function* () {
+  it("session が切れていたら、開いたままログインを頼む", function* () {
     const opened = yield* confirming();
     opened.api.on(DISABLE_MFA, refused("Unauthorized"));
     yield* submit(opened);
-    yield* opened.ui.misses(DIALOG);
+    yield* opened.ui.sees(DIALOG);
     expect(opened.emitted).toEqual([MfaDisablingEvents.RequiredSignIn()]);
   });
 });

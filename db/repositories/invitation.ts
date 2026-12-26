@@ -69,6 +69,24 @@ export const listPendingInvitations = async (companyId: string, now: Date, txOrD
     .from(invitation)
     .where(and(eq(invitation.companyId, companyId), acceptableAt(now)));
 
+const revokePendingInvitationsOfOtherRoles = async (
+  tx: DbTx,
+  now: Date,
+  { companyId, email, role }: { companyId: string; email: string; role: Role },
+) =>
+  tx
+    .update(invitation)
+    .set(invitationStatusColumns("REVOKED", now))
+    .where(
+      and(
+        eq(invitation.companyId, companyId),
+        sql`lower(${invitation.email}) = lower(${email})`,
+        acceptableAt(now),
+        ne(invitation.role, role),
+      ),
+    )
+    .returning({ id: invitation.id });
+
 export const findOrInsertPendingInvitation = async (
   tx: DbTx,
   now: Date,
@@ -83,14 +101,15 @@ export const findOrInsertPendingInvitation = async (
   },
 ) => {
   if (!(await lockActiveCompanyById(tx, params.companyId))) return undefined;
+  const superseded = await revokePendingInvitationsOfOtherRoles(tx, now, params);
   const existing = await findActivePendingInvitation(params.companyId, params.email, now, tx);
-  if (existing) return { invitation: existing, reused: true };
+  if (existing) return { invitation: existing, reused: true, superseded };
   const inserted = await tx
     .insert(invitation)
     .values({ ...params, status: "PENDING" })
     .returning()
     .then((rows) => insertedRow(rows, "invitation"));
-  return { invitation: inserted, reused: false };
+  return { invitation: inserted, reused: false, superseded };
 };
 
 export const markInvitationAccepted = async (id: string, now: Date, txOrDb: DbOrTx = db) =>

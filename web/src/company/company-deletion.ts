@@ -121,15 +121,15 @@ const CompanyDeletionNoDeps = Html.component({
         returnFocusToOpener,
       ),
     FailedDeleteCompany: ($, { failure }) =>
-      ConfirmationDialog.whileSubmitting($, () =>
-        failure === "Unauthorized"
-          ? $.emit(CompanyDeletionEvents.RequiredSignIn())
-          : ConfirmationDialog.closeThen(
-              $,
-              CompanyDeletionEvents.Notified({ tone: "Error", text: FAILURE_MESSAGES[failure] }),
-              returnFocusToOpener,
-            ),
-      ),
+      ConfirmationDialog.whenRefused($, failure, {
+        signIn: CompanyDeletionEvents.RequiredSignIn(),
+        otherwise: (refusal) =>
+          ConfirmationDialog.closeThen(
+            $,
+            CompanyDeletionEvents.Notified({ tone: "Error", text: FAILURE_MESSAGES[refusal] }),
+            returnFocusToOpener,
+          ),
+      }),
   },
   view: (h, { confirmation }) => {
     const { companyName, isLastCompany, isSaving } = h.props;

@@ -85,13 +85,13 @@ const AccountDeletionNoDeps = Html.component({
         submit({ draft, submitted: null, commands: [DeleteAccount.make()] }),
       ),
     FailedDeleteAccount: ($, { failure }) =>
-      ConfirmationDialog.whileSubmitting($, () =>
-        failure === "Unauthorized"
-          ? $.emit(AccountDeletionEvents.RequiredSignIn())
-          : ConfirmationDialog.closeQuietly($).evolve({
-              maybeFailureText: Option.some(FAILURE_MESSAGES[failure]),
-            }),
-      ),
+      ConfirmationDialog.whenRefused($, failure, {
+        signIn: AccountDeletionEvents.RequiredSignIn(),
+        otherwise: (refusal) =>
+          ConfirmationDialog.closeQuietly($).evolve({
+            maybeFailureText: Option.some(FAILURE_MESSAGES[refusal]),
+          }),
+      }),
   },
   view: (h, model) =>
     View.build(h.section.class("rounded-md border border-destructive/40"), [

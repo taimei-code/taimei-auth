@@ -14,7 +14,9 @@ import {
 import { seedUser } from "../../../__tests__/test-db";
 import { mfaTotpRepoWith, waitBefore } from "../../../__tests__/test-layers";
 import { secretFromTotpUri, totpCode } from "../../__tests__/helpers";
+import { AlreadyEnabled, EnrollmentChanged } from "../../errors";
 import { activate } from "../activate-mfa";
+import { forceDisableMfa } from "../disable-mfa";
 import { enroll } from "../enroll-mfa";
 import { mfaChallengeRequired } from "../registration";
 
@@ -77,4 +79,66 @@ it("有効化の途中でログインした session が、操作中の session �
 
   expect(yield* sessionUserIdOf(s.mine)).toBeUndefined();
   expect(yield* sessionUserIdOf(s.login)).toBeUndefined();
+});
+
+const enrolledCode = Effect.fnUntraced(function* (actor: ReturnType<typeof actorOf>) {
+  const { totpUri, enrollmentId } = yield* enroll({ actor });
+  return { enrollmentId, code: yield* totpCode(secretFromTotpUri(totpUri)) };
+});
+
+type Enrolled = Effect.Success<ReturnType<typeof enrolledCode>>;
+
+it.each([
+  [
+    "登録が消える",
+    "gone",
+    EnrollmentChanged,
+    ({ id }: ReturnType<typeof actorOf>) => drained(forceDisableMfa(id)),
+  ],
+  [
+    "登録し直される",
+    "replaced",
+    EnrollmentChanged,
+    (actor: ReturnType<typeof actorOf>) =>
+      Effect.andThen(drained(forceDisableMfa(actor.id)), enroll({ actor })),
+  ],
+  [
+    "別の要求が有効にする",
+    "enabled",
+    AlreadyEnabled,
+    (actor: ReturnType<typeof actorOf>, headers: Headers, enrolled: Enrolled) =>
+      drained(activate({ actor, headers, ...enrolled })),
+  ],
+] as const)("コードを照合してから有効にするまでに%sと、有効化は実際の状態に合う失敗を返す", function* ([
+  ,
+  name,
+  expected,
+  meanwhile,
+]) {
+  const user = yield* seedUser(`lost-${name}`);
+  const actor = actorOf(user);
+  const { headers } = yield* createSessionFor(user.id);
+  const enrolled = yield* enrolledCode(actor);
+  const enabling = yield* Deferred.make<void>();
+  const changed = yield* Deferred.make<void>();
+  const holdBeforeEnabling = mfaTotpRepoWith((live) => ({
+    activateMfaTotp: (...args) => live.activateMfaTotp(...args).pipe(waitBefore(enabling, changed)),
+  }));
+  const changing = Effect.gen(function* () {
+    yield* Deferred.await(enabling);
+    yield* meanwhile(actor, headers, enrolled);
+  }).pipe(Effect.ensuring(Deferred.succeed(changed, undefined)));
+
+  const [rejected] = yield* Effect.all(
+    [
+      Effect.flip(activate({ actor, headers, ...enrolled })).pipe(
+        Effect.provide(holdBeforeEnabling),
+        Effect.ensuring(Deferred.succeed(enabling, undefined)),
+      ),
+      changing,
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  expect(rejected).toBeInstanceOf(expected);
 });
