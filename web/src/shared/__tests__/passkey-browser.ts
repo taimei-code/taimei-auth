@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
 export const REGISTRATION_OPTIONS = {
-  rp: { name: "taimei" },
+  rp: { name: "taimei", id: "auth.example.test" },
   user: { id: "dXNlcg", name: "me@example.test", displayName: "me@example.test" },
   challenge: "Y2hhbGxlbmdl",
   pubKeyCredParams: [],
@@ -20,6 +20,7 @@ const originalCredentials = Object.getOwnPropertyDescriptor(globalThis.navigator
 const installPasskeyBrowser = (
   create: () => Promise<unknown>,
   get: (() => Promise<unknown>) | undefined,
+  signalUnknown: ((unknown: unknown) => Promise<void>) | undefined,
 ) => {
   class StubPublicKeyCredential {
     constructor(readonly json: unknown) {}
@@ -35,6 +36,9 @@ const installPasskeyBrowser = (
     static parseRequestOptionsFromJSON(json: unknown) {
       return json;
     }
+  }
+  if (signalUnknown !== undefined) {
+    Object.assign(StubPublicKeyCredential, { signalUnknownCredential: signalUnknown });
   }
   Object.defineProperty(globalThis, "PublicKeyCredential", {
     configurable: true,
@@ -65,11 +69,13 @@ export const uninstallPasskeyBrowser = () => {
 export const passkeyBrowser = ({
   create = () => Promise.resolve(CREATED_CREDENTIAL),
   get,
+  signalUnknown,
 }: Readonly<{
   create?: (() => Promise<unknown>) | undefined;
   get?: (() => Promise<unknown>) | undefined;
+  signalUnknown?: ((unknown: unknown) => Promise<void>) | undefined;
 }> = {}) =>
   Effect.acquireRelease(
-    Effect.sync(() => installPasskeyBrowser(create, get)),
+    Effect.sync(() => installPasskeyBrowser(create, get, signalUnknown)),
     () => Effect.sync(uninstallPasskeyBrowser),
   );

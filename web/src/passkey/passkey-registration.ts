@@ -1,7 +1,12 @@
 import { Data, Effect } from "effect";
 
 import type { DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
-import { createPasskey, PasskeyCreation, type PasskeyCreationFailed } from "./webauthn";
+import {
+  createPasskey,
+  PasskeyCreation,
+  type PasskeyCreationFailed,
+  signalUnknownPasskey,
+} from "./webauthn";
 
 export type PasskeyApi = SpaHttpClient["Service"]["passkey"];
 
@@ -15,22 +20,28 @@ type PasskeyRegistration = Data.TaggedEnum<{
 }>;
 export const PasskeyRegistration = Data.taggedEnum<PasskeyRegistration>();
 
+const REFUSED_BEFORE_SAVING = [
+  "PasskeyRejected",
+  "PasskeyLimitReached",
+  "RateLimited",
+  "Unauthorized",
+  "ReauthenticationRequired",
+] as const;
+
 export const registerPasskey = (
   passkeyApi: PasskeyApi,
 ): Effect.Effect<
   PasskeyRegistration,
   ApiFailure<"registrationOptions" | "register"> | PasskeyCreationFailed
 > =>
-  passkeyApi.registrationOptions().pipe(
-    Effect.flatMap(createPasskey),
-    Effect.flatMap(
-      PasskeyCreation.$match({
-        Created: ({ response }) =>
-          passkeyApi
-            .register({ payload: response })
-            .pipe(Effect.as(PasskeyRegistration.Registered())),
-        Cancelled: () => Effect.succeed(PasskeyRegistration.Cancelled()),
-      }),
-    ),
-    Effect.uninterruptible,
-  );
+  Effect.gen(function* () {
+    const options = yield* passkeyApi.registrationOptions();
+    return yield* PasskeyCreation.$match(yield* createPasskey(options), {
+      Created: ({ response }) =>
+        passkeyApi.register({ payload: response }).pipe(
+          Effect.tapErrorTag(REFUSED_BEFORE_SAVING, () => signalUnknownPasskey(options, response)),
+          Effect.as(PasskeyRegistration.Registered()),
+        ),
+      Cancelled: () => Effect.succeed(PasskeyRegistration.Cancelled()),
+    });
+  }).pipe(Effect.uninterruptible);

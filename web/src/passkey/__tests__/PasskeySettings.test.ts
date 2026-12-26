@@ -20,6 +20,7 @@ import {
   screenOf,
   SPINNER,
   TIMED_OUT,
+  UNEXPECTED_FAILURE,
   type Wire,
   wire,
 } from "../../shared/__tests__/screen";
@@ -66,6 +67,7 @@ type Opening = Readonly<{
   passkeys?: ReadonlyArray<ReturnType<typeof passkeyOnWire>>;
   browser?: boolean;
   create?: () => Promise<unknown>;
+  signalUnknown?: ((unknown: unknown) => Promise<void>) | undefined;
 }>;
 
 const dismissed = (name: string) => () => Promise.reject(new DOMException("rejected", name));
@@ -77,10 +79,13 @@ const routes = () =>
     [DELETE_SECOND]: answer({ ok: true }),
   });
 
-const loaded = (api: Wire, { passkeys = TWO, browser = true, create }: Opening = {}) =>
+const loaded = (
+  api: Wire,
+  { passkeys = TWO, browser = true, create, signalUnknown }: Opening = {},
+) =>
   Effect.gen(function* () {
     if (browser) {
-      yield* passkeyBrowser({ create });
+      yield* passkeyBrowser({ create, signalUnknown });
     }
     api.on(LIST, answer({ passkeys }));
     return yield* SpaHttpClient.use((client) => loadPasskeyList(client.passkey)).pipe(
@@ -207,6 +212,57 @@ describe("パスキーの登録", () => {
     yield* ui.enabled(REGISTER_BUTTON);
     expect(api.countOf(REGISTER)).toBe(0);
     expect(emitted).toEqual(events);
+  });
+
+  const signalling = () => {
+    const signalled: unknown[] = [];
+    const signalUnknown = async (unknown: unknown) => {
+      signalled.push(unknown);
+    };
+    return { signalled, signalUnknown };
+  };
+  const UNKNOWN = { rpId: "auth.example.test", credentialId: CREATED_CREDENTIAL.id };
+
+  it.each([
+    ["検証で拒んだ", refused("PasskeyRejected"), [UNKNOWN]],
+    ["上限で拒んだ", refused("PasskeyLimitReached"), [UNKNOWN]],
+    ["再認証を求めて拒んだ", refused("ReauthenticationRequired"), [UNKNOWN]],
+    ["すでに登録があると答えた", refused("PasskeyAlreadyRegistered"), []],
+    ["保存したか分からない失敗を返した", UNEXPECTED_FAILURE, []],
+    ["保存した", answer({ ok: true }), []],
+  ] as const)("server が登録を%s時に、使えないと分かるパスキーだけを password manager に知らせる", function* ([
+    ,
+    reply,
+    expected,
+  ]) {
+    const { signalled, signalUnknown } = signalling();
+    const { ui, api } = yield* openPasskeys({ signalUnknown });
+    api.on(REGISTER, reply);
+    yield* ui.click(REGISTER_BUTTON);
+    yield* ui.enabled(REGISTER_BUTTON);
+    expect(signalled).toEqual([...expected]);
+  });
+
+  it("dialog を取り消した時は、password manager に知らせない", function* () {
+    const { signalled, signalUnknown } = signalling();
+    const { ui } = yield* openPasskeys({ create: dismissed("NotAllowedError"), signalUnknown });
+    yield* ui.click(REGISTER_BUTTON);
+    yield* ui.enabled(REGISTER_BUTTON);
+    expect(signalled).toEqual([]);
+  });
+
+  it.each([
+    ["知らせる API が無い", undefined],
+    ["知らせることに失敗する", () => Promise.reject(new Error("signal"))],
+  ])("%s browser でも、登録の失敗の文言は変わらない", function* ([, signalUnknown]) {
+    const { ui, api, emitted } = yield* openPasskeys({ signalUnknown });
+    api.on(REGISTER, refused("PasskeyRejected"));
+    yield* ui.click(REGISTER_BUTTON);
+    expect(emitted).toEqual([
+      notified(
+        "パスキーを登録できませんでした。時間が経ちすぎた可能性があります。もう一度登録してください。",
+      ),
+    ]);
   });
 
   it("再認証が要る時は、文言を出さずにログインし直しを頼む", function* () {

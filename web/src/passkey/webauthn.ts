@@ -162,3 +162,17 @@ export const getPasskey = (options: AuthenticationOptions) =>
       }),
     ),
   );
+
+export const signalUnknownPasskey = (
+  options: RegistrationOptions,
+  { id: credentialId }: RegistrationResponse,
+): Effect.Effect<void> => {
+  const rpId = options.rp.id;
+  return rpId === undefined || !("signalUnknownCredential" in PublicKeyCredential)
+    ? Effect.void
+    : Effect.ignore(
+        Effect.tryPromise(() =>
+          PublicKeyCredential.signalUnknownCredential({ rpId, credentialId }),
+        ),
+      );
+};
