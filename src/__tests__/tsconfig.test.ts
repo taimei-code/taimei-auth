@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import { Schema } from "effect";
 import { writeWebDomainProjects } from "../../scripts/web-domain-projects";
 import {
+  decodeJson,
   decodeJsonc,
   diagnosticsOf,
   effectTsgo,
@@ -135,6 +136,37 @@ describe("effect の言語サービスが勧める書き方から外れた file 
     },
     TYPECHECK_TIMEOUT_MS,
   );
+});
+
+const BUILT_WITH_ITS_OUTPUT = "packages/auth-client-non-production/tsconfig.json";
+const typecheckedProjects = repoFiles(":(glob)**/tsconfig.json").filter(
+  (path) => path !== BUILT_WITH_ITS_OUTPUT,
+);
+
+const Solution = Schema.Struct({
+  references: Schema.Array(Schema.Struct({ path: Schema.String })),
+});
+
+test("tsconfig.check.json は、build:packages が検査する 1 つを除く全部の tsconfig.json と、web の domain の project の表を参照する (参照の無い project は typecheck が読まない)", () => {
+  const { references } = decodeJsonc(Solution, readRepoFile("tsconfig.check.json"));
+  expect(references.map(({ path }) => path.replace(/^\.\//, "")).toSorted()).toEqual(
+    [...typecheckedProjects, "web/domain-projects/index.json"].toSorted(),
+  );
+});
+
+const Shown = Schema.Struct({
+  compilerOptions: Schema.Struct({ noEmit: Schema.optionalKey(Schema.Boolean) }),
+});
+
+test("tsconfig.check.json が参照する tsconfig.json は、どれも noEmit を持つ (web の domain の project は宣言を出すので、tsc -b の command には --noEmit を付けられない。無いと型検査が SDK の dist に試験の file を書く)", () => {
+  const emitting = typecheckedProjects.filter((project) => {
+    const { stdout } = spawnSync(effectTsgo(), ["--showConfig", "-p", project], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    });
+    return decodeJson(Shown, stdout).compilerOptions.noEmit !== true;
+  });
+  expect(emitting).toEqual([]);
 });
 
 const filesOf = (project: string) =>

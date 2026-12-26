@@ -3,6 +3,7 @@
   "compilerOptions": {
     "rootDir": "..",
     "noEmit": true,
+    "tsBuildInfoFile": "./tsconfig.tsbuildinfo",
     "declaration": false,
     "declarationMap": false
   },
