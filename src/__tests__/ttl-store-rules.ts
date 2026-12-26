@@ -156,8 +156,8 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       },
     );
 
-    rule("整数でない値の上には数えずに失敗し、値を残す", async ({ backend }) => {
-      for (const stored of ["value", "1.5"]) {
+    rule("計数でない値の上には数えずに失敗し、値を残す", async ({ backend }) => {
+      for (const stored of ["value", "1.5", "-5", "", "0x10", "1e3"]) {
         await backend.set(k("not-a-count"), stored, 60);
 
         await expect(backend.incrementRateWindow(k("not-a-count"), 60)).rejects.toThrow();
@@ -169,7 +169,7 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
     rule("有限でない TTL の書き込みは失敗し、前の値を残す", async ({ backend }) => {
       await backend.set(k("endless"), "before", 60);
 
-      for (const ttl of [Number.NaN, Number.POSITIVE_INFINITY])
+      for (const ttl of [Number.NaN, Number.POSITIVE_INFINITY, 1e306])
         await expect(backend.set(k("endless"), "after", ttl)).rejects.toThrow();
 
       expect(await backend.get(k("endless"))).toBe("before");
