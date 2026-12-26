@@ -1,3 +1,5 @@
+import { env } from "node:process";
+
 export type Job = "check" | "lint" | "test" | "e2e" | "docker";
 
 export type Check = {
@@ -16,14 +18,15 @@ export const PREPARATIONS = {
 
 export type Preparation = keyof typeof PREPARATIONS;
 
+const BASE = env.CI === undefined ? "origin/main" : "HEAD^1";
+
 const FOR_TYPES = ["packages", "workerTypes", "domainProjects"] as const;
 
 export const CHECKS = {
-  releaseAge: { job: "check", command: "bun scripts/check-lockfile-release-age.ts HEAD^1" },
   audit: { job: "check", command: "bun run audit" },
   sdkCompatibility: {
     job: "check",
-    command: "bun packages/auth-client/checks/compare-api-copies.ts HEAD^1",
+    command: `bun packages/auth-client/checks/compare-api-copies.ts ${BASE}`,
   },
   types: {
     job: "check",
@@ -40,7 +43,7 @@ export const CHECKS = {
   format: { job: "lint", command: "node_modules/.bin/biome format" },
   deadCode: {
     job: "lint",
-    command: "node_modules/.bin/fallow dead-code && node_modules/.bin/fallow audit",
+    command: `node_modules/.bin/fallow dead-code && node_modules/.bin/fallow audit --base ${BASE}`,
     needs: ["packages"],
   },
   shellcheck: { job: "lint", command: "git ls-files '*.sh' | xargs shellcheck" },

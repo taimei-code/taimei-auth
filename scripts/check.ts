@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { argv, cwd, env, exit } from "node:process";
-import { type Check, CHECKS, type Preparation, PREPARATIONS } from "./checks";
+import { type Check, CHECKS, type Job, type Preparation, PREPARATIONS } from "./checks";
 
 const run = (name: string, command: string, live = false) =>
   new Promise<boolean>((resolve) => {
@@ -30,10 +30,12 @@ const prepare = (name: Preparation) => {
   return running;
 };
 
+const NEEDS_DEV_ENVIRONMENT_DOWN: Job = "docker";
+
 const all: ReadonlyArray<readonly [string, Check]> = Object.entries(CHECKS);
 const [, , wanted, ...given] = argv;
-const chosen = all.filter(
-  ([name, { job }]) => wanted === undefined || [name, job].includes(wanted),
+const chosen = all.filter(([name, { job }]) =>
+  wanted === undefined ? job !== NEEDS_DEV_ENVIRONMENT_DOWN : [name, job].includes(wanted),
 );
 if (chosen.length === 0) throw new Error(`知らない検査: ${wanted}`);
 

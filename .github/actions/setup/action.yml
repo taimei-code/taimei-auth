@@ -11,6 +11,10 @@ runs:
         bun-version: "1.4"
         no-cache: true
 
+    - name: Release age of the versions this change adds to bun.lock
+      shell: bash
+      run: bun scripts/check-lockfile-release-age.ts HEAD^1
+
     - name: Install dependencies
       shell: bash
       run: timeout 20 bun install --frozen-lockfile --ignore-scripts || bun install --frozen-lockfile --ignore-scripts
