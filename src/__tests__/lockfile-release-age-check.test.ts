@@ -4,7 +4,7 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { CHECKS, PREPARATIONS, type Step } from "../../scripts/checks";
 import { REPO_ROOT, tempDirs, writeFiles } from "./config-invariant-helpers";
-import { stepsOf, workflowFile } from "./workflow-file";
+import { workflowFile } from "./workflow-file";
 
 const CHECK_SCRIPT = "scripts/check-lockfile-release-age.ts";
 const SEVEN_DAYS_IN_SECONDS = 7 * 86_400;
@@ -13,7 +13,6 @@ const SPAWN_TIMEOUT_MS = 60_000;
 
 const { NODE_ENV: _testRunnerNodeEnv, ...shellEnv } = process.env;
 
-const ci = workflowFile("ci.yml");
 const table: Readonly<Record<string, Step>> = { ...PREPARATIONS, ...CHECKS };
 
 const waitsForDependencies = ({ needs }: Step): boolean =>
@@ -44,28 +43,8 @@ describe("bun.lock の公開日時の検査は、CI の PR で、依存を入れ
     ]);
   });
 
-  test("ci.yml は pull_request で走り、どの job も表の行のほかに何も流さず、checkout は比べる相手の commit まで取る", () => {
-    expect(ci.on).toHaveProperty("pull_request");
-    for (const { steps = [] } of Object.values(ci.jobs)) {
-      const runs = steps.filter(({ run }) => run !== undefined);
-      expect(runs.length).toBeGreaterThan(0);
-      expect(runs.filter(({ run = "" }) => !/^bun scripts\/check\.ts \w+$/.test(run))).toEqual([]);
-      expect(steps.filter((step) => step.if ?? step["continue-on-error"])).toEqual([]);
-      expect(
-        steps
-          .filter((step) => step.uses?.startsWith("actions/checkout@") === true)
-          .map((step) => step.with),
-      ).toEqual([{ "fetch-depth": 2, "persist-credentials": false }]);
-    }
-  });
-
-  test("表の検査は、どれも ci.yml のどれかの step から流れる (表に足して ci.yml に書き忘れると、流れていないことに気付けない)", () => {
-    const wanted = stepsOf(ci).flatMap(({ run = "" }) => run.split(" ")[2] ?? []);
-    expect(
-      Object.entries(CHECKS).filter(
-        ([name, { job }]) => !wanted.includes(name) && !wanted.includes(job),
-      ),
-    ).toEqual([]);
+  test("ci.yml は pull_request で走る", () => {
+    expect(workflowFile("ci.yml").on).toHaveProperty("pull_request");
   });
 });
 

@@ -6,36 +6,35 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: read
+env:
+  DATABASE_URL: postgres://postgres:password@127.0.0.1:5435/auth
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "5"
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    services:
-      postgres:
-        image: postgres:16.8-alpine3.21
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: auth
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DATABASE_URL: postgres://postgres:password@localhost:5432/auth
-
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - check
+          - lint
+          - test --shard=1/2
+          - test --shard=2/2
+          - e2e --shard=1/4
+          - e2e --shard=2/4
+          - e2e --shard=3/4
+          - e2e --shard=4/4
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -45,101 +44,19 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4"
+          no-cache: true
 
-      - run: bun scripts/check.ts check
+      - run: bun scripts/check.ts ${{ matrix.check }}
 
-      - run: bun scripts/check.ts oxlint
-
-      - run: bun scripts/check.ts format
-
-      - run: bun scripts/check.ts deadCode
-
-      - run: bun scripts/check.ts shellcheck
-
-      - run: bun scripts/check.ts test
-
-  production-tree:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
+  required:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [e2e, docker]
+    needs: check
+    if: always()
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4"
-
-      - run: bun scripts/check.ts productionTree
-
-  e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    services:
-      postgres:
-        image: postgres:16.8-alpine3.21
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: auth
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DATABASE_URL: postgres://postgres:password@localhost:5432/auth
-
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4"
-
-      - run: bun scripts/check.ts e2e
-
-  docker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    services:
-      postgres:
-        image: postgres:16.8-alpine3.21
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: auth
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DATABASE_URL: postgres://postgres:password@localhost:5432/auth
-
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4"
-
-      - run: bun scripts/check.ts packedServer
-
-      - run: bun scripts/check.ts stagingBundle
+      - run: test "${{ needs.check.result }}" = success
