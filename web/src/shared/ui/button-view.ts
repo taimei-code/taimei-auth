@@ -18,11 +18,11 @@ const CLASS_BY_LOOK = {
   outlineInline: buttonVariants({ variant: "outline" }),
   destructive: buttonVariants({ variant: "destructive" }),
   navItem:
-    "flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+    "flex min-h-target w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
   outlineSmall: buttonVariants({ variant: "outline", size: "sm" }),
   listRow: cn(
     buttonVariants({ variant: "ghost" }),
-    "h-auto w-full justify-between gap-3 whitespace-normal py-2 text-left font-normal disabled:text-muted-foreground disabled:opacity-100",
+    "w-full justify-between gap-3 whitespace-normal py-2 text-left font-normal disabled:text-muted-foreground disabled:opacity-100",
   ),
   subtleLink: subtleLinkButtonClassName,
   smallLink: smallLinkButtonClassName,

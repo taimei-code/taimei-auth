@@ -69,7 +69,7 @@ export const noticeToastView = <M, R>(h: Html.H<M>, child: View.Content<M, R>) =
                 View.build(
                   toastProvider.close({
                     element: h.button.class(
-                      "shrink-0 rounded-sm opacity-70 hover:opacity-100 active:opacity-50",
+                      "inline-flex min-h-target min-w-target shrink-0 items-center justify-center rounded-sm opacity-70 hover:opacity-100 active:opacity-50",
                     ),
                     toast,
                   }),

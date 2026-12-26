@@ -32,8 +32,8 @@ export const buttonVariants = cva(
         ghost: "hover:bg-accent hover:text-accent-foreground",
       },
       size: {
-        default: "h-10 px-4 py-2",
-        sm: "h-9 rounded-md px-3",
+        default: "min-h-control px-4 py-2",
+        sm: "min-h-control-sm min-w-target rounded-md px-3 py-1.5",
       },
     },
     defaultVariants: {
@@ -61,16 +61,16 @@ export const badgeVariants = cva(
 );
 
 export const subtleLinkButtonClassName =
-  "rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:opacity-50";
+  "inline-flex min-h-target min-w-target items-center justify-center rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:opacity-50";
 
 export const smallLinkButtonClassName =
-  "text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground";
+  "inline-flex min-h-target min-w-target items-center justify-center text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground";
 
 export const textLinkClassName =
   "rounded-sm font-medium text-foreground underline underline-offset-4 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export const inputClassName =
-  "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm";
+  "flex min-h-control w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm";
 
 export const labelClassName =
   "text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70";
@@ -94,11 +94,11 @@ export const dialogClassNames = {
   title: "text-balance text-lg font-semibold leading-none tracking-tight",
   description: "text-sm text-muted-foreground",
   close:
-    "absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-50 disabled:pointer-events-none",
+    "absolute right-2 top-2 inline-flex min-h-target min-w-target items-center justify-center rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-50 disabled:pointer-events-none",
 } as const;
 
 const GUTTER_FOR_FORMS_PLUGIN_CHEVRON = "pr-8";
-const HEIGHT_FITTING_FORMS_PLUGIN_PY_2 = "h-10";
+const HEIGHT_FITTING_FORMS_PLUGIN_PY_2 = "min-h-control";
 
 export const nativeSelectClassNames = {
   root: "block w-full truncate rounded-md border border-input bg-transparent pl-3 text-base text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50 md:text-sm",

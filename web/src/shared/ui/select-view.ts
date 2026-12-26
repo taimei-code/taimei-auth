@@ -67,7 +67,7 @@ const nativeSelectView = <M>(h: Html.H<M>, config: NativeSelectConfig<M>): View.
 
 const COMPACT_SELECT_CLASS = cn(
   nativeSelectClassNames.root,
-  "h-8 py-1 pl-2 font-medium",
+  "min-h-control-xs py-1 pl-2 font-medium",
   nativeSelectClassNames.gutter,
 );
 
@@ -81,8 +81,7 @@ export const compactSelectView = <M>(h: Html.H<M>, config: SelectViewConfig<M>):
 const FIELD_SELECT_CLASS = {
   InRow: cn(
     nativeSelectClassNames.root,
-    nativeSelectClassNames.height,
-    "h-9 w-28 text-sm",
+    "min-h-control-sm w-28 py-1.5 text-sm",
     nativeSelectClassNames.gutter,
   ),
   InForm: cn(
