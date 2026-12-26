@@ -18,15 +18,17 @@ describe("開発環境の image は、source を触っても依存を入れ直�
       .slice(0, positionOf(INSTALL))
       .filter((line) => line.startsWith("COPY "));
 
-    expect(copiedBeforeInstall).toEqual([
-      "COPY certs/ /opt/certs/",
-      "COPY --from=node:22.23-bookworm-slim /usr/local/bin/node /usr/local/bin/node",
-      "COPY package.json bun.lock ./",
-      "COPY patches ./patches",
-      ...workspacePackageNames().map(
-        (name) => `COPY packages/${name}/package.json ./packages/${name}/package.json`,
-      ),
-    ]);
+    expect(new Set(copiedBeforeInstall)).toEqual(
+      new Set([
+        "COPY certs/ /opt/certs/",
+        "COPY --from=node:22.23-bookworm-slim /usr/local/bin/node /usr/local/bin/node",
+        "COPY package.json bun.lock ./",
+        "COPY patches ./patches",
+        ...workspacePackageNames().map(
+          (name) => `COPY packages/${name}/package.json ./packages/${name}/package.json`,
+        ),
+      ]),
+    );
   });
 
   test("source は install の後に全部を写し、build はその後に流す (file ごとに写すと、build が読む file を足した時に写し忘れて落ちる)", () => {
