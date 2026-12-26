@@ -1,6 +1,7 @@
 import { type Context, Deferred, Effect, Layer, Ref } from "effect";
 import {
   AuditLog,
+  CompanyRepo,
   HealthRepo,
   InvitationRepo,
   MembershipRepo,
@@ -57,6 +58,7 @@ const overriding =
     ).pipe(Layer.provide(RepositoriesLive));
 
 export const auditLogWith = overriding(AuditLog);
+export const companyRepoWith = overriding(CompanyRepo);
 export const invitationRepoWith = overriding(InvitationRepo);
 export const membershipRepoWith = overriding(MembershipRepo);
 export const userRepoWith = overriding(UserRepo);

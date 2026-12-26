@@ -1,15 +1,18 @@
 import { describe, expect } from "bun:test";
 import { Cause, Data, Effect, Exit } from "effect";
 import type { DbTx } from "@/db/transaction";
+import { DbError } from "../errors";
 import { MembershipRepo } from "../repositories";
 import { afterCommit, Transaction } from "../transaction";
 import { dbSuite } from "./scenario";
+import { recordSentry } from "./sentry-recorder";
 import { TestDb } from "./test-db";
 
 class Rejected extends Data.TaggedError("Rejected") {}
 
 const P = "tx-test-";
 const { it } = dbSuite(P);
+const sentry = recordSentry();
 
 const inTransaction = <A, E, R>(f: (tx: DbTx) => Effect.Effect<A, E, R>) =>
   Transaction.use((tx) => tx.run(f));
@@ -91,5 +94,38 @@ describe("Transaction.run", () => {
 
     yield* inTransaction(() => count);
     expect(ran).toBe(1);
+  });
+
+  const deadlock = new DbError({ cause: new Error("query", { cause: { code: "40P01" } }) });
+  const uniqueViolation = new DbError({ cause: new Error("query", { cause: { code: "23505" } }) });
+
+  it.each<[string, readonly DbError[], number, readonly string[]]>([
+    ["1 回だけ待ち合いで中断されると、やり直して成功する", [deadlock], 2, ["done"]],
+    ["待ち合いが続くと、3 回目で諦めて失敗を返す", [deadlock, deadlock, deadlock], 3, []],
+    ["待ち合いのほかの DB の失敗は、やり直さない", [uniqueViolation], 1, []],
+  ])("%s", function* ([, failures, attempts, afterCommits]) {
+    const seen: string[] = [];
+    let attempt = 0;
+
+    const exit = yield* Effect.exit(
+      inTransaction(() =>
+        afterCommit(Effect.sync(() => void seen.push("done"))).pipe(
+          Effect.andThen(
+            Effect.suspend(() => {
+              const failure = failures[attempt++];
+              return failure === undefined ? Effect.void : Effect.fail(failure);
+            }),
+          ),
+        ),
+      ),
+    );
+
+    expect([attempt, seen]).toEqual([attempts, [...afterCommits]]);
+    expect(Exit.isSuccess(exit) ? undefined : Cause.squash(exit.cause)).toBe(
+      afterCommits.length > 0 ? undefined : failures.at(-1),
+    );
+    expect(sentry.warnings().map(([, context]) => context?.tags?.component)).toEqual(
+      failures.filter((failure) => failure === deadlock).map(() => "transaction-deadlock"),
+    );
   });
 });

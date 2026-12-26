@@ -77,6 +77,12 @@ OWNER の行だけを lock すると、待つ間に OWNER の顔ぶれが入れ�
 
 招待の受諾だけは、招待の行を先に取り、その後で 1 を取る。アカウントを消すと本人が出した招待と所属も一緒に消えるので、OWNER 招待の受諾は、招待した人のアカウントが消える操作 (退会、除名、事業所の削除) と待ち合うことがある。同じ人の退会と事業所の切り替えも同じである。これらの待ち合いは順番では無くさず、中断された側をやり直して扱う (#880)。
 
+### 待ち合いで中断された transaction のやり直し
+
+2026-12-26 に決めた (#880)。`Transaction.run` は、Postgres が待ち合いを見つけて中断した時 (`40P01`) だけ、transaction を最初からやり直す。やり直しは 2 回までで、中断のたびに Sentry へ warning を送る (tag は `component: transaction-deadlock`)。
+
+lock の順番だけで待ち合いを無くそうとすると、操作を足すたびにすべての組み合わせを考えることになる。渡した処理は複数回走ることがあるので、transaction の中に DB の外への作用を置かない。`afterCommit` で登録した処理は、commit した試行の分だけが 1 回走る。
+
 ### `invitation_accept_rejected` audit event の運用契約
 
 - **発火経路**: acceptInvitation use-case の reject (double_accept / inviter_not_owner_or_missing)

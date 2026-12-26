@@ -1,7 +1,8 @@
-import { Context, Effect, Exit, Layer } from "effect";
+import { Context, Effect, Exit, Layer, Predicate } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { runInTransaction } from "@/db/transaction";
 import { DbError, tryDb } from "./errors";
+import { captureCause } from "./sentry";
 
 class RollbackSignal<E> extends Error {
   constructor(readonly exit: Exit.Exit<never, E>) {
@@ -68,7 +69,24 @@ const runCommittingHooks = <A, E, R>(
     return result;
   });
 
+const DEADLOCK_DETECTED = "40P01";
+const RETRIES_AFTER_DEADLOCK = 2;
+
+const hasDeadlockCode = (error: unknown): boolean =>
+  Predicate.isObject(error) && (error.code === DEADLOCK_DETECTED || hasDeadlockCode(error.cause));
+
+const isDeadlock = (failure: unknown): failure is DbError =>
+  failure instanceof DbError && hasDeadlockCode(failure.cause);
+
+const reportDeadlock = captureCause({ tags: { component: "transaction-deadlock" } });
+
+const runRetryingDeadlock = <A, E, R>(f: (tx: DbTx) => Effect.Effect<A, E, R>) =>
+  runCommittingHooks(f).pipe(
+    Effect.tapError((failure) => (isDeadlock(failure) ? reportDeadlock(failure) : Effect.void)),
+    Effect.retry({ while: isDeadlock, times: RETRIES_AFTER_DEADLOCK }),
+  );
+
 export const TransactionLive = Layer.succeed(
   Transaction,
-  Transaction.of({ run: runCommittingHooks }),
+  Transaction.of({ run: runRetryingDeadlock }),
 );
