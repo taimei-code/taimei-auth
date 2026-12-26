@@ -10,6 +10,7 @@ export type Step = {
 export type Check = Step & { readonly job: Job };
 
 export type Preparation =
+  | "releaseAge"
   | "dependencies"
   | "nodeInMemory"
   | "packages"
@@ -24,9 +25,10 @@ export type Preparation =
 const BASE = env.GITHUB_ACTIONS === undefined ? "origin/main" : "HEAD^1";
 
 export const PREPARATIONS: Readonly<Record<Preparation, Step>> = {
+  releaseAge: { command: `bun scripts/check-lockfile-release-age.ts ${BASE}`, needs: [] },
   dependencies: {
-    command: `bun scripts/check-lockfile-release-age.ts ${BASE} && bun install --frozen-lockfile --ignore-scripts`,
-    needs: [],
+    command: "bun install --frozen-lockfile --ignore-scripts",
+    needs: ["releaseAge"],
   },
   nodeInMemory: { command: 'cat "$(command -v node)" >/dev/null', needs: [] },
   database: { command: "bash testing/postgres.sh", needs: [] },
