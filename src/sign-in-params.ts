@@ -1,10 +1,11 @@
 import { Schema } from "effect";
+import { withoutNul } from "./spa-contract-schemas";
 import { SERVICE_NAMES, type ServiceName } from "./services";
 import { validateRedirectUrl } from "./url-allowlist";
 
 const ServiceNameSchema = Schema.Literals(SERVICE_NAMES);
 const BoundedUrl = Schema.String.check(Schema.isBetweenLength(1, 2048));
-export const InvitationToken = Schema.String.check(Schema.isBetweenLength(1, 256));
+export const InvitationToken = Schema.String.check(Schema.isBetweenLength(1, 256), withoutNul);
 
 const isRedirectUrlAllowed = (data: { service_name: ServiceName; redirect_url: string }) =>
   validateRedirectUrl(data.redirect_url, data.service_name);

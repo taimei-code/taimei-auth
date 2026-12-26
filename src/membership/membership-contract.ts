@@ -5,7 +5,7 @@ import { LastOwner } from "./errors";
 import { AlreadyOwner } from "./errors";
 import { Forbidden, InvalidArgument, NotFound } from "../failures";
 import { ROLES } from "../../db/enums";
-import { AccountDeleted, CompanyParams, Id, Ok } from "../spa-contract-schemas";
+import { AccountDeleted, CompanyParams, Id, Ok, PathId } from "../spa-contract-schemas";
 
 export const RoleSchema = Schema.Literals(ROLES);
 
@@ -20,7 +20,7 @@ const Member = Schema.Struct({
 
 export type Member = typeof Member.Type;
 
-const target = { ...CompanyParams, targetUserId: Schema.String };
+const target = { ...CompanyParams, targetUserId: PathId };
 
 export class MembershipGroup extends HttpApiGroup.make("membership")
   .add(
