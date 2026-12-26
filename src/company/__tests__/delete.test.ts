@@ -10,7 +10,7 @@ import {
   membershipRepoWith,
   signalThenWait,
 } from "../../__tests__/test-layers";
-import { storedSessionsOf } from "../../__tests__/test-ttl-store";
+import { areSessionsStored } from "../../__tests__/test-ttl-store";
 import { acceptInvitation } from "../../invitation/accept";
 import { createInvitation } from "../../invitation/create";
 import { auditFailingOn } from "../../membership/__tests__/test-layers";
@@ -38,9 +38,6 @@ const scene = Effect.fnUntraced(function* (key: string) {
   return { ...w, other, status, sessionFor, exists };
 });
 
-const GONE = { session: false, index: false };
-const LIVE = { session: true, index: true };
-
 it("唯一の事業所を削除すると、事業所は削除済みになり、本人の account と session も消え、記帳する", function* () {
   const s = yield* scene("sole");
   const session = yield* s.sessionFor(s.owner.id);
@@ -49,7 +46,7 @@ it("唯一の事業所を削除すると、事業所は削除済みになり、�
 
   expect([yield* s.status, yield* s.db.countMemberships(s.co)]).toEqual(["DELETED", 0]);
   expect(yield* s.exists(s.owner.id)).toBe(false);
-  expect(yield* storedSessionsOf([session])).toEqual([GONE]);
+  expect(yield* areSessionsStored([session])).toEqual([false]);
   expect(yield* auditPayloadsOf(s.owner.id, "account_delete")).toEqual([{}]);
   expect(yield* auditPayloadsOf(s.owner.id, "company_deleted")).toEqual([
     { company_id: s.co, name_at_deletion: "delco-test-co-sole", deleted_by_user_id: s.owner.id },
@@ -76,7 +73,7 @@ it("事業所の削除は所属と未対応の招待を片付け、ほかに所�
   expect(yield* s.db.countMemberships(s.co)).toBe(0);
   expect(yield* s.db.countMemberships(s.other)).toBe(2);
   expect([yield* s.exists(orphan.id), yield* s.exists(survivor.id)]).toEqual([false, true]);
-  expect(yield* storedSessionsOf(sessions)).toEqual([GONE, LIVE]);
+  expect(yield* areSessionsStored(sessions)).toEqual([false, true]);
   expect((yield* s.db.readUser(survivor.id))?.lastUsedCompanyId).toBe(s.other);
   const statuses = yield* Effect.forEach([expired, valid, accepted], ({ id }) =>
     Effect.map(s.db.readInvitation(id), (row) => row?.status),
@@ -202,7 +199,7 @@ it("account を消した後で company_deleted の記帳に失敗すると、全
     true,
     true,
   ]);
-  expect(yield* storedSessionsOf(sessions)).toEqual([LIVE, LIVE]);
+  expect(yield* areSessionsStored(sessions)).toEqual([true, true]);
 });
 
 it.each([

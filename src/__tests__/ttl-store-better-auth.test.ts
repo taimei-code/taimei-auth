@@ -108,6 +108,14 @@ describe("better-auth の TTL store の入口", () => {
     expect(stored.map(({ token }) => token).sort()).toEqual(["s0", "s1", "s2"]);
   });
 
+  test("利用者ごとの session の一覧の削除は backend に届けず、期限に任せる (残りが無いと読んでから消すまでに足された session を落とさない)", async () => {
+    const { storage, touched } = watchedStorage();
+
+    await storage.delete("active-sessions-user-1");
+
+    expect(touched()).toEqual([]);
+  });
+
   test("better-auth に渡す TTL store は getAndDelete を持つ (無いと better-auth は get と delete に分けて消費し、確認用の値を 2 回使われ得る)", () => {
     expect(typeof auth.options.secondaryStorage?.getAndDelete).toBe("function");
   });

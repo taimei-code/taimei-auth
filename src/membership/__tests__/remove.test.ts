@@ -5,7 +5,7 @@ import { dbSuite, world } from "../../__tests__/scenario";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { failingSessionDeletion } from "../../__tests__/test-layers";
-import { storedSessionOf } from "../../__tests__/test-ttl-store";
+import { isSessionStored } from "../../__tests__/test-ttl-store";
 import { removeMember } from "../remove";
 import { auditFailingOn } from "./test-layers";
 import { removalGrantForTest } from "./verified-for-test";
@@ -52,10 +52,7 @@ it.each([
   expect(yield* s.roleOf(s.member)).toBeUndefined();
   expect(yield* s.db.readMemberships(s.member.id)).toHaveLength(keeps ? 1 : 0);
   expect((yield* s.db.readUser(s.member.id)) !== undefined).toBe(keeps);
-  expect(yield* storedSessionOf(s.member.id, session.token)).toEqual({
-    session: keeps,
-    index: keeps,
-  });
+  expect(yield* isSessionStored(session.token)).toBe(keeps);
   expect(yield* auditPayloadsOf(actorUserId, "membership_removed")).toEqual([
     {
       company_id: s.co,
@@ -113,10 +110,7 @@ it("membership_removed の記帳に失敗すると、除名は失敗し、所属
   yield* Effect.flip(s.remove().pipe(Effect.provide(auditFailingOn("membership_removed"))));
 
   expect(yield* s.roleOf(s.member)).toBe("MEMBER");
-  expect(yield* storedSessionOf(s.member.id, session.token)).toEqual({
-    session: true,
-    index: true,
-  });
+  expect(yield* isSessionStored(session.token)).toBe(true);
 });
 
 it("TTL store の session 削除に失敗しても除名は成功し、user の行が消えた後に呼び、Sentry に記録する", function* () {

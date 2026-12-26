@@ -20,14 +20,11 @@ export const testKvStore = new MemoryKvStore();
 export const testTtlStore = memoryBackend(testKvStore);
 export const testTtlStoreLayer = ttlStoreLayer(testTtlStore);
 
-export const storedSessionOf = (userId: string, token: string) =>
-  Effect.sync(() => ({
-    session: testKvStore.get(betterAuthKeyOf(token)) !== null,
-    index: testKvStore.get(betterAuthKeyOf(`active-sessions-${userId}`)) !== null,
-  }));
+export const isSessionStored = (token: string) =>
+  Effect.sync(() => testKvStore.get(betterAuthKeyOf(token)) !== null);
 
-export const storedSessionsOf = (sessions: readonly { userId: string; token: string }[]) =>
-  Effect.forEach(sessions, ({ userId, token }) => storedSessionOf(userId, token));
+export const areSessionsStored = (sessions: readonly { token: string }[]) =>
+  Effect.forEach(sessions, ({ token }) => isSessionStored(token));
 
 const storeDown = () => Promise.reject(new Error("ttl store down"));
 

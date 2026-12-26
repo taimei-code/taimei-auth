@@ -5,7 +5,7 @@ import { dbSuite, world } from "../../__tests__/scenario";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
 import { holdUntilReleased } from "../../__tests__/test-layers";
-import { storedSessionsOf } from "../../__tests__/test-ttl-store";
+import { areSessionsStored } from "../../__tests__/test-ttl-store";
 import { addCompany } from "../../company/create";
 import { auditHeldOn } from "../../membership/__tests__/test-layers";
 import { removalGrantForTest } from "../../membership/__tests__/verified-for-test";
@@ -45,17 +45,16 @@ it("tx の中では TTL store の session に触れず、commit の後に消し�
     { userId: orphan.id, token: (yield* createSessionFor(orphan.id)).token },
     { userId: w.owner.id, token: (yield* createSessionFor(w.owner.id)).token },
   ];
-  const live = { session: true, index: true };
 
   const insideTx = yield* inTx((tx) =>
     Effect.all([
       deleteAccountIfOrphaned(orphan.id, tx, "sweep"),
       deleteAccountIfOrphaned(w.owner.id, tx, "sweep"),
-    ]).pipe(Effect.andThen(storedSessionsOf(sessions))),
+    ]).pipe(Effect.andThen(areSessionsStored(sessions))),
   );
 
-  expect(insideTx).toEqual([live, live]);
-  expect(yield* storedSessionsOf(sessions)).toEqual([{ session: false, index: false }, live]);
+  expect(insideTx).toEqual([true, true]);
+  expect(yield* areSessionsStored(sessions)).toEqual([false, true]);
 });
 
 it.each([
