@@ -72,7 +72,7 @@ export const CHECKS = {
   unit: { job: "test", command: "bun testing/run-tests.ts", needs: ["packages", "database"] },
   e2e: { job: "e2e", command: "bun testing/e2e.ts", needs: ["packages", "database"] },
   productionTree: {
-    job: "docker",
+    job: "lint",
     command: 'bash scripts/build-production-tree.sh "$(mktemp -d)"',
     needs: ["dependencies"],
   },
