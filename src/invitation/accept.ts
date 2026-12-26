@@ -1,4 +1,5 @@
 import { Clock, Data, Effect } from "effect";
+import type { UnacceptableReason } from "@/db/repositories/audit-log";
 import type { InvitationRow } from "@/db/repositories/invitation";
 import type { AcceptGrant } from "../membership/guard";
 import type { InviterSeen } from "@/db/repositories/membership";
@@ -8,13 +9,15 @@ import { generateMembershipId } from "../id-generator";
 import { applyJoin } from "../membership/apply-change";
 import { verifyInviter } from "../membership/policy";
 import { ExpiredOrUsed } from "./errors";
+import { unacceptableReasonOf } from "./policy";
 import { InvitationRepo, MembershipRepo } from "../repositories";
 import { Transaction } from "../transaction";
 
 const ACCEPT_REJECTED_LOG = "invitation_accept_rejected" as const;
 
-class DoubleAccept extends Data.TaggedError("DoubleAccept") {
-  readonly reason = "double_accept" as const;
+class Unacceptable extends Data.TaggedError("Unacceptable")<{
+  readonly reason: UnacceptableReason;
+}> {
   readonly inviter = null;
 }
 
@@ -33,7 +36,10 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
 
   const apply = Effect.fnUntraced(function* (t: DbTx) {
     const accepted = yield* invitations.markInvitationAccepted(invitation.id, now, t);
-    if (!accepted) return yield* new DoubleAccept();
+    if (!accepted) {
+      const seen = yield* invitations.findInvitationByToken(invitation.token, t);
+      return yield* new Unacceptable({ reason: unacceptableReasonOf(seen) });
+    }
 
     if (invitation.role === "OWNER") {
       const inviter =
@@ -69,7 +75,7 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
   yield* tx
     .run(apply)
     .pipe(
-      Effect.catchTag(["DoubleAccept", "InviterNotOwner"], (rejected) =>
+      Effect.catchTag(["Unacceptable", "InviterNotOwner"], (rejected) =>
         recordRejectionAndFail(actor.id, invitation, rejected),
       ),
     );
@@ -80,7 +86,7 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
 const recordRejectionAndFail = Effect.fnUntraced(function* (
   actorUserId: string,
   invitation: InvitationRow,
-  rejected: DoubleAccept | InviterNotOwner,
+  rejected: Unacceptable | InviterNotOwner,
 ) {
   const payload = {
     invitation_id: invitation.id,

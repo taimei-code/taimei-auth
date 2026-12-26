@@ -6,7 +6,9 @@ import type { DbOrTx } from "../transaction";
 import type { ReauthenticationOperation } from "../enums";
 import type { InviterSeen } from "./membership";
 
-export type RejectReason = "double_accept" | "inviter_not_owner_or_missing";
+export type UnacceptableReason = "double_accept" | "revoked" | "expired";
+
+export type RejectReason = UnacceptableReason | "inviter_not_owner_or_missing";
 
 type Client = { ip: string | null; userAgent: AuditedUserAgent };
 type SeenClient = { ip: string; userAgent: AuditedUserAgent };
