@@ -1,4 +1,4 @@
-import { type Deferred, Duration, Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
 import type { AuditLogEntry } from "@/db/repositories/audit-log";
 import type { InvitationRow } from "@/db/repositories/invitation";
 import type { MemberRow, MembershipRow, Role } from "@/db/repositories/membership";
@@ -8,7 +8,7 @@ import type { Session } from "../../auth";
 import { AuthApi } from "../../auth-service";
 import { AuthApiError, DbError } from "../../errors";
 import { partial } from "../../__tests__/live-runner";
-import { auditLogWith, authApiWith, holdBeforeCommit } from "../../__tests__/test-layers";
+import { auditLogWith, authApiWith, type Step } from "../../__tests__/test-layers";
 import { sessionCookieOf } from "../../session-cookie";
 
 export const runOk = <A, E>(p: Effect.Effect<A, E>) => Effect.runPromise(p);
@@ -206,14 +206,10 @@ export const auditFailingOn = (eventType: EventType) =>
         : live.appendAuditLogs(entries, tx),
   }));
 
-export const auditHeldOn = (
-  eventType: EventType,
-  written: Deferred.Deferred<void>,
-  release: Deferred.Deferred<void>,
-) =>
+export const auditHeldOn = (eventType: EventType, hold: Step) =>
   auditLogWith((live) => ({
     appendAuditLogs: (entries, tx) =>
       records(entries, eventType)
-        ? holdBeforeCommit(written, release)(live.appendAuditLogs(entries, tx))
+        ? live.appendAuditLogs(entries, tx).pipe(hold)
         : live.appendAuditLogs(entries, tx),
   }));

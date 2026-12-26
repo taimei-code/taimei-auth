@@ -1,9 +1,10 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { db } from "../client";
 import { appendAuditLog } from "../repositories/audit-log";
 import {
   generateInvitationId,
   generateInvitationToken,
-  insertInvitation,
+  insertInvitationToActiveCompany,
   markInvitationAccepted,
   markInvitationRevoked,
 } from "../repositories/invitation";
@@ -60,13 +61,16 @@ describe("db/testing seed", () => {
     const base = { companyId: co, email: ids(P).email("invitee"), invitedByUserId: owner.id };
 
     const viaProduction = async (transition: "ACCEPTED" | "REVOKED") => {
-      const row = await insertInvitation({
-        id: generateInvitationId(),
-        role: "MEMBER",
-        token: generateInvitationToken(),
-        expiresAt: new Date(Date.now() + 60_000),
-        ...base,
-      });
+      const row = await db.transaction((tx) =>
+        insertInvitationToActiveCompany(tx, {
+          id: generateInvitationId(),
+          role: "MEMBER",
+          token: generateInvitationToken(),
+          expiresAt: new Date(Date.now() + 60_000),
+          ...base,
+        }),
+      );
+      if (!row) throw new Error("insert failed");
       const moved =
         transition === "ACCEPTED"
           ? await markInvitationAccepted(row.id, new Date())

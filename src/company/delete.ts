@@ -20,8 +20,7 @@ export const deleteCompany = Effect.fnUntraced(function* (member: VerifiedMember
 
   const deletedUserIds = yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      yield* memberships.lockOwnerMembershipsOfCompany(t, companyId);
-      const target = yield* companies.findCompanyById(companyId, t);
+      const target = yield* companies.lockCompanyById(t, companyId);
       if (!target) return yield* new Forbidden();
       if (!isActiveCompany(target)) return [];
 

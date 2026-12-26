@@ -4,7 +4,7 @@ import { appendAuditInTx } from "../audit/append";
 import { AuthApi } from "../auth-service";
 import { orNotFound } from "../failures";
 import { LastOwner } from "../membership/errors";
-import { MembershipRepo, UserRepo } from "../repositories";
+import { CompanyRepo, MembershipRepo, UserRepo } from "../repositories";
 import { captureCause } from "../sentry";
 import { afterCommit, Transaction } from "../transaction";
 
@@ -30,12 +30,13 @@ export const deleteAccount = Effect.fnUntraced(function* (
 });
 
 export const deleteAccountUnlessLastOwner = Effect.fnUntraced(function* (userId: string) {
+  const companies = yield* CompanyRepo;
   const memberships = yield* MembershipRepo;
   const tx = yield* Transaction;
   yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      yield* memberships.lockOwnerMembershipsOfUserCompanies(t, userId);
       yield* memberships.lockMembershipChangesOfUser(t, userId);
+      yield* companies.lockCompaniesOfUser(t, userId);
       if ((yield* memberships.findCompaniesBlockingUserDeletion(userId, t)).length > 0)
         return yield* new LastOwner();
       yield* deleteAccount(userId, t, "account-delete");

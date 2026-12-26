@@ -1,12 +1,18 @@
 import { expect } from "bun:test";
-import { Effect, Exit, Ref } from "effect";
+import { Deferred, Effect, Exit, Ref } from "effect";
 import { dbSuite, world } from "../../__tests__/scenario";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { createSessionFor } from "../../__tests__/session-helpers";
-import { authApiWith, failingSessionDeletion } from "../../__tests__/test-layers";
+import {
+  authApiWith,
+  failingSessionDeletion,
+  invitationRepoWith,
+  signalThenWait,
+} from "../../__tests__/test-layers";
 import { storedSessionsOf } from "../../__tests__/test-ttl-store";
+import { createInvitation } from "../../invitation/create";
 import { auditFailingOn } from "../../membership/__tests__/test-layers";
-import { memberForTest } from "../../membership/__tests__/verified-for-test";
+import { inviteGrantForTest, memberForTest } from "../../membership/__tests__/verified-for-test";
 import { deleteCompany } from "../delete";
 import { auditPayloadsOf } from "../../__tests__/live-runner";
 
@@ -213,4 +219,36 @@ it.each([
   });
 
   for (const { id } of shared) expect(yield* s.exists(id)).toBe(false);
+});
+
+it("削除が招待を取り消してから commit するまでの招待は Forbidden で、削除済みの事業所に未対応の招待も所属も残らない", function* () {
+  const s = yield* scene("invite-race");
+  const inviter = yield* s.join("inviter", "ADMIN");
+  yield* s.db.seedMembership(inviter.id, s.other, "OWNER");
+  const email = "delete-invite-race@example.com";
+  const revoked = yield* Deferred.make<void>();
+  const answered = yield* Deferred.make<void>();
+  const holdAfterRevoking = invitationRepoWith((live) => ({
+    revokePendingInvitationsOfCompany: (...args) =>
+      live.revokePendingInvitationsOfCompany(...args).pipe(signalThenWait(revoked, answered)),
+  }));
+  const inviting = Deferred.await(revoked).pipe(
+    Effect.andThen(
+      createInvitation(
+        inviteGrantForTest({ actorUserId: inviter.id, companyId: s.co, email, role: "MEMBER" }),
+      ),
+    ),
+    Effect.ensuring(Deferred.succeed(answered, undefined)),
+    Effect.exit,
+  );
+
+  const [, invited] = yield* Effect.all(
+    [remove(s.owner.id, s.co).pipe(Effect.provide(holdAfterRevoking)), inviting],
+    { concurrency: "unbounded" },
+  );
+
+  expect((yield* Effect.flip(invited))._tag).toBe("Forbidden");
+  expect(yield* s.status).toBe("DELETED");
+  expect(yield* s.db.readPendingInvitation(s.co, email)).toBeUndefined();
+  expect(yield* s.db.countMemberships(s.co)).toBe(0);
 });

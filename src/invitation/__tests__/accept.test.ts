@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, type Mock, setSystemTime, spyOn } from "bun:test";
-import { Deferred, Effect, Exit, Layer } from "effect";
+import { Deferred, Effect, Exit } from "effect";
 import { auditPayloadsOf, expectFailure, withSpy } from "../../__tests__/live-runner";
 import { dbSuite, world, type World } from "../../__tests__/scenario";
-import { auditLogWith } from "../../__tests__/test-layers";
+import { auditLogWith, membershipRepoWith, signalThenWait } from "../../__tests__/test-layers";
 import { DbError } from "../../errors";
 import { acceptGrantForTest } from "../../membership/__tests__/verified-for-test";
-import { MembershipRepo, RepositoriesLive } from "../../repositories";
 import { acceptInvitation } from "../accept";
 import { ExpiredOrUsed } from "../errors";
 
@@ -193,19 +192,10 @@ describe("acceptInvitation", () => {
     const s = yield* scene("demotion-race", { role: "OWNER" });
     const checked = yield* Deferred.make<void>();
     const demoted = yield* Deferred.make<void>();
-    const holdAfterCheck = Layer.effect(
-      MembershipRepo,
-      Effect.map(MembershipRepo, (live) =>
-        MembershipRepo.of({
-          ...live,
-          lockMembershipForShare: (...args) =>
-            live.lockMembershipForShare(...args).pipe(
-              Effect.tap(() => Deferred.succeed(checked, undefined)),
-              Effect.tap(() => Deferred.await(demoted).pipe(Effect.timeoutOption("500 millis"))),
-            ),
-        }),
-      ),
-    ).pipe(Layer.provide(RepositoriesLive));
+    const holdAfterCheck = membershipRepoWith((live) => ({
+      lockMembershipForShare: (...args) =>
+        live.lockMembershipForShare(...args).pipe(signalThenWait(checked, demoted)),
+    }));
     const demotion = Deferred.await(checked).pipe(
       Effect.andThen(s.db.setMembershipRole(s.owner.id, s.co, "ADMIN")),
       Effect.andThen(s.roleOf(s.invitee)),

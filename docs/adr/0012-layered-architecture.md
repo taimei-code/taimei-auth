@@ -63,6 +63,20 @@ FOR SHARE による直列化は Postgres の既定の isolation (READ COMMITTED)
 
 lock の対象は (`invitedByUserId`, `invitation.companyId`) の 1 行だけである。招待者の他事業所の membership を lock しないことで contention を避ける。lock の範囲がこの 1 行であることは、repository の `lockMembershipForShare(tx, userId, companyId)` のシグネチャで静的に保証する。
 
+### 所属と招待を変える時の lock の順番
+
+2026-12-26 に決めた (#870、#874)。次の順に取り、後ろの lock を取った後で前の lock を取らない。
+
+1. 利用者ごとの advisory lock (`lockMembershipChangesOfUser`)。所属を足す操作と退会が取る
+2. 事業所の行。OWNER が減りうる操作、退会、事業所の削除は `FOR NO KEY UPDATE` で取り、招待の作成は使える事業所であることを確かめながら `FOR SHARE` で取る。退会は 1 の後に、所属する事業所をすべて id の順に取る
+3. 招待、所属、user の行
+
+OWNER の行だけを lock すると、待つ間に OWNER の顔ぶれが入れ替わった時に、2 つの離脱が別々の行を lock し、互いを残る OWNER と数える。事業所の行を lock すれば、OWNER の人数を変える操作が 1 つずつになる。
+
+所属を足す `applyJoin` は事業所の行を取らない。呼ぶ側は、同じ transaction で作った事業所か、未対応の招待の行のどちらかを持っていること。同じ transaction で作った行は、ほかの transaction から見えないので、上の順番に入れない。事業所の削除は未対応の招待を取り消してから所属を消すので、招待の行を持つ受諾とは同時に進まない。
+
+招待の受諾だけは、招待の行を先に取り、その後で 1 を取る。アカウントを消すと本人が出した招待と所属も一緒に消えるので、OWNER 招待の受諾は、招待した人のアカウントが消える操作 (退会、除名、事業所の削除) と待ち合うことがある。同じ人の退会と事業所の切り替えも同じである。これらの待ち合いは順番では無くさず、中断された側をやり直して扱う (#880)。
+
 ### `invitation_accept_rejected` audit event の運用契約
 
 - **発火経路**: acceptInvitation use-case の reject (double_accept / inviter_not_owner_or_missing)

@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, getTableColumns, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, getTableColumns, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { activeCompanyOfMembership } from "../active-company";
 import { db } from "../client";
@@ -10,21 +10,6 @@ export const generateMembershipId = (): string => `mbr_${nanoid(24)}`;
 export async function lockMembershipChangesOfUser(tx: DbTx, userId: string): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${userId}))`);
 }
-
-async function lockOwnerMembershipsWhereCompany(tx: DbTx, companyCondition: SQL): Promise<void> {
-  await tx.execute(
-    sql`SELECT id FROM membership WHERE role = 'OWNER' AND ${companyCondition} ORDER BY id FOR UPDATE`,
-  );
-}
-
-export const lockOwnerMembershipsOfCompany = (tx: DbTx, companyId: string): Promise<void> =>
-  lockOwnerMembershipsWhereCompany(tx, sql`company_id = ${companyId}`);
-
-export const lockOwnerMembershipsOfUserCompanies = (tx: DbTx, userId: string): Promise<void> =>
-  lockOwnerMembershipsWhereCompany(
-    tx,
-    sql`company_id IN (SELECT company_id FROM membership WHERE user_id = ${userId})`,
-  );
 
 const membershipOf = (userId: string, companyId: string) =>
   and(eq(membership.userId, userId), eq(membership.companyId, companyId));
@@ -141,7 +126,7 @@ export const lockMembershipForShare = async (tx: DbTx, userId: string, companyId
     .innerJoin(company, activeCompanyOfMembership)
     .where(membershipOf(userId, companyId))
     .limit(1)
-    .for("share")
+    .for("share", { of: membership })
     .then(firstRow);
 
 export const insertMembership = async (

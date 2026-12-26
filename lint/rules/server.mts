@@ -493,10 +493,10 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
   "account-deletion-only-in-delete-account": {
     in: SRC,
     by: ["src/account/delete-account.ts"],
-    names: ["findCompaniesBlockingUserDeletion", "lockOwnerMembershipsOfUserCompanies"],
+    names: ["findCompaniesBlockingUserDeletion", "lockCompaniesOfUser"],
     calls: [".deleteUser"],
     message:
-      "退会の判定 (sole OWNER の検査と OWNER 行の lock) と user の削除を呼ぶのは delete-account.ts だけ",
+      "退会の判定 (sole OWNER の検査と 所属する事業所の行の lock) と user の削除を呼ぶのは delete-account.ts だけ",
     bad: [
       'export const r = findCompaniesBlockingUserDeletion("u");',
       "export const r = repo.deleteUser(userId);",

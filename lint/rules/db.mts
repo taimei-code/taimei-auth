@@ -107,13 +107,6 @@ export const dbRules = {
     bad: "export const r = (q: { innerJoin(a: unknown, b: unknown): void }, company: unknown, on: unknown) => q.innerJoin(company, on);",
     ok: "export const r = (q: { innerJoin(a: unknown, b: unknown): void }, company: unknown, activeCompanyOfMembership: unknown) => q.innerJoin(company, activeCompanyOfMembership);",
   },
-  "no-unordered-owner-lock": {
-    in: ["db/repositories/membership.ts"],
-    text: /(?<!ORDER BY id )FOR UPDATE/,
-    message:
-      "OWNER 行の lock は全て id 順に取る (ORDER BY id FOR UPDATE。順が違うと deadlock する)",
-    bad: "export const q = sql`SELECT id FROM membership WHERE role = 'OWNER' FOR UPDATE`;",
-  },
   "local-hostname-check-only-in-local-database": {
     in: PRODUCTION_ROOTS,
     by: ["db/testing/local-database.ts"],

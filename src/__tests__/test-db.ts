@@ -1,4 +1,4 @@
-import { Context, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 import * as migrationStatus from "@/db/testing/migration-status";
 import * as read from "@/db/testing/read";
 import { createSeed, ids } from "@/db/testing/seed";
@@ -19,5 +19,10 @@ export const testDbLayer = (prefix: string): Layer.Layer<TestDb> =>
 
 export const seedUser = (...args: Parameters<TestDb["Service"]["seedUser"]>) =>
   TestDb.use((db) => db.seedUser(...args));
+
+export const ownerIdsOf = (companyId: string) =>
+  TestDb.use((db) => db.readMembershipsOfCompany(companyId)).pipe(
+    Effect.map((rows) => rows.filter((m) => m.role === "OWNER").map((m) => m.userId)),
+  );
 
 export const testDbMigrations = liftAll(migrationStatus);

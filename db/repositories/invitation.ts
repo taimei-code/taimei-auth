@@ -1,9 +1,10 @@
 import { and, eq, gt, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
+import { activeCompany } from "../active-company";
 import { db } from "../client";
 import { INVITATION_STATUS_TIMESTAMPS } from "../enums";
-import { type InvitationStatus, invitation, type Role } from "../schema";
-import { type DbOrTx, firstRow, insertedRow } from "../transaction";
+import { company, type InvitationStatus, invitation, type Role } from "../schema";
+import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
 
 export const generateInvitationId = (): string => `inv_${nanoid(24)}`;
 
@@ -55,7 +56,16 @@ export const listPendingInvitations = async (companyId: string, now: Date, txOrD
     .from(invitation)
     .where(and(eq(invitation.companyId, companyId), acceptableAt(now)));
 
-export const insertInvitation = async (
+const lockActiveCompanyForShare = async (tx: DbTx, companyId: string) =>
+  tx
+    .select({ id: company.id })
+    .from(company)
+    .where(and(eq(company.id, companyId), activeCompany))
+    .for("share")
+    .then(firstRow);
+
+export const insertInvitationToActiveCompany = async (
+  tx: DbTx,
   params: {
     id: string;
     companyId: string;
@@ -65,13 +75,14 @@ export const insertInvitation = async (
     expiresAt: Date;
     invitedByUserId: string;
   },
-  txOrDb: DbOrTx = db,
-) =>
-  txOrDb
+) => {
+  if (!(await lockActiveCompanyForShare(tx, params.companyId))) return undefined;
+  return tx
     .insert(invitation)
     .values({ ...params, status: "PENDING" })
     .returning()
     .then((rows) => insertedRow(rows, "invitation"));
+};
 
 export const markInvitationAccepted = async (id: string, now: Date, txOrDb: DbOrTx = db) =>
   txOrDb

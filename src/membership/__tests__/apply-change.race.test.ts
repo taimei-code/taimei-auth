@@ -2,10 +2,26 @@ import { expect } from "bun:test";
 import { Deferred, Effect, Exit } from "effect";
 import type { Role } from "@/db/repositories/membership";
 import { dbSuite, world } from "../../__tests__/scenario";
+import { ownerIdsOf } from "../../__tests__/test-db";
+import { updateCompanyInfo } from "../../company/update";
+import { changeRole } from "../change-role";
 import { switchCurrentCompany } from "../current-company";
 import { removeMember } from "../remove";
-import { removalGrantForTest } from "./verified-for-test";
-import { membershipRepoWith, userRepoWith } from "../../__tests__/test-layers";
+import { transferOwnership } from "../transfer-ownership";
+import { auditHeldOn } from "./test-layers";
+import {
+  memberForTest,
+  removalGrantForTest,
+  roleChangeGrantForTest,
+  transferGrantForTest,
+} from "./verified-for-test";
+import {
+  membershipRepoWith,
+  reachedOrSkipped,
+  signalThenWait,
+  userRepoWith,
+  waitBefore,
+} from "../../__tests__/test-layers";
 
 const { it } = dbSuite("race-test-");
 
@@ -48,10 +64,7 @@ const holdTxOpenAfterReassign = (
 ) =>
   userRepoWith((live) => ({
     reassignLastUsedCompanyAfterLeaving: (...args) =>
-      live.reassignLastUsedCompanyAfterLeaving(...args).pipe(
-        Effect.tap(() => Deferred.succeed(reassigned, undefined)),
-        Effect.tap(() => Deferred.await(until).pipe(Effect.timeoutOption("500 millis"))),
-      ),
+      live.reassignLastUsedCompanyAfterLeaving(...args).pipe(signalThenWait(reassigned, until)),
   }));
 
 it("除名の commit 前に始めた、除名する事業所への切り替えは Forbidden で、その事業所は現在に残らない", function* () {
@@ -105,4 +118,89 @@ it("先の除名の commit 前に別の事業所の除名が現在を付け替�
 
   expect(results).toEqual([{ accountDeleted: false }, { accountDeleted: false }]);
   expect((yield* w.db.readUser(member.id))?.lastUsedCompanyId).toBe(remaining);
+});
+
+const lockWait = Effect.sleep("50 millis");
+
+it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜けても、OWNER が 1 人残る", function* () {
+  const w = yield* world("four");
+  const rising = yield* w.join("rising", "MEMBER");
+  const successor = yield* w.join("successor", "MEMBER");
+  const event = Deferred.make<void>();
+  const [transferred, bothWaiting, promoted, successorRemoved, risingRemoved, successorLeft] =
+    yield* Effect.all([event, event, event, event, event, event]);
+  const leaves = (id: string, role: Role) => removal(id, id, w.co, role);
+
+  const transferring = transferOwnership(
+    transferGrantForTest({ actorUserId: w.owner.id, toUserId: successor.id, companyId: w.co }),
+  ).pipe(
+    Effect.provide(auditHeldOn("ownership_transferred", signalThenWait(transferred, bothWaiting))),
+  );
+  const promoting = Deferred.await(transferred).pipe(
+    Effect.andThen(
+      changeRole(
+        roleChangeGrantForTest({
+          actorUserId: w.owner.id,
+          targetUserId: rising.id,
+          companyId: w.co,
+          beforeRole: "MEMBER",
+          nextRole: "OWNER",
+        }),
+      ),
+    ),
+    Effect.provide(auditHeldOn("role_changed", signalThenWait(promoted, successorRemoved))),
+  );
+  const risingLeaving = Deferred.await(transferred).pipe(
+    Effect.andThen(lockWait),
+    Effect.andThen(leaves(rising.id, "MEMBER")),
+    Effect.provide(auditHeldOn("membership_removed", signalThenWait(risingRemoved, successorLeft))),
+  );
+  const successorLeaving = reachedOrSkipped(promoted).pipe(
+    Effect.andThen(leaves(successor.id, "OWNER")),
+    Effect.provide(
+      membershipRepoWith((live) => ({
+        countOwnerMemberships: (...args) =>
+          live.countOwnerMemberships(...args).pipe(waitBefore(successorRemoved, risingRemoved)),
+      })),
+    ),
+    Effect.ensuring(Deferred.succeed(successorLeft, undefined)),
+  );
+  const startBothWaits = Deferred.await(transferred).pipe(
+    Effect.andThen(lockWait),
+    Effect.andThen(lockWait),
+    Effect.andThen(Deferred.succeed(bothWaiting, undefined)),
+  );
+  yield* Effect.all(
+    [
+      Effect.exit(transferring),
+      Effect.exit(promoting),
+      Effect.exit(risingLeaving),
+      Effect.exit(successorLeaving),
+      startBothWaits,
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  expect(yield* ownerIdsOf(w.co)).toHaveLength(1);
+});
+
+it("事業所の情報の変更が commit する前でも、その事業所への切り替えは待たずに終わる", function* () {
+  const w = yield* world("no-wait");
+  const updated = yield* Deferred.make<void>();
+  const switched = yield* Deferred.make<void>();
+
+  const updating = updateCompanyInfo(memberForTest(w.owner.id, w.co, "OWNER"), {
+    name: "renamed",
+    orgCode: "CORPORATE",
+  }).pipe(Effect.provide(auditHeldOn("company_updated", signalThenWait(updated, switched))));
+  const switching = Deferred.await(updated).pipe(
+    Effect.andThen(switchCurrentCompany({ userId: w.owner.id, companyId: w.co })),
+    Effect.andThen(w.db.readCompany(w.co)),
+    Effect.ensuring(Deferred.succeed(switched, undefined)),
+  );
+  const [, companyAtSwitch] = yield* Effect.all([updating, switching], {
+    concurrency: "unbounded",
+  });
+
+  expect(companyAtSwitch?.name).not.toBe("renamed");
 });
