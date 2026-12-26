@@ -38,7 +38,7 @@ Dependabot の bun は security update に対応しない ([GitHub の supported
 
 検査の表 (`scripts/checks.ts`) の `audit` が、CI と手元の `bun run check` で `bun audit --audit-level=high` を走らせる。high と critical だけで fail させ、`bun.lock` 全体を既知脆弱性 DB と照合する。
 
-command は `package.json` の script `audit` に置く。workflow に `--ignore` を直に書くと `src/__tests__/report-advisories.test.ts` が落ちる。`--ignore=GHSA-vfj7-8cjw-p6xm` (braces の DoS) は、修正版が無く、braces は tailwindcss 経由の dev 依存で Worker に入らないので付けた (#246)。braces の修正版が出たら外す。`--ignore=GHSA-fc5q-39xc-vjpf` (picomatch の ReDoS) も、修正版が無く (4.0.7 以下がすべて対象)、picomatch は alchemy、vite、tailwindcss 経由の dev 依存で Worker に入らないので付けた (#518)。picomatch の修正版が出たら外す。
+command は `package.json` の script `audit` に置く。workflow に `--ignore` を直に書くと `src/__tests__/report-advisories.test.ts` が落ちる。今は `--ignore` を 1 つも付けていない。付けてよいのは、修正版が無く、Worker に入らない dev 依存の advisory だけで、付ける時はここに理由と外す条件を書く。前に付けた 2 つ (braces の #246、picomatch の #518) は、advisory が取り下げられたので外した (#994)。
 
 ### C. Install lifecycle scripts を明示的に封じる
 

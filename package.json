@@ -17,7 +17,7 @@
     "db:migrate-manual": "bun run db/migrate-manual.ts",
     "sweep:abandoned-signups": "bun run management/sweep-abandoned-signups.ts",
     "test": "bun scripts/check.ts unit",
-    "audit": "bun audit --audit-level=high --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-fc5q-39xc-vjpf",
+    "audit": "bun audit --audit-level=high",
     "test:e2e": "bun scripts/check.ts e2e",
     "serve:e2e": "bun run build:packages && bun run build:web:non-production && bun testing/serve.ts",
     "check": "bun scripts/check.ts",
