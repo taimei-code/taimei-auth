@@ -4,7 +4,7 @@ import { Reauthenticated } from "../account/reauthentication-contract";
 import { MfaChangeBudget, MfaGroup } from "../mfa/mfa-contract";
 import { PasskeyChangeBudget } from "../passkey/passkey-contract";
 import { spaEndpointTable } from "../spa-contract-table";
-import { REPO_ROOT, TYPECHECK_TIMEOUT_MS, typecheckFixture } from "./config-invariant-helpers";
+import { REPO_ROOT, TYPECHECK_TIMEOUT_MS, typecheckSources } from "./config-invariant-helpers";
 
 const contract = (path: string) => join(REPO_ROOT, path);
 
@@ -73,30 +73,6 @@ const DECLARATIONS: ReadonlyArray<{
   },
 ];
 
-const typecheckTest = ({ name, declaration, passes }: (typeof DECLARATIONS)[number]) =>
-  test(
-    name,
-    () => {
-      const result = typecheckFixture({
-        prefix: "reauthentication-budget-order-",
-        fileName: "fixture.ts",
-        source: `${IMPORTS}${declaration}`,
-      });
-
-      if (passes) {
-        expect(result).toEqual({ exitCode: 0, output: "" });
-      } else {
-        expect(result.exitCode).not.toBe(0);
-        expect(result.output).toContain("TS2322");
-      }
-    },
-    TYPECHECK_TIMEOUT_MS,
-  );
-
-describe("再認証を求める endpoint は、session ごとの試行枠を数えた後に評価する並びでなければ型検査で落ちる", () => {
-  DECLARATIONS.forEach(typecheckTest);
-});
-
 const SESSION_MIDDLEWARE_PROBES = BUDGETS.flatMap(({ budgetName, budget }) => [
   {
     name: `${budgetName}を欠く POST の endpoint を足した群は、型検査が落ちる`,
@@ -126,16 +102,46 @@ const SESSION_MIDDLEWARE_PROBES = BUDGETS.flatMap(({ budgetName, budget }) => [
   },
 ]);
 
-describe("ログインを求める群は、GET 以外の endpoint だけが session ごとの試行枠を持たなければ型検査で落ちる", () => {
-  for (const { name, budget, group } of SESSION_MIDDLEWARE_PROBES) {
-    typecheckTest({
-      name,
-      declaration: `class Probed extends ${group} {}
+const SESSION_DECLARATIONS = SESSION_MIDDLEWARE_PROBES.map(({ name, budget, group }) => ({
+  name,
+  declaration: `class Probed extends ${group} {}
 export const complete: [EndpointsBreakingSessionMiddleware<typeof Probed, ${budget}>] extends [never] ? true : false = true;
 `,
-      passes: false,
-    });
-  }
+  passes: false,
+}));
+
+const fileOf = (index: number) => `declaration-${index}.ts`;
+
+const ALL_DECLARATIONS = [...DECLARATIONS, ...SESSION_DECLARATIONS].map((declaration, index) => ({
+  ...declaration,
+  file: fileOf(index),
+}));
+
+let checked: ReturnType<typeof typecheckSources> | undefined;
+
+const codesOf = (file: string) =>
+  (checked ??= typecheckSources(
+    "reauthentication-budget-order-",
+    Object.fromEntries(
+      ALL_DECLARATIONS.map((each) => [each.file, `${IMPORTS}${each.declaration}`]),
+    ),
+  )).get(file);
+
+const typecheckTests = (declarations: typeof ALL_DECLARATIONS) =>
+  test.each(declarations)(
+    "$name",
+    ({ file, passes }) => {
+      expect(codesOf(file)).toEqual(passes ? [] : ["TS2322"]);
+    },
+    TYPECHECK_TIMEOUT_MS,
+  );
+
+describe("再認証を求める endpoint は、session ごとの試行枠を数えた後に評価する並びでなければ型検査で落ちる", () => {
+  typecheckTests(ALL_DECLARATIONS.slice(0, DECLARATIONS.length));
+});
+
+describe("ログインを求める群は、GET 以外の endpoint だけが session ごとの試行枠を持たなければ型検査で落ちる", () => {
+  typecheckTests(ALL_DECLARATIONS.slice(DECLARATIONS.length));
 });
 
 const SESSION_BUDGET_KEYS: readonly string[] = [MfaChangeBudget.key, PasskeyChangeBudget.key];
