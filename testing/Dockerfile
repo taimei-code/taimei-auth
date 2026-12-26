@@ -1,5 +1,4 @@
-ARG BUN_IMAGE=oven/bun:1.4
-FROM ${BUN_IMAGE}
+FROM oven/bun:1.4
 WORKDIR /app
 COPY . .
 EXPOSE 3100
