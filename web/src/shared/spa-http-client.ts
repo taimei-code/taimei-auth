@@ -1,6 +1,7 @@
 import { REPORTED_TEXT_MAX_LENGTH } from "@core/client-report/client-report-contract";
+import { Unauthorized } from "@core/failures";
 import { SpaApi } from "@core/spa-contract";
-import { Context, Duration, Effect, flow, Layer, Option, type Schema, Struct } from "effect";
+import { Context, Duration, Effect, flow, Layer, Option, Schema, Struct } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -9,6 +10,7 @@ import {
 } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
+import { SessionExpiry } from "./session-expiry";
 import { unreadablePositionsOf } from "./unreadable-response";
 
 type SpaClient = HttpApiClient.ForApi<typeof SpaApi>;
@@ -121,6 +123,13 @@ const reportingUnreadableTo = (clientReport: SpaClient["clientReport"]) => {
   };
 };
 
+const isSessionExpiry = Schema.is(Unauthorized);
+
+const leavingOnSessionExpiry =
+  ({ leave }: SessionExpiry["Service"]) =>
+  <A, E, R>(decoding: Effect.Effect<A, E, R>) =>
+    Effect.catchIf(decoding, isSessionExpiry, () => leave);
+
 export class UnannouncedSpaRequests extends Context.Service<
   UnannouncedSpaRequests,
   AnnouncedRequests
@@ -137,10 +146,11 @@ export class SpaHttpClient extends Context.Service<SpaHttpClient, ScreenRequests
           transformClient: readBodyWithinLimit,
         });
         const unreadable = reportingUnreadableTo(clientReport);
+        const leaving = leavingOnSessionExpiry(yield* SessionExpiry);
         const client = yield* HttpApiClient.make(SpaApi, {
           baseUrl,
           transformClient: flow(readBodyWithinLimit, sendEveryChangeToTheEnd, unreadable.remember),
-          transformResponse: unreadable.report,
+          transformResponse: flow(unreadable.report, leaving),
         });
         return Context.make(SpaHttpClient, screenRequestsOf(client)).pipe(
           Context.add(UnannouncedSpaRequests, announcedRequestsOf(client)),
@@ -151,9 +161,11 @@ export class SpaHttpClient extends Context.Service<SpaHttpClient, ScreenRequests
 
 export type TransportFailure = HttpClientError.HttpClientError | Schema.SchemaError;
 
+type SettledByClient = TransportFailure | typeof Unauthorized.Type;
+
 export type DeclaredFailure<
   Group extends keyof SpaClient,
   Endpoint extends keyof SpaClient[Group],
 > = SpaClient[Group][Endpoint] extends (...args: never) => Effect.Effect<unknown, infer E, unknown>
-  ? Exclude<E, TransportFailure>
+  ? Exclude<E, SettledByClient>
   : never;

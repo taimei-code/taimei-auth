@@ -11,7 +11,7 @@ import { buttonView } from "../shared/ui/button-view";
 import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { announcedChanges } from "./announced-changes";
 
-const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound", "Unauthorized"]);
+const DeleteAccountFailure = contractFailure(["LastOwner", "NotFound"]);
 
 const AccountDeletionMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
@@ -21,8 +21,6 @@ const AccountDeletionMessage = UiSchema.TaggedEnum({
 });
 
 type AccountDeletionMessage = typeof AccountDeletionMessage.Type;
-
-export const AccountDeletionEvents = UiSchema.TaggedEnum({ RequiredSignIn: {} });
 
 const DELETE_FAILED = "退会処理に失敗しました";
 
@@ -70,7 +68,6 @@ const AccountDeletionNoDeps = Html.component({
   name: "AccountDeletion",
   model: AccountDeletionModel,
   message: AccountDeletionMessage,
-  events: AccountDeletionEvents,
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init, maybeFailureText: Option.none() }),
   update: {
@@ -85,13 +82,11 @@ const AccountDeletionNoDeps = Html.component({
         submit({ draft, submitted: null, commands: [DeleteAccount.make()] }),
       ),
     FailedDeleteAccount: ($, { failure }) =>
-      ConfirmationDialog.whenRefused($, failure, {
-        signIn: AccountDeletionEvents.RequiredSignIn(),
-        otherwise: (refusal) =>
-          ConfirmationDialog.closeQuietly($).evolve({
-            maybeFailureText: Option.some(FAILURE_MESSAGES[refusal]),
-          }),
-      }),
+      ConfirmationDialog.whileSubmitting($, () =>
+        ConfirmationDialog.closeQuietly($).evolve({
+          maybeFailureText: Option.some(FAILURE_MESSAGES[failure]),
+        }),
+      ),
   },
   view: (h, model) =>
     View.build(h.section.class("rounded-md border border-destructive/40"), [

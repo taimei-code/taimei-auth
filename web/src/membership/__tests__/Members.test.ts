@@ -11,7 +11,6 @@ import {
   membershipOf,
   onAccountPage,
   RELOAD_FAILED,
-  SIGN_IN_REQUIRED,
   succeeded,
 } from "../../account/__tests__/account-page";
 import { CompanyMemberships } from "../../account/current-company";
@@ -26,7 +25,6 @@ import {
   type Reply,
   responseLimitPasses,
   rowWith,
-  type Screen,
   screenOf,
   SELF,
   SPINNER,
@@ -154,12 +152,6 @@ describe("メンバーの画面を開く", () => {
       );
   });
 
-  it("session が切れていたら、ログインを頼む", function* () {
-    const api = wire({ [LIST]: refused("Unauthorized") });
-    const { emitted } = yield* openMembers({ role: "MEMBER", api });
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
-  });
-
   it.each([
     ["事業所が見つかりません。", CompanyMemberships.NoCompany()],
     [
@@ -261,7 +253,6 @@ describeOperation("役割の変更", {
       yield* ui.expect(MATE_ROLE).toHaveValue("MEMBER");
       yield* ui.enabled(MATE_ROLE, REMOVE_MATE);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });
 
 describe("メンバーの削除", () => {
@@ -359,24 +350,9 @@ describeOperation("メンバーの削除", {
       yield* ui.click(REMOVE_MATE);
       yield* ui.sees(DIALOG);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });
 
-describe("変更の後の取り直し", () => {
-  it.each([
-    ["役割の変更", openMembers, ({ ui }: Screen) => ui.change(MATE_ROLE, "ADMIN")],
-    ["メンバーの削除", confirmingRemoval, ({ ui }: Screen) => ui.click(button("削除する"))],
-  ] as const)("%sの後の取り直しで session が切れていたら、知らせずにログインを頼む", function* ([
-    ,
-    open,
-    start,
-  ]) {
-    const opened = yield* open();
-    opened.api.on(LIST, refused("Unauthorized"));
-    yield* start(opened);
-    expect(opened.emitted).toEqual([SIGN_IN_REQUIRED]);
-  });
-});
+describe("変更の後の取り直し", () => {});
 
 describe("招待の部品からの知らせ", () => {
   it.each([
@@ -385,7 +361,6 @@ describe("招待の部品からの知らせ", () => {
       answer({ invitation: invitationOnWire("invitation-1", "new@example.com"), reused: false }),
       succeeded("招待を送信しました。"),
     ],
-    ["session 切れ", refused("Unauthorized"), SIGN_IN_REQUIRED],
   ])("%sを、そのまま application に伝える", function* ([, reply, event]) {
     const { ui, api, emitted } = yield* openMembers();
     api.on(INVITE, reply);

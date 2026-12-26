@@ -44,7 +44,7 @@ const CompaniesModel = Schema.Struct({
 });
 type CompaniesModel = typeof CompaniesModel.Type;
 
-const LeaveCompanyFailure = contractFailure(["LastOwner", "Unauthorized"]);
+const LeaveCompanyFailure = contractFailure(["LastOwner"]);
 
 const CompaniesMessage = UiSchema.TaggedEnum({
   CompletedReadSignedInUserId: { maybeUserId: Schema.Option(Schema.String) },
@@ -54,7 +54,6 @@ const CompaniesMessage = UiSchema.TaggedEnum({
   FailedLeaveCompany: { companyId: Schema.String, failure: LeaveCompanyFailure },
   AddedCompany: { companyName: Schema.String },
   TransferredOwnership: { memberLabel: Schema.String },
-  RequiredSignInDialog: {},
 });
 type CompaniesMessage = typeof CompaniesMessage.Type;
 
@@ -178,7 +177,6 @@ const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, sta
               onEmit: {
                 TransferredOwnership: ({ memberLabel }) =>
                   CompaniesMessage.TransferredOwnership({ memberLabel }),
-                RequiredSignIn: () => CompaniesMessage.RequiredSignInDialog(),
               },
             }),
         }),
@@ -241,9 +239,7 @@ const CompaniesNoDeps = Html.component({
         return $.evolve({ leaving: () => Leaving.RefusedAsSoleOwner({ companyId }) });
       }
       return $.evolve({ leaving: () => Leaving.Idle() }).emit(
-        failure === "Unauthorized"
-          ? CompaniesPageEvents.RequiredSignIn()
-          : CompaniesPageEvents.Notified({ tone: "Error", text: LEAVE_FAILURE_TEXTS[failure] }),
+        CompaniesPageEvents.Notified({ tone: "Error", text: LEAVE_FAILURE_TEXTS[failure] }),
       );
     },
     AddedCompany: ($, { companyName }) =>
@@ -265,7 +261,6 @@ const CompaniesNoDeps = Html.component({
             "オーナーを委譲しました",
           ),
         ),
-    RequiredSignInDialog: ($) => $.emit(CompaniesPageEvents.RequiredSignIn()),
   },
   view: (h, model) => {
     const { companyMemberships, switching } = h.props;
@@ -283,7 +278,6 @@ const CompaniesNoDeps = Html.component({
         CompanyAddition(h, {
           onEmit: {
             AddedCompany: ({ companyName }) => CompaniesMessage.AddedCompany({ companyName }),
-            RequiredSignIn: () => CompaniesMessage.RequiredSignInDialog(),
           },
         }),
       ]),

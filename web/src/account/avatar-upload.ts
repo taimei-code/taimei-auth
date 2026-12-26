@@ -2,15 +2,14 @@ import { Context, Deferred, Duration, Effect, Layer, Option, Schema } from "effe
 import { Command, UiSchema } from "effect/ui";
 
 import { updateSignedInUser } from "../auth/sign-in-client";
-import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
+import { SessionExpiry } from "../shared/session-expiry";
+import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
 import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../shared/spa-http-client";
-
-const NotSentFailure = contractFailure(["Unauthorized"]);
 
 export const AvatarUploadOutcome = UiSchema.TaggedEnum({
   Saved: { imageUrl: Schema.String },
   SentButNotSaved: { imageUrl: Schema.String },
-  NotSent: { failure: NotSentFailure },
+  NotSent: { failure: UndistinguishedFailure },
 });
 export type AvatarUploadOutcome = typeof AvatarUploadOutcome.Type;
 
@@ -60,9 +59,11 @@ const sendBlob = (file: File, token: string) =>
 
 const sendAndSave = Effect.fnUntraced(function* (file: File, token: string) {
   const { url: imageUrl } = yield* sendBlob(file, token);
+  const sessionExpiry = yield* SessionExpiry;
   return yield* updateSignedInUser({ image: imageUrl }).pipe(
     Effect.timeout(SPA_RESPONSE_LIMIT),
     Effect.as(AvatarUploadOutcome.Saved({ imageUrl })),
+    Effect.catchTag("Unauthorized", () => sessionExpiry.leave),
     Effect.catchTag(["UserNotUpdated", "TimeoutError"], () =>
       Effect.succeed(AvatarUploadOutcome.SentButNotSaved({ imageUrl })),
     ),
@@ -77,6 +78,7 @@ export class UploadAvatar extends Command.Service<UploadAvatar>()("account/Uploa
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
       const latest = yield* LatestAvatarUpload;
+      const sessionExpiry = yield* SessionExpiry;
       return ({ file }) =>
         client.account
           .avatarUploadToken({
@@ -88,9 +90,10 @@ export class UploadAvatar extends Command.Service<UploadAvatar>()("account/Uploa
               Effect.succeed(AvatarUploadOutcome.NotSent({ failure: "Unexpected" })),
             ),
             messageOnFailure({
-              failure: NotSentFailure,
+              failure: UndistinguishedFailure,
               toMessage: (failure) => AvatarUploadOutcome.NotSent({ failure }),
             }),
+            Effect.provideService(SessionExpiry, sessionExpiry),
             latest.run,
           );
     }),

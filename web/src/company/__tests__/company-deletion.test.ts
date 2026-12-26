@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { failed, onAccountPage, SIGN_IN_REQUIRED } from "../../account/__tests__/account-page";
+import { failed, onAccountPage } from "../../account/__tests__/account-page";
 import { describeOperation } from "../../shared/__tests__/operation-rules";
 import {
   answer,
@@ -97,5 +97,4 @@ describeOperation("事業所の削除", {
       yield* ui.click(OPEN);
       yield* ui.sees(CONFIRM);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });

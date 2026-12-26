@@ -106,7 +106,7 @@ describe("招待の受諾", () => {
     api.on(request, reply);
     const { ui, emitted } = yield* openPage(api, "token");
     yield* ui.misses(HEADING);
-    expect(emitted).toEqual([AcceptInvitationPageEvents.RequiredSignIn()]);
+    expect([emitted, api.signInRequired()]).toEqual([[], true]);
     expect(api.countOf(ACCEPT)).toBe(sent);
   });
 });

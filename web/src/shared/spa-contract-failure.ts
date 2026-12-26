@@ -24,7 +24,10 @@ type Settled<E extends Tagged, Tag extends string> = Extract<
   { readonly _tag: Tag | TransportFailureTag }
 >;
 
-type DeclaredBy<E extends Tagged> = Exclude<E["_tag"], TransportFailureTag>;
+const LEFT_BY_CLIENT = { Unauthorized: UNEXPECTED } as const;
+type LeftByClientTag = keyof typeof LEFT_BY_CLIENT;
+
+type DeclaredBy<E extends Tagged> = Exclude<E["_tag"], TransportFailureTag | LeftByClientTag>;
 
 const isResponseTimeout = (error: unknown): boolean =>
   HttpClientError.isHttpClientError(error) && Cause.isTimeoutError(error.cause);
@@ -68,11 +71,12 @@ export const messageOnFailure =
           }),
   ): Effect.Effect<
     A | M,
-    Exclude<E, Settled<E, Distinguished[number] | AsUnexpected[number]>>,
+    Exclude<E, Settled<E, Distinguished[number] | AsUnexpected[number] | LeftByClientTag>>,
     R
   > => {
     const failureByTag = new Map<string, Distinguished[number] | TransportOutcome>([
       ...Object.entries(TRANSPORT_FAILURES),
+      ...Object.entries(LEFT_BY_CLIENT),
       ...(settling.asUnexpected ?? []).map((tag): [string, Unexpected] => [tag, UNEXPECTED]),
       ...settling.failure.literals
         .filter((failure) => !isTransportOutcome(failure))
@@ -80,7 +84,9 @@ export const messageOnFailure =
     ]);
     const settled = Effect.catchIf(
       call,
-      (error): error is Settled<E, Distinguished[number] | AsUnexpected[number]> =>
+      (
+        error,
+      ): error is Settled<E, Distinguished[number] | AsUnexpected[number] | LeftByClientTag> =>
         failureByTag.has(error._tag),
       (error) =>
         Effect.succeed(

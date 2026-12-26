@@ -21,7 +21,6 @@ export const openPage = <Self, Props>(
       init: () => null,
       update: {
         Notified: ($, event) => $.emit(event),
-        RequiredSignIn: ($, event) => $.emit(event),
         RequiredReauthentication: ($, event) => $.emit(event),
       },
       view: (h) =>
@@ -30,7 +29,6 @@ export const openPage = <Self, Props>(
           props,
           onEmit: {
             Notified: (event) => event,
-            RequiredSignIn: (event) => event,
             RequiredReauthentication: (event) => event,
           },
           fallback: () => h.p("準備中"),

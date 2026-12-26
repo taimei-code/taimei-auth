@@ -10,7 +10,7 @@ import { PageOperations } from "../account/page-operations";
 import { transportOutcomeTexts } from "../shared/failure-message";
 import { focusField } from "../shared/focus-field";
 import { isBlank, maybeFieldError } from "../shared/required-field";
-import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
+import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
 import { Submission, submissionOf } from "../shared/submission";
 import { maybeAlertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
@@ -30,8 +30,6 @@ const Draft = Schema.Struct({
 });
 type Draft = typeof Draft.Type;
 
-const AddCompanyFailure = contractFailure(["Unauthorized"]);
-
 const CompanyAdditionMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ClickedAddCompany: {},
@@ -39,13 +37,12 @@ const CompanyAdditionMessage = UiSchema.TaggedEnum({
   SelectedOrgCode: { orgCode: OrgCodeSchema },
   SubmittedAddCompanyForm: {},
   SucceededAddCompany: { companyName: Schema.String },
-  FailedAddCompany: { failure: AddCompanyFailure },
+  FailedAddCompany: { failure: UndistinguishedFailure },
 });
 type CompanyAdditionMessage = typeof CompanyAdditionMessage.Type;
 
 export const CompanyAdditionEvents = UiSchema.TaggedEnum({
   AddedCompany: { companyName: Schema.String },
-  RequiredSignIn: {},
 });
 
 class AddCompany extends Command.Service<AddCompany>()("company/AddCompany", {
@@ -59,7 +56,7 @@ class AddCompany extends Command.Service<AddCompany>()("company/AddCompany", {
         changes.company.add({ payload: { name, orgCode } }).pipe(
           Effect.as(CompanyAdditionMessage.SucceededAddCompany({ companyName: name })),
           messageOnFailure({
-            failure: AddCompanyFailure,
+            failure: UndistinguishedFailure,
             toMessage: (failure) => CompanyAdditionMessage.FailedAddCompany({ failure }),
           }),
         );
@@ -186,14 +183,10 @@ const CompanyAdditionNoDeps = Html.component({
         returnFocusToOpener,
       ),
     FailedAddCompany: ($, { failure }) =>
-      ConfirmationDialog.whenRefused($, failure, {
-        signIn: CompanyAdditionEvents.RequiredSignIn(),
-        otherwise: (refusal) =>
-          ConfirmationDialog.returnToConfirming($, (draft) => ({
-            ...draft,
-            maybeRejection: Option.some(ADD_FAILURE_TEXTS[refusal]),
-          })),
-      }),
+      ConfirmationDialog.returnToConfirming($, (draft) => ({
+        ...draft,
+        maybeRejection: Option.some(ADD_FAILURE_TEXTS[failure]),
+      })),
   },
   view: (h, { confirmation }) =>
     View.build(h.div.class("shrink-0"), [

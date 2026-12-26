@@ -24,7 +24,7 @@ Foldkit は Effect に合流し、0.x は重大な不具合の修正だけを受
 3. ADR-0015 の構成と ADR-0025 の project references を保つ。effect/ui の文書が勧める構成 (slice、code の隣に置く test) は採らない。文書からは、component と Command を 1 file に置く形と、Layer を `Component.provide` で渡す形だけを採る。渡す前の component (`XNoDeps`) と Message と Command は export しない (試験が見るものは Decision 8)
 4. agent が読む先は `node_modules/effect/AGENTS.md` と同梱の `ai-docs/` の 1 か所にする。上流の repo の写しは持たない。root の `CLAUDE.md` がこの文書を読ませているので、`web/` 向けの指示は足さない (ADR-0033 Decision 5)
 5. 取得した値は page の `init` が出す Command で読み、Model に持つ。effect/ui の `queries` (`Query`) と `UiAtom` は使わない。`Query` は古い値を返してから取り直し、使われなくなった値も既定で 5 分持つ。client 側に古い所属の一覧を残さないという ADR-0002 の理由に反する
-6. 期待される失敗は message にし、`update` が次を決める。session が切れた時は page が event で application に知らせ、application だけが **共通ログイン画面** へ移す。失敗を message にし忘れた Command は型エラーになる
+6. 期待される失敗は message にし、`update` が次を決める。session が切れた応答は画面に渡さず、client (`shared/spa-http-client.ts`) が `SessionExpiry` に上げる。application だけがそれを購読して **共通ログイン画面** へ移す。失敗を message にし忘れた Command は型エラーになる (2026-12-26 改訂案: 前は page が event で application に知らせていて、同じ分岐と event の中継を画面ごとに書いていた)
 7. effect/ui が 2 通りの書き方を許す所は 1 通りに決め、lint の表 (ADR-0026) の行で止める
 
    | 2 通りに書ける所 | 採る形 |
@@ -34,7 +34,7 @@ Foldkit は Effect に合流し、0.x は重大な不具合の修正だけを受
    | handler は `$` の step (`$.evolve(…)` など) でも、素の Model でも返せる | `$` の step |
    | 取得した値は `queries` でも Command でも持てる | Command (Decision 5) |
 
-8. test は component の interface を通す。component を偽の HTTP の上で動かし、画面に出るもの、送った要求、親へ知らせた event だけを見る。道具は `web/src/shared/__tests__/screen.ts` の 1 つにし、内部の Model や Message を見る `Story` と `Scene` は、API を呼ばない view の部品と開発者ホームの test だけが使う (道具と `Story`・`Scene` の制限は lint の行が止める)。変更の操作に共通の決まり (二重の送信、失敗の文言、時間切れ、session 切れ) は `operation-rules.ts` の `describeOperation` で確かめる。runner は `bun test` のままにする (2026-12-25 改訂: 前は effect/ui の文書の勧めどおり Story と Scene を主にした。同じ振る舞いを Story、Scene、Play、application、e2e の 5 段で見ていて、画面のコードの 2.5 倍の行があった。#863)
+8. test は component の interface を通す。component を偽の HTTP の上で動かし、画面に出るもの、送った要求、親へ知らせた event だけを見る。道具は `web/src/shared/__tests__/screen.ts` の 1 つにし、内部の Model や Message を見る `Story` と `Scene` は、API を呼ばない view の部品と開発者ホームの test だけが使う (道具と `Story`・`Scene` の制限は lint の行が止める)。変更の操作に共通の決まり (二重の送信、失敗の文言、時間切れ) は `operation-rules.ts` の `describeOperation` で確かめる。runner は `bun test` のままにする (2026-12-25 改訂: 前は effect/ui の文書の勧めどおり Story と Scene を主にした。同じ振る舞いを Story、Scene、Play、application、e2e の 5 段で見ていて、画面のコードの 2.5 倍の行があった。#863)
 9. もう一方の application への anchor は、`web/src/shared/ui/external-link-view.ts` だけが作る。`rel="external"` が無いと、`BrowserRouter` が click を横取りし、document を読み直さずに「見つからない」画面を描く
 10. `effect` の版は範囲を持たせずに固定し、上げる PR をほかの変更と分ける。effect/ui が style を書く 1 か所は CSP に当たるので `patches/` の patch で替えている。版を上げる時は patch も作り直す
 

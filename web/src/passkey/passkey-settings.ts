@@ -63,12 +63,11 @@ const RegistrationFailure = contractFailure([
   "PasskeyRejected",
   "PasskeyAlreadyRegistered",
   "PasskeyLimitReached",
-  "Unauthorized",
   "ReauthenticationRequired",
 ]);
 type RegistrationFailure = typeof RegistrationFailure.Type;
 
-const DeletionFailure = contractFailure(["RateLimited", "NotFound", "Unauthorized"]);
+const DeletionFailure = contractFailure(["RateLimited", "NotFound"]);
 
 const PasskeySettingsMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
@@ -87,7 +86,6 @@ export const PasskeySettingsEvents = UiSchema.TaggedEnum({
   Registered: {},
   Deleted: {},
   Notified: { tone: NoticeTone, text: Schema.String },
-  RequiredSignIn: {},
   RequiredReauthentication: {},
 });
 type PasskeySettingsEvents = typeof PasskeySettingsEvents.Type;
@@ -174,11 +172,9 @@ const failedNotice = (failure: Parameters<typeof passkeyFailureText>[0]) =>
   PasskeySettingsEvents.Notified({ tone: "Error", text: passkeyFailureText(failure) });
 
 const eventOfRegistrationFailure = (failure: RegistrationFailure): PasskeySettingsEvents =>
-  failure === "Unauthorized"
-    ? PasskeySettingsEvents.RequiredSignIn()
-    : failure === "ReauthenticationRequired"
-      ? PasskeySettingsEvents.RequiredReauthentication()
-      : failedNotice(failure);
+  failure === "ReauthenticationRequired"
+    ? PasskeySettingsEvents.RequiredReauthentication()
+    : failedNotice(failure);
 
 const LIST_UNAVAILABLE = "パスキーの一覧を取得できませんでした。";
 
@@ -338,11 +334,7 @@ const PasskeySettingsNoDeps = Html.component({
         moveFocusTo(PASSKEY_TITLE_ID),
       ),
     FailedDeletePasskey: ($, { failure }) =>
-      ConfirmationDialog.whenRefused($, failure, {
-        signIn: PasskeySettingsEvents.RequiredSignIn(),
-        otherwise: (refusal) =>
-          ConfirmationDialog.closeThen($, failedNotice(refusal), returnFocusToOpener),
-      }),
+      ConfirmationDialog.closeThen($, failedNotice(failure), returnFocusToOpener),
   },
   view: (h, model) =>
     PasskeyList.match(h.props.list, {

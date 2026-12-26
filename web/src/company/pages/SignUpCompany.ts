@@ -10,7 +10,12 @@ import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
 import { transportOutcomeTexts } from "../../shared/failure-message";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
-import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
+import { SessionExpiry } from "../../shared/session-expiry";
+import {
+  contractFailure,
+  messageOnFailure,
+  UndistinguishedFailure,
+} from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import {
   isSubmitting,
@@ -26,9 +31,7 @@ import { inputView } from "../../shared/ui/input-view";
 import { radioFieldsetView } from "../../shared/ui/radio-fieldset-view";
 import { orgCodeOptionsIn } from "../org-code-options";
 
-const LoadMembershipsFailure = contractFailure(["Unauthorized"]);
-
-const CreateCompanyFailure = contractFailure(["AlreadyExists", "Unauthorized"]);
+const CreateCompanyFailure = contractFailure(["AlreadyExists"]);
 
 const Phase = UiSchema.TaggedEnum({
   Checking: {},
@@ -44,10 +47,10 @@ type Phase = typeof Phase.Type;
 type Editing = Extract<Phase, { readonly _tag: "Editing" }>;
 
 const SignUpCompanyPageMessage = UiSchema.TaggedEnum({
-  SucceededCheckSession: { isSignedIn: Schema.Boolean },
+  CompletedCheckSession: {},
   FailedCheckSession: {},
   SucceededLoadMemberships: { isCompanyMember: Schema.Boolean },
-  FailedLoadMemberships: { failure: LoadMembershipsFailure },
+  FailedLoadMemberships: { failure: UndistinguishedFailure },
   UpdatedName: { value: Schema.String },
   SelectedOrgCode: { orgCode: OrgCodeSchema },
   SubmittedCompanyForm: {},
@@ -61,7 +64,6 @@ type Message = typeof SignUpCompanyPageMessage.Type;
 
 export const SignUpCompanyPageEvents = UiSchema.TaggedEnum({
   ConfirmedCompanyMembership: { redirectUrl: Schema.String },
-  RequiredSignIn: {},
   SignedOut: {},
 });
 
@@ -76,13 +78,21 @@ const ORG_CODE_OPTIONS = orgCodeOptionsIn(OrgCodeSchema.literals);
 class CheckSession extends Command.Service<CheckSession>()("company/CheckSession", {
   success: SignUpCompanyPageMessage,
 }) {
-  static readonly layer = this.toLayer(() =>
-    checkSession.pipe(
-      Effect.map((isSignedIn) => SignUpCompanyPageMessage.SucceededCheckSession({ isSignedIn })),
-      Effect.catchTag("UnknownError", () =>
-        Effect.succeed(SignUpCompanyPageMessage.FailedCheckSession()),
-      ),
-    ),
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const sessionExpiry = yield* SessionExpiry;
+      return () =>
+        checkSession.pipe(
+          Effect.flatMap((isSignedIn) =>
+            isSignedIn
+              ? Effect.succeed(SignUpCompanyPageMessage.CompletedCheckSession())
+              : sessionExpiry.leave,
+          ),
+          Effect.catchTag("UnknownError", () =>
+            Effect.succeed(SignUpCompanyPageMessage.FailedCheckSession()),
+          ),
+        );
+    }),
   );
 }
 
@@ -100,7 +110,7 @@ class LoadMemberships extends Command.Service<LoadMemberships>()("company/LoadMe
           });
         }).pipe(
           messageOnFailure({
-            failure: LoadMembershipsFailure,
+            failure: UndistinguishedFailure,
             toMessage: (failure) => SignUpCompanyPageMessage.FailedLoadMemberships({ failure }),
           }),
         );
@@ -237,12 +247,7 @@ const SignUpCompanyPageNoDeps = Html.component({
 }).make({
   init: ($) => $.set({ phase: Phase.Checking() }).run(CheckSession.make()),
   update: {
-    SucceededCheckSession: ($, { isSignedIn }) =>
-      whileChecking($.model, () =>
-        isSignedIn
-          ? $.run(LoadMemberships.make())
-          : $.emit(SignUpCompanyPageEvents.RequiredSignIn()),
-      ),
+    CompletedCheckSession: ($) => whileChecking($.model, () => $.run(LoadMemberships.make())),
     FailedCheckSession: ($) => whileChecking($.model, () => $.evolve({ phase: startEditing() })),
     SucceededLoadMemberships: ($, { isCompanyMember }) =>
       whileChecking($.model, () =>
@@ -254,12 +259,7 @@ const SignUpCompanyPageNoDeps = Html.component({
             )
           : $.evolve({ phase: startEditing() }),
       ),
-    FailedLoadMemberships: ($, { failure }) =>
-      whileChecking($.model, () =>
-        failure === "Unauthorized"
-          ? $.emit(SignUpCompanyPageEvents.RequiredSignIn())
-          : $.evolve({ phase: startEditing() }),
-      ),
+    FailedLoadMemberships: ($) => whileChecking($.model, () => $.evolve({ phase: startEditing() })),
     UpdatedName: ($, { value }) =>
       whileEditable($.model, (editing) =>
         $.evolve({ phase: UiStruct.evolve(editing, { name: value }) }),
@@ -296,9 +296,6 @@ const SignUpCompanyPageNoDeps = Html.component({
               redirectUrl: $.props.redirectUrl,
             }),
           );
-        }
-        if (failure === "Unauthorized") {
-          return $.emit(SignUpCompanyPageEvents.RequiredSignIn());
         }
         return $.evolve({
           phase: UiStruct.evolve(editing, {

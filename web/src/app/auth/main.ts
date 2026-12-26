@@ -1,7 +1,7 @@
 import { NOTHING_RELEASED, ReleasedFeatures } from "@core/feature-flag-contract";
 import { purposeOf, reauthenticationPurposeOf, type SignInPurpose } from "@core/sign-in-params";
-import { Layer, Option, Schema } from "effect";
-import { Command, Component, Head, Router, UiSchema } from "effect/ui";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
+import { Command, Component, Head, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { authErrorView } from "../../auth/pages/AuthError";
@@ -11,6 +11,7 @@ import { AcceptInvitationPage } from "../../invitation/pages/AcceptInvitation";
 import { redirectUrlAfterAccept } from "../../invitation/redirect-target";
 import { accountSignInSearchFrom, accountSignInUrlFrom } from "../leave-spa";
 import { MfaChallengePage } from "../../mfa/pages/MfaChallenge";
+import { SessionExpiry } from "../../shared/session-expiry";
 import { routeHref } from "../route-href";
 import { LoadReleasedFeatures } from "../released-features";
 import {
@@ -29,9 +30,8 @@ const AuthMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AuthRoute },
   LoadedReleasedFeatures: { releasedFeatures: ReleasedFeatures },
   AcceptedInvitationAcceptInvitationPage: { redirectUrl: Schema.String },
-  RequiredSignInAcceptInvitationPage: {},
+  ExpiredSession: {},
   ConfirmedCompanyMembershipSignUpCompanyPage: { redirectUrl: Schema.String },
-  RequiredSignInSignUpCompanyPage: {},
   SignedOutSignUpCompanyPage: {},
   PassedChallengeMfaChallengePage: { redirectUrl: Schema.String },
   SignedInWithPasskeySignInOrSignUpPage: { redirectUrl: Schema.String },
@@ -63,6 +63,10 @@ const signInOrSignUpView = (
 
 const loadReleasedFeatures = LoadReleasedFeatures.make().pipe(
   Command.map((releasedFeatures) => AuthMessage.LoadedReleasedFeatures({ releasedFeatures })),
+);
+
+const sessionExpired = Stream.fromEffect(
+  SessionExpiry.use(({ expired }) => Effect.as(expired, AuthMessage.ExpiredSession())),
 );
 
 const redirectToInvalidRedirectUrlError = AuthNavigation.Error.replace({
@@ -104,10 +108,9 @@ export const AuthAppNoDeps = Html.component({
     LoadedReleasedFeatures: ($, { releasedFeatures }) => $.evolve({ releasedFeatures }),
     AcceptedInvitationAcceptInvitationPage: ($, { redirectUrl }) =>
       $.run(ReplaceDocument.make({ href: redirectUrl })),
-    RequiredSignInAcceptInvitationPage: ($) => $.run(LeaveToSignIn.make()),
+    ExpiredSession: ($) => $.run(LeaveToSignIn.make()),
     ConfirmedCompanyMembershipSignUpCompanyPage: ($, { redirectUrl }) =>
       $.run(ReplaceDocument.make({ href: redirectUrl })),
-    RequiredSignInSignUpCompanyPage: ($) => $.run(LeaveToSignIn.make()),
     SignedOutSignUpCompanyPage: ($) =>
       $.run(LoadDocument.make({ href: accountSignInUrlFrom($.props.origin) })),
     PassedChallengeMfaChallengePage: ($, { redirectUrl }) =>
@@ -117,6 +120,7 @@ export const AuthAppNoDeps = Html.component({
   },
   subscriptions: ({ model }) => [
     Router.subscription(AuthRoute, model.route, (route) => AuthMessage.ChangedRoute({ route })),
+    Subscription.make("sessionExpired", sessionExpired),
   ],
   head: ({ model }) => [Head.title(documentTitleOf(PAGE_NAME_BY_ROUTE[model.route._tag]))],
   view: (h, model) =>
@@ -149,7 +153,6 @@ export const AuthAppNoDeps = Html.component({
           onEmit: {
             ConfirmedCompanyMembership: ({ redirectUrl }) =>
               AuthMessage.ConfirmedCompanyMembershipSignUpCompanyPage({ redirectUrl }),
-            RequiredSignIn: () => AuthMessage.RequiredSignInSignUpCompanyPage(),
             SignedOut: () => AuthMessage.SignedOutSignUpCompanyPage(),
           },
         }),
@@ -162,7 +165,6 @@ export const AuthAppNoDeps = Html.component({
           onEmit: {
             AcceptedInvitation: ({ redirectUrl }) =>
               AuthMessage.AcceptedInvitationAcceptInvitationPage({ redirectUrl }),
-            RequiredSignIn: () => AuthMessage.RequiredSignInAcceptInvitationPage(),
           },
         }),
       MfaChallenge: () =>

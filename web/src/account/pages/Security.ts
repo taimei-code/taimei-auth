@@ -7,11 +7,7 @@ import { MfaDisabling } from "../../mfa/mfa-disabling";
 import { MfaEnrollment } from "../../mfa/mfa-enrollment";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
 import { staleNoticeOf, textsWhenDone, unavailableText } from "../../shared/failure-message";
-import {
-  contractFailure,
-  messageOnFailure,
-  UndistinguishedFailure,
-} from "../../shared/spa-contract-failure";
+import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { alertTextView } from "../../shared/ui/alert-text-view";
 import { badgeVariants } from "../../shared/ui/class-names";
@@ -34,20 +30,17 @@ const SecuritySettings = UiSchema.TaggedEnum({
   Loaded: { mfa: MfaRegistration, passkeyList: PasskeyList },
 });
 
-const LoadFailure = contractFailure(["Unauthorized"]);
-
 const SecurityMessage = UiSchema.TaggedEnum({
   SucceededLoadSecuritySettings: {
     mfa: MfaRegistration,
     passkeyList: PasskeyList,
   },
-  FailedLoadSecuritySettings: { failure: LoadFailure },
+  FailedLoadSecuritySettings: { failure: UndistinguishedFailure },
   ClosedAfterEnablingMfa: {},
   DisabledMfa: {},
   RegisteredPasskey: {},
   DeletedPasskey: {},
   NotifiedPasskey: { tone: NoticeTone, text: Schema.String },
-  RequiredSignInSetting: {},
   RequiredReauthenticationSetting: {},
 });
 type SecurityMessage = typeof SecurityMessage.Type;
@@ -96,7 +89,7 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
             }),
           ),
           messageOnFailure({
-            failure: LoadFailure,
+            failure: UndistinguishedFailure,
             toMessage: (failure) => SecurityMessage.FailedLoadSecuritySettings({ failure }),
           }),
         );
@@ -170,14 +163,12 @@ const mfaRowView = (h: Html.H<SecurityMessage>, mfa: MfaRegistration) =>
         props: { showsOpener: MfaRegistration.guards.Enabled(mfa) },
         onEmit: {
           Disabled: () => SecurityMessage.DisabledMfa(),
-          RequiredSignIn: () => SecurityMessage.RequiredSignInSetting(),
         },
       }),
       MfaEnrollment(h, {
         props: { showsOpener: MfaRegistration.guards.Disabled(mfa) },
         onEmit: {
           ClosedAfterEnabling: () => SecurityMessage.ClosedAfterEnablingMfa(),
-          RequiredSignIn: () => SecurityMessage.RequiredSignInSetting(),
           RequiredReauthentication: () => SecurityMessage.RequiredReauthenticationSetting(),
         },
       }),
@@ -191,7 +182,6 @@ const passkeySettingsView = (h: Html.H<SecurityMessage>, list: PasskeyList) =>
       Registered: () => SecurityMessage.RegisteredPasskey(),
       Deleted: () => SecurityMessage.DeletedPasskey(),
       Notified: ({ tone, text }) => SecurityMessage.NotifiedPasskey({ tone, text }),
-      RequiredSignIn: () => SecurityMessage.RequiredSignInSetting(),
       RequiredReauthentication: () => SecurityMessage.RequiredReauthenticationSetting(),
     },
   });
@@ -213,22 +203,17 @@ const SecurityNoDeps = Html.component({
         $.evolve({ settings: () => SecuritySettings.Loaded({ mfa, passkeyList }) }),
         doneNotice,
       ),
-    FailedLoadSecuritySettings: ($, { failure }) => {
-      if (failure === "Unauthorized") {
-        return $.emit(PageEvents.RequiredSignIn());
-      }
-      return Array.isReadonlyArrayEmpty($.model.unannouncedActions)
+    FailedLoadSecuritySettings: ($, { failure }) =>
+      Array.isReadonlyArrayEmpty($.model.unannouncedActions)
         ? $.evolve({ settings: () => SecuritySettings.Failed({ failure }) })
         : announcing($, (actionText) =>
             PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
-          );
-    },
+          ),
     ClosedAfterEnablingMfa: ($) => reloadAfter($, AFTER_ENABLING).run(focusMfaTitle),
     DisabledMfa: ($) => reloadAfter($, AFTER_DISABLING).run(focusMfaTitle),
     RegisteredPasskey: ($) => reloadAfter($, AFTER_REGISTERING_PASSKEY),
     DeletedPasskey: ($) => reloadAfter($, AFTER_DELETING_PASSKEY),
     NotifiedPasskey: ($, { tone, text }) => $.emit(PageEvents.Notified({ tone, text })),
-    RequiredSignInSetting: ($) => $.emit(PageEvents.RequiredSignIn()),
     RequiredReauthenticationSetting: ($) => $.emit(PageEvents.RequiredReauthentication()),
   },
   view: (h, { settings }) =>

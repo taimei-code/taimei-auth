@@ -5,7 +5,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import { messageOnFailure, UndistinguishedFailure } from "../spa-contract-failure";
 import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../spa-http-client";
-import { it, passes, wire } from "./screen";
+import { it, passes, refused, wire } from "./screen";
 
 const readReleasedFeatures = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
@@ -17,6 +17,11 @@ const readReleasedFeatures = Effect.gen(function* () {
     toMessage: (failure) => ({ failure }),
   }),
 );
+
+const readMemberships = Effect.gen(function* () {
+  const client = yield* SpaHttpClient;
+  return yield* client.account.memberships();
+});
 
 const startMfaEnrollment = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
@@ -120,5 +125,24 @@ describe("SPA の API の要求の中断", () => {
     expect(fiber.pollUnsafe()).toBeUndefined();
     yield* passes(1);
     expect(fiber.pollUnsafe()).toBeDefined();
+  });
+});
+
+describe("session が切れた応答", () => {
+  it.each<[string, string, Effect.Effect<unknown, unknown, SpaHttpClient>]>([
+    ["GET", "GET /api/account/memberships", readMemberships],
+    ["POST", "POST /api/account/mfa/enroll", startMfaEnrollment],
+  ])("%s の Unauthorized は、呼んだ側に返さずにログインを頼み、待っている側は中断できる", function* ([
+    ,
+    request,
+    call,
+  ]) {
+    const api = wire({ [request]: refused("Unauthorized") });
+    const running = yield* Effect.forkScoped(
+      Effect.provide(Effect.uninterruptible(call), api.layer),
+    );
+    yield* api.requested(request);
+    expect([running.pollUnsafe(), api.signInRequired()]).toEqual([undefined, true]);
+    yield* Fiber.interrupt(running);
   });
 });

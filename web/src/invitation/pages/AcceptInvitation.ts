@@ -5,18 +5,14 @@ import { Html } from "effect/ui/html";
 import { checkSession } from "../../auth/sign-in-client";
 import { type FailureMessages, failureTexts } from "../../shared/failure-message";
 import { ACCOUNT_HOME_PATH } from "@core/account-paths";
+import { SessionExpiry } from "../../shared/session-expiry";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { cardClassNames } from "../../shared/ui/class-names";
 import { externalLinkView } from "../../shared/ui/external-link-view";
 import { fullScreenStatusView } from "../../shared/ui/icon-view";
 
-const AcceptFailure = contractFailure([
-  "EmailMismatch",
-  "ExpiredOrUsed",
-  "NotFound",
-  "Unauthorized",
-]);
+const AcceptFailure = contractFailure(["EmailMismatch", "ExpiredOrUsed", "NotFound"]);
 
 const Phase = UiSchema.TaggedEnum({
   Accepting: {},
@@ -31,7 +27,6 @@ const AcceptInvitationPageMessage = UiSchema.TaggedEnum({
 
 export const AcceptInvitationPageEvents = UiSchema.TaggedEnum({
   AcceptedInvitation: { redirectUrl: Schema.String },
-  RequiredSignIn: {},
 });
 
 const ACCEPT_FAILED = "招待の受諾に失敗しました。";
@@ -55,11 +50,12 @@ class AcceptInvitation extends Command.Service<AcceptInvitation>()("invitation/A
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const sessionExpiry = yield* SessionExpiry;
       return ({ invitationToken }) =>
         Effect.gen(function* () {
           const isSignedIn = yield* checkSession;
           if (!isSignedIn) {
-            return AcceptInvitationPageMessage.FailedAcceptInvitation({ failure: "Unauthorized" });
+            return yield* sessionExpiry.leave;
           }
           yield* client.invitation.accept({ payload: { invitationToken } });
           return AcceptInvitationPageMessage.SucceededAcceptInvitation();
@@ -130,9 +126,7 @@ const AcceptInvitationPageNoDeps = Html.component({
       ),
     FailedAcceptInvitation: ($, { failure }) =>
       whileAccepting($.model, () =>
-        failure === "Unauthorized"
-          ? $.evolve({ phase: Phase.Leaving() }).emit(AcceptInvitationPageEvents.RequiredSignIn())
-          : $.evolve({ phase: Phase.Failed({ message: FAILURE_MESSAGES[failure] }) }),
+        $.evolve({ phase: Phase.Failed({ message: FAILURE_MESSAGES[failure] }) }),
       ),
   },
   view: (h, model) =>

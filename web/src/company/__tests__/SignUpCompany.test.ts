@@ -4,7 +4,6 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { SIGN_IN_REQUIRED } from "../../account/__tests__/account-page";
 import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { describeOperation } from "../../shared/__tests__/operation-rules";
 import {
@@ -90,20 +89,20 @@ describe("事業所の登録を開く前の確認", () => {
     expect(emitted).toEqual([]);
   });
 
-  it.each([
-    ["session が無い", { [SESSION]: answer(null) }, SIGN_IN_REQUIRED, 0],
-    [
-      "所属の取得が session 切れの",
-      { [MEMBERSHIPS]: refused("Unauthorized") },
-      SIGN_IN_REQUIRED,
-      1,
-    ],
-    ["所属が 1 件以上ある", { [MEMBERSHIPS]: memberships(["company-a"]) }, CONFIRMED, 1],
-  ])("%s時は、form を出さずに application へ知らせる", function* ([, routes, event, reads]) {
-    const { ui, api, emitted } = yield* openSignUp(signUpApi(routes));
+  it("session が無い時は、form を出さずにログインを頼む", function* () {
+    const { ui, api, emitted } = yield* openSignUp(signUpApi({ [SESSION]: answer(null) }));
     yield* ui.misses(SUBMIT);
-    expect(emitted).toEqual([event]);
-    expect(api.countOf(MEMBERSHIPS)).toBe(reads);
+    expect([emitted, api.signInRequired()]).toEqual([[], true]);
+    expect(api.countOf(MEMBERSHIPS)).toBe(0);
+  });
+
+  it("所属が 1 件以上ある時は、form を出さずに application へ知らせる", function* () {
+    const { ui, api, emitted } = yield* openSignUp(
+      signUpApi({ [MEMBERSHIPS]: memberships(["company-a"]) }),
+    );
+    yield* ui.misses(SUBMIT);
+    expect(emitted).toEqual([CONFIRMED]);
+    expect(api.countOf(MEMBERSHIPS)).toBe(1);
   });
 
   it("form は、見出し、説明、個人事業主を選んだ事業形態、作成、URL の注意、別のアカウントの button を出す", function* () {
@@ -179,7 +178,6 @@ describeOperation("事業所の登録", {
       yield* ui.click(SUBMIT);
       expect(api.countOf(CREATE)).toBe(2);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });
 
 describe("別のアカウントでログインする", () => {
