@@ -4,6 +4,7 @@ import { createTemporaryDatabase } from "../db/testing/temporary-database";
 import { WORKER_DATABASE_PREFIX_ENV, workerDatabaseName } from "../db/testing/worker-database-name";
 
 const WORKERS = 4;
+const STUCK_TEST_AFTER_MS = 20_000;
 const REPO_ROOT = join(import.meta.dir, "..");
 
 const run = async (command: string[], env: Record<string, string | undefined> = {}) => {
@@ -37,7 +38,14 @@ try {
     );
   }
   exitCode = await run(
-    ["bun", "test", `--parallel=${WORKERS}`, "--no-isolate", ...Bun.argv.slice(2)],
+    [
+      "bun",
+      "test",
+      `--parallel=${WORKERS}`,
+      "--no-isolate",
+      `--timeout=${STUCK_TEST_AFTER_MS}`,
+      ...Bun.argv.slice(2),
+    ],
     {
       DATABASE_URL: withDatabaseName(url, templateName),
       [WORKER_DATABASE_PREFIX_ENV]: prefix,
