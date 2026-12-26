@@ -1,4 +1,3 @@
-# 先頭の **/ は必要 (root からのパスだけでは packages/ 配下に効かず、dev stage の COPY . . が build 済み dist と node_modules をホストの古い成果物で上書きする)
 **/node_modules
 **/dist
 packages/auth-client-non-production/server

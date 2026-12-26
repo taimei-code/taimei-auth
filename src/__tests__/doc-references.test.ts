@@ -12,6 +12,7 @@ const CODE_PATH_IN_CODE_SPAN =
 
 const DELETED_OR_BUILT_FILES = [
   "management/backfill-orphan-cleanup.ts",
+  "scripts/docker-smoke.sh",
   "scripts/testing-image-smoke.sh",
   "scripts/update-foldkit-reference.sh",
   "src/__tests__/testing-fragment.test.ts",
@@ -20,6 +21,7 @@ const DELETED_OR_BUILT_FILES = [
   "src/redis.ts",
   "src/testing.ts",
   "testing/compose.development.yml",
+  "testing/dev-environment-relay.ts",
   "testing/development-environment.env",
   "testing/feature-flag-catalog.ts",
   "testing/service-key.env",

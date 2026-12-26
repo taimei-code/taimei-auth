@@ -65,7 +65,7 @@ describe("試験用の server は、出す前に pack した package から起�
   });
 
   test("PR の CI と publish は、試験用の server をまとめ、pack した package だけで起動して確かめる。publish は、同じ commit からまとめ、package を出す準備と npm publish の前に済ませる", () => {
-    const { steps: checks } = readWorkflow("ci.yml").jobs.e2e ?? { steps: [] };
+    const { steps: checks } = readWorkflow("ci.yml").jobs.docker ?? { steps: [] };
     const steps = readWorkflow("publish-auth-client.yml").jobs.publish?.steps ?? [];
     const smoke = indexOfStepRunning(steps, PACKED_SERVER_SMOKE);
 

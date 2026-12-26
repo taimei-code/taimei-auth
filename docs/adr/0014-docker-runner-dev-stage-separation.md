@@ -1,4 +1,4 @@
-# ADR-0014: Docker image を本番相当 runner と full-toolchain dev に分離し、既定 target は dev を維持する
+# ADR-0014: root の Dockerfile は開発環境だけに使い、stage を分けない (当初は runner と dev に分け、既定 target を dev にした)
 
 ## Status
 
@@ -12,8 +12,11 @@ Decision 1 の依存分類は「本番 runtime の契約」ではなくなり、
 Context は当時の実測として残す。
 
 [ADR-0020](./0020-consumer-testing-environment.md) (2026-10-19) で、consumer は試験用の image を Dockerfile から build せず、publish の workflow が出した image を pull する形に変える (同 ADR の Decision 2)。
-これにより Context の「taimei 側の e2e はこの Dockerfile を build し」と、Decision 3 の理由 (consumer の build との cross-repo 契約) は前提ではなくなる。
-位置契約 (既定 target は dev) そのものは残る。publish の workflow、ローカルの compose、`scripts/docker-smoke.sh` が dev target を build するためである。
+これにより Context の「taimei 側の e2e はこの Dockerfile を build し」と、当初の Decision 3 (既定 target を dev にする) の理由だった、consumer の build との cross-repo 契約は前提ではなくなる。
+位置契約 (既定 target は dev) は、この時点では残した。
+
+(2026-12-26 追記 (#961)) 試験用の image を配るのをやめたので ([ADR-0020](./0020-consumer-testing-environment.md) の Decision 10)、root の `Dockerfile` は taimei-auth の開発環境だけの物になった。
+stage を分けず、位置契約とその検査 (CI の docker job での build、`scripts/docker-smoke.sh`) を消した。以下の Decision と Consequences は、その後の形に書き換えてある。
 
 ## Context
 
@@ -36,7 +39,7 @@ image から何も消えないため見送った。根本には 2 つの問題�
 - **taimei 側の e2e はこの Dockerfile を build し、`bunx drizzle-kit migrate` を実行していた**
   (`docker-compose.e2e.yml` の `e2e-auth-service`)。taimei #533 で `target: dev` を pin 済みだが、
   位置契約 (既定 target が最終 stage であり、それが dev であること) は、pin を持たない consumer に対する
-  多層防御として維持する (検証方法は下記 Consequences)。2026-10-22 時点では、taimei は auth-client の
+  多層防御として維持する (2026-12-26 にやめた。Status 参照)。2026-10-22 時点では、taimei は auth-client の
   compose の断片 (ADR-0020) で試験用 image を起動し、image の中で drizzle-kit を実行しない。本 repo の
   `db:migrate` も drizzle-kit を使わず、`db/migrate.ts` で migration を流す
 - README の codegen の手順 (`db:generate` / `generate`) は drizzle-kit と @bufbuild/buf という
@@ -55,46 +58,22 @@ image から何も消えないため見送った。根本には 2 つの問題�
    server の本番のコードが使う package だけを dependencies に置き、画面の部品と build の道具は devDependencies に置く。
    lint の行 `taimei/server-imports-only-dependencies` が `package.json` の分類を読み、server から devDependencies の
    package を値で import した行を止める
-2. **install stage は manifests を起点にする**。`manifests` は manifest
-   だけ (`package.json` / `bun.lock` / workspace package の `package.json`) を COPY する薄い stage で、
-   install layer の cache key を source の編集から切り離す。workspace package を増やす時にここへ
-   COPY を 1 行足す必要があるのはこのためである (Docker の glob COPY は path を flatten するので 1 ディレクトリずつ
-   明示する)。足し忘れは deps stage の `bun install --frozen-lockfile` が失敗するので気付けるが、
-   メッセージは 2 通りに分かれる (bun 1.3.5 で実測)。root が `workspace:*` で依存する通常の
-   workspace package では `error: Workspace dependency "<name>" not found` になる。bun.lock が正しいのに
-   これで失敗したら manifests stage の COPY 漏れと読む。
-   root が依存していない workspace package の場合だけ
-   `error: lockfile had changes, but lockfile is frozen` になる。
-   `deps` は manifests から full install した**後に** source を COPY して auth-client を
-   build する (handler が dist 経由で型解決するため build は必須である。COPY を install の前に置くと SDK の
-   1 行編集で install layer が毎回無効化される)。deps stage は web build が devDependencies
-   (vite / tailwind 等) を要するため full install のまま残す
-3. **既定 target (最終 stage) は full-toolchain の dev stage** (`FROM web-build` + `COPY . .`) を
-   維持する。taimei 側の e2e との cross-repo 契約である
-4. **`.dockerignore` は `**/node_modules` / `**/dist`** に広げ、`COPY . .` が stage 内で build した
-   成果物を host の古い成果物で上書きする経路を塞ぐ (パターンを root-anchor に狭めないこと)
+2. **依存の install は、manifest だけを写した後に流す**。`package.json`・`bun.lock`・`patches`・workspace の package の `package.json` を先に写すと、source を 1 行直しても install の layer が作り直しにならない。
+   workspace の package を増やす時は、ここへ COPY を 1 行足す (Docker の glob の COPY は path を平らにするので、1 つずつ書く)。足し忘れは `src/__tests__/dockerfile-contract.test.ts` が落とす
+3. **source は install の後に `COPY . .` で全部を写し、build はその後に流す**。file ごとに写すと、web の build が読む file を足した時に写し忘れて落ちる (2 回起きた)
+4. **`.dockerignore` は `**/node_modules` / `**/dist` を外す**。`COPY . .` が、image に install した `packages/*/node_modules` を host の物で上書きしない。`**/.env*` と `**/.dev.vars` も外し、手元の秘密を写さない。`src/__tests__/dockerfile-contract.test.ts` が固定する
 
 ## Consequences
 
 - advisory 対応時の影響判定は「server コードが import しうる package か」で行う。server の本番コードが `dependencies` でない
   外部の package を値で import すると lint の行 (ADR-0026) が止めるので、advisory は package.json の dependencies
   セクションだけを見ればよい
-- 位置契約 (既定 target が dev であること) の検証は機械化した。CI の `docker` job
-  (既定 build と `--target dev` build の manifest の digest が一致することの assert と、`scripts/docker-smoke.sh` の dev モード)
-  と、`src/__tests__/dockerfile-contract.test.ts` の Dockerfile の静的な検査 (最後の `FROM ... AS <name>` が dev であること等)
-  で検証する。
-  ローカルで同じ assert を回すには、先に `scripts/docker-smoke.sh seed` で sentinel と canary を build context に
-  作って image を build してから、`scripts/docker-smoke.sh dev <image>` を実行する (seed 無しだと不在の assert が何も検証しない)
+- CI は開発環境の image を build しない。`Dockerfile` を壊しても merge の前には分からないが、困るのは手元の開発環境だけなので受け入れる
 - deploy.yml は CI workflow の **run-level conclusion** を gate にしているため、本番 deploy
-  (migration を含む) が docker job の成否、ひいては base image の pull と GitHub Actions cache の可用性
-  にも従属するようになった。CI が赤いとき deploy は failure ではなく **skipped** になり、通知が出ない。
+  (migration を含む) は CI のすべての job の成否に従属する。CI が赤いとき deploy は failure ではなく **skipped** になり、通知が出ない。
   そのため「main に merge したのに本番へ出ていない」を検知する手段は CI failure の GitHub 標準通知である。
   前の commit の CI の間に次を merge した時も skipped になり、次の commit と一緒に出る (ADR-0022 の Decision 17)。
   緊急時の逃げ道は deploy.yml の `workflow_dispatch` (CI の conclusion に依存せず起動する)
-- 上記の従属は「本番成果物が docker image になった」という意味ではない。image を使うのは
-  ローカルの compose と taimei 側の e2e のみで、本番は `wrangler deploy` (workerd、ADR-0011) である。
-  docker job は deploy の前提条件であって供給元ではない
-- 当初案 (packages/ を deps から取る) は、2 つの install の bun store が混ざることと dangling symlink
-  (auth-client の devDependency `typescript`) を生んだため棄却した (Decision 2 の形にした)- codegen (`db:generate` / `generate`) は host の bun で実行する運用に確定した。コンテナ内で実行すると
+- codegen (`db:generate` / `generate`) は host の bun で実行する運用に確定した。コンテナ内で実行すると
   生成物が `--rm` で消え、読む schema も image 焼き込み時点のものになるためである (実測)。「原則 compose で
   完結」(README「compose での環境操作」) に対する明示的な例外で、working tree へ書き出す作業のみが対象である

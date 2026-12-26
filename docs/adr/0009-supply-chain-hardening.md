@@ -62,7 +62,6 @@ Bun の既定では `trustedDependencies` に列挙したパッケージだけ�
 - registry に届かない間も、`bun.lock` を変えない PR は §H の CI の検査で落ちない
 - §H の CI の検査は、main への push では merge-base が `HEAD` になり、何も調べない。PR を経ずに main へ入れた版は止めない
 - 7 日未満の security patch と、既定の registry 以外 (git・tarball・別の registry) から入れる package を足す PR は、`minimumReleaseAgeExcludes` に足すまで §H の CI の検査で落ちる
-- CI の docker job は buildx の `type=gha` で image layer を cache する (ADR-0014)。cache への書き込みは同一 workflow run の `GITHUB_TOKEN` に閉じ、PR からの cache write は base branch の cache を汚染できないので受容する。docker job の `permissions` は `contents: read` に絞る
 
 ## Did not adopt
 
@@ -76,4 +75,4 @@ IoC は worm の version ごとに変わるため、固定した script は古�
 lockfile を作る側では `minimumReleaseAge` が、PR の側では §H の CI の検査が、7 日未満の版を止める。lockfile 経由の侵害の主な窓はこの 2 つで塞いだので、bun.lock 専用の reviewer を上乗せしても効果が薄い。
 
 ### G. base image `oven/bun` の digest pin
-Actions は §A で SHA pin する一方、Dockerfile の base image は minor tag 止まり (patch は動く) という非対称がある。承知のうえで当面は pin しない。patch のずれでリポジトリに変更が無いまま docker job が赤くなった場合は都度切り分け、頻発するようなら digest pin へ切り替える。
+Actions は §A で SHA pin する一方、Dockerfile の base image は minor tag 止まり (patch は動く) という非対称がある。承知のうえで当面は pin しない。root の `Dockerfile` は手元の開発環境だけが build するので、patch のずれは CI では分からず、手元の build が落ちて気付く (2026-12-26 改訂、#961)。頻発するようなら digest pin へ切り替える。
