@@ -10,7 +10,7 @@
 
 ### 不変条件 (SSOT)
 
-> 完了済みのアカウントは常に active membership を 1 件以上持つ。membership が 0 件になった瞬間にアカウントを削除する。唯一許容する 0 件の状態は signup の登録途中 (magic link 認証済みで、まだ一度も事業所を作っていない) だけで、これも恒久化させない。
+> 完了済みのアカウントは常に active membership を 1 件以上持つ。membership が 0 件になった瞬間にアカウントを削除する。唯一許容する 0 件の状態は signup の登録途中 (magic link 認証済みで、まだ一度も事業所を作っていない) だけで、放棄されたものは手動で回収する (D5)。
 
 「所属している」ことの判定点を「membership 行が存在する」ことだけにする。active かどうかを `activation_status` の filter に依存させない (filter の掛け忘れで壊れるためで、PR #74 がその実例である)。
 
@@ -44,9 +44,16 @@ OWNER / ADMIN が他メンバーの最後の membership を除名すると、そ
 
 退会は物理削除 (cascade) を維持する。`audit_log` は `user_id` に FK を持たない設計なので、account_delete の証跡は残る。論理削除と PII 消去への移行は、コンプライアンス要件が出た時点で別の ADR にする。sole-OWNER の事前チェック (`findCompaniesBlockingUserDeletion`) と OWNER が 1 人以上いるという不変条件は維持する。不変条件の定義元は GLOSSARY.md「role」で、判定は Use-case 層の `src/membership/apply-change.ts` に置く (ADR-0012)。OWNER が減りうる write をほかの file が呼ぶと、lint の `taimei/membership-write-only-in-apply-change` が止める。
 
-### D5. 登録途中の放棄は TTL sweep バッチで回収する
+### D5. 登録途中の放棄は手動で回収する
 
-signup 中の一時的な 0 件アカウントは許容するが、恒久化させない。membership が 0 件で、作成から一定時間 (初期値 24h) が経過したアカウントを定期ジョブで削除する。対象の判定は実行中のリクエストの tx と分離する。
+2026-12-26 に決め直した (#867)。それまでは定期ジョブで削除すると決めていたが、ジョブはどこにも設定されていなかった。
+
+signup 中の一時的な 0 件アカウントは許容する。登録が途中で放棄されたアカウントは、回収するまで残る。定期実行はせず、必要な時に管理者が次の script を手動で実行する。
+
+- `bun run sweep:abandoned-signups`: 対象の件数と user の id を出すだけで、何も消さない
+- `bun run sweep:abandoned-signups --execute`: 対象を削除する
+
+対象は、membership が 0 件で、作成から 24 時間 (`SWEEP_TTL_HOURS` で変えられる) が経ったアカウントである。削除の直前に 1 人ずつ所属を数え直すので (D2)、その間に事業所を作った人は消えない。対象の判定は実行中のリクエストの tx と分離する。
 
 ### D6. 削除処理は同期 transaction のまま行う
 
