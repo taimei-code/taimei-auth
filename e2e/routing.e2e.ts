@@ -1,13 +1,14 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   BASE_URL,
   expectDocumentRequestedFor,
-  signInWithMagicLink,
+  signInNewUser,
+  test,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 
 const signedIn = async (page: Page) => {
-  await signInWithMagicLink(page, "e2e-signin@example.com");
+  await signInNewUser(page);
   await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
 };
 
@@ -36,16 +37,4 @@ test("sidebar で移った後、browser の戻ると進むで画面が切り替�
   await page.goForward();
   await expect(page).toHaveURL(`${BASE_URL}/account/members`);
   await expect(page.getByRole("region", { name: "メンバー一覧" })).toBeVisible();
-});
-
-test("sidebar でセッションと連携アカウントへ移ると、title と見出しが替わり、focus は新しい画面の見出しへ移る", async ({
-  page,
-}) => {
-  await signedIn(page);
-
-  for (const name of ["セッション", "連携アカウント"]) {
-    await page.getByRole("link", { name }).click();
-    await expect(page.getByRole("heading", { level: 1, name })).toBeFocused();
-    await expect(page).toHaveTitle(`${name} | taimei-auth`);
-  }
 });

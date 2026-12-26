@@ -19,6 +19,7 @@
     "test": "bun scripts/check.ts unit",
     "audit": "bun audit --audit-level=high --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-fc5q-39xc-vjpf",
     "test:e2e": "bun scripts/check.ts e2e",
+    "serve:e2e": "bun run build:packages && bun run build:web:non-production && bun testing/serve.ts",
     "check": "bun scripts/check.ts",
     "lint": "bun scripts/check.ts lint",
     "lint:fix": "oxlint --type-aware --disable-nested-config --fix && bun run format",

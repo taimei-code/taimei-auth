@@ -25,20 +25,19 @@ const avoidedScreenTerms = (): string[] =>
 
 describe("e2e の起動設定", () => {
   test("e2e サーバーの既定の暗号鍵は bun test の既定の鍵と同じ", () => {
-    const script = readRepoFile("e2e/start-server.sh");
-    const fallback = /MFA_TOTP_ENCRYPTION_KEYS:-([^}]+)\}/.exec(script)?.[1];
+    const servers = readRepoFile("testing/servers.ts");
+    const fallback = /MFA_TOTP_ENCRYPTION_KEYS \?\?\s*"([^"]+)"/.exec(servers)?.[1];
     expect(fallback).toBe(TEST_MFA_TOTP_ENCRYPTION_KEYS);
   });
 
   test("e2e サーバーの既定の AUTH_SECRET は bun test の既定の値と同じ", () => {
-    const script = readRepoFile("e2e/start-server.sh");
-    const fallback = /AUTH_SECRET:-([^}]+)\}/.exec(script)?.[1];
+    const servers = readRepoFile("testing/servers.ts");
+    const fallback = /AUTH_SECRET \?\?\s*"([^"]+)"/.exec(servers)?.[1];
     expect(fallback).toBe(TEST_AUTH_SECRET);
   });
 
-  test("playwright.config.ts は、起動済みの server を使い回す設定 (reuseExistingServer) を true や式にしない", () => {
-    const config = readRepoFile("playwright.config.ts");
-    expect(config).not.toMatch(/reuseExistingServer: *(true|!|process)/);
+  test("playwright.config.ts は server を起こさない (起こすのは testing/e2e.ts の startServers だけで、起動済みの server を使い回す道が無い)", () => {
+    expect(readRepoFile("playwright.config.ts")).not.toContain("webServer");
   });
 
   test("e2e のファイル名は bun test が拾う形 (.test. / .spec. / _test. / _spec.) にしない", () => {

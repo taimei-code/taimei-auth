@@ -24,20 +24,32 @@ const isPassedToOutsideProductionCheck = (read: AstNode | undefined) => {
   );
 };
 
+const isWrittenForChildProcess = (name: AstNode) =>
+  name.parent?.type === "Property" &&
+  name.parent.key === name &&
+  name.parent.parent?.type === "ObjectExpression";
+
 export const testingRules = {
   "app-env-only-in-outside-production-check": {
     in: TESTING,
     by: ["testing/serve-only-outside-production.ts"],
     check: (report) => ({
       Identifier: (node) => {
-        if (node.name === "APP_ENV" && !isPassedToOutsideProductionCheck(node.parent)) {
+        if (
+          node.name === "APP_ENV" &&
+          !isWrittenForChildProcess(node) &&
+          !isPassedToOutsideProductionCheck(node.parent)
+        ) {
           report(node);
         }
       },
     }),
     message:
       "testing/ で APP_ENV を読むのは、判定の file と isOutsideProduction に渡す行だけ (ADR-0021)",
-    bad: 'export const production = process.env.APP_ENV === "production";',
+    bad: [
+      'export const production = process.env.APP_ENV === "production";',
+      "export const { APP_ENV } = process.env;",
+    ],
     ok: "if (!isOutsideProduction(process.env.APP_ENV)) { process.exit(1); }",
   },
   "test-db-layer-only-in-db-suite": {
@@ -189,13 +201,14 @@ export const testingRules = {
     ],
     ok: 'import { HtmlPlay } from "effect/ui/html/testing";',
   },
-  "fixtures-import-only-in-seed": {
+  "e2e-test-only-from-helpers": {
     in: E2E,
-    by: ["e2e/seed.ts"],
-    valueImport: /(^|\/)fixtures$/,
+    by: ["e2e/helpers.ts"],
+    check: namedImport("@playwright/test", ["test"]),
     message:
-      "e2e の spec は DB を import しない。fixtures.ts を import するのは seed.ts だけで、spec は helpers.ts の reseedFixture (子 process) で行を作り直す。spec の process に pg の Pool を開くと閉じる手段が無く、runner が止まらない",
-    bad: 'import * as fixtures from "./fixtures";',
+      "e2e の test は helpers.ts から import する。Playwright の test を直接使うと、test ごとの client IP が付かず、IP ごとの回数の枠 (magic link は 1 分に 5 回) を並行する test が分け合って、429 で落ちたり落ちなかったりする",
+    bad: 'import { test } from "@playwright/test";',
+    ok: 'import { expect } from "@playwright/test";',
   },
   "page-route-only-in-contract-mock": {
     in: E2E,
@@ -204,14 +217,6 @@ export const testingRules = {
     message:
       "SPA の API のモックは contract-mock.ts の routeEndpoint で張る (path と method を契約から取る)。契約の外の応答は routeOutsideContract で張る",
     bad: 'browser.page.route("/api");',
-  },
-  "server-log-only-in-helpers": {
-    in: E2E,
-    by: ["e2e/helpers.ts"],
-    text: /\.server\.log/,
-    message:
-      "送ったメールの URL は helpers.ts の sentLinkAfter で、その操作より後に log に出た行から読む (server の log は spec をまたいで残るので、同じ email の古い行を拾わないため)",
-    bad: 'export const log = "e2e/.server.log";',
   },
   "feature-flag-switch-only-in-helpers": {
     in: E2E,

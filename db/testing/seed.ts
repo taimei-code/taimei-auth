@@ -40,7 +40,7 @@ type SeedUserOptions = {
   createdAt?: Date;
 };
 
-export type SeedInvitationOptions = {
+type SeedInvitationOptions = {
   companyId: string;
   email: string;
   role: Role;

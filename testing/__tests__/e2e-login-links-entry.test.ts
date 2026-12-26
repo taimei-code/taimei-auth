@@ -25,6 +25,6 @@ describe("ログイン URL の試験 API は、taimei-auth 自身の e2e の起�
           include: ["*.sh", "*.yml", "*.yaml", "*.json", "*.jsonc", "*.ts", "Dockerfile"],
         },
       ),
-    ).toEqual(["e2e/start-server.sh", "testing/e2e-login-links.ts"]);
+    ).toEqual(["testing/e2e-login-links.ts", "testing/servers.ts"]);
   });
 });

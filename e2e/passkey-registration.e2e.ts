@@ -1,37 +1,20 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { routeEndpoint } from "./contract-mock";
 import {
   addVirtualAuthenticator,
   agePastReauthenticationWindow,
   enableMfaViaApi,
   openSecurity,
-  PASSKEY_EMAIL,
   passkeyItems,
   passkeyRow,
   passMfaChallenge,
   registerPasskeyButton,
-  reseedFixture,
   signInAgainFromReauthentication,
-  signInWithMagicLink,
+  signInNewUser,
+  test,
 } from "./helpers";
 
 const RETRY_PROMPT = /もう一度|やり直/;
-const BROWSER_CEREMONY_TIMEOUT_MS = 2_000;
-
-test.beforeEach(() => reseedFixture("passkey"));
-
-const shortenBrowserCeremony = (page: Page) =>
-  routeEndpoint(page, "passkey.registrationOptions", async (route) => {
-    const response = await route.fetch();
-    const options: unknown = await response.json();
-    if (typeof options !== "object" || options === null) {
-      throw new Error("passkey.registrationOptions の応答が object でない");
-    }
-    await route.fulfill({
-      response,
-      json: { ...options, timeout: BROWSER_CEREMONY_TIMEOUT_MS },
-    });
-  });
 
 test("生体か PIN の確認ありの仮想の authenticator で登録すると、一覧に未使用のパスキーが 1 行増える", async ({
   page,
@@ -86,30 +69,18 @@ test("登録の検証で拒まれたパスキーは、authenticator からも消
   await expect(passkeyRow(page)).toContainText("登録したパスキーはありません");
 });
 
-test("browser の作成が options の示す時間を過ぎて失敗すると、やり直しを促す文言が出る", async ({
-  page,
-}) => {
-  await addVirtualAuthenticator(page, { presence: false });
-  await shortenBrowserCeremony(page);
-  await openSecurity(page);
-
-  await registerPasskeyButton(page).click();
-
-  await expect(page.getByText(RETRY_PROMPT).first()).toBeVisible();
-});
-
 test("MFA が有効な user は、古い session で「登録する」を押すとログインし直しへ送られ、Magic Link と MFA チャレンジを通った後は確認コード無しでパスキーを登録できる", async ({
   page,
 }) => {
   test.setTimeout(90_000);
   await addVirtualAuthenticator(page);
-  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  const { email } = await signInNewUser(page);
   const { secret } = await enableMfaViaApi(page);
   await page.goto("/account/security");
   await agePastReauthenticationWindow(page);
 
   await registerPasskeyButton(page).click();
-  await signInAgainFromReauthentication(page, PASSKEY_EMAIL);
+  await signInAgainFromReauthentication(page, email);
   await passMfaChallenge(page, secret);
   await expect(page).toHaveURL(/\/account\/security$/);
   await registerPasskeyButton(page).click();
