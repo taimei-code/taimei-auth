@@ -20,7 +20,10 @@ DO は workerd 専用で Bun プロセスから触れない。local を Redis �
 
 ## Decision
 
-- **Workers の TTL store は DO `KvStore`** (`src/kv-store.do.ts`) とする。1 key = 1 object (`getByName(key)`)、storage に `{ value, expiresAt }` の 1 entry を置き、TTL は `setAlarm(expiresAt)` からの `alarm()` で `deleteAll` する。`get` は期限切れを null として隠し、削除は alarm だけが行う (read path に write を置かない)。`incrementWindow` は Redis の `MULTI INCR + EXPIRE` と同じく毎回 TTL を延長する。TTL 0 以下は「既に期限切れ」で、無期限になるのは TTL 未指定だけである (better-auth は全 key に TTL を渡すので実際には無期限の key は無い)
+- **Workers の TTL store は DO `KvStore`** (`src/kv-store.do.ts`) とする。1 key = 1 object (`getByName(key)`)、storage に `{ value, expiresAt }` の 1 entry を置き、TTL は `setAlarm(expiresAt)` からの `alarm()` で `deleteAll` する。`get` は期限切れを null として隠し、削除は alarm だけが行う (read path に write を置かない)。`incrementWindow` は、窓の起点 (`windowFrom`) を受け取る。TTL 0 以下は「既に期限切れ」で、無期限になるのは TTL 未指定だけである (better-auth は全 key に TTL を渡すので実際には無期限の key は無い)
+- **試行枠の窓の起点は、枠ごとに決める** (2026-12-26 追記 (#888)。それまでは、どの枠も数えるたびに期限を延ばしていた): `src/attempt-budget.ts` の表が `windowFrom` を必ず持つ
+  - 送信・登録・照会の回数を抑える枠は `firstAttempt`。最初の試行から数え、上限に達した後に試しても待ち時間は延びない。延ばすと、待っている間に押し続けた人がいつまでも送れない
+  - コードの総当たりを止める枠 (`mfaDisablePerUser`、`mfaLoginChallenge`) は `lastAttempt`。試すたびに期限を延ばす
 - **session の写しは、版の新しい user を残す** (2026-12-26 追記 (#901)): 名前と写真の保存が重なると、better-auth が書く写しは入れ替わって届く。`writeSession` は `user.revision` を比べ、届いた user が古ければ、session の項目だけを届いたものに置き換える。古い写しが残ると、アカウント管理画面で保存した時に古い名前が DB へ戻る。版は DB の trigger (`drizzle/manual/0001_user_revision_triggers.sql`) が進める
 - **session を終える操作は、値を消さず、終えた印を 10 分残す** (2026-12-26 追記 (#873))。better-auth は session を「読む」「書き戻す」の 2 回の呼び出しで更新するので、1 つの object の中の直列化だけでは、間に入った終了を書き戻しから守れない。session token の key は `writeSession` と `endSession` だけが書き、印がある間の `writeSession` は何も書かない。session token の key は型で分け、`set`・`delete`・`getAndDelete` には渡せない
 - **利用者ごとの session の一覧は、消さずに期限に任せる** (2026-12-26 追記 (#876))。better-auth は残る session が無いと読んだ後に key ごと消すので、その間に始まったログインの session も一覧から落ちていた。終えた session の token は一覧に残るが、一覧を読む側は session を 1 つずつ引き、無いものを返さない。一覧を読む費用は、期限 (7 日) までに始めた session の数に比例する。1 人がその間にログインする回数は多くないので受け入れる

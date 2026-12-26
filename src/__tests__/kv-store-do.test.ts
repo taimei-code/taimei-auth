@@ -116,7 +116,7 @@ describe("KvStore の alarm (偽の storage では試験が鳴らす。workerd �
     const ended = newObject();
 
     await set.object.set("v", 60);
-    await counted.object.incrementWindow(120);
+    await counted.object.incrementWindow(120, "lastAttempt");
     await merged.object.mergeSessionIndex(
       JSON.stringify([{ token: "s0", expiresAt: inSeconds(300) }]),
     );

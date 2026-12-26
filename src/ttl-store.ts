@@ -1,7 +1,7 @@
 import type { KvStore } from "./kv-store.do";
 import type { MemoryKvStore } from "./kv-store.memory";
 import { HEALTH_PING_KEY, type SessionTokenKey, type StoredKey, type TtlKey } from "./ttl-key";
-import { type Change, ttlRules } from "./ttl-rules";
+import { type Change, ttlRules, type WindowFrom } from "./ttl-rules";
 
 export type RateWindowResult = { count: number };
 
@@ -20,7 +20,11 @@ export type TtlStoreBackend = {
   writeSession(key: SessionTokenKey, value: string, ttl?: number): Promise<void>;
   endSession(key: SessionTokenKey): Promise<void>;
   mergeSessionIndex(key: TtlKey, value: string): Promise<void>;
-  incrementRateWindow(key: TtlKey, windowSec: number): Promise<RateWindowResult>;
+  incrementRateWindow(
+    key: TtlKey,
+    windowSec: number,
+    windowFrom: WindowFrom,
+  ): Promise<RateWindowResult>;
   ping(): Promise<void>;
 };
 
@@ -54,8 +58,8 @@ export function durableObjectBackend(ns: {
     writeSession: (key, value, ttl) => stub(key).writeSession(value, ttl),
     endSession: (key) => stub(key).endSession(),
     mergeSessionIndex: (key, value) => stub(key).mergeSessionIndex(value),
-    incrementRateWindow: async (key, windowSec) =>
-      toRateWindowResult(await stub(key).incrementWindow(windowSec)),
+    incrementRateWindow: async (key, windowSec, windowFrom) =>
+      toRateWindowResult(await stub(key).incrementWindow(windowSec, windowFrom)),
     ping: async () => {
       await stub(HEALTH_PING_KEY).get();
     },
@@ -84,8 +88,10 @@ export function atomicBackend(
     mergeSessionIndex: async (key, value) => {
       await transact(key, ttlRules.mergeSessionIndex(value));
     },
-    incrementRateWindow: async (key, windowSec) =>
-      toRateWindowResult(Number(await transact(key, ttlRules.incrementWindow(windowSec)))),
+    incrementRateWindow: async (key, windowSec, windowFrom) =>
+      toRateWindowResult(
+        Number(await transact(key, ttlRules.incrementWindow(windowSec, windowFrom))),
+      ),
     ping,
   };
 }
