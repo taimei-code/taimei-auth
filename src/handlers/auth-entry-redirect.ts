@@ -8,6 +8,7 @@ import { MembershipRepo } from "../repositories";
 import { captureCauseAs } from "../sentry";
 import { checkSession } from "../session-check";
 import { purposeOf, SignInParams } from "../sign-in-params";
+import { redirectTo } from "./redirect-to";
 import { CONTINUE, respondWith, runMiddleware } from "./run-route";
 
 const AUTH_ENTRY_PATHS = new Set(["/auth/", "/auth/signup"]);
@@ -31,31 +32,28 @@ const authEntryRedirectProgram = Effect.fnUntraced(
     if (status._tag !== "Active") return CONTINUE;
 
     if (purpose.type === "AcceptingInvitation") {
-      return respondWith(
-        c.redirect(
-          acceptInvitationPath({
-            invitation_token: purpose.invitation_token,
-            target: purpose.target,
-          }),
-        ),
-      );
+      const acceptancePath = acceptInvitationPath({
+        invitation_token: purpose.invitation_token,
+        target: purpose.target,
+      });
+      return respondWith(redirectTo(c, acceptancePath));
     }
 
     const activeMembershipCount = yield* MembershipRepo.use((repo) =>
       repo.countActiveMembershipsByUserId(status.user.id),
     );
     if (activeMembershipCount === 0) {
-      const { pathname, search } = new URL(
+      const { search } = new URL(
         buildCompanySignupUrl({
           authBaseUrl: requestUrl.origin,
           service: purpose.target.service_name,
           returnTo: purpose.target.redirect_url,
         }),
       );
-      return respondWith(c.redirect(pathname + search));
+      return respondWith(redirectTo(c, `/auth/signup/company${search}`));
     }
 
-    return respondWith(c.redirect(purpose.target.redirect_url));
+    return respondWith(redirectTo(c, new URL(purpose.target.redirect_url)));
   },
   Effect.catchTag(
     ["AuthApiError", "DbError"],

@@ -1,12 +1,14 @@
 import { describe, expect, spyOn } from "bun:test";
 import { Effect } from "effect";
 import { Hono } from "hono";
+import { eachSeedAsync, urlLike } from "../../__tests__/generated";
 import { withSpy } from "../../__tests__/live-runner";
 import { dbSuite, respond, world } from "../../__tests__/scenario";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { auth } from "../../auth";
 import { UserRepo } from "../../repositories";
+import { validateRedirectUrl } from "../../url-allowlist";
 import { authEntryRedirect } from "../auth-entry-redirect";
 import { SESSION_COOKIE_HEADER } from "./helpers";
 
@@ -134,6 +136,45 @@ const rows: readonly Row[] = [
 describe("authEntryRedirect は認証済みの人を入口の画面から移し、ほかは SPA をそのまま返す", () => {
   it.each(rows)("%s (%s)", function* ([, visitor, path, expected]) {
     expect(yield* answered(path, yield* cookieFor(visitor))).toEqual([...expected]);
+  });
+
+  const entryTo = (redirectUrl: string) =>
+    `/auth/?service_name=taimei&redirect_url=${encodeURIComponent(redirectUrl)}`;
+
+  it("Hono の c.redirect は日本語を含む文字列の \\ を %5C に変えるが、検査を通った redirect_url は検査で読んだ URL のまま Location に入る", function* () {
+    const [status, location] = yield* answered(
+      entryTo("https://app.taimei-code.com\\@evil.com/あ"),
+      yield* cookieFor("所属あり"),
+    );
+
+    expect([status, location]).toEqual([302, "https://app.taimei-code.com/@evil.com/%E3%81%82"]);
+  });
+
+  it("検査を通った redirect_url なら、どんな文字列でも、検査で読んだ URL への 302 になる", function* () {
+    const cookie = yield* cookieFor("所属あり");
+    const app = new Hono().use("/auth/*", authEntryRedirect);
+    const moved = async (redirectUrl: string) => {
+      const response = await app.request(entryTo(redirectUrl), {
+        headers: { cookie: cookie ?? "" },
+      });
+      return [response.status, response.headers.get("location")];
+    };
+    const elsewhere: unknown[] = [];
+    let allowed = 0;
+
+    yield* Effect.promise(() =>
+      eachSeedAsync(2_000, async (random) => {
+        const redirectUrl = urlLike(random);
+        if (!validateRedirectUrl(redirectUrl, "taimei")) return;
+        allowed++;
+        const [status, location] = await moved(redirectUrl);
+        if (status !== 302 || location !== new URL(redirectUrl).href)
+          elsewhere.push([redirectUrl, status, location]);
+      }),
+    );
+
+    expect(elsewhere.slice(0, 5)).toEqual([]);
+    expect(allowed).toBeGreaterThan(20);
   });
 
   it("session を読めない障害では 5xx にせず SPA を返し、Sentry に warning で送る", function* () {

@@ -20,7 +20,7 @@ describe("受諾画面の URL", () => {
     const path = acceptInvitationPath({ invitation_token: "inv/+abc", target: given });
     const search = Object.fromEntries(new URL(path, "http://localhost").searchParams);
 
-    expect(path).toBe(expected);
+    expect<string>(path).toBe(expected);
     expect(Schema.decodeSync(AcceptInvitationSearch)(search)).toEqual({
       invitation_token: "inv/+abc",
       ...given,

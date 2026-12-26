@@ -23,7 +23,10 @@ const ACCEPT_INVITATION_PATH = `/auth${ACCEPT_INVITATION_ROUTE}` as const;
 export const acceptInvitationPath = ({
   invitation_token,
   target,
-}: Readonly<{ invitation_token: string; target: RedirectTarget | undefined }>): string => {
+}: Readonly<{
+  invitation_token: string;
+  target: RedirectTarget | undefined;
+}>): `/auth/${string}` => {
   const search = {
     invitation_token,
     ...target,

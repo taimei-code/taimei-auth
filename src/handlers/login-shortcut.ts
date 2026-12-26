@@ -6,6 +6,7 @@ import type { Context } from "hono";
 
 import { captureCauseAs } from "../sentry";
 import { checkSession } from "../session-check";
+import { redirectTo } from "./redirect-to";
 import { runRoute } from "./run-route";
 
 const PASSTHROUGH_QUERY_KEYS = ["error"] as const;
@@ -45,11 +46,9 @@ export const loginShortcutProgram = Effect.fnUntraced(function* (c: Context) {
   c.header("Vary", "Cookie");
 
   const url = new URL(c.req.url);
-  return c.redirect(
-    authenticated
-      ? buildAccountUrl({ authBaseUrl: url.origin })
-      : buildLoginRedirect(url).toString(),
-    302,
+  return redirectTo(
+    c,
+    authenticated ? new URL(buildAccountUrl({ authBaseUrl: url.origin })) : buildLoginRedirect(url),
   );
 });
 

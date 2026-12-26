@@ -92,6 +92,19 @@ export const serverRules = {
     bad: `import { HttpServerResponse } from "effect/http";
 export const r = HttpServerResponse.jsonUnsafe({});`,
   },
+  "redirect-only-in-redirect-to": {
+    in: SRC,
+    by: ["src/handlers/redirect-to.ts", "src/auth-plugins/primary-auth.ts"],
+    calls: [".redirect"],
+    message:
+      "転送は src/handlers/redirect-to.ts の redirectTo に URL か /auth/ から始まる path を渡す。Hono の redirect に文字列を直接渡さず、許可の検査で読んだ URL と移る先の URL を一致させる (ADR-0003、#871)",
+    at: "src/handlers/probe.ts",
+    bad: [
+      "export const r = (ctx: { redirect(to: string): unknown }, to: string) => ctx.redirect(to);",
+      "export const r = (c: { redirect(to: string): unknown }, to: string) => { const { redirect } = c; return redirect(to); };",
+    ],
+    ok: 'export const r = () => redirectTo(c, new URL("https://auth.taimei-code.com/account"));',
+  },
   "repository-service-only-in-reading-transport": {
     in: ["src/handlers/**"],
     by: ["src/handlers/auth-entry-redirect.ts"],

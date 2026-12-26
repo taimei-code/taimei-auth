@@ -23,6 +23,8 @@ freee-accounts の `lib/freee/url_validator.rb` は host の suffix matching だ
 
 `SignInParams` (`src/sign-in-params.ts`) は `redirect_url` と `sign_up_url` に 1〜2048 文字の制約を加える。**共通画面 SPA** で parse に失敗した場合は `/auth/error?reason=invalid_redirect_url` に誘導する。
 
+server が転送する時は、検査した文字列ではなく、それを解釈した `URL` を `src/handlers/redirect-to.ts` の `redirectTo` に渡す (2026-12-26 追記 (#871))。検査で読んだ URL と、ブラウザが移る URL を一致させるためである。
+
 ## Why
 
 - **完全一致 regex**: `endsWith(".taimei-code.com")` のような suffix match は `evil-taimei-code.com` を通してしまう典型的なバグの原因になる。完全一致ならこの攻撃面は無い
