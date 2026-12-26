@@ -29,7 +29,7 @@ type AuditPayloads = {
   invitation_accepted: OfInvitation & { accepted_by_user_id: string; role: Role };
   invitation_revoked: OfInvitation & { revoked_by_user_id: string };
   invitation_accept_rejected: OfInvitation & {
-    invited_by_user_id: string;
+    invited_by_user_id: string | null;
     attempted_role: Role;
     inviter: InviterSeen | null;
     reason: RejectReason;

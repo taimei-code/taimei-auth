@@ -12,7 +12,7 @@ import {
   getSupportEmail,
   getWelcomeFromEmail,
 } from "./settings";
-import { invitationEmail } from "./invitation";
+import { type Inviter, invitationEmail, invitationTitle } from "./invitation";
 import { type EmailBody, renderEmail } from "./layout";
 import { magicLinkEmail } from "./magic-link";
 import { mfaDisabledEmail } from "./mfa-disabled";
@@ -25,8 +25,7 @@ export type InvitationEmailParams = {
   inviteeEmail: string;
   url: string;
   companyName: DisplayText;
-  inviterName: DisplayText;
-  inviterEmail: DisplayText;
+  inviter: Inviter | null;
   roleLabel: string;
 };
 
@@ -114,7 +113,7 @@ export const emailSenderLive = EmailSender.of({
     deliver("invitation", (appName) => ({
       from: getInvitationFromEmail(),
       to: params.inviteeEmail,
-      subject: `[${appName}] ${params.inviterName} さんから「${params.companyName}」への招待`,
+      subject: `[${appName}] ${invitationTitle(params)}`,
       body: invitationEmail({
         ...params,
         appName,

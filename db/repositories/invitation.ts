@@ -1,9 +1,9 @@
-import { and, eq, gt, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, gt, ne, or, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { activeCompany } from "../active-company";
 import { db } from "../client";
 import { INVITATION_STATUS_TIMESTAMPS } from "../enums";
-import { company, type InvitationStatus, invitation, type Role } from "../schema";
+import { company, type InvitationStatus, invitation, membership, type Role } from "../schema";
 import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
 
 export const generateInvitationId = (): string => `inv_${nanoid(24)}`;
@@ -31,6 +31,18 @@ export type { Role };
 export const findInvitationByToken = async (token: string, txOrDb: DbOrTx = db) =>
   txOrDb.select().from(invitation).where(eq(invitation.token, token)).limit(1).then(firstRow);
 
+const ownerMembershipOfInviter = (txOrDb: DbOrTx) =>
+  txOrDb
+    .select({ one: sql`1` })
+    .from(membership)
+    .where(
+      and(
+        eq(membership.userId, invitation.invitedByUserId),
+        eq(membership.companyId, invitation.companyId),
+        eq(membership.role, "OWNER"),
+      ),
+    );
+
 export const findActivePendingInvitation = async (
   companyId: string,
   email: string,
@@ -45,6 +57,7 @@ export const findActivePendingInvitation = async (
         eq(invitation.companyId, companyId),
         sql`lower(${invitation.email}) = lower(${email})`,
         acceptableAt(now),
+        or(ne(invitation.role, "OWNER"), exists(ownerMembershipOfInviter(txOrDb))),
       ),
     )
     .limit(1)

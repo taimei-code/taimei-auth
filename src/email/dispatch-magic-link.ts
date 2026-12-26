@@ -19,7 +19,9 @@ export const resolveInvitationEmailContext = Effect.fnUntraced(function* (magicL
   const [company, inviter] = yield* Effect.all(
     [
       companies.findCompanyById(invitation.companyId),
-      users.findUserById(invitation.invitedByUserId),
+      invitation.invitedByUserId === null
+        ? Effect.undefined
+        : users.findUserById(invitation.invitedByUserId),
     ] as const,
     { concurrency: "unbounded" },
   );
@@ -27,8 +29,10 @@ export const resolveInvitationEmailContext = Effect.fnUntraced(function* (magicL
 
   return {
     companyName: toDisplayText(company.name),
-    inviterName: toDisplayText(inviter?.name ?? ""),
-    inviterEmail: toDisplayText(inviter?.email ?? ""),
+    inviter:
+      inviter === undefined
+        ? null
+        : { name: toDisplayText(inviter.name), email: toDisplayText(inviter.email) },
     roleLabel: roleLabelJa(invitation.role),
   };
 });

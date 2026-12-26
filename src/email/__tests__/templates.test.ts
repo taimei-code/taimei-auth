@@ -71,8 +71,7 @@ const INVITATION = {
   inviteeEmail: "invitee+<x>@example.com",
   url: "https://auth.example.com/api/auth/magic-link/verify?token=x&y=1",
   companyName: toDisplayText(`<script>"株式会社&'"`),
-  inviterName: toDisplayText("佐藤 <i>"),
-  inviterEmail: toDisplayText("sato+a@example.com"),
+  inviter: { name: toDisplayText("佐藤 <i>"), email: toDisplayText("sato+a@example.com") },
   roleLabel: "管理者",
 };
 const USER = "user@example.com";
@@ -189,12 +188,35 @@ describe("送るメール", () => {
     expect(payload.text).toContain("<b>提供元</b>");
   });
 
+  test.each([
+    [
+      "招待した人のアカウントが消えた後の招待は、招待した人に触れず",
+      null,
+      "「Acme」への招待",
+      "「Acme」への参加 (管理者) に招待されています。",
+    ],
+    [
+      "名前が空の人からの招待は、名前の代わりにメールアドレスを書き",
+      { ...INVITATION.inviter, name: toDisplayText("") },
+      "sato+a@example.com さんから「Acme」への招待",
+      "sato+a@example.com さんから\n「Acme」への参加 (管理者) に招待されています。",
+    ],
+  ])("%s、空の名前を出さない", async (_, inviter, title, intro) => {
+    const payload = await send((sender) =>
+      sender.sendInvitation({ ...INVITATION, companyName: toDisplayText("Acme"), inviter }),
+    );
+
+    expect(payload.subject).toBe(`[taimei] ${title}`);
+    expect(payload.html).toContain(`>${title}<`);
+    expect(payload.text).toStartWith(`事業所への招待\n\n${intro}\n`);
+  });
+
   test("text は、利用者の入力の連続した空白を本文でも見出しでも 1 つにする", async () => {
     const invitation = await send((sender) =>
       sender.sendInvitation({
         ...INVITATION,
         companyName: toDisplayText("株式会社  テスト"),
-        inviterName: toDisplayText("Alice   Bob"),
+        inviter: { ...INVITATION.inviter, name: toDisplayText("Alice   Bob") },
       }),
     );
     sent = [];

@@ -30,8 +30,10 @@ const sendAllKindsTo = (email: string) => {
         inviteeEmail: email,
         url: "https://auth.example/verify",
         companyName: toDisplayText("事業所"),
-        inviterName: toDisplayText("招待した人"),
-        inviterEmail: toDisplayText("inviter@example.org"),
+        inviter: {
+          name: toDisplayText("招待した人"),
+          email: toDisplayText("inviter@example.org"),
+        },
         roleLabel: "メンバー",
       }),
       sender.sendMfaEnabled(email),

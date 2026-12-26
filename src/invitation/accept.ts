@@ -36,9 +36,15 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
     if (!accepted) return yield* new DoubleAccept();
 
     if (invitation.role === "OWNER") {
-      const verdict = yield* memberships
-        .lockMembershipForShare(t, invitation.invitedByUserId, invitation.companyId)
-        .pipe(Effect.map(verifyInviter));
+      const inviter =
+        invitation.invitedByUserId === null
+          ? undefined
+          : yield* memberships.lockMembershipForShare(
+              t,
+              invitation.invitedByUserId,
+              invitation.companyId,
+            );
+      const verdict = verifyInviter(inviter);
       if (verdict._tag === "Reject") return yield* new InviterNotOwner({ inviter: verdict.seen });
     }
 
