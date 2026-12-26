@@ -42,5 +42,7 @@ export const validateSignInRedirect = Effect.fnUntraced(function* (raw: string |
       ? raw
       : yield* fallBackAndReport(raw, "not_a_same_origin_path");
   }
-  return isTrustedAbsoluteUrl(raw) ? raw : yield* fallBackAndReport(raw, "origin_not_trusted");
+  return isTrustedAbsoluteUrl(raw)
+    ? new URL(raw).href
+    : yield* fallBackAndReport(raw, "origin_not_trusted");
 });
