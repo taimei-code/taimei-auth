@@ -9,8 +9,6 @@ const START_DEADLINE_MS = 30_000;
 const PROBE_DEADLINE_MS = 2_000;
 const LOOPBACK = "127.0.0.1";
 
-type Database = Awaited<ReturnType<typeof createThrowawayDatabase>>;
-
 type Servers = {
   readonly env: { readonly AUTH_BASE_URL: string; readonly AUTH_DATABASE_URL: string };
   readonly log: () => string;
@@ -39,14 +37,10 @@ export const run = async (
   }
 };
 
-const migratedDatabase = async (): Promise<Database> => {
-  const database = await createThrowawayDatabase(
-    process.env.DATABASE_URL ?? LOCAL_SERVER_DATABASE_URL,
-  );
-  const env = { ...process.env, DATABASE_URL: database.url };
+const migrate = async (databaseUrl: string): Promise<void> => {
+  const env = { ...process.env, DATABASE_URL: databaseUrl };
   await run(["bun", "run", "db:migrate"], env);
   await run(["bun", "run", "db:migrate-manual"], env);
-  return database;
 };
 
 const workerEnv = (databaseUrl: string, state: string, port: number) => {
@@ -121,31 +115,31 @@ const untilHealthy = async (baseUrl: string, exited: () => boolean): Promise<voi
 };
 
 export const startServers = async (): Promise<Servers> => {
-  const [database] = await Promise.all([
-    migratedDatabase(),
-    run(["bun", "run", "build:web:non-production"]),
-  ]);
+  const database = await createThrowawayDatabase(
+    process.env.DATABASE_URL ?? LOCAL_SERVER_DATABASE_URL,
+  );
   const state = join(REPO_ROOT, ".wrangler", "e2e", database.name);
-  mkdirSync(state, { recursive: true });
-  const port = await portChosenByTheOs();
-  const worker = spawnWorker(database.url, state, port);
+  let worker: ReturnType<typeof spawnWorker> | undefined;
   const stop = async () => {
-    await worker.killGroup();
+    await worker?.killGroup();
     await database.drop();
     rmSync(state, { recursive: true, force: true });
   };
-  const baseUrl = `http://localhost:${port}`;
-
   try {
+    await Promise.all([migrate(database.url), run(["bun", "run", "build:web:non-production"])]);
+    mkdirSync(state, { recursive: true });
+    const port = await portChosenByTheOs();
+    const baseUrl = `http://localhost:${port}`;
+    worker = spawnWorker(database.url, state, port);
     await untilHealthy(baseUrl, worker.exited);
+    return {
+      env: { AUTH_BASE_URL: baseUrl, AUTH_DATABASE_URL: database.url },
+      log: worker.log,
+      stop,
+    };
   } catch (error) {
-    console.error(worker.log());
+    if (worker) console.error(worker.log());
     await stop();
     throw error;
   }
-  return {
-    env: { AUTH_BASE_URL: baseUrl, AUTH_DATABASE_URL: database.url },
-    log: worker.log,
-    stop,
-  };
 };

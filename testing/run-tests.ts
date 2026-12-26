@@ -7,13 +7,23 @@ const WORKERS = 4;
 const STUCK_TEST_AFTER_MS = 20_000;
 const REPO_ROOT = join(import.meta.dir, "..");
 
+let running: Bun.Subprocess | undefined;
+let interrupted = false;
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    interrupted = true;
+    running?.kill(signal);
+  });
+}
+
 const run = async (command: string[], env: Record<string, string | undefined> = {}) => {
-  const child = Bun.spawn(command, {
+  if (interrupted) return 130;
+  running = Bun.spawn(command, {
     cwd: REPO_ROOT,
     env: { ...process.env, ...env },
     stdio: ["inherit", "inherit", "inherit"],
   });
-  return child.exited;
+  return running.exited;
 };
 
 const succeed = async (command: string[], env?: Record<string, string | undefined>) => {
