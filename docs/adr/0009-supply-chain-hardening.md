@@ -16,7 +16,7 @@ Bun 1.3 以降で対応している (このリポジトリの Bun の版は `Doc
 
 機械検証: `src/__tests__/dependabot-cooldown.test.ts` が、bun の `cooldown` の日数が `minimumReleaseAge` と同じであることと、npm の update が無いことを確かめる。下の「CI の検査」については、`src/__tests__/lockfile-release-age-check.test.ts` が step の置き場所と `bunfig.toml` の値を確かめる。依存を import しないことは lint の行 `scripts-import-only-node-builtins` が確かめる
 
-CI の検査: `.github/workflows/ci.yml` の check job の step "Release age of the versions this PR adds to bun.lock" が、`scripts/check-lockfile-release-age.ts` を走らせる。PR が `origin/main` との merge-base から `bun.lock` に足した entry の版を、registry の公開日時と比べ、`minimumReleaseAge` に満たない版があれば落ちる。閾値・例外 (`minimumReleaseAgeExcludes`)・registry は `bunfig.toml` の `[install]` だけから読むので、7 日を待てない時に例外にする方法は install と同じである。registry に届かない時や、公開日時を読めない時は、通さずに落ちる。検査は `bun install` の前に走り、依存の package を import しない。検査する対象の package が、検査の結果を書き換えられないようにするためである。全 entry でなく足した entry だけを調べるのは、7 日を超えた版は日がたっても 7 日未満に戻らないからである。lockfile と同じ版を依存に書いた project で `bun install --lockfile-only` を流す方法は、lockfile と違う版まで resolve するので採らなかった。
+CI の検査: 検査の表 (`scripts/checks.ts`) の用意 `releaseAge` が、`scripts/check-lockfile-release-age.ts` を走らせる。依存を入れる用意 `dependencies` がこれを待つので、CI のどの job も、手元の `bun run check` も、検査を通ってから依存を入れる。PR が base の branch との merge-base から `bun.lock` に足した entry の版を、registry の公開日時と比べ、`minimumReleaseAge` に満たない版があれば落ちる。閾値・例外 (`minimumReleaseAgeExcludes`)・registry は `bunfig.toml` の `[install]` だけから読むので、7 日を待てない時に例外にする方法は install と同じである。registry に届かない時や、公開日時を読めない時は、通さずに落ちる。検査は `bun install` の前に走り、依存の package を import しない。検査する対象の package が、検査の結果を書き換えられないようにするためである。全 entry でなく足した entry だけを調べるのは、7 日を超えた版は日がたっても 7 日未満に戻らないからである。lockfile と同じ版を依存に書いた project で `bun install --lockfile-only` を流す方法は、lockfile と違う版まで resolve するので採らなかった。
 
 Dependabot の bun は security update に対応しない ([GitHub の supported ecosystems の表](https://docs.github.com/en/code-security/dependabot/ecosystems-supported-by-dependabot/supported-ecosystems-and-repositories))。Dependabot alerts も有効にしない (#452)。GitHub の dependency graph は `bun.lock` を読まず ([dependency graph の対応表](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/dependency-graph-supported-package-ecosystems))、直接の依存の範囲しか見ないため、推移的な依存の advisory を出せず、誤検知も出す。advisory を止めるのは CI の `bun audit --audit-level=high` (§B) だけで、high 未満の advisory と `--ignore` に書いた advisory は止めない。CI は PR と main への push でだけ走るので、lockfile が固定した版に後から出た advisory は、次に CI が走るまで止まらない。これらの advisory も届くように、`.github/workflows/dependency-advisories.yml` が毎日 `bun audit --json` を流し、label `dependency-advisories` の 1 つの issue に全件を書く。前の日に無かった advisory (同じ advisory が別の package に出た時を含む) が出た日は comment する。comment の通知は issue を subscribe した人と repo を watch した人にだけ届く。7 日未満の修正版が要る時は、上の `minimumReleaseAgeExcludes` の運用に従う。
 
@@ -36,7 +36,7 @@ Dependabot の bun は security update に対応しない ([GitHub の supported
 
 ### B. CI に lockfile audit step を追加
 
-`.github/workflows/ci.yml` の install 直後に `bun audit --audit-level=high` を走らせる。high と critical だけで fail させ、`bun.lock` 全体を既知脆弱性 DB と照合する。
+検査の表 (`scripts/checks.ts`) の `audit` が、CI と手元の `bun run check` で `bun audit --audit-level=high` を走らせる。high と critical だけで fail させ、`bun.lock` 全体を既知脆弱性 DB と照合する。
 
 command は `package.json` の script `audit` に置く。workflow に `--ignore` を直に書くと `src/__tests__/report-advisories.test.ts` が落ちる。`--ignore=GHSA-vfj7-8cjw-p6xm` (braces の DoS) は、修正版が無く、braces は tailwindcss 経由の dev 依存で Worker に入らないので付けた (#246)。braces の修正版が出たら外す。`--ignore=GHSA-fc5q-39xc-vjpf` (picomatch の ReDoS) も、修正版が無く (4.0.7 以下がすべて対象)、picomatch は alchemy、vite、tailwindcss 経由の dev 依存で Worker に入らないので付けた (#518)。picomatch の修正版が出たら外す。
 
@@ -60,7 +60,7 @@ Bun の既定では `trustedDependencies` に列挙したパッケージだけ�
 - Dependabot の依存更新の PR が、公開から 7 日未満の推移的な依存を `bun.lock` に足すと、§H の CI の検査で落ちる。CI は時間がたっても流し直されないので、版が 7 日を超えてから人が CI を流し直すか、PR を閉じる
 - `bun audit` の false positive で CI が壊れる場合は、`--audit-level=critical` への緩和か `continue-on-error: true` での warn 化を判断する
 - registry に届かない間も、`bun.lock` を変えない PR は §H の CI の検査で落ちない
-- §H の CI の検査は、main への push では merge-base が `HEAD` になり、何も調べない。PR を経ずに main へ入れた版は止めない
+- §H の CI の検査は、main への push では 1 つ前の commit と比べる。PR を経ずに main へ入れた版は、最後の commit に含まれる分だけ見つかる。その commit の CI が落ちても、次の commit の CI は通る
 - 7 日未満の security patch と、既定の registry 以外 (git・tarball・別の registry) から入れる package を足す PR は、`minimumReleaseAgeExcludes` に足すまで §H の CI の検査で落ちる
 
 ## Did not adopt

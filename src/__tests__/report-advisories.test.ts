@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { CHECKS } from "../../scripts/checks";
 import { readPackageJson, REPO_ROOT, workflowFileNames } from "./config-invariant-helpers";
 import { stepsOf, workflowFile } from "./workflow-file";
 import { readRepoFile } from "./source-scan";
@@ -205,11 +206,11 @@ describe("bun audit の --ignore の置き場所と、CI の依存の audit (ADR
     expect(writingIgnore).toEqual([]);
   });
 
-  test("check job の依存の audit は high 以上で落ち、--ignore は GHSA-vfj7-8cjw-p6xm と GHSA-fc5q-39xc-vjpf だけ", () => {
+  test("表の依存の audit は high 以上で落ち、--ignore は GHSA-vfj7-8cjw-p6xm と GHSA-fc5q-39xc-vjpf だけ", () => {
     const { scripts = {} } = readPackageJson();
-    const audits = stepsOf(workflowFile("ci.yml"), "check")
-      .map(({ run = "" }) => scripts[/^bun run (\S+)$/.exec(run.trim())?.[1] ?? ""] ?? run)
-      .filter((run) => /^\s*bun audit\b/.test(run));
+    const audits = Object.values(CHECKS)
+      .map(({ command }) => scripts[/^bun run (\S+)$/.exec(command)?.[1] ?? ""] ?? command)
+      .filter((command) => /^\s*bun audit\b/.test(command));
 
     expect(audits).toHaveLength(1);
     expect(audits[0]).toContain("--audit-level=high");

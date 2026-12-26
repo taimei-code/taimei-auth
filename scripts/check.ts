@@ -36,7 +36,9 @@ const run = (name: string, command: string, live: boolean) =>
       const passed = code === 0;
       console.log(`${passed ? "✓" : "✗"} ${name} ${seconds}s`);
       const lines = output.join("").split("\n");
-      console.log((passed ? lines.filter((line) => line.startsWith("::")) : lines).join("\n"));
+      for (const line of passed ? lines.filter((each) => each.startsWith("::")) : lines) {
+        console.log(line);
+      }
       resolve(passed);
     });
   });
