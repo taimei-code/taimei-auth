@@ -24,7 +24,7 @@ import {
   memberOnWire,
   membershipOnWire,
 } from "../../shared/__tests__/wire-rows";
-import { FocusPageTitle } from "../focus-page-title";
+import { FocusPageTitle, RestorePageTitleFocus } from "../focus-page-title";
 import { LoadReleasedFeatures } from "../released-features";
 import { ShowNotice } from "../toast-view";
 import { accountAppProviding, SignOut } from "../account/main";
@@ -143,6 +143,7 @@ export const openAccountApp = (url: string, api: Wire = accountWire()) =>
           return Component.noop;
         }),
       ),
+      RestorePageTitleFocus.toLayer(() => Effect.succeed(Component.noop)),
       recordingDocumentNavigation((entry) => {
         left.push(entry);
       }),

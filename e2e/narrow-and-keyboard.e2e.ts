@@ -1,6 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
-import { routeEndpoint } from "./contract-mock";
-import { BASE_URL, reseedFixture, signInWithMagicLink, SWITCH_EMAIL } from "./helpers";
+import { holdRequest, routeEndpoint } from "./contract-mock";
+import {
+  BASE_URL,
+  companySwitcher,
+  reseedFixture,
+  signInWithMagicLink,
+  SWITCH_EMAIL,
+} from "./helpers";
 
 const PAGES = [
   ["プロフィール", "/account"],
@@ -100,6 +106,36 @@ test("sidebar の link と「戻る」で画面が変わると、新しい画面
 
   await page.goBack();
   await expect(titleOf(page)).toHaveText("メンバー");
+  await expect(titleOf(page)).toBeFocused();
+});
+
+test("背の低い狭い画面でも、メニューから移った画面の見出しが見える所に来る", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await openLoaded(page, "/account");
+
+  await page.getByRole("link", { name: "セッション" }).click();
+
+  await expect(titleOf(page)).toHaveText("セッション");
+  await expect(titleOf(page)).toBeFocused();
+  await expect(titleOf(page)).toBeInViewport();
+});
+
+test("移った後に事業所の読み直しで画面が作り直されても、focus は見出しに残る", async ({ page }) => {
+  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await openLoaded(page, "/account");
+  const refresh = await holdRequest(page, "account.memberships");
+  await companySwitcher(page).selectOption({ label: "e2e-co-switch-b" });
+  await expect.poll(refresh.sentCount).toBe(1);
+  await page.getByRole("link", { name: "メンバー" }).click();
+  await expect(titleOf(page)).toBeFocused();
+
+  refresh.release();
+
+  await expect(companySwitcher(page).locator("option:checked")).toHaveText("e2e-co-switch-b");
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "e2e-switch-b-mate@example.com" }),
+  ).toBeVisible();
   await expect(titleOf(page)).toBeFocused();
 });
 
