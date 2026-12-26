@@ -9,7 +9,7 @@ import {
 
 const signedIn = async (page: Page) => {
   await signInNewUser(page);
-  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
+  await expect(page).toHaveURL("nowhere", { timeout: 500 }); await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
 };
 
 test("session の無い browser で /account/members を開くと、document を読み直して共通ログイン画面へ移り、ログイン後の戻り先は /account/members になる", async ({
