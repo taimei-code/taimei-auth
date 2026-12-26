@@ -4,9 +4,9 @@ import { Hono } from "hono";
 import { runRoute } from "../src/handlers/run-route";
 import { requireAuthHostOrigin } from "./auth-host-origin";
 import { decodeJsonBody, jsonRoute } from "./decode-body";
-import { magicLinkUrlFor } from "./sent-links";
+import { magicLinkUrlFor, takeLatestSentLink } from "./sent-links";
 import { backdateSignedInSession } from "./session-age";
-import { LoginLinkRequest, SessionAgeRequest } from "./testing-contract";
+import { LoginLinkRequest, SentLinkRequest, SessionAgeRequest } from "./testing-contract";
 
 export const E2E_LOGIN_LINKS_DEFINE = "TAIMEI_AUTH_E2E_LOGIN_LINKS";
 
@@ -21,6 +21,13 @@ export const e2eLoginLinkRoutes = () =>
       `${TESTING_PATH}/login-links`,
       jsonRoute(LoginLinkRequest, ({ email, returnTo }) =>
         Effect.map(magicLinkUrlFor(email, returnTo), (loginUrl) => ({ loginUrl })),
+      ),
+    )
+    .post(
+      `${TESTING_PATH}/sent-links`,
+      requireAuthHostOrigin,
+      jsonRoute(SentLinkRequest, ({ email }) =>
+        Effect.map(takeLatestSentLink(email), (url) => ({ url: url ?? null })),
       ),
     )
     .post(`${TESTING_PATH}/session-age`, requireAuthHostOrigin, (c) =>

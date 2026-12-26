@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { Effect } from "effect";
 import { type InvitationEmailParams, EmailSender, emailSenderLive } from "../../src/email/sender";
 import { toDisplayText } from "../../src/email/sanitize";
-import { recordingEmailSender, takeSentLink } from "../sent-links";
+import { recordingEmailSender, takeLatestSentLink, takeSentLink } from "../sent-links";
 
 const EMAIL = "sent-links-test@example.com";
 const RETURN_TO = "http://localhost:3000/after-sign-in";
@@ -58,6 +58,25 @@ describe("試験の環境で送ったメールの URL を、宛先と戻り先�
       }).pipe(Effect.provide(recordingEmailSender)),
     );
     expect(taken).toEqual([second, first]);
+  });
+
+  test("宛先だけで取り出すと、戻り先が違っても最後に送ったものから 1 通ずつ渡し、ほかの宛先に送ったものは渡さない", async () => {
+    const mailed = "sent-links-test-latest@example.com";
+    const other = "sent-links-test-other@example.com";
+    const first = magicLinkTo(RETURN_TO, "first");
+    const second = magicLinkTo("http://localhost:3100/auth/signup/accept-invitation", "second");
+    const taken = await Effect.runPromise(
+      Effect.gen(function* () {
+        const sender = yield* EmailSender;
+        yield* sender.sendMagicLink(mailed, first);
+        yield* sender.sendInvitation({ ...invitationTo(second), inviteeEmail: mailed });
+        yield* sender.sendMagicLink(other, magicLinkTo(RETURN_TO, "other"));
+        const urls = yield* Effect.replicateEffect(takeLatestSentLink(mailed), 3);
+        yield* takeLatestSentLink(other);
+        return urls;
+      }).pipe(Effect.provide(recordingEmailSender)),
+    );
+    expect(taken).toEqual([second, first, undefined]);
   });
 
   test("送っていない宛先と戻り先で取り出すと、何も返さない", async () => {

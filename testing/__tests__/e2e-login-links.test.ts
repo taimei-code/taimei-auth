@@ -3,6 +3,7 @@ import { UnknownRecord } from "../../src/__tests__/config-invariant-helpers";
 import { buildTestApp } from "../../src/__tests__/test-app";
 import { TESTING_PATH } from "@taimei-code/auth-client-non-production";
 import { Effect, Schema } from "effect";
+import { AuthApi } from "../../src/auth-service";
 import { getTrustedOrigins } from "../../src/env";
 import { dbSuite, jsonPost } from "../../src/__tests__/scenario";
 import { browserCookieHeaders, sessionUserIdOf } from "../../src/__tests__/session-helpers";
@@ -104,5 +105,36 @@ describe("e2e は、ログイン中の session を古くして、再認証が要
     const response = yield* ageSession(new Headers(), 601);
 
     expect(response.status).toBe(403);
+  });
+});
+
+const SentLink = Schema.Struct({ url: Schema.NullOr(Schema.String) });
+
+const requestSentLink = (email: string, origin = authHostOrigin()) =>
+  requestApp(app, `${TESTING_PATH}/sent-links`, jsonPost({ email }, { origin }));
+
+describe("e2e は、画面から送ったメールの link を、宛先の email で受け取る", () => {
+  it("最後に送ったメールの link を 1 度だけ返し、残りが無ければ null を返す", function* () {
+    const user = yield* (yield* TestDb).seedUser("mailed");
+    yield* AuthApi.use((authApi) =>
+      authApi.signInMagicLink({ email: user.email, callbackURL: RETURN_TO }),
+    );
+
+    const { url } = yield* responseJson(yield* requestSentLink(user.email), SentLink);
+    expect(new URL(url ?? "").searchParams.get("callbackURL")).toBe(RETURN_TO);
+    expect(yield* responseJson(yield* requestSentLink(user.email), SentLink)).toEqual({
+      url: null,
+    });
+  });
+
+  it("auth ホストでない Origin からの要求は 403 で、link を消さない", function* () {
+    const user = yield* (yield* TestDb).seedUser("mailed-refused");
+    yield* AuthApi.use((authApi) =>
+      authApi.signInMagicLink({ email: user.email, callbackURL: RETURN_TO }),
+    );
+
+    const refused = yield* requestSentLink(user.email, "https://attacker.example");
+    expect(refused.status).toBe(403);
+    expect((yield* responseJson(yield* requestSentLink(user.email), SentLink)).url).not.toBeNull();
   });
 });
