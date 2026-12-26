@@ -15,6 +15,22 @@ export class FocusPageTitle extends Command.Service<FocusPageTitle>()("app/Focus
   );
 }
 
+const RECREATED_PAGE_SHOWS_WITHIN = "50 millis";
+
+export class RestorePageTitleFocus extends Command.Service<RestorePageTitleFocus>()(
+  "app/RestorePageTitleFocus",
+  { success: Component.Noop },
+) {
+  static readonly layer = this.toLayer(() =>
+    Effect.map(Effect.sleep(RECREATED_PAGE_SHOWS_WITHIN), () => {
+      if (document.activeElement === document.body) {
+        document.getElementById(ACCOUNT_PAGE_TITLE_ID)?.focus({ preventScroll: true });
+      }
+      return Component.noop;
+    }),
+  );
+}
+
 export const settledNavigations = Stream.unwrap(
   Router.Router.useSync(({ settled }) =>
     Stream.filter(settled, ({ location, quiet }) => location.action !== "initial" && !quiet),

@@ -264,9 +264,11 @@ const totpCodeAtStep = (secret: string, step: number): Promise<string> =>
   createOTP(secret, { period: TOTP_PERIOD_SECONDS, digits: TOTP_DIGITS }).hotp(step);
 
 export const totpCode = async (secret: string, stepOffset = 0): Promise<string> => {
-  const waitMs = waitBeforeTotpCodeMs(Date.now(), stepOffset);
-  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  return totpCodeAtStep(secret, totpStepAt(Date.now()) + stepOffset);
+  const now = Date.now();
+  const waitMs = waitBeforeTotpCodeMs(now, stepOffset);
+  if (waitMs === 0) return totpCodeAtStep(secret, totpStepAt(now) + stepOffset);
+  await new Promise((resolve) => setTimeout(resolve, waitMs));
+  return totpCode(secret, stepOffset);
 };
 
 const PREVIOUS_STEP_LEAVING_CURRENT_UNUSED = -1;

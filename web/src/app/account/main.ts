@@ -45,7 +45,7 @@ import { PageOperations } from "../../account/page-operations";
 import { authErrorView } from "../../auth/pages/AuthError";
 import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
 import { staleNoticeOf } from "../../shared/failure-message";
-import { FocusPageTitle, settledNavigations } from "../focus-page-title";
+import { FocusPageTitle, RestorePageTitleFocus, settledNavigations } from "../focus-page-title";
 import { LoadReleasedFeatures } from "../released-features";
 import { isSubmitting, Submission } from "../../shared/submission";
 import { buttonView, skipLinkView } from "../../shared/ui/button-view";
@@ -107,7 +107,7 @@ const AccountMessage = UiSchema.TaggedEnum({
   SettledSignOut: { result: SignOutResult },
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
   ClickedSkipToContent: {},
-  SettledNavigation: {},
+  SettledNavigation: { isRestoringScroll: Schema.Boolean },
   RequiredSignInPage: {},
   RequiredReauthenticationPage: {},
   UpdatedCompanyStatePage: { texts: RefreshTexts },
@@ -121,7 +121,12 @@ type AccountStep = Component.Step<
   AccountModel,
   AccountMessage,
   never,
-  ShowNotice | LeaveToSignIn | LoadReleasedFeatures | SwitchCompany | RefreshCompanyState
+  | ShowNotice
+  | LeaveToSignIn
+  | LoadReleasedFeatures
+  | SwitchCompany
+  | RefreshCompanyState
+  | RestorePageTitleFocus
 >;
 
 const AFTER_SIGN_OUT_HREF = "/";
@@ -335,7 +340,7 @@ const AccountAppNoDeps = Html.component({
           pageMembershipKeyOf(next.state) !== pageMembershipKeyOf(company.state);
         return withCompany($, next).run(
           ...doneNotices(maybeDoneText),
-          ...(isMembershipChanged ? [loadReleasedFeatures] : []),
+          ...(isMembershipChanged ? [loadReleasedFeatures, RestorePageTitleFocus.make()] : []),
         );
       }),
     FailedRefreshCompanyState: ($, { refreshNumber, failure, texts }) =>
@@ -371,7 +376,8 @@ const AccountAppNoDeps = Html.component({
         actionText: "事業所を削除しました",
       }).run(pushCompanies),
     ClickedSkipToContent: ($) => $.run(FocusPageTitle.make({ keepsScroll: false })),
-    SettledNavigation: ($) => $.run(FocusPageTitle.make({ keepsScroll: true })),
+    SettledNavigation: ($, { isRestoringScroll }) =>
+      $.run(FocusPageTitle.make({ keepsScroll: isRestoringScroll })),
     DeletedAccount: ($) => $.run(LeaveAfterAccountDeleted.make()),
     ChangedCompanyAfterLeavingPage: ($) => refreshing($, AFTER_LEAVING_PAGE),
   },
@@ -381,7 +387,9 @@ const AccountAppNoDeps = Html.component({
     ),
     Subscription.make(
       "settledNavigation",
-      Stream.map(settledNavigations, () => AccountMessage.SettledNavigation()),
+      Stream.map(settledNavigations, ({ location }) =>
+        AccountMessage.SettledNavigation({ isRestoringScroll: location.action === "pop" }),
+      ),
     ),
     Subscription.make("accountDeleted", accountDeleted),
     Subscription.make("settledAfterLeavingPage", settledAfterLeavingPage),
@@ -506,6 +514,7 @@ const ACCOUNT_COMMANDS = Layer.mergeAll(
   RefreshCompanyState.layer,
   Router.Push.layer,
   FocusPageTitle.layer,
+  RestorePageTitleFocus.layer,
   DocumentNavigation,
 );
 
