@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   addVirtualAuthenticator,
   BASE_URL,
@@ -10,6 +10,7 @@ import {
   sendMagicLinkFromForm,
   signInNewUser,
   stringFieldOf,
+  test,
 } from "./helpers";
 
 const RETURN_TO = `${BASE_URL}/account/security`;

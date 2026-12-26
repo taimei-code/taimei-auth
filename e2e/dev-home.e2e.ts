@@ -1,7 +1,7 @@
 import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { routeOutsideContract } from "./contract-mock";
-import { BASE_URL, signInNewUser } from "./helpers";
+import { BASE_URL, signInNewUser, test } from "./helpers";
 
 const OWNER_EMAIL = "dev-owner@example.com";
 const ADMIN_EMAIL = "dev-admin@example.com";

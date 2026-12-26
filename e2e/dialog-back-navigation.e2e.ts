@@ -1,9 +1,10 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   BASE_URL,
   expectPageScrollLocked,
   signInNewUser,
   signInOwnerOfTwoCompanies,
+  test,
 } from "./helpers";
 
 const MEMBERS_URL = `${BASE_URL}/account/members`;

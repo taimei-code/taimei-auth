@@ -1,9 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import {
-  newUser,
   expectDocumentRequestedFor,
+  newUser,
   signInNewUser,
   signInThroughMagicLinkForm,
+  test,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 

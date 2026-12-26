@@ -1,9 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   addColleague,
   expectDocumentRequestedFor,
   expectSignInLanding,
   signInNewUser,
+  test,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 

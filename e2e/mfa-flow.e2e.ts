@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { holdRequest } from "./contract-mock";
 import {
   agePastReauthenticationWindow,
@@ -10,6 +10,7 @@ import {
   signInAgainReturningToSecurity,
   signInNewUser,
   signInWithMagicLink,
+  test,
   totpCode,
   watchMainFrameDocumentRequests,
   watchMainFrameNavigations,

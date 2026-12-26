@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { companySwitcher, newEmail, noticeText, signInOwnerOfTwoCompanies } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { companySwitcher, newEmail, noticeText, signInOwnerOfTwoCompanies, test } from "./helpers";
 import { declaredFailure, holdRequest, routeEndpoint } from "./contract-mock";
 
 const mateRoleSelect = (page: Page, mateEmail: string) =>

@@ -1,6 +1,12 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { routeEndpoint, routeOutsideContract } from "./contract-mock";
-import { BASE_URL, noticeText, signInNewUser, watchMainFrameDocumentRequests } from "./helpers";
+import {
+  BASE_URL,
+  noticeText,
+  signInNewUser,
+  test,
+  watchMainFrameDocumentRequests,
+} from "./helpers";
 
 const PROFILE_URL = `${BASE_URL}/account`;
 const PUBLIC_BLOB = "https://e2e.public.blob.vercel-storage.com";

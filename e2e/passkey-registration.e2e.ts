@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { routeEndpoint } from "./contract-mock";
 import {
   addVirtualAuthenticator,
@@ -11,6 +11,7 @@ import {
   registerPasskeyButton,
   signInAgainFromReauthentication,
   signInNewUser,
+  test,
 } from "./helpers";
 
 const RETRY_PROMPT = /もう一度|やり直/;

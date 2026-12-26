@@ -1,5 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
-import { companySwitcher, signInOwnerOfTwoCompanies, watchMainFrameNavigations } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import {
+  companySwitcher,
+  signInOwnerOfTwoCompanies,
+  test,
+  watchMainFrameNavigations,
+} from "./helpers";
 
 const companyRow = (page: Page, name: string) =>
   page.getByRole("main").getByRole("listitem").filter({ hasText: name });

@@ -7,7 +7,7 @@ import {
   type SignedInUserRequest,
   TESTING_PATH,
 } from "@taimei-code/auth-client-non-production";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { FlagOf } from "../src/feature-flag-contract";
 import type { FEATURE_FLAG_REGISTRY } from "../src/feature-flag-registry";
 import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from "../src/mfa/totp/totp-parameters";
@@ -110,7 +110,12 @@ const featureFlagSwitchesOf = (request: APIRequestContext) => {
 
 export type FeatureFlagSwitches = ReturnType<typeof featureFlagSwitchesOf>;
 
+const uniqueClientIp = (): string => `10.${[...randomBytes(3)].join(".")}`;
+
 export const test = base.extend<{ featureFlags: FeatureFlagSwitches }>({
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use) => {
+    await use({ ...extraHTTPHeaders, "cf-connecting-ip": uniqueClientIp() });
+  },
   featureFlags: async ({ request }, use) => {
     await use(featureFlagSwitchesOf(request));
     expect((await request.post(`${FEATURE_FLAGS_PATH}/reset`, { data: {} })).status()).toBe(200);

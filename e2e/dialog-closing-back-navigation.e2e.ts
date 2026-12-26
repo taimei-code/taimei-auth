@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { BASE_URL, companySwitcher, signInOwnerOfTwoCompanies } from "./helpers";
+import { expect } from "@playwright/test";
+import { BASE_URL, companySwitcher, signInOwnerOfTwoCompanies, test } from "./helpers";
 
 const PROFILE_URL = `${BASE_URL}/account`;
 const ADDED_COMPANY = "e2e-co-switch-added";

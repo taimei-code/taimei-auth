@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { holdRequest, routeEndpoint } from "./contract-mock";
-import { BASE_URL, companySwitcher, signInOwnerOfTwoCompanies } from "./helpers";
+import { BASE_URL, companySwitcher, signInOwnerOfTwoCompanies, test } from "./helpers";
 
 const PAGES = [
   ["プロフィール", "/account"],

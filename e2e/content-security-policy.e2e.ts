@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
-import { authEntryUrl, BASE_URL, mfaRow, noticeText, signInNewUser } from "./helpers";
+import { authEntryUrl, BASE_URL, mfaRow, noticeText, signInNewUser, test } from "./helpers";
 
 type Violation = Window["__cspViolations"][number];
 

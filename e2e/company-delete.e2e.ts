@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
   expectDocumentRequestedFor,
@@ -6,6 +6,7 @@ import {
   expectSignInLanding,
   noticeText,
   signInNewUser,
+  test,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 

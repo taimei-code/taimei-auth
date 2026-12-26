@@ -1,10 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   authEntryUrl,
   BASE_URL,
   enableMfaViaApi,
   mfaRow,
   signInOwnerOfTwoCompanies,
+  test,
 } from "./helpers";
 
 const FINE_POINTER_MINIMUM = 24;

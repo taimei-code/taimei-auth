@@ -201,6 +201,15 @@ export const testingRules = {
     ],
     ok: 'import { HtmlPlay } from "effect/ui/html/testing";',
   },
+  "e2e-test-only-from-helpers": {
+    in: E2E,
+    by: ["e2e/helpers.ts"],
+    check: namedImport("@playwright/test", ["test"]),
+    message:
+      "e2e の test は helpers.ts から import する。Playwright の test を直接使うと、test ごとの client IP が付かず、IP ごとの回数の枠 (magic link は 1 分に 5 回) を並行する test が分け合って、429 で落ちたり落ちなかったりする",
+    bad: 'import { test } from "@playwright/test";',
+    ok: 'import { expect } from "@playwright/test";',
+  },
   "page-route-only-in-contract-mock": {
     in: E2E,
     by: ["e2e/contract-mock.ts"],

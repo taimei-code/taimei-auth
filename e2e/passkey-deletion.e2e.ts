@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
   addVirtualAuthenticator,
@@ -6,6 +6,7 @@ import {
   passkeyTitle,
   registerPasskeyButton,
   signInNewUser,
+  test,
 } from "./helpers";
 
 const openSecurityWithRegisteredPasskey = async (page: Page) => {
