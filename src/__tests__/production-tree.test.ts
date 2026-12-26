@@ -110,12 +110,13 @@ describe("本番は本番以外の code が無い tree からだけ build する
   });
 });
 
-test("CI は、main では commit ごとに並んで最後まで流れ、同じ PR の古い run だけが打ち切られる (main で group を共有すると、前の run を待ち、続けて merge した時に待っている run が取り消される)", () => {
+test("CI は、読み取りだけの権限で、main では commit ごとに並んで最後まで流れ、同じ PR の古い run だけが打ち切られる (main で group を共有すると、前の run を待ち、続けて merge した時に待っている run が取り消される)", () => {
   const ci = workflowFile("ci.yml");
 
   expect(ci.concurrency).toEqual({
     group: `ci-\${{ github.event_name == 'pull_request' && github.ref || github.sha }}`,
     "cancel-in-progress": `\${{ github.event_name == 'pull_request' }}`,
   });
+  expect(ci.permissions).toEqual({ contents: "read" });
   expect(Object.values(ci.jobs).filter(({ concurrency }) => concurrency !== undefined)).toEqual([]);
 });
