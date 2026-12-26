@@ -13,10 +13,14 @@ const liveValue = (stored: Entry | null | undefined, now: number) =>
 const ENDED_SESSION = "ended-session";
 const ENDED_SESSION_KEPT_SECONDS = 10 * 60;
 
-const expiring = (value: string, now: number, ttlSec: number | undefined): Entry => ({
-  value,
-  expiresAt: ttlSec === undefined ? null : now + ttlSec * 1000,
-});
+const COUNT = /^\d+$/;
+
+const expiring = (value: string, now: number, ttlSec: number | undefined): Entry => {
+  if (ttlSec === undefined) return { value, expiresAt: null };
+  const expiresAt = now + ttlSec * 1000;
+  if (!Number.isFinite(expiresAt)) throw new Error(`TTL が有限の秒数でない: ${ttlSec}`);
+  return { value, expiresAt };
+};
 
 const set =
   (value: string, ttlSec: number | undefined): Change =>
@@ -54,8 +58,9 @@ export const ttlRules: TtlRules = {
     return { next: expiring(merged.value, now, merged.ttlSeconds), value: null };
   },
   incrementWindow: (windowSec) => (stored, now) => {
-    const count = Number(liveValue(stored, now) ?? 0) + 1;
-    if (!Number.isFinite(count)) throw new Error(`non-numeric count: ${count}`);
+    const counted = liveValue(stored, now) ?? "0";
+    if (!COUNT.test(counted)) throw new Error(`計数でない値が入っている: ${counted}`);
+    const count = Number(counted) + 1;
     return { next: expiring(String(count), now, windowSec), value: String(count) };
   },
 };
