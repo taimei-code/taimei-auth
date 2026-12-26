@@ -1,4 +1,4 @@
-import { withNewestUser } from "./session-copy";
+import { mergeSessionCopy } from "./session-copy";
 import { mergeSessionIndex } from "./session-index";
 
 export type Entry = { value: string; expiresAt: number | null };
@@ -52,9 +52,14 @@ export const ttlRules: TtlRules = {
     return { next: value === null ? "keep" : null, value };
   },
   writeSession: (value, ttlSec) => (stored, now) => {
-    const kept = liveValue(stored, now);
+    const live = liveEntry(stored, now);
+    if (live?.value === ENDED_SESSION) return { next: "keep", value: null };
+    const merged = mergeSessionCopy(live?.value ?? null, value);
     return {
-      next: kept === ENDED_SESSION ? "keep" : expiring(withNewestUser(kept, value), now, ttlSec),
+      next:
+        live !== null && merged.isStoredSessionKept
+          ? { value: merged.value, expiresAt: live.expiresAt }
+          : expiring(merged.value, now, ttlSec),
       value: null,
     };
   },
