@@ -117,11 +117,11 @@ const readCompanyState = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
   const state = yield* client.account.memberships();
   return parseCompanyState(
-    state.current_company_id,
+    state.currentCompanyId,
     state.memberships.map((membership) => ({
-      companyId: membership.company_id,
-      companyName: membership.company_name,
-      orgCode: membership.company_org_code,
+      companyId: membership.companyId,
+      companyName: membership.companyName,
+      orgCode: membership.companyOrgCode,
       role: membership.role,
     })),
   );
@@ -156,7 +156,7 @@ export class SwitchCompany extends Command.Service<SwitchCompany>()("account/Swi
       const client = yield* SpaHttpClient;
       return ({ companyId }) =>
         Effect.as(
-          client.account.switchCompany({ payload: { company_id: companyId } }),
+          client.account.switchCompany({ payload: { companyId } }),
           CurrentCompanyMessage.SucceededSwitchCompany(),
         ).pipe(
           messageOnFailure({

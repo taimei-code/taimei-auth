@@ -56,7 +56,7 @@ class AddCompany extends Command.Service<AddCompany>()("company/AddCompany", {
     Effect.gen(function* () {
       const changes = yield* announcedChanges;
       return ({ name, orgCode }) =>
-        changes.company.add({ payload: { name, org_code: orgCode } }).pipe(
+        changes.company.add({ payload: { name, orgCode } }).pipe(
           Effect.as(CompanyAdditionMessage.SucceededAddCompany({ companyName: name })),
           messageOnFailure({
             failure: AddCompanyFailure,

@@ -5,17 +5,25 @@ import { LastOwner } from "./errors";
 import { AlreadyOwner } from "./errors";
 import { Forbidden, InvalidArgument, NotFound } from "../failures";
 import { ROLES } from "../../db/enums";
-import { AccountDeleted, CompanyParams, Id, Ok, PathId } from "../spa-contract-schemas";
+import {
+  AccountDeleted,
+  CompanyParams,
+  Id,
+  IsoDateTime,
+  Ok,
+  PathId,
+  WireStruct,
+} from "../spa-contract-schemas";
 
 export const RoleSchema = Schema.Literals(ROLES);
 
-const Member = Schema.Struct({
-  membership_id: Schema.String,
-  user_id: Schema.String,
-  user_name: Schema.String,
-  user_email: Schema.String,
+const Member = WireStruct({
+  membershipId: Schema.String,
+  userId: Schema.String,
+  userName: Schema.String,
+  userEmail: Schema.String,
   role: RoleSchema,
-  joined_at: Schema.String,
+  joinedAt: IsoDateTime,
 });
 
 export type Member = typeof Member.Type;
@@ -53,7 +61,7 @@ export class MembershipGroup extends HttpApiGroup.make("membership")
       "/api/account/companies/:companyId/transfer-ownership",
       {
         params: CompanyParams,
-        payload: Schema.Struct({ to_user_id: Id }),
+        payload: WireStruct({ toUserId: Id }),
         success: Ok,
         error: [Forbidden, NotFound, InvalidArgument, AlreadyOwner, LastOwner],
       },

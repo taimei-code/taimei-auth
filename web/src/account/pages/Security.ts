@@ -90,7 +90,7 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
               passkeyList,
               mfa: status.enabled
                 ? MfaRegistration.Enabled({
-                    recoveryCodesRemaining: status.recovery_codes_remaining,
+                    recoveryCodesRemaining: status.recoveryCodesRemaining,
                   })
                 : MfaRegistration.Disabled(),
             }),

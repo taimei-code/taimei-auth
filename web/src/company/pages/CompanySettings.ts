@@ -83,15 +83,13 @@ class UpdateCompany extends Command.Service<UpdateCompany>()("company/UpdateComp
     Effect.gen(function* () {
       const changes = yield* announcedChanges;
       return ({ companyId, name, orgCode }) =>
-        changes.company
-          .update({ params: { companyId }, payload: { name, org_code: orgCode } })
-          .pipe(
-            Effect.as(CompanySettingsMessage.SucceededUpdateCompany()),
-            messageOnFailure({
-              failure: UpdateCompanyFailure,
-              toMessage: (failure) => CompanySettingsMessage.FailedUpdateCompany({ failure }),
-            }),
-          );
+        changes.company.update({ params: { companyId }, payload: { name, orgCode } }).pipe(
+          Effect.as(CompanySettingsMessage.SucceededUpdateCompany()),
+          messageOnFailure({
+            failure: UpdateCompanyFailure,
+            toMessage: (failure) => CompanySettingsMessage.FailedUpdateCompany({ failure }),
+          }),
+        );
     }),
   );
 }

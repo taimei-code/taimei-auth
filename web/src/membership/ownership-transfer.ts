@@ -75,11 +75,11 @@ class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadC
           Effect.map(({ members }) =>
             OwnershipTransferMessage.SucceededLoadCandidates({
               candidates: members
-                .filter((member) => member.user_id !== selfUserId)
+                .filter((member) => member.userId !== selfUserId)
                 .map((member) => ({
-                  userId: member.user_id,
+                  userId: member.userId,
                   label: memberLabel(member),
-                  email: member.user_email,
+                  email: member.userEmail,
                 })),
             }),
           ),
@@ -105,7 +105,7 @@ class TransferOwnership extends Command.Service<TransferOwnership>()(
       const changes = yield* announcedChanges;
       return ({ companyId, candidate }) =>
         changes.membership
-          .transferOwnership({ params: { companyId }, payload: { to_user_id: candidate.userId } })
+          .transferOwnership({ params: { companyId }, payload: { toUserId: candidate.userId } })
           .pipe(
             Effect.as(
               OwnershipTransferMessage.SucceededTransferOwnership({ memberLabel: candidate.label }),

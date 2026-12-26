@@ -117,7 +117,7 @@ class CreateCompany extends Command.Service<CreateCompany>()("company/CreateComp
       const client = yield* SpaHttpClient;
       return ({ name, orgCode }) =>
         Effect.gen(function* () {
-          yield* client.company.create({ payload: { name, org_code: orgCode } });
+          yield* client.company.create({ payload: { name, orgCode } });
           return SignUpCompanyPageMessage.SucceededCreateCompany();
         }).pipe(
           messageOnFailure({

@@ -24,7 +24,7 @@ export const signInWithPasskey = (
   client: SpaClient,
   redirectUrl: string,
 ): Effect.Effect<PasskeySignIn> =>
-  client.passkeySignIn.options({ payload: { redirect_url: redirectUrl } }).pipe(
+  client.passkeySignIn.options({ payload: { redirectUrl } }).pipe(
     Effect.flatMap(getPasskey),
     Effect.flatMap(
       PasskeyAssertion.$match({
@@ -32,8 +32,8 @@ export const signInWithPasskey = (
           client.passkeySignIn
             .verify({ payload: response })
             .pipe(
-              Effect.map(({ redirect_url }) =>
-                PasskeySignIn.SignedIn({ redirectUrl: redirect_url }),
+              Effect.map(({ redirectUrl: signedInUrl }) =>
+                PasskeySignIn.SignedIn({ redirectUrl: signedInUrl }),
               ),
             ),
         Cancelled: () => Effect.succeed(PasskeySignIn.Cancelled()),

@@ -163,9 +163,9 @@ class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers
             MembersMessage.SucceededLoadMembers({
               reload,
               members: members.map((member) => ({
-                userId: member.user_id,
+                userId: member.userId,
                 label: memberLabel(member),
-                email: member.user_email,
+                email: member.userEmail,
                 role: member.role,
               })),
             }),

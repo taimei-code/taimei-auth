@@ -61,7 +61,7 @@ class AcceptInvitation extends Command.Service<AcceptInvitation>()("invitation/A
           if (!isSignedIn) {
             return AcceptInvitationPageMessage.FailedAcceptInvitation({ failure: "Unauthorized" });
           }
-          yield* client.invitation.accept({ payload: { invitation_token: invitationToken } });
+          yield* client.invitation.accept({ payload: { invitationToken } });
           return AcceptInvitationPageMessage.SucceededAcceptInvitation();
         }).pipe(
           messageOnFailure({

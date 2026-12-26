@@ -13,26 +13,17 @@ import { dieOnBoundary, forwardSetCookies, headersOf } from "./request-http-api"
 export const MfaHandlers = HttpApiBuilder.group(SpaApi, "mfa", (handlers) =>
   handlers.handleAll({
     status: Effect.fnUntraced(function* () {
-      const status = yield* readOwnedMfaStatus(yield* CurrentActor);
-      return {
-        enabled: status.enabled,
-        recovery_codes_remaining: status.recoveryCodesRemaining,
-      };
+      return yield* readOwnedMfaStatus(yield* CurrentActor);
     }, dieOnBoundary),
     enroll: Effect.fnUntraced(function* () {
-      const result = yield* enroll({ actor: yield* CurrentActor });
-      return {
-        totp_uri: result.totpUri,
-        recovery_codes: result.recoveryCodes,
-        enrollment_id: result.enrollmentId,
-      };
+      return yield* enroll({ actor: yield* CurrentActor });
     }, dieOnBoundary),
     activate: Effect.fnUntraced(function* ({ payload, request }) {
       const result = yield* activate({
         actor: yield* CurrentActor,
         headers: headersOf(request),
         code: payload.code,
-        enrollmentId: payload.enrollment_id,
+        enrollmentId: payload.enrollmentId,
       });
       yield* forwardSetCookies(result.sessionChanges);
       return { ok: true as const };
@@ -56,7 +47,7 @@ export const MfaChallengeHandlers = HttpApiBuilder.group(SpaApi, "mfaChallenge",
     verify: Effect.fnUntraced(function* ({ payload, request }) {
       const result = yield* completeLoginChallenge(headersOf(request), payload);
       yield* forwardSetCookies(result.forwardedHeaders);
-      return { redirect_url: result.redirectUrl };
+      return { redirectUrl: result.redirectUrl };
     }, dieOnBoundary),
   }),
 );
