@@ -77,7 +77,7 @@ export const holdUntilReleased =
       Effect.tap(() => Deferred.await(release)),
     );
 
-const LOCK_WAIT_DEADLINE = "5 seconds";
+const LOCK_WAIT_DEADLINE = "3 seconds";
 
 export const untilBlocked = (waiters = 1) =>
   testDbLockWaits.countBackendsWaitingOnLock().pipe(
