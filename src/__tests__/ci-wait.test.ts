@@ -90,11 +90,26 @@ describe("CI の待ち時間の知らせ", () => {
   });
 });
 
-test("今の ci.yml から、matrix の job の名前と、必須の検査の旧い名前を読む", () => {
+test("今の ci.yml が報告する検査は matrix の job だけである", () => {
   const { inMatrix, reported } = matrixNamesOf(readRepoFile(".github/workflows/ci.yml"));
   expect(inMatrix).toContain("test --shard=1/2");
-  expect(inMatrix).not.toContain("docker");
-  expect(reported).toEqual([...inMatrix, "e2e", "docker"]);
+  expect(reported).toEqual([...inMatrix]);
+});
+
+test("旧い名前を報告する job の名前は、報告する検査にだけ入る", () => {
+  const { inMatrix, reported } = matrixNamesOf(`
+jobs:
+  check:
+    strategy:
+      matrix:
+        check: [lint]
+  old:
+    strategy:
+      matrix:
+        name: [docker]
+`);
+  expect(inMatrix).toEqual(["lint"]);
+  expect(reported).toEqual(["lint", "docker"]);
 });
 
 const stops: (() => void)[] = [];

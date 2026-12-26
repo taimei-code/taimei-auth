@@ -47,16 +47,3 @@ jobs:
           no-cache: true
 
       - run: bun scripts/check.ts ${{ matrix.check }}
-
-  required:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        name: [e2e, docker]
-    needs: check
-    if: always()
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    steps:
-      - run: test "${{ needs.check.result }}" = success
