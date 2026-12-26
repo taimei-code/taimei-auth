@@ -65,8 +65,8 @@ const account = Effect.fnUntraced(function* (name: string, stubs: Stubs = {}) {
     Layer.succeed(
       EmailSender,
       partial<EmailSender["Service"]>({
-        sendMfaEnabled: (email) => Effect.sync(() => mailed.push(`enabled:${email}`)),
-        sendMfaDisabled: (email) => Effect.sync(() => mailed.push(`disabled:${email}`)),
+        sendSecurityNotice: (notice) =>
+          Effect.sync(() => mailed.push(`${notice._tag}:${notice.to}`)),
       }),
     ),
     ...(stubs.auditFails ? [auditFailingLayer(new Error("audit store unavailable"))] : []),
@@ -164,7 +164,7 @@ describe("MFA の登録、有効化、無効化", () => {
 
     expect(activated.sessionChanges.getSetCookie()).toEqual(REVOKED);
     expect(a.revokes).toHaveLength(2);
-    expect(a.mailed).toEqual([`enabled:${a.user.email}`]);
+    expect(a.mailed).toEqual([`MfaEnabled:${a.user.email}`]);
     expect(yield* a.status).toEqual({ enabled: true, recoveryCodesRemaining: 10 });
     expect(yield* mfaChallengeRequired(a.user.id)).toBe(true);
     const audits = yield* auditRowsFor(a.user.id, "mfa_enabled");
@@ -224,7 +224,7 @@ describe("MFA の登録、有効化、無効化", () => {
     expect(disableAttemptCount(a.user.id)).toBeNull();
     expect(yield* countMfaTotpRows(a.user.id)).toBe(0);
     expect(yield* countRecoveryCodeRows(a.user.id)).toBe(0);
-    expect(a.mailed).toEqual([`disabled:${a.user.email}`]);
+    expect(a.mailed).toEqual([`MfaDisabled:${a.user.email}`]);
     const audits = yield* auditRowsFor(a.user.id, "mfa_disabled");
     expect(audits.map(auditPayloadOf)).toEqual([CLIENT]);
   });
@@ -315,7 +315,7 @@ describe("MFA の登録、有効化、無効化", () => {
 
     expect(yield* a.status).toMatchObject({ enabled: true });
     expect(yield* auditRowsFor(a.user.id, "mfa_enabled")).toHaveLength(1);
-    expect(a.mailed).toEqual([`enabled:${a.user.email}`]);
+    expect(a.mailed).toEqual([`MfaEnabled:${a.user.email}`]);
     expect(sentry.warnings().map(([error, context]) => [error, context?.tags])).toEqual([
       [down.cause, { component: "mfa-activation-second-revoke" }],
     ]);

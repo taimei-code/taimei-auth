@@ -15,12 +15,8 @@ export const emailSenderByRecipient = (
   const senderFor = (email: string) =>
     isUndeliverableAddress(email) ? recordingSender : deliveringSender;
   return EmailSender.of({
-    sendWelcome: (email, userName) => senderFor(email).sendWelcome(email, userName),
-    sendMagicLink: (email, url) => senderFor(email).sendMagicLink(email, url),
-    sendInvitation: (params) => senderFor(params.inviteeEmail).sendInvitation(params),
-    sendMfaEnabled: (email) => senderFor(email).sendMfaEnabled(email),
-    sendMfaDisabled: (email) => senderFor(email).sendMfaDisabled(email),
-    sendPasskeyChanged: (params) => senderFor(params.email).sendPasskeyChanged(params),
+    send: (mail) => senderFor(mail.to).send(mail),
+    sendSecurityNotice: (notice) => senderFor(notice.to).sendSecurityNotice(notice),
   });
 };
 

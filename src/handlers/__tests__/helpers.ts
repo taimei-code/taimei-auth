@@ -42,7 +42,7 @@ const stubAuthApi = (
 export const defectDuringPasskeyMail: Layer.Layer<EmailSender> = Layer.succeed(
   EmailSender,
   partial<EmailSender["Service"]>({
-    sendPasskeyChanged: () => Effect.die(new Error("通知メールの組み立てで例外")),
+    sendSecurityNotice: () => Effect.die(new Error("通知メールの組み立てで例外")),
   }),
 );
 

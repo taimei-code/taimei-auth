@@ -243,10 +243,10 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
   "security-notification-only-in-notifiers": {
     in: SRC,
     by: ["src/mfa/notification-adapter.ts", "src/passkey/notify-passkey-change.ts"],
-    calls: [".sendMfaEnabled", ".sendMfaDisabled", ".sendPasskeyChanged"],
+    calls: [".sendSecurityNotice"],
     message:
       "MFA とパスキーの通知メールを送るのは src/mfa/notification-adapter.ts と src/passkey/notify-passkey-change.ts だけ (要求の応答は notifyInBackground で送信を待たず、送れなかった時は Sentry に残す)",
-    bad: "export const r = (sender: { sendPasskeyChanged(): void }) => sender.sendPasskeyChanged();",
+    bad: "export const r = (sender: { sendSecurityNotice(): void }) => sender.sendSecurityNotice();",
   },
   "mail-link-only-through-account-page-url": {
     in: ["src/email/**"],

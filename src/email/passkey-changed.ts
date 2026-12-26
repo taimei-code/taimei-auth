@@ -18,14 +18,13 @@ const PASSKEY_CHANGE_TEXTS = {
 
 export type PasskeyChange = keyof typeof PASSKEY_CHANGE_TEXTS;
 
-export type PasskeyChangedEmailParams = {
+export type PasskeyChangeDetail = {
   readonly change: PasskeyChange;
-  readonly email: string;
   readonly providerName: string | null;
 };
 
 export const passkeyChangedEmail = (
-  props: Omit<PasskeyChangedEmailParams, "email"> & {
+  props: PasskeyChangeDetail & {
     appName: string;
     securityUrl: string;
     supportEmail: string;

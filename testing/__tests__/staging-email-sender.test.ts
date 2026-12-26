@@ -1,22 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { EmailSender } from "../../src/email/sender";
+import { EmailSender, type Mail, type SecurityNotice } from "../../src/email/sender";
 import { toDisplayText } from "../../src/email/sanitize";
 import { emailSenderByRecipient } from "../staging-email-sender";
 
 type Delivery = readonly [kind: string, email: string];
 
-const spySender = (deliveries: Delivery[]) =>
-  EmailSender.of({
-    sendWelcome: (email) => Effect.sync(() => void deliveries.push(["welcome", email])),
-    sendMagicLink: (email) => Effect.sync(() => void deliveries.push(["magic-link", email])),
-    sendInvitation: ({ inviteeEmail }) =>
-      Effect.sync(() => void deliveries.push(["invitation", inviteeEmail])),
-    sendMfaEnabled: (email) => Effect.sync(() => void deliveries.push(["mfa-enabled", email])),
-    sendMfaDisabled: (email) => Effect.sync(() => void deliveries.push(["mfa-disabled", email])),
-    sendPasskeyChanged: ({ change, email }) =>
-      Effect.sync(() => void deliveries.push([`passkey-${change}`, email])),
-  });
+const spySender = (deliveries: Delivery[]) => {
+  const deliver = (mail: Mail | SecurityNotice) =>
+    Effect.sync(() => void deliveries.push([mail._tag, mail.to]));
+  return EmailSender.of({ send: deliver, sendSecurityNotice: deliver });
+};
+
+const mailsTo = (to: string): Mail[] => [
+  { _tag: "Welcome", to, userName: toDisplayText("利用者") },
+  { _tag: "MagicLink", to, url: "https://auth.example/verify" },
+  {
+    _tag: "Invitation",
+    to,
+    url: "https://auth.example/verify",
+    companyName: toDisplayText("事業所"),
+    inviter: { name: toDisplayText("招待した人"), email: toDisplayText("inviter@example.org") },
+    roleLabel: "メンバー",
+  },
+];
+
+const noticesTo = (to: string): SecurityNotice[] => [
+  { _tag: "MfaEnabled", to },
+  { _tag: "MfaDisabled", to },
+  { _tag: "PasskeyChanged", to, change: "registered", providerName: "Windows Hello" },
+];
 
 const sendAllKindsTo = (email: string) => {
   const recorded: Delivery[] = [];
@@ -24,35 +37,20 @@ const sendAllKindsTo = (email: string) => {
   const sender = emailSenderByRecipient(spySender(recorded), spySender(sent));
   Effect.runSync(
     Effect.all([
-      sender.sendWelcome(email, toDisplayText("利用者")),
-      sender.sendMagicLink(email, "https://auth.example/verify"),
-      sender.sendInvitation({
-        inviteeEmail: email,
-        url: "https://auth.example/verify",
-        companyName: toDisplayText("事業所"),
-        inviter: {
-          name: toDisplayText("招待した人"),
-          email: toDisplayText("inviter@example.org"),
-        },
-        roleLabel: "メンバー",
-      }),
-      sender.sendMfaEnabled(email),
-      sender.sendMfaDisabled(email),
-      sender.sendPasskeyChanged({ change: "registered", email, providerName: "Windows Hello" }),
-      sender.sendPasskeyChanged({ change: "deleted", email, providerName: null }),
+      ...mailsTo(email).map(sender.send),
+      ...noticesTo(email).map(sender.sendSecurityNotice),
     ]),
   );
   return { recorded: recorded.map(([kind]) => kind), sent: sent.map(([kind]) => kind) };
 };
 
 const ALL_KINDS = [
-  "welcome",
-  "magic-link",
-  "invitation",
-  "mfa-enabled",
-  "mfa-disabled",
-  "passkey-registered",
-  "passkey-deleted",
+  "Welcome",
+  "MagicLink",
+  "Invitation",
+  "MfaEnabled",
+  "MfaDisabled",
+  "PasskeyChanged",
 ];
 
 describe("staging のメールは、届かない domain の開発用アカウント宛てだけを記録し、ほかは送る", () => {
