@@ -28,7 +28,7 @@ const isAdvisory = (value: unknown): value is Advisory =>
 
 const advisoryId = ({ url }: Advisory) => url.split("/").at(-1) ?? url;
 
-const parseAudit = (output: string): ReadonlyArray<Row> => {
+export const parseAudit = (output: string): ReadonlyArray<Row> => {
   const parsed: unknown = JSON.parse(output);
   ensure(
     typeof parsed === "object" && parsed !== null && !Array.isArray(parsed),
@@ -50,11 +50,14 @@ const parseAudit = (output: string): ReadonlyArray<Row> => {
     );
 };
 
-const ignoredInCi = async (): Promise<ReadonlySet<string>> => {
+export const ignoredBy = (auditCommand: string): ReadonlySet<string> =>
+  new Set([...auditCommand.matchAll(/--ignore=(\S+)/g)].map(([, id]) => id ?? ""));
+
+const ignoredInCi = async () => {
   const packageJson: unknown = await Bun.file(join(import.meta.dir, "..", "package.json")).json();
   const audit = fieldOf(fieldOf(packageJson, "scripts"), "audit") ?? "";
   ensure(typeof audit === "string", "package.json の scripts.audit が文字列でない");
-  return new Set([...audit.matchAll(/--ignore=(\S+)/g)].map(([, id]) => id ?? ""));
+  return ignoredBy(audit);
 };
 
 const withoutMention = (value: string) => value.replaceAll("@", "@\u200b");
@@ -65,7 +68,7 @@ const escapeCell = (value: string) =>
 const rowLine = (row: Row, ignored: ReadonlySet<string>) =>
   `| ${escapeCell(row.packageName)} | ${row.severity}${ignored.has(row.id) ? " (CI で ignore)" : ""} | [${row.id}](${row.url}) ${escapeCell(row.title)} | ${escapeCell(row.vulnerable_versions)} |`;
 
-const renderBody = (rows: ReadonlyArray<Row>, ignored: ReadonlySet<string>) =>
+export const renderBody = (rows: ReadonlyArray<Row>, ignored: ReadonlySet<string>) =>
   [
     `<!-- advisories: ${rows.map(({ key }) => key).join(", ")} -->`,
     "毎日の `bun audit --json` が見つけた advisory の一覧。前の日に無かった advisory が出た日は comment で知らせる (ADR-0009 §H)。",
@@ -94,4 +97,4 @@ const report = async () => {
   );
 };
 
-await runReport(report);
+if (import.meta.main) await runReport(report);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CHECKS } from "../../scripts/checks";
+import { ignoredBy, parseAudit, renderBody } from "../../scripts/report-advisories";
 import { readPackageJson, REPO_ROOT, workflowFileNames } from "./config-invariant-helpers";
 import { stepsOf, workflowFile } from "./workflow-file";
 import { readRepoFile } from "./source-scan";
@@ -146,12 +147,13 @@ describe("high 未満の advisory が、毎日走る workflow から issue に�
     expect(shown).not.toContain("@opentelemetry");
   });
 
-  test("CI の audit が --ignore で通す advisory に印を付ける。CI の gate で止まらない理由が一覧から分かる", async () => {
-    const github = fakeGitHub([]);
+  test("CI の audit が --ignore で通す advisory に印を付ける。CI の gate で止まらない理由が一覧から分かる", () => {
+    const rows = parseAudit(audit(["a", LOW, "high"], ["b", MODERATE, "high"]));
 
-    await report(github.url, audit(["braces", "GHSA-vfj7-8cjw-p6xm", "high"]));
+    const body = renderBody(rows, ignoredBy(`bun audit --audit-level=high --ignore=${LOW}`));
 
-    expect(String(github.writes[0]?.body.body)).toContain("high (CI で ignore)");
+    expect(body).toContain("| a | high (CI で ignore) |");
+    expect(body).toContain("| b | high |");
   });
 
   test("新しい advisory の comment に失敗したら本文を更新しない。更新すると翌日は既知の id になり、知らせが二度と出ない", async () => {
@@ -206,7 +208,7 @@ describe("bun audit の --ignore の置き場所と、CI の依存の audit (ADR
     expect(writingIgnore).toEqual([]);
   });
 
-  test("表の依存の audit は high 以上で落ち、--ignore は GHSA-vfj7-8cjw-p6xm と GHSA-fc5q-39xc-vjpf だけ", () => {
+  test("表の依存の audit は high 以上で落ち、--ignore は 1 つも無い (付ける時は ADR-0009 に理由と外す条件を書く)", () => {
     const { scripts = {} } = readPackageJson();
     const audits = Object.values(CHECKS)
       .map(({ command }) => scripts[/^bun run (\S+)$/.exec(command)?.[1] ?? ""] ?? command)
@@ -214,9 +216,6 @@ describe("bun audit の --ignore の置き場所と、CI の依存の audit (ADR
 
     expect(audits).toHaveLength(1);
     expect(audits[0]).toContain("--audit-level=high");
-    expect([...(audits[0] ?? "").matchAll(/--ignore=(\S+)/g)].map(([, id]) => id)).toEqual([
-      "GHSA-vfj7-8cjw-p6xm",
-      "GHSA-fc5q-39xc-vjpf",
-    ]);
+    expect([...ignoredBy(audits[0] ?? "")]).toEqual([]);
   });
 });
