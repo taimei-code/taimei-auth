@@ -4,7 +4,7 @@ import { appendAuditLog } from "../repositories/audit-log";
 import {
   generateInvitationId,
   generateInvitationToken,
-  insertInvitationToActiveCompany,
+  findOrInsertPendingInvitation,
   markInvitationAccepted,
   markInvitationRevoked,
 } from "../repositories/invitation";
@@ -61,8 +61,8 @@ describe("db/testing seed", () => {
     const base = { companyId: co, email: ids(P).email("invitee"), invitedByUserId: owner.id };
 
     const viaProduction = async (transition: "ACCEPTED" | "REVOKED") => {
-      const row = await db.transaction((tx) =>
-        insertInvitationToActiveCompany(tx, {
+      const found = await db.transaction((tx) =>
+        findOrInsertPendingInvitation(tx, new Date(), {
           id: generateInvitationId(),
           role: "MEMBER",
           token: generateInvitationToken(),
@@ -70,7 +70,8 @@ describe("db/testing seed", () => {
           ...base,
         }),
       );
-      if (!row) throw new Error("insert failed");
+      if (!found || found.reused) throw new Error("insert failed");
+      const row = found.invitation;
       const moved =
         transition === "ACCEPTED"
           ? await markInvitationAccepted(row.id, new Date())
