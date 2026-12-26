@@ -5,6 +5,7 @@ import {
   readWorkflow as readWorkflowAs,
   UnknownRecord,
 } from "../../src/__tests__/config-invariant-helpers";
+import { workflowFile } from "../../src/__tests__/workflow-file";
 
 const PublishStep = Schema.Struct({
   run: Schema.optionalKey(Schema.String),
@@ -37,7 +38,7 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
     expect(indexOfStepRunning(steps, `${SMOKE} smoke-dev`)).toBeGreaterThan(probe);
   });
 
-  test("publish は、main の CI が成功した後か main からの手動の起動でだけ始まる (deploy と同じ条件)", () => {
+  test("publish は、deploy と同じ条件でだけ始まる (main の先頭の CI の成功か、main からの手動の起動)", () => {
     const publish = readWorkflow("publish-auth-client.yml");
 
     expect(Object.keys(publish.on).sort()).toEqual(["workflow_dispatch", "workflow_run"]);
@@ -47,6 +48,20 @@ describe("試験の環境の image と断片は、出す前に断片のとおり
       branches: ["main"],
     });
     expect(publish.jobs.publish?.if).toBe(readWorkflow("deploy.yml").jobs.deploy?.if);
+  });
+
+  test("deploy と publish の順番待ちは job に付ける (workflow に付けると、条件に外れて skip される run が、待っている新しい run を取り消す)", () => {
+    const workflows = ["deploy.yml", "publish-auth-client.yml"].map(workflowFile);
+
+    expect(workflows.map(({ concurrency }) => concurrency)).toEqual([undefined, undefined]);
+    expect(
+      workflows.flatMap(({ jobs }) => Object.values(jobs).map(({ concurrency }) => concurrency)),
+    ).toEqual(
+      ["deploy-staging", "deploy-production", "publish-auth-client"].map((group) => ({
+        group,
+        "cancel-in-progress": false,
+      })),
+    );
   });
 
   test("publish は、image の push と npm publish の前に断片で起動して確かめる", () => {
