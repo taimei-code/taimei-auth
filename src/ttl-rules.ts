@@ -10,28 +10,45 @@ export const liveEntry = (stored: Entry | null | undefined, now: number): Entry 
 const liveValue = (stored: Entry | null | undefined, now: number) =>
   liveEntry(stored, now)?.value ?? null;
 
+const ENDED_SESSION = "ended-session";
+const ENDED_SESSION_KEPT_SECONDS = 10 * 60;
+
 const expiring = (value: string, now: number, ttlSec: number | undefined): Entry => ({
   value,
   expiresAt: ttlSec === undefined ? null : now + ttlSec * 1000,
 });
+
+const set =
+  (value: string, ttlSec: number | undefined): Change =>
+  (_, now) => ({ next: expiring(value, now, ttlSec), value: null });
 
 type TtlRules = {
   get: Change;
   set: (value: string, ttlSec: number | undefined) => Change;
   delete: Change;
   getAndDelete: Change;
+  writeSession: (value: string, ttlSec: number | undefined) => Change;
+  endSession: Change;
   mergeSessionIndex: (incoming: string) => Change;
   incrementWindow: (windowSec: number) => Change;
 };
 
 export const ttlRules: TtlRules = {
-  get: (stored, now) => ({ next: "keep", value: liveValue(stored, now) }),
-  set: (value, ttlSec) => (_, now) => ({ next: expiring(value, now, ttlSec), value: null }),
+  get: (stored, now) => {
+    const value = liveValue(stored, now);
+    return { next: "keep", value: value === ENDED_SESSION ? null : value };
+  },
+  set,
   delete: () => ({ next: null, value: null }),
   getAndDelete: (stored, now) => {
     const value = liveValue(stored, now);
     return { next: value === null ? "keep" : null, value };
   },
+  writeSession: (value, ttlSec) => (stored, now) => ({
+    next: liveValue(stored, now) === ENDED_SESSION ? "keep" : expiring(value, now, ttlSec),
+    value: null,
+  }),
+  endSession: set(ENDED_SESSION, ENDED_SESSION_KEPT_SECONDS),
   mergeSessionIndex: (incoming) => (stored, now) => {
     const merged = mergeSessionIndex(liveValue(stored, now), incoming, now);
     return { next: expiring(merged.value, now, merged.ttlSeconds), value: null };

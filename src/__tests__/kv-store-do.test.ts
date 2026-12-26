@@ -110,10 +110,11 @@ describe("KvStore の alarm (偽の storage では試験が鳴らす。workerd �
 
   const inSeconds = (seconds: number) => Date.now() + seconds * 1000;
 
-  test("set・incrementWindow・mergeSessionIndex は、書いた期限に alarm を掛ける", async () => {
+  test("set・incrementWindow・mergeSessionIndex・endSession は、書いた期限に alarm を掛ける", async () => {
     const set = newObject();
     const counted = newObject();
     const merged = newObject();
+    const ended = newObject();
 
     await set.object.set("v", 60);
     await counted.object.incrementWindow(120);
@@ -121,9 +122,23 @@ describe("KvStore の alarm (偽の storage では試験が鳴らす。workerd �
       JSON.stringify([{ token: "s0", expiresAt: inSeconds(300) }]),
     );
 
+    await ended.object.endSession();
+
     expect(set.alarm.at).toBe(inSeconds(60));
     expect(counted.alarm.at).toBe(inSeconds(120));
     expect(merged.alarm.at).toBe(inSeconds(300));
+    expect(ended.alarm.at).toBe(inSeconds(600));
+  });
+
+  test("writeSession は値を置き、endSession の後は何も書かない", async () => {
+    const { object } = newObject();
+    await object.writeSession("{}", 60);
+    expect(await object.get()).toBe("{}");
+
+    await object.endSession();
+    await object.writeSession("{}", 60);
+
+    expect(await object.get()).toBeNull();
   });
 
   test("期限の切れた値は alarm の前でも読めず、読むだけでは storage から消さない", async () => {
