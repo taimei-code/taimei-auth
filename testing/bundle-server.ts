@@ -10,6 +10,8 @@ const built = await Bun.build({
   entrypoints: [
     "testing/start-on-host.ts",
     "testing/check-host.ts",
+    "testing/server.ts",
+    "testing/dev-environment-relay.ts",
     "db/migrate.ts",
     "db/migrate-manual.ts",
   ].map((file) => path.join(root, file)),

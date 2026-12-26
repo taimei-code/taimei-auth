@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 image="${1:?usage: testing-image-smoke.sh <image> [compose template]}"
 template=$(realpath "${2:-packages/auth-client-non-production/compose.template.yml}")
 development_overlay="$(dirname "$template")/compose.development.yml"
+platform=$(docker image inspect -f "{{.Os}}/{{.Architecture}}" "$image")
 port=3100
 relay_port=3198
 relay_hostname=taimei-auth-relay
@@ -28,6 +29,7 @@ cat > "$override" <<YAML
 services:
   taimei-auth:
     image: "$image"
+    platform: "$platform"
     ports: ["127.0.0.1:$port:$port"]
     networks:
       dev-environment:
@@ -41,6 +43,7 @@ cat > "$relay_override" <<YAML
 services:
   taimei-auth:
     image: "$image"
+    platform: "$platform"
     ports: ["127.0.0.1:$relay_port:$relay_port"]
 YAML
 
@@ -58,8 +61,8 @@ relay() {
     docker compose -p "$relay_project" -f "$relay_consumer" -f "$development_overlay" "$@"
 }
 cleanup() {
-  relay down -v >/dev/null 2>&1 || true
-  compose down -v >/dev/null 2>&1 || true
+  relay down -v -t 0 >/dev/null 2>&1 || true
+  compose down -v -t 0 >/dev/null 2>&1 || true
   docker network rm "$dev_environment_network" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -114,13 +117,14 @@ echo "ok: /health は 200"
 
 wait_until 60 relay_is_healthy || fail_relay "宛先が起動しても、中継が healthy にならない"
 [ "$(relay_state StartedAt)" = "$relay_started_at" ] || fail_relay "中継の container が起動し直された"
+bun build --target=bun --outfile="$work/relay.js" testing/smoke/relay.ts >/dev/null
 docker run --rm --network "${relay_project}_default" -e RELAY_URL="http://$relay_hostname:$relay_port" \
-  --entrypoint bun "$image" testing/smoke/relay.ts || fail_relay "consumer の network の別名の先から、宛先の auth の応答が返らない"
+  -v "$work/relay.js:/relay.js:ro" --entrypoint bun "$image" /relay.js || fail_relay "consumer の network の別名の先から、宛先の auth の応答が返らない"
 echo "ok: 宛先が後から起動すると、中継は起動し直さずに healthy になり、consumer の network の別名の先から /health と consumer の API を宛先へ渡す"
 
-compose exec -T -e TAIMEI_AUTH_URL="http://localhost:$port" taimei-auth bun testing/smoke/consumer-api.ts
+bun testing/smoke/consumer-api.ts
 
-if output=$(compose run --rm --no-deps -e APP_ENV=production taimei-auth bun --preload=./testing/redirect-hosts-plugin.ts testing/server.ts 2>&1); then
+if output=$(compose run --rm --no-deps -e APP_ENV=production taimei-auth bun testing/server.js 2>&1); then
   echo "APP_ENV=production で試験用の entry が起動した" >&2
   exit 1
 fi

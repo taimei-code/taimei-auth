@@ -1,0 +1,39 @@
+name: PoC CI 10x image
+
+on:
+  push:
+    branches: [poc/ci-10x]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poc-ci-10x-image
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: image (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-26.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4"
+          no-cache: true
+      - name: Install, and pull the images meanwhile
+        run: |
+          docker pull -q postgres:16.8-alpine3.21 & docker pull -q oven/bun:1.4 &
+          bash .poc/timed.sh "bun install" bun install --frozen-lockfile --ignore-scripts
+          bash .poc/timed.sh "wait for docker pull" wait_for_pulls 2>/dev/null || true
+          wait
+      - run: bash .poc/timed.sh "build:packages + build:testing-server" bash -c 'bun run build:packages && bun run build:testing-server'
+      - run: bash .poc/timed.sh "docker build" docker build -q -f testing/Dockerfile -t testing-image packages/auth-client-non-production/server
+      - run: bash .poc/timed.sh "testing-image-smoke" bash scripts/testing-image-smoke.sh testing-image

@@ -15,7 +15,7 @@ services:
   taimei-auth:
     image: __TAIMEI_AUTH_TESTING_IMAGE__
     platform: linux/amd64
-    command: sh -c "bun run db:migrate && bun run db:migrate-manual && bun --preload=./testing/redirect-hosts-plugin.ts testing/server.ts"
+    command: sh -c "bun db/migrate.js && bun db/migrate-manual.js && exec bun testing/server.js"
     environment:
       PORT: ${TAIMEI_AUTH_PORT:-3100}
       DATABASE_URL: postgres://postgres@taimei-auth-postgres:5432/auth
