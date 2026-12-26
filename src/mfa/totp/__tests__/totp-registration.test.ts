@@ -163,13 +163,13 @@ describe("MFA の登録、有効化、無効化", () => {
     expect(a.mailed).toEqual([]);
   });
 
-  it("有効化すると MFA が有効になり、ほかの session を切り、mfa_enabled を記帳して本人へ通知する", function* () {
+  it("有効化すると MFA が有効になり、ほかの session を有効にする前と後の 2 度切り、mfa_enabled を記帳して本人へ通知する", function* () {
     const a = yield* enrolledAccount("activate");
 
     const activated = yield* a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret));
 
     expect(activated.sessionChanges.getSetCookie()).toEqual(REVOKED);
-    expect(a.revokes).toHaveLength(1);
+    expect(a.revokes).toHaveLength(2);
     expect(a.mailed).toEqual([`enabled:${a.user.email}`]);
     expect(yield* a.status).toEqual({ enabled: true, recoveryCodesRemaining: 10 });
     expect(yield* mfaChallengeRequired(a.user.id)).toBe(true);
@@ -307,6 +307,24 @@ describe("MFA の登録、有効化、無効化", () => {
     const failed = a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret));
 
     expect(yield* Effect.flip(failed)).toBe(down);
+  });
+
+  it("有効にした後の 2 度目の失効だけが失敗しても、有効化は成功し、記帳と通知を行い、Sentry に warning を残す", function* () {
+    let calls = 0;
+    const down = new AuthApiError({ cause: new Error("session store unavailable") });
+    const revoke = Effect.suspend(() =>
+      ++calls === 1 ? Effect.succeed(new Headers()) : Effect.fail(down),
+    );
+    const a = yield* enrolledAccount("second-revoke-down", { revoke });
+
+    yield* a.activate(a.enrollment.enrollmentId, yield* totpCode(a.secret));
+
+    expect(yield* a.status).toMatchObject({ enabled: true });
+    expect(yield* auditRowsFor(a.user.id, "mfa_enabled")).toHaveLength(1);
+    expect(a.mailed).toEqual([`enabled:${a.user.email}`]);
+    expect(sentry.warnings().map(([error, context]) => [error, context?.tags])).toEqual([
+      [down.cause, { component: "mfa-activation-second-revoke" }],
+    ]);
   });
 
   it("audit の書き込みに失敗しても有効化と無効化は成功し、Sentry に event を残す", function* () {

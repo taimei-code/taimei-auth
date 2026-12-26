@@ -5,6 +5,7 @@ import {
   HealthRepo,
   InvitationRepo,
   MembershipRepo,
+  MfaTotpRepo,
   RepositoriesLive,
   UserRepo,
 } from "../repositories";
@@ -61,6 +62,7 @@ export const auditLogWith = overriding(AuditLog);
 export const companyRepoWith = overriding(CompanyRepo);
 export const invitationRepoWith = overriding(InvitationRepo);
 export const membershipRepoWith = overriding(MembershipRepo);
+export const mfaTotpRepoWith = overriding(MfaTotpRepo);
 export const userRepoWith = overriding(UserRepo);
 
 export type Step = <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;

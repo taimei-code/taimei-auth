@@ -1,13 +1,23 @@
 import { Clock, Effect, Match } from "effect";
 import { appendAuditBestEffort } from "../../audit/append";
+import { AuthApi } from "../../auth-service";
 import { MfaTotpRepo } from "../../repositories";
 import { getClientContext } from "../../request-context";
+import { captureCause } from "../../sentry";
 import { AlreadyEnabled, EnrollmentChanged, InvalidCode, MfaNotFound } from "../errors";
 import { notifyMfaEnabled } from "../notification-adapter";
 import { decryptValue, mfaKeyRing, secretCipher } from "./cipher";
 import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
 import { matchTotpCode } from "./totp-engine";
 import type { Actor } from "../../account/actor-contract";
+
+const revokeSessionsStartedBeforeEnabled = (headers: Headers, userId: string) =>
+  revokeOtherSessionsOrUnauthorized(headers).pipe(
+    Effect.catchTag("Unauthorized", () =>
+      AuthApi.use((authApi) => authApi.deleteUserSessions(userId)),
+    ),
+    Effect.catch(captureCause({ tags: { component: "mfa-activation-second-revoke" } })),
+  );
 
 export const activate = Effect.fnUntraced(function* (input: {
   actor: Pick<Actor, "id" | "email">;
@@ -44,5 +54,6 @@ export const activate = Effect.fnUntraced(function* (input: {
     payload: { ip, userAgent },
   });
   yield* notifyMfaEnabled(input.actor.email);
+  yield* revokeSessionsStartedBeforeEnabled(input.headers, input.actor.id);
   return { sessionChanges };
 });
