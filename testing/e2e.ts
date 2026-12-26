@@ -1,9 +1,12 @@
 import { join } from "node:path";
-import { startServers } from "./servers";
+import { run, startServers } from "./servers";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
-const servers = await startServers();
+const [servers] = await Promise.all([
+  startServers(),
+  run(["bunx", "playwright", "install", "--only-shell", "chromium"]),
+]);
 const playwright = Bun.spawn(["bunx", "playwright", "test", ...process.argv.slice(2)], {
   cwd: REPO_ROOT,
   stdio: ["inherit", "inherit", "inherit"],

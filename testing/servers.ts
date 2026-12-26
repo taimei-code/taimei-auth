@@ -29,7 +29,10 @@ const portChosenByTheOs = (): Promise<number> =>
     });
   });
 
-const run = async (command: string[], env: Record<string, string | undefined>): Promise<void> => {
+export const run = async (
+  command: string[],
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> => {
   const child = Bun.spawn(command, { cwd: REPO_ROOT, env, stdout: "ignore", stderr: "pipe" });
   if ((await child.exited) !== 0) {
     throw new Error(`${command.join(" ")} failed\n${await new Response(child.stderr).text()}`);
@@ -118,7 +121,10 @@ const untilHealthy = async (baseUrl: string, exited: () => boolean): Promise<voi
 };
 
 export const startServers = async (): Promise<Servers> => {
-  const database = await migratedDatabase();
+  const [database] = await Promise.all([
+    migratedDatabase(),
+    run(["bun", "run", "build:web:non-production"]),
+  ]);
   const state = join(REPO_ROOT, ".wrangler", "e2e", database.name);
   mkdirSync(state, { recursive: true });
   const port = await portChosenByTheOs();
