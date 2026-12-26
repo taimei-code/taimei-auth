@@ -22,7 +22,7 @@ ADR-0020 は consumer の試験の環境 (compose の断片と、digest で固�
 
 - 1 つの package のまま、README の章を分ける: 混ざる構造が残り、増えるのを止める仕組みが無い
 - 本番以外をさらに「試験の環境」と「開発環境への接続」に分ける: 読み手は同じ consumer の開発者で、版の固定が増えるだけである
-- testing image を npm の package (本番と同じコードとプロセス内の DB) に置き換える: 本番以外の package がサーバーの bundle と DB の差し替えを抱え、かえって理解しにくくなる。GHCR と emulation の負担が問題になったときに改めて決める
+- testing image を npm の package (本番と同じコードとプロセス内の DB) に置き換える: 本番以外の package がサーバーの bundle と DB の差し替えを抱え、かえって理解しにくくなる。GHCR と emulation の負担が問題になったときに改めて決める ((2026-12-26 追記 (#932)) consumer の CI で問題になり、image を残したまま server の bundle も package に入れた。DB は consumer が用意する。[ADR-0020](./0020-consumer-testing-environment.md) の Decision 9)
 - expand の間に code と file の元を本番以外の package へ移し、SDK に写しを commit する: SDK は本番以外の package に依存できないので、SDK の写しを手で直すことになり、一致を試験でしか止められない
 
 ## Consequences

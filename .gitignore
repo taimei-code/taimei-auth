@@ -17,6 +17,7 @@ certs/*.pem
 
 *.tsbuildinfo
 packages/auth-client-non-production/compose.yml
+packages/auth-client-non-production/server/
 worker-configuration.d.ts
 web/domain-projects/*.json
 !web/domain-projects/base.json

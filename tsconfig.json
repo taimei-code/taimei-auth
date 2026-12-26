@@ -70,6 +70,8 @@
     "web/src/passkey/passkey-failure-messages.ts",
     "testing/sent-links.ts",
     "testing/feature-flags.ts",
+    "testing/host-environment.ts",
+    "testing/serve-only-outside-production.ts",
     "testing/testing-contract.ts",
     "testing/local-delivery-log.ts",
     "testing/session-age.ts",
