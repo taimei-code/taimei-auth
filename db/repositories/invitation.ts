@@ -1,10 +1,10 @@
 import { and, eq, exists, gt, ne, or, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
-import { activeCompany } from "../active-company";
 import { db } from "../client";
 import { INVITATION_STATUS_TIMESTAMPS } from "../enums";
-import { company, type InvitationStatus, invitation, membership, type Role } from "../schema";
+import { type InvitationStatus, invitation, membership, type Role } from "../schema";
 import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
+import { lockActiveCompanyById } from "./company";
 
 export const generateInvitationId = (): string => `inv_${nanoid(24)}`;
 
@@ -69,16 +69,9 @@ export const listPendingInvitations = async (companyId: string, now: Date, txOrD
     .from(invitation)
     .where(and(eq(invitation.companyId, companyId), acceptableAt(now)));
 
-const lockActiveCompanyForShare = async (tx: DbTx, companyId: string) =>
-  tx
-    .select({ id: company.id })
-    .from(company)
-    .where(and(eq(company.id, companyId), activeCompany))
-    .for("share")
-    .then(firstRow);
-
-export const insertInvitationToActiveCompany = async (
+export const findOrInsertPendingInvitation = async (
   tx: DbTx,
+  now: Date,
   params: {
     id: string;
     companyId: string;
@@ -89,12 +82,15 @@ export const insertInvitationToActiveCompany = async (
     invitedByUserId: string;
   },
 ) => {
-  if (!(await lockActiveCompanyForShare(tx, params.companyId))) return undefined;
-  return tx
+  if (!(await lockActiveCompanyById(tx, params.companyId))) return undefined;
+  const existing = await findActivePendingInvitation(params.companyId, params.email, now, tx);
+  if (existing) return { invitation: existing, reused: true };
+  const inserted = await tx
     .insert(invitation)
     .values({ ...params, status: "PENDING" })
     .returning()
     .then((rows) => insertedRow(rows, "invitation"));
+  return { invitation: inserted, reused: false };
 };
 
 export const markInvitationAccepted = async (id: string, now: Date, txOrDb: DbOrTx = db) =>

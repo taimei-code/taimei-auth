@@ -16,6 +16,14 @@ export const findCompanyById = async (id: string, txOrDb: DbOrTx = db) =>
 export const lockCompanyById = async (tx: DbTx, id: string) =>
   tx.select().from(company).where(eq(company.id, id)).for("no key update").then(firstRow);
 
+export const lockActiveCompanyById = async (tx: DbTx, id: string) =>
+  tx
+    .select()
+    .from(company)
+    .where(and(eq(company.id, id), activeCompany))
+    .for("no key update")
+    .then(firstRow);
+
 export async function lockCompaniesOfUser(tx: DbTx, userId: string): Promise<void> {
   const joined = tx
     .select({ companyId: membership.companyId })
