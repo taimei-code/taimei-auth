@@ -1,14 +1,7 @@
 x-dev-build: &dev-build
   context: .
-  target: dev
 
 x-wrangler-state: &wrangler-state /wrangler-state
-
-# taimei 側の compose が external として参照する
-networks:
-  taimei-network:
-    name: taimei-network
-    driver: bridge
 
 services:
   auth-postgres:
@@ -26,8 +19,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    networks:
-      - taimei-network
 
   auth-migrate:
     build: *dev-build
@@ -37,8 +28,6 @@ services:
     depends_on:
       auth-postgres:
         condition: service_healthy
-    networks:
-      - taimei-network
 
   auth-service:
     build: *dev-build
@@ -83,10 +72,6 @@ services:
           path: bun.lock
         - action: rebuild
           path: patches
-    networks:
-      taimei-network:
-        aliases:
-          - auth.taimei-code.localhost
 
 volumes:
   auth-postgres-data:

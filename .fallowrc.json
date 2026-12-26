@@ -8,7 +8,6 @@
     "testing/run-tests.ts",
     "testing/e2e.ts",
     "testing/serve.ts",
-    "testing/dev-environment-relay.ts",
     "testing/worker.ts",
     "testing/dev-worker.ts",
     "testing/staging-worker.ts",
