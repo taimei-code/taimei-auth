@@ -23,6 +23,7 @@ test("事業所の追加が成功して dialog が閉じる animation の間に�
   await page.addStyleTag({ content: CLOSE_ANIMATION_OUTLASTS_THE_TEST });
   await page.getByRole("button", { name: "事業所を追加" }).click();
   const dialog = page.getByRole("dialog", { name: "事業所を追加" });
+  await expect(dialog).toHaveCSS("opacity", "1");
   await dialog.getByLabel("事業所名").fill(ADDED_COMPANY);
   await dialog.getByRole("button", { name: "作成する" }).click();
   await expect(page.locator(CLOSING_DIALOG_PART).first()).toBeAttached();
