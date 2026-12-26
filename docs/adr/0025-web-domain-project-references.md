@@ -42,4 +42,5 @@ TypeScript の project references で確かめた振る舞いは次のとおり�
 - web が使う `@core` の module が新しい file を import すると、`core.json` の `files` に足すまで TS6307 になる
 - tsc が Context に書いた cache の振る舞いを直すと `src/__tests__/web-domain-structure.test.ts` の「tsc -b は、出力の cache が残っていると…」の test が落ちる。その時は Decision 1 の `--force` とこの test を外せる (2026-12-07 改訂)
 - 型検査の CPU 時間は `tsc` の検査器の数で増える。`--checkers 1 --builders 4` にすると、project ごとに `tsc` を起動した時の約 25.5 秒が約 15.6 秒になる (2026-12-26 に手元で 3 回ずつ測った値の中央)
+- 依存の表が、禁じた向きの import を許していないことは、`src/__tests__/domain-boundaries.test.ts` が確かめる。project の `references` をたどり、届く project の file の一覧に相手の file が無いことを見る。一覧に無い file の import を `bun run typecheck` が TS6307 で落とすことは、`src/__tests__/web-domain-structure.test.ts` が小さい project で確かめる (2026-12-26 改訂: 前は境界ごとに `tsc -b` を起動した。#950)
 - 型で守るようになった検査は `src/__tests__/web-domain-structure.test.ts` から消した。barrel・`lib`/`components`・`pages` の置き場・`@core` の specifier と同じ path の file を web に置かないこと・`web/src` 直下の file の検査は残る
