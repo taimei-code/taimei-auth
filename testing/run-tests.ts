@@ -6,6 +6,7 @@ import { WORKER_DATABASE_PREFIX_ENV, workerDatabaseName } from "../db/testing/wo
 const WORKERS = 4;
 const STUCK_TEST_AFTER_MS = 20_000;
 const REPO_ROOT = join(import.meta.dir, "..");
+const TREE_WITH_FRESH_SDK = "TAIMEI_AUTH_TREE_WITH_FRESH_SDK";
 
 let running: Bun.Subprocess | undefined;
 let interrupted = false;
@@ -38,6 +39,8 @@ const templateName = `${prefix}_template`;
 const databases: Awaited<ReturnType<typeof createTemporaryDatabase>>[] = [];
 let exitCode = 1;
 try {
+  if (process.env[TREE_WITH_FRESH_SDK] !== REPO_ROOT)
+    await succeed(["bun", "run", "build:packages"]);
   const template = await createTemporaryDatabase(url, templateName);
   databases.push(template);
   await succeed(["bun", "run", "db:migrate"], { DATABASE_URL: template.url });
@@ -59,6 +62,7 @@ try {
     {
       DATABASE_URL: withDatabaseName(url, templateName),
       [WORKER_DATABASE_PREFIX_ENV]: prefix,
+      [TREE_WITH_FRESH_SDK]: REPO_ROOT,
     },
   );
 } finally {
