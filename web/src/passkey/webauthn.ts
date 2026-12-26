@@ -170,9 +170,7 @@ export const signalUnknownPasskey = (
   const rpId = options.rp.id;
   return rpId === undefined || !("signalUnknownCredential" in PublicKeyCredential)
     ? Effect.void
-    : Effect.ignore(
-        Effect.tryPromise(() =>
-          PublicKeyCredential.signalUnknownCredential({ rpId, credentialId }),
-        ),
-      );
+    : Effect.tryPromise(() =>
+        PublicKeyCredential.signalUnknownCredential({ rpId, credentialId }),
+      ).pipe(Effect.ignore, Effect.forkDetach({ startImmediately: true }), Effect.asVoid);
 };

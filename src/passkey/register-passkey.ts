@@ -24,12 +24,23 @@ const FAILURE_BY_SAVING_REFUSAL = {
   UserMissing: PasskeyRejected,
 } satisfies Record<PasskeySavingRefusal, unknown>;
 
+const isSavedFor = (userId: string, credentialId: string) =>
+  PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(credentialId)).pipe(
+    Effect.map((saved) => saved?.userId === userId),
+  );
+
 export const registerPasskey = Effect.fnUntraced(function* (
   actor: Pick<Actor, "id" | "email">,
   response: RegistrationResponse,
   headers: Headers,
 ) {
-  const verified = yield* verifyRegistration({ userId: actor.id, response });
+  const verified = yield* verifyRegistration({ userId: actor.id, response }).pipe(
+    Effect.catchTag("PasskeyRejected", (rejected) =>
+      Effect.flatMap(isSavedFor(actor.id, response.id), (saved) =>
+        Effect.fail(saved ? new PasskeyAlreadyRegistered() : rejected),
+      ),
+    ),
+  );
   const id = generatePasskeyId();
   const saved = yield* PasskeyRepo.use((repo) =>
     repo.insertPasskey({

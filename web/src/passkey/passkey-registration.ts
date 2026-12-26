@@ -20,13 +20,7 @@ type PasskeyRegistration = Data.TaggedEnum<{
 }>;
 export const PasskeyRegistration = Data.taggedEnum<PasskeyRegistration>();
 
-const REFUSED_BEFORE_SAVING = [
-  "PasskeyRejected",
-  "PasskeyLimitReached",
-  "RateLimited",
-  "Unauthorized",
-  "ReauthenticationRequired",
-] as const;
+const REFUSED_AFTER_CHECKING_SAVED = ["PasskeyRejected", "PasskeyLimitReached"] as const;
 
 export const registerPasskey = (
   passkeyApi: PasskeyApi,
@@ -39,7 +33,9 @@ export const registerPasskey = (
     return yield* PasskeyCreation.$match(yield* createPasskey(options), {
       Created: ({ response }) =>
         passkeyApi.register({ payload: response }).pipe(
-          Effect.tapErrorTag(REFUSED_BEFORE_SAVING, () => signalUnknownPasskey(options, response)),
+          Effect.tapErrorTag(REFUSED_AFTER_CHECKING_SAVED, () =>
+            signalUnknownPasskey(options, response),
+          ),
           Effect.as(PasskeyRegistration.Registered()),
         ),
       Cancelled: () => Effect.succeed(PasskeyRegistration.Cancelled()),

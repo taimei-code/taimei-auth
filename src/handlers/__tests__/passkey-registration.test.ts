@@ -180,6 +180,24 @@ describe("options の challenge で署名した応答の登録", () => {
       REJECTED,
     ],
     [
+      "届いて保存できたのに、browser がもう一度送った同じ応答",
+      Effect.fnUntraced(function* (me: PasskeyActor) {
+        const { response } = yield* me.sign();
+        expect((yield* me.submit(response)).status).toBe(200);
+        return response;
+      }),
+      ALREADY_REGISTERED,
+    ],
+    [
+      "ほかの user が登録に使った応答",
+      Effect.fnUntraced(function* (_: PasskeyActor, other: PasskeyActor) {
+        const { response } = yield* other.sign();
+        expect((yield* other.submit(response)).status).toBe(200);
+        return response;
+      }),
+      REJECTED,
+    ],
+    [
       "ほかの user が取った challenge で署名した応答",
       (_: PasskeyActor, other: PasskeyActor) =>
         Effect.map(other.sign(), ({ response }) => response),

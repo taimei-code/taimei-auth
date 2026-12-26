@@ -226,7 +226,8 @@ describe("パスキーの登録", () => {
   it.each([
     ["検証で拒んだ", refused("PasskeyRejected"), [UNKNOWN]],
     ["上限で拒んだ", refused("PasskeyLimitReached"), [UNKNOWN]],
-    ["再認証を求めて拒んだ", refused("ReauthenticationRequired"), [UNKNOWN]],
+    ["回数の上限で断った", refused("RateLimited"), []],
+    ["再認証を求めて断った", refused("ReauthenticationRequired"), []],
     ["すでに登録があると答えた", refused("PasskeyAlreadyRegistered"), []],
     ["保存したか分からない失敗を返した", UNEXPECTED_FAILURE, []],
     ["保存した", answer({ ok: true }), []],
@@ -254,6 +255,7 @@ describe("パスキーの登録", () => {
   it.each([
     ["知らせる API が無い", undefined],
     ["知らせることに失敗する", () => Promise.reject(new Error("signal"))],
+    ["知らせても返事が来ない", () => new Promise<void>(() => {})],
   ])("%s browser でも、登録の失敗の文言は変わらない", function* ([, signalUnknown]) {
     const { ui, api, emitted } = yield* openPasskeys({ signalUnknown });
     api.on(REGISTER, refused("PasskeyRejected"));
