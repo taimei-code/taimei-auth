@@ -186,7 +186,7 @@ const currentCompanyView = <M>(h: Html.H<M>, company: Membership): View.Element<
     h.p
       .class("mt-1 text-muted-foreground")
       .children(
-        `${company.companyName} (${roleLabelJa(company.role)})`,
+        `${company.companyLabel} (${roleLabelJa(company.role)})`,
         h.span.class("ml-2 text-xs").children(orgCodeLabelJa(company.orgCode)),
       ),
   ]);

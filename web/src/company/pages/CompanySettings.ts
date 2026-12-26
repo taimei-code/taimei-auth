@@ -51,7 +51,7 @@ const CompanySettingsMessage = UiSchema.TaggedEnum({
   SubmittedCompanyForm: {},
   SucceededUpdateCompany: {},
   FailedUpdateCompany: { failure: UpdateCompanyFailure },
-  DeletedCompany: { companyName: Schema.String },
+  DeletedCompany: { companyLabel: Schema.String },
   NotifiedDeletion: { tone: NoticeTone, text: Schema.String },
 });
 type CompanySettingsMessage = typeof CompanySettingsMessage.Type;
@@ -219,8 +219,8 @@ const CompanySettingsNoDeps = Html.component({
             CompanySettingsPageEvents.Notified({ tone: "Error", text: FAILURE_MESSAGES[failure] }),
           )
         : $.model,
-    DeletedCompany: ($, { companyName }) =>
-      $.emit(CompanySettingsPageEvents.DeletedCompany({ companyName })),
+    DeletedCompany: ($, { companyLabel }) =>
+      $.emit(CompanySettingsPageEvents.DeletedCompany({ companyLabel })),
     NotifiedDeletion: ($, { tone, text }) =>
       $.emit(CompanySettingsPageEvents.Notified({ tone, text })),
   },
@@ -233,20 +233,20 @@ const CompanySettingsNoDeps = Html.component({
       ]),
       {
         onNone: () => readOnlyView(h, companyMemberships),
-        onSome: ([edited, { companyId, companyName }]) =>
+        onSome: ([edited, { companyId, companyLabel }]) =>
           View.build(h.div, [
             companyFormView(h, edited, model, h.reads.operations.isCompanyChanging),
             separatorView(h, "my-10"),
             CompanyDeletion(h, {
               props: {
                 companyId,
-                companyName,
+                companyLabel,
                 isLastCompany: membershipsOf(companyMemberships).length <= 1,
                 isSaving: isSubmitting(model.save),
               },
               onEmit: {
                 DeletedCompany: (deleted) =>
-                  CompanySettingsMessage.DeletedCompany({ companyName: deleted.companyName }),
+                  CompanySettingsMessage.DeletedCompany({ companyLabel: deleted.companyLabel }),
                 Notified: ({ tone, text }) =>
                   CompanySettingsMessage.NotifiedDeletion({ tone, text }),
               },

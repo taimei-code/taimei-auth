@@ -44,7 +44,7 @@ const TRANSFER_FAILED = "オーナー委譲に失敗しました。";
 
 const PROPS = {
   companyId: "company-a",
-  companyName: "事業所A",
+  companyLabel: "事業所A",
   selfUserId: SELF.id,
   showsOpener: true,
 };
@@ -135,7 +135,7 @@ describe("オーナーの委譲の送信", () => {
     yield* ui.click(chooseOf("other"));
     expect(api.bodyOf(TRANSFER)).toEqual({ to_user_id: "other" });
     expect(emitted).toEqual([
-      OwnershipTransferEvents.TransferredOwnership({ memberLabel: "other" }),
+      OwnershipTransferEvents.TransferredOwnership({ memberLabel: "other (other@example.com)" }),
     ]);
     yield* ui.misses(CHOOSE);
     yield* ui.finishClosingDialog;
@@ -163,7 +163,7 @@ describe("オーナーの委譲の送信", () => {
 
   it("dialog を開いた後に親の事業所が替わっても、開いた時の事業所の委譲を送る", function* () {
     const { ui, api, setProps } = yield* choosing;
-    yield* setProps({ ...PROPS, companyId: "company-b", companyName: "事業所B" });
+    yield* setProps({ ...PROPS, companyId: "company-b", companyLabel: "事業所B" });
     yield* ui.sees(DESCRIPTION);
     yield* ui.click(chooseOf("mate"));
     expect(api.countOf(TRANSFER)).toBe(1);

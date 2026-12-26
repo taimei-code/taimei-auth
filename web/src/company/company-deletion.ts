@@ -19,13 +19,13 @@ const CompanyDeletionMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   ClickedDeleteCompany: {},
   ClickedConfirmDeletion: {},
-  SucceededDeleteCompany: { companyName: Schema.String },
+  SucceededDeleteCompany: { companyLabel: Schema.String },
   FailedDeleteCompany: { failure: DeleteCompanyFailure },
 });
 type CompanyDeletionMessage = typeof CompanyDeletionMessage.Type;
 
 export const CompanyDeletionEvents = UiSchema.TaggedEnum({
-  DeletedCompany: { companyName: Schema.String },
+  DeletedCompany: { companyLabel: Schema.String },
   Notified: { tone: NoticeTone, text: Schema.String },
 });
 
@@ -40,17 +40,17 @@ const FAILURE_MESSAGES = failureTexts<FailureMessages<DeclaredFailure<"company",
 );
 
 class DeleteCompany extends Command.Service<DeleteCompany>()("company/DeleteCompany", {
-  args: { companyId: Schema.String, companyName: Schema.String },
+  args: { companyId: Schema.String, companyLabel: Schema.String },
   success: Schema.Union([CompanyDeletionMessage, Component.Noop]),
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const changes = yield* announcedChanges;
-      return ({ companyId, companyName }) =>
+      return ({ companyId, companyLabel }) =>
         changes.company
           .delete(
             { params: { companyId } },
-            CompanyDeletionMessage.SucceededDeleteCompany({ companyName }),
+            CompanyDeletionMessage.SucceededDeleteCompany({ companyLabel }),
           )
           .pipe(
             messageOnFailure({
@@ -71,7 +71,7 @@ type CompanyDeletionModel = typeof CompanyDeletionModel.Type;
 
 const CompanyDeletionProps = Schema.Struct({
   companyId: Schema.String,
-  companyName: Schema.String,
+  companyLabel: Schema.String,
   isLastCompany: Schema.Boolean,
   isSaving: Schema.Boolean,
 });
@@ -108,15 +108,15 @@ const CompanyDeletionNoDeps = Html.component({
               commands: [
                 DeleteCompany.make({
                   companyId: $.props.companyId,
-                  companyName: $.props.companyName,
+                  companyLabel: $.props.companyLabel,
                 }),
               ],
             }),
           ),
-    SucceededDeleteCompany: ($, { companyName }) =>
+    SucceededDeleteCompany: ($, { companyLabel }) =>
       ConfirmationDialog.closeThen(
         $,
-        CompanyDeletionEvents.DeletedCompany({ companyName }),
+        CompanyDeletionEvents.DeletedCompany({ companyLabel }),
         returnFocusToOpener,
       ),
     FailedDeleteCompany: ($, { failure }) =>
@@ -127,7 +127,7 @@ const CompanyDeletionNoDeps = Html.component({
       ),
   },
   view: (h, { confirmation }) => {
-    const { companyName, isLastCompany, isSaving } = h.props;
+    const { companyLabel, isLastCompany, isSaving } = h.props;
     const isBlocked = isSaving || h.reads.operations.isCompanyChanging;
     return View.build(h.section.class("rounded-md border border-destructive/40"), [
       h.header
@@ -148,7 +148,7 @@ const CompanyDeletionNoDeps = Html.component({
         ConfirmationDialog.view(h, confirmation, {
           key: "company-deletion",
           title: "事業所削除の確認",
-          description: `「${companyName}」を削除します。この操作は元に戻せません。`,
+          description: `「${companyLabel}」を削除します。この操作は元に戻せません。`,
           body: [
             isLastCompany &&
               h.p

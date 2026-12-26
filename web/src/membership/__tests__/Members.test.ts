@@ -193,7 +193,9 @@ describe("役割の変更", () => {
     yield* ui.expect(MATE_ROLE).toHaveValue("ADMIN");
     yield* ui.enabled(MATE_ROLE, REMOVE_MATE);
     yield* ui.misses(SPINNER);
-    expect(emitted).toEqual([succeeded("仲間 の役割を管理者に変更しました。")]);
+    expect(emitted).toEqual([
+      succeeded("仲間 (user-mate@example.com) の役割を管理者に変更しました。"),
+    ]);
   });
 
   it.each([
@@ -262,7 +264,7 @@ describe("メンバーの削除", () => {
     yield* ui.sees(
       DIALOG,
       Locator.text(
-        "仲間 をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。",
+        "仲間 (user-mate@example.com) をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。",
       ),
     );
     yield* ui.enabled(button("キャンセル"), button("削除する"));

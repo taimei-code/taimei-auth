@@ -49,8 +49,8 @@ const LeaveCompanyFailure = contractFailure(["LastOwner"]);
 const CompaniesMessage = UiSchema.TaggedEnum({
   CompletedReadSignedInUserId: { maybeUserId: Schema.Option(Schema.String) },
   ClickedSwitchCompany: { companyId: Schema.String },
-  ClickedLeaveCompany: { companyId: Schema.String, companyName: Schema.String },
-  SucceededLeaveCompany: { companyName: Schema.String },
+  ClickedLeaveCompany: { companyId: Schema.String, companyLabel: Schema.String },
+  SucceededLeaveCompany: { companyLabel: Schema.String },
   FailedLeaveCompany: { companyId: Schema.String, failure: LeaveCompanyFailure },
   AddedCompany: { companyName: Schema.String },
   TransferredOwnership: { memberLabel: Schema.String },
@@ -67,17 +67,17 @@ const readSignedInUserId = ReadSignedInUserId.make().pipe(
 );
 
 class LeaveCompany extends Command.Service<LeaveCompany>()("company/LeaveCompany", {
-  args: { companyId: Schema.String, companyName: Schema.String, selfUserId: Schema.String },
+  args: { companyId: Schema.String, companyLabel: Schema.String, selfUserId: Schema.String },
   success: Schema.Union([CompaniesMessage, Component.Noop]),
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const changes = yield* announcedChanges;
-      return ({ companyId, companyName, selfUserId }) =>
+      return ({ companyId, companyLabel, selfUserId }) =>
         changes.membership
           .removeOwn(
             { params: { companyId, targetUserId: selfUserId } },
-            CompaniesMessage.SucceededLeaveCompany({ companyName }),
+            CompaniesMessage.SucceededLeaveCompany({ companyLabel }),
           )
           .pipe(
             messageOnFailure({
@@ -105,12 +105,12 @@ type RowsState = Readonly<{
 
 const switchButtonView = (
   h: Html.H<CompaniesMessage>,
-  { companyId, companyName }: Membership,
+  { companyId, companyLabel }: Membership,
   state: RowsState,
 ): View.Element<CompaniesMessage> =>
   buttonView(h, {
     label: "切替",
-    accessibleNamePrefix: `「${companyName}」に`,
+    accessibleNamePrefix: `「${companyLabel}」に`,
     type: "button",
     look: "outlineSmall",
     submission: submissionWhile(
@@ -122,12 +122,12 @@ const switchButtonView = (
 
 const leaveButtonView = (
   h: Html.H<CompaniesMessage>,
-  { companyId, companyName }: Membership,
+  { companyId, companyLabel }: Membership,
   state: RowsState,
 ): View.Element<CompaniesMessage> =>
   buttonView(h, {
     label: "抜ける",
-    accessibleNamePrefix: `「${companyName}」から`,
+    accessibleNamePrefix: `「${companyLabel}」から`,
     type: "button",
     look: "ghostSmall",
     submission: Submission.Idle(),
@@ -135,11 +135,11 @@ const leaveButtonView = (
       Leaving.guards.Leaving(state.model.leaving) ||
       state.isCompanyChanging ||
       Option.isNone(state.model.maybeSelfUserId),
-    onClick: CompaniesMessage.ClickedLeaveCompany({ companyId, companyName }),
+    onClick: CompaniesMessage.ClickedLeaveCompany({ companyId, companyLabel }),
   });
 
 const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, state: RowsState) => {
-  const { companyId, companyName, role, orgCode } = membership;
+  const { companyId, companyLabel, role, orgCode } = membership;
   const isCurrent = isCurrentCompany(state.companyMemberships, companyId);
   const isRefused =
     Leaving.guards.RefusedAsSoleOwner(state.model.leaving) &&
@@ -155,7 +155,7 @@ const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, sta
         h.p
           .class("flex flex-wrap items-center gap-2 font-medium text-foreground")
           .children(
-            companyName,
+            companyLabel,
             isCurrent &&
               h.span
                 .class("inline-flex items-center gap-1 text-xs text-primary [&_svg]:size-3")
@@ -173,7 +173,7 @@ const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, sta
           onSome: (selfUserId) =>
             OwnershipTransfer(h, {
               key: companyId,
-              props: { companyId, companyName, selfUserId, showsOpener: isRefused },
+              props: { companyId, companyLabel, selfUserId, showsOpener: isRefused },
               onEmit: {
                 TransferredOwnership: ({ memberLabel }) =>
                   CompaniesMessage.TransferredOwnership({ memberLabel }),
@@ -215,20 +215,20 @@ const CompaniesNoDeps = Html.component({
       Leaving.guards.Leaving($.model.leaving)
         ? $.model
         : $.emit(CompaniesPageEvents.SelectedCompany({ companyId })),
-    ClickedLeaveCompany: ($, { companyId, companyName }) =>
+    ClickedLeaveCompany: ($, { companyId, companyLabel }) =>
       Option.match($.model.maybeSelfUserId, {
         onNone: () => $.model,
         onSome: (selfUserId) =>
           $.reads.operations.isCompanyChanging || Leaving.guards.Leaving($.model.leaving)
             ? $.model
             : $.evolve({ leaving: () => Leaving.Leaving() }).run(
-                LeaveCompany.make({ companyId, companyName, selfUserId }),
+                LeaveCompany.make({ companyId, companyLabel, selfUserId }),
               ),
       }),
-    SucceededLeaveCompany: ($, { companyName }) =>
+    SucceededLeaveCompany: ($, { companyLabel }) =>
       Leaving.guards.Leaving($.model.leaving)
         ? $.evolve({ leaving: () => Leaving.Idle() }).emit(
-            updatedCompanyState(`「${companyName}」から抜けました。`, "事業所から抜けました"),
+            updatedCompanyState(`「${companyLabel}」から抜けました。`, "事業所から抜けました"),
           )
         : $.model,
     FailedLeaveCompany: ($, { companyId, failure }) => {

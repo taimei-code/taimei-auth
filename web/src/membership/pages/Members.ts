@@ -192,7 +192,9 @@ class ChangeRole extends Command.Service<ChangeRole>()("membership/ChangeRole", 
             payload: { role },
           })
           .pipe(
-            Effect.as(MembersMessage.SucceededChangeRole({ label: member.label, role })),
+            Effect.as(
+              MembersMessage.SucceededChangeRole({ label: distinctMemberLabel(member), role }),
+            ),
             messageOnFailure({
               failure: MemberChangeFailure,
               toMessage: (failure) => MembersMessage.FailedChangeRole({ failure }),
@@ -392,8 +394,8 @@ const removalDialogView = (
   ConfirmationDialog.view(h, confirmation, {
     key: "member-removal",
     title: "メンバーの削除",
-    description: ({ label }) =>
-      `${label} をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。`,
+    description: (target) =>
+      `${distinctMemberLabel(target)} をこの事業所から削除します。このメンバーが他の事業所に所属していない場合、アカウントごと削除されます。`,
     confirm: {
       label: "削除する",
       onClick: MembersMessage.ClickedConfirmRemoval(),

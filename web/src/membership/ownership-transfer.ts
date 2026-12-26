@@ -35,7 +35,7 @@ const Draft = Schema.Struct({
 });
 type Draft = typeof Draft.Type;
 
-const Target = Schema.Struct({ companyId: Schema.String, companyName: Schema.String });
+const Target = Schema.Struct({ companyId: Schema.String, companyLabel: Schema.String });
 
 const Submitted = Schema.Struct({ userId: Schema.String });
 
@@ -101,7 +101,9 @@ class TransferOwnership extends Command.Service<TransferOwnership>()(
           .transferOwnership({ params: { companyId }, payload: { toUserId: candidate.userId } })
           .pipe(
             Effect.as(
-              OwnershipTransferMessage.SucceededTransferOwnership({ memberLabel: candidate.label }),
+              OwnershipTransferMessage.SucceededTransferOwnership({
+                memberLabel: distinctMemberLabel(candidate),
+              }),
             ),
             messageOnFailure({
               failure: UndistinguishedFailure,
@@ -188,7 +190,7 @@ const OwnershipTransferNoDeps = Html.component({
   name: "OwnershipTransfer",
   props: Schema.Struct({
     companyId: Schema.String,
-    companyName: Schema.String,
+    companyLabel: Schema.String,
     selfUserId: Schema.String,
     showsOpener: Schema.Boolean,
   }),
@@ -212,7 +214,7 @@ const OwnershipTransferNoDeps = Html.component({
     ShowedOpener: ($) => $.run(focusOpener(OPENER_NAME)),
     ClickedTransferOwnership: ($) =>
       ConfirmationDialog.open($, {
-        target: { companyId: $.props.companyId, companyName: $.props.companyName },
+        target: { companyId: $.props.companyId, companyLabel: $.props.companyLabel },
         draft: loadingDraft,
         commands: [
           LoadCandidates.make({ companyId: $.props.companyId, selfUserId: $.props.selfUserId }),
@@ -255,7 +257,7 @@ const OwnershipTransferNoDeps = Html.component({
       h.props.showsOpener &&
         buttonView(h, {
           label: "オーナーを委譲",
-          accessibleNamePrefix: `「${h.props.companyName}」の`,
+          accessibleNamePrefix: `「${h.props.companyLabel}」の`,
           type: "button",
           look: "outlineSmall",
           submission: Submission.Idle(),
@@ -266,8 +268,8 @@ const OwnershipTransferNoDeps = Html.component({
       ConfirmationDialog.view(h, confirmation, {
         key: "ownership-transfer",
         title: "オーナーを委譲",
-        description: ({ companyName }) =>
-          `「${companyName}」のオーナーを別のメンバーに委譲します。あなたは管理者になります。`,
+        description: ({ companyLabel }) =>
+          `「${companyLabel}」のオーナーを別のメンバーに委譲します。あなたは管理者になります。`,
         body: Option.match(ConfirmationDialog.contextOf(confirmation), {
           onNone: () => [],
           onSome: ({ draft, maybeSubmitted }) => [

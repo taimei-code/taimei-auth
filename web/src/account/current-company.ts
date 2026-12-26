@@ -23,6 +23,7 @@ import { listEmptyView } from "./account-page-header-view";
 const Membership = Schema.Struct({
   companyId: Schema.String,
   companyName: Schema.String,
+  companyLabel: Schema.String,
   orgCode: OrgCodeSchema,
   role: RoleSchema,
 });
@@ -111,14 +112,25 @@ const parseCompanyState = (
     },
   );
 
+const ID_DIGITS_IN_LABEL = 6;
+
+const companyLabelAmong =
+  (companies: ReadonlyArray<Readonly<{ companyName: string }>>) =>
+  ({ companyId, companyName }: Readonly<{ companyId: string; companyName: string }>) =>
+    companies.filter((other) => other.companyName === companyName).length > 1
+      ? `${companyName} (ID の末尾 ${companyId.slice(-ID_DIGITS_IN_LABEL)})`
+      : companyName;
+
 const readCompanyState = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
   const state = yield* client.account.memberships();
+  const companyLabelOf = companyLabelAmong(state.memberships);
   return parseCompanyState(
     state.currentCompanyId,
     state.memberships.map((membership) => ({
       companyId: membership.companyId,
       companyName: membership.companyName,
+      companyLabel: companyLabelOf(membership),
       orgCode: membership.companyOrgCode,
       role: membership.role,
     })),
@@ -322,7 +334,10 @@ const selectionView = <M>(
   ]);
 
 const optionsOf = (memberships: ReadonlyArray<Membership>): ReadonlyArray<SelectOption> =>
-  memberships.map((membership) => ({ value: membership.companyId, label: membership.companyName }));
+  memberships.map((membership) => ({
+    value: membership.companyId,
+    label: membership.companyLabel,
+  }));
 
 const panelView = <M>(h: Html.H<M>, children: View.Children<M, never>): View.Element<M> =>
   View.build(h.div.class("mb-3 rounded-md border border-border bg-muted/40 p-3"), [
@@ -353,10 +368,12 @@ export const currentCompanyView = <M>(h: Html.H<M>, config: SwitcherConfig<M>): 
         memberships.length > 1
           ? selectionView(h, config, {
               value: current.companyId,
-              title: current.companyName,
+              title: current.companyLabel,
               options: optionsOf(memberships),
             })
           : h.p.class("mt-1 text-sm font-medium text-foreground").children(current.companyName),
+        current.companyLabel !== current.companyName &&
+          h.p.class("mt-1 break-words text-xs text-foreground").children(current.companyLabel),
         h.p.class("mt-1 text-xs text-muted-foreground").children(membershipSummary(current)),
       ]),
   });

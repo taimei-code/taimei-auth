@@ -27,7 +27,7 @@ const DELETE_FAILED = "事業所の削除に失敗しました。";
 
 const PROPS = {
   companyId: "company-a",
-  companyName: "事業所A",
+  companyLabel: "事業所A",
   isLastCompany: false,
   isSaving: false,
 };
@@ -60,7 +60,7 @@ describe("事業所の削除の確認", () => {
     const { ui, emitted } = yield* confirming;
     yield* ui.click(CONFIRM);
     yield* ui.misses(CONFIRM);
-    expect(emitted).toEqual([CompanyDeletionEvents.DeletedCompany({ companyName: "事業所A" })]);
+    expect(emitted).toEqual([CompanyDeletionEvents.DeletedCompany({ companyLabel: "事業所A" })]);
   });
 
   it("アカウントも消えた時は、削除の途中のまま何も知らせない", function* () {

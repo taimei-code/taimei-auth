@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { ALERT, button, it, refused } from "../../shared/__tests__/screen";
+import { ALERT, answer, button, it, refused } from "../../shared/__tests__/screen";
 import {
   accountWire,
   ADD_COMPANY,
@@ -39,6 +39,8 @@ import {
 const RENAMED_A = { ...COMPANY_A, company_name: "事業所A2" };
 const DEMOTED_A = { ...COMPANY_A, role: "ADMIN" };
 const OWNED_B = { ...COMPANY_B, role: "OWNER" };
+
+const leaveOfLabel = (label: string) => button(`「${label}」から抜ける`);
 
 const switchToB = Effect.fnUntraced(function* (path: string) {
   const api = accountWire({
@@ -166,5 +168,38 @@ describe("page を離れて戻った後に届いた、保存の成功", () => {
       name: RENAMED_A.company_name,
       org_code: "PERSONAL",
     });
+  });
+});
+
+describe("同じ名前の事業所に 2 つ所属している時", () => {
+  const TWIN = { ...COMPANY_B, company_id: "company-twin42", company_name: COMPANY_A.company_name };
+  const labelOf = (digits: string) => `事業所A (ID の末尾 ${digits})`;
+
+  it("切り替えの欄、行の button、抜けた知らせのどれにも、見分けるための ID の末尾を付ける", function* () {
+    const app = yield* openAccountApp(
+      COMPANIES,
+      accountWire({
+        [MEMBERSHIPS]: memberships(COMPANY_A.company_id, [COMPANY_A, TWIN]),
+        [LEAVE_A]: answer({ ok: true, account_deleted: false }),
+      }),
+    );
+    yield* app.ui.expect(switcher).toHaveText(/ID の末尾 pany-a\).*ID の末尾 twin42\)/);
+    yield* app.ui.sees(
+      button(`「${labelOf("twin42")}」に切替`),
+      button(`「${labelOf("twin42")}」から抜ける`),
+      leaveOfLabel(labelOf("pany-a")),
+    );
+    app.api.on(MEMBERSHIPS, memberships(TWIN.company_id, [TWIN]));
+    yield* app.ui.click(leaveOfLabel(labelOf("pany-a")));
+    yield* app.ui.sees(
+      Locator.text(`「${labelOf("pany-a")}」から抜けました。`),
+      leaveOfLabel("事業所A"),
+    );
+  });
+
+  it("名前が違う事業所には付けない", function* () {
+    const app = yield* openAccountApp(COMPANIES);
+    yield* app.ui.sees(leaveOf("事業所A"), leaveOf("事業所B"));
+    yield* app.ui.misses(Locator.text("ID の末尾"));
   });
 });
