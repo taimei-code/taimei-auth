@@ -105,21 +105,21 @@
   3. リカバリーコード入力に切り替え、同様に貼り付けて送信する
 - **期待結果**: 6 桁入力欄で数字キーボードが開く。OS が OTP 自動入力の候補を出した場合はタップだけで 6 桁が入る。貼り付け時に全角数字や空白が混ざっても半角詰めに正規化されて通り、`invalid_code` にならない。リカバリーコード入力に切り替えると 6 桁前提の入力制限が外れ、コードをそのまま入力・貼り付けできる
 
-## QA-MR-09: consumer が受け取る試験用の image の画面と版上げ
+## QA-MR-09: consumer が package の command で起動する試験の環境の画面と版上げ
 
-- **契機**: Dockerfile の stage 構成 / `packages` の COPY 方式、試験の環境 (`testing/`・`db/testing/`)、本番以外の画面、本番以外の package、断片と publish の手順を変える PR
-- **契機の path**: `Dockerfile`、`testing/**`、`db/testing/**`、`packages/auth-client-non-production/*.yml`、`packages/auth-client-non-production/*.env`、`packages/auth-client-non-production/src/**`、`web/non-production/**`、`web/vite.config.ts`、`scripts/generate-testing-fragment.sh`、`scripts/testing-image-smoke.sh`、`.github/workflows/publish-auth-client.yml`
-- **前提**: consumer は試験用の image を build せず、本番以外の package に同梱した compose の断片が、publish の workflow が出した image を digest で参照する (ADR-0020 の Decision 1・2)。断片のとおりに起動した image と、本番以外の package の上書きの file (`packages/auth-client-non-production/compose.development.yml`) を足して開発環境への中継として同じ image を起動した container の、起動と応答は `scripts/testing-image-smoke.sh` が確かめ、PR の CI の docker job と publish の workflow が同じ script を流す。このケースは browser でしか見られない画面と、版上げで volume を引き継ぐことを見る。port 3100 と開発環境の network `taimei-network` が競合するため、本 repo の compose を先に落とす (`docker compose down`)。SDK と本番以外の package を build しておく (`bun run build:packages`)。`qa` を使う手順は、次で試験の値と断片を起動する関数を入れた同じ shell で、repo の root から実行する: `export TAIMEI_AUTH_URL=http://localhost:3100 TAIMEI_AUTH_HOSTNAME=localhost TAIMEI_AUTH_COOKIE_DOMAIN= TAIMEI_AUTH_CONSUMER_ORIGINS=http://localhost:3000 TAIMEI_AUTH_APP_NAME=qa-mr-09; unset TAIMEI_AUTH_SECRET; qa() { printf 'services:\n  taimei-auth:\n    image: taimei-auth-testing:local\n    ports: ["127.0.0.1:3100:3100"]\n' | docker compose -p qa-mr-09 -f packages/auth-client-non-production/compose.template.yml -f - "$@"; }`
+- **契機**: 試験の環境 (`testing/`・`db/testing/`)、本番以外の画面、本番以外の package、publish の手順を変える PR
+- **契機の path**: `testing/**`、`db/testing/**`、`packages/auth-client-non-production/*.env`、`packages/auth-client-non-production/src/**`、`web/non-production/**`、`web/vite.config.ts`、`.github/workflows/publish-auth-client.yml`
+- **前提**: consumer は、本番以外の package の command `taimei-auth-testing` で試験の環境を起動する (ADR-0020 の Decision 9・10)。pack した package だけからの起動、試験 API のログイン、consumer の API の応答は `testing/smoke/packed-server.ts` が確かめ、PR の CI と publish の workflow が流す。このケースは、browser でしか見られない画面と、版を上げても DB を引き継ぐことを見る。port 3100 が競合するので、本 repo の compose の `auth-service` を先に止める (`docker compose stop auth-service`)。DB の server は `docker compose up auth-postgres -d` で起動しておく。repo の root で次を流した同じ shell を使う: `export DATABASE_URL=postgres://postgres:password@127.0.0.1:5435/qa_mr_09 TAIMEI_AUTH_URL=http://localhost:3100 TAIMEI_AUTH_COOKIE_DOMAIN= TAIMEI_AUTH_CONSUMER_ORIGINS=http://localhost:3000 TAIMEI_AUTH_APP_NAME=qa-mr-09; unset TAIMEI_AUTH_SECRET; qa_db() { docker compose exec auth-postgres psql -U postgres -c "$1"; }; qa() { (cd "$1" && bun packages/auth-client-non-production/server/testing/start-on-host.js); }`
 - **手順**:
-  1. `docker build --platform linux/amd64 --target dev -t taimei-auth-testing:local .` (`packages/auth-client-non-production/compose.template.yml` の `taimei-auth` の `platform` に合わせる。手順 5 も同じ)
-  2. `bash scripts/testing-image-smoke.sh taimei-auth-testing:local`
-  3. `qa up --wait` の後、Chrome で `http://localhost:3100/auth/?service_name=accounts&redirect_url=http://localhost:3100/account` と `http://localhost:3100/auth/signup?service_name=accounts&redirect_url=http://localhost:3100/account` を開き、続けて同じ browser で `http://localhost:3100/dev-home?service_name=accounts&redirect_url=http://localhost:3100/account` を開いて `dev-owner@example.com` を選ぶ
-  4. `qa down` → `qa up --wait` の後、手順 3 の browser で `http://localhost:3100/account` を開き直す
-  5. 版上げの確認: `git worktree add /tmp/qa-mr-09-main main && docker build --platform linux/amd64 --target dev -t taimei-auth-testing:main /tmp/qa-mr-09-main` で main の image を build し、`qa down -v` の後に image を `taimei-auth-testing:main` に替えた override で `up --wait` → `down` し、`qa up --wait` で branch の image を同じ volume で起動し、`http://localhost:3100/dev-home` を開く。`git worktree remove /tmp/qa-mr-09-main` で後片付けする
-  6. 手順 3 の browser で `http://localhost:3100/dev-home?service_name=accounts&redirect_url=http%3A%2F%2Flocalhost%3A3100%2Faccount%3Fa%3D1%26b%3D2` を開いて `dev-admin@example.com` を選び、戻った開発者ホームの「アプリケーションに戻る」を押す。次に `http://localhost:3100/dev-home?service_name=accounts&redirect_url=https://evil.example/` を開く
-  7. 手順 3 の browser で `http://localhost:3100/auth/?service_name=accounts&redirect_url=http://localhost:3100/account`、`http://localhost:3100/dev-home` を順に開き、`qa logs taimei-auth` を流す
-  8. 後片付け: `qa down -v`
-- **期待結果**: 手順 2 は 0 で終わる。手順 3 の `/auth/` と `/auth/signup` は本番と同じ共通ログイン画面と共通サインアップ画面 (メールの入力欄。サインアップは名前の欄も) を出し、利用者の一覧と「本番以外の環境」の帯を出さない。開発者ホームは開発用アカウントの一覧を出す。`dev-owner@example.com` を選ぶと、同じ query の開発者ホームに戻って「… でログインしました」とその利用者を出し、「アプリケーションに戻る」を押すと、`/account` に移ってその利用者でログインした状態になる。手順 4 はログインしたまま `/account` を表示する。手順 5 は branch の image が healthy になり、開発者ホームの一覧に開発用アカウントが出る。手順 6 の開発者ホームは上端に「本番以外の環境」の帯、ログイン中の利用者の名前とメール、利用者の一覧 (候補が 8 人を超えた時は「利用者を絞り込む」欄も)、戻り先の URL と「アプリケーションに戻る」を出し、一覧で `dev-admin@example.com` を押すと、同じ query の開発者ホームに戻って「… でログインしました」と `dev-admin@example.com` を出し、「アプリケーションに戻る」を押すと、`/account?a=1&b=2` (query が `&` で 2 つに分かれたまま) に移って `dev-admin@example.com` でログインした状態になる。許可されない `redirect_url` を付けた開発者ホームを開くと `/auth/error?reason=invalid_redirect_url` に移る。手順 7 の共通ログイン画面に「パスキーでログイン」が出る (Chrome はパスキーに対応する)。開発者ホームに「フィーチャーフラグ」の link が出ない。log に `feature-flags:` を含む warning が出ない
+  1. `bun run build:packages && bun run build:testing-server && DATABASE_URL=postgres://postgres:password@127.0.0.1:5435/auth bun testing/smoke/packed-server.ts` (前提で渡した DB は、手順 3 で作るまで無い)
+  2. `git worktree add /tmp/qa-mr-09-main main` で main を取り出し、その dir で `bun install --frozen-lockfile --ignore-scripts && bun run build:packages && bun run build:testing-server` を流す
+  3. `qa_db 'CREATE DATABASE qa_mr_09'` の後に `qa /tmp/qa-mr-09-main` で main の版を起動し、`http://localhost:3100/health` が答えたら Ctrl-C で止める
+  4. `qa .` で branch の版を同じ DB で起動し、Chrome で `http://localhost:3100/auth/?service_name=accounts&redirect_url=http://localhost:3100/account` と `http://localhost:3100/auth/signup?service_name=accounts&redirect_url=http://localhost:3100/account` を開き、続けて同じ browser で `http://localhost:3100/dev-home?service_name=accounts&redirect_url=http://localhost:3100/account` を開いて `dev-owner@example.com` を選ぶ
+  5. command を Ctrl-C で止めて `qa .` で起動し直し、手順 4 の browser で `http://localhost:3100/account` を開き直す
+  6. 手順 4 の browser で `http://localhost:3100/dev-home?service_name=accounts&redirect_url=http%3A%2F%2Flocalhost%3A3100%2Faccount%3Fa%3D1%26b%3D2` を開いて `dev-admin@example.com` を選び、戻った開発者ホームの「アプリケーションに戻る」を押す。次に `http://localhost:3100/dev-home?service_name=accounts&redirect_url=https://evil.example/` を開く
+  7. 手順 4 の browser で `http://localhost:3100/auth/?service_name=accounts&redirect_url=http://localhost:3100/account`、`http://localhost:3100/dev-home` を順に開き、command の出力を見る
+  8. 後片付け: command を止め、`qa_db 'DROP DATABASE qa_mr_09'` と `git worktree remove --force /tmp/qa-mr-09-main` を流す
+- **期待結果**: 手順 1 は `ok:` の行を 8 つ出して 0 で終わる (server と migration の log も混ざる)。手順 4 の `/auth/` と `/auth/signup` は本番と同じ共通ログイン画面と共通サインアップ画面 (メールの入力欄。サインアップは名前の欄も) を出し、利用者の一覧と「本番以外の環境」の帯を出さない。開発者ホームは開発用アカウントの一覧を出す。`dev-owner@example.com` を選ぶと、同じ query の開発者ホームに戻って「… でログインしました」とその利用者を出し、「アプリケーションに戻る」を押すと、`/account` に移ってその利用者でログインした状態になる。手順 4 の開発者ホームの一覧は、main の版が作った DB の上でも開発用アカウントを出す。手順 5 はログインしたまま `/account` を表示する。手順 6 の開発者ホームは上端に「本番以外の環境」の帯、ログイン中の利用者の名前とメール、利用者の一覧 (候補が 8 人を超えた時は「利用者を絞り込む」欄も)、戻り先の URL と「アプリケーションに戻る」を出し、一覧で `dev-admin@example.com` を押すと、同じ query の開発者ホームに戻って「… でログインしました」と `dev-admin@example.com` を出し、「アプリケーションに戻る」を押すと、`/account?a=1&b=2` (query が `&` で 2 つに分かれたまま) に移って `dev-admin@example.com` でログインした状態になる。許可されない `redirect_url` を付けた開発者ホームを開くと `/auth/error?reason=invalid_redirect_url` に移る。手順 7 の共通ログイン画面に「パスキーでログイン」が出る (Chrome はパスキーに対応する)。開発者ホームに「フィーチャーフラグ」の link が出ない。command の出力に `feature-flags:` を含む warning が出ない
 
 ## QA-MR-10: 事業所作成直後の `/account` 即表示 (Hyperdrive query cache 非再発)
 
@@ -178,19 +178,17 @@
 
 ## QA-MR-14: 実物の consumer (taimei) を開発環境につなぎ、開発環境のログインが consumer から見える
 
-- **契機**: 開発環境の compose、本番以外の package の compose の上書きの file、開発環境の固定の値の file、試験用の image の中継を変える PR
-- **契機の path**: `docker-compose.yml`、`packages/auth-client-non-production/compose.development.yml`、`packages/auth-client-non-production/development-environment.env`、`testing/dev-environment-relay.ts`
-- **前提**: 中継の起動と応答は `scripts/testing-image-smoke.sh` が確かめる。このケースは、実物の consumer の compose と開発環境を組み合わせた時の、browser のログインと失敗の止まり方を見る。macOS で行う (Linux の host は範囲の外)。taimei の repo を手元に置き、その `bun install` で入る `@taimei-code/auth-client-non-production` が上書きの file を含む版である。taimei の image を build するので、taimei の `NPM_TOKEN` が有効である。taimei の compose と開発環境の compose は、どちらも `down -v` を使わない (taimei の DB は 2 つの場面で同じものを使い続け、手順 7 がそれを見る)。起動は開発環境が先、taimei が後で、落とす時は taimei が先である。以下、「開発環境」は本 repo の compose、「つなぐ方」は taimei の `bun run up:auth-dev`、「つながない方」は taimei の `docker compose up --build --watch` を指す
+- **契機**: 開発環境の compose、開発環境の固定の値の file を変える PR
+- **契機の path**: `docker-compose.yml`、`packages/auth-client-non-production/development-environment.env`
+- **前提**: 自動の試験は、実物の consumer と開発環境を組み合わせない。このケースは、その時の browser のログインと、開発環境が落ちている時の止まり方を見る。macOS で行う (Linux の host は範囲の外)。taimei の repo を手元に置き、`bun install` を済ませる。以下、「開発環境」は本 repo の compose、「つなぐ方」は taimei の `bun run up:auth-dev`、「つながない方」は taimei の `bun run dev` を指す。taimei の DB は 2 つの場面で同じものを使い続ける (手順 5 がそれを見る)
 - **手順**:
   1. 本 repo で `docker compose up --build --watch` で開発環境を起動し、taimei の repo でつなぐ方を起動する。`http://app.taimei-code.localhost:3001/dev-home` を開いて `dev-owner@example.com` を選び、`http://app.taimei-code.localhost:3001/dashboard/teams` でチームを 1 つ作る
   2. ログインしていない別の browser (Chrome の別の profile など) で `http://app.taimei-code.localhost:3001/auth` を開く
-  3. taimei の `src/` の file を 1 つ保存し直し、watch が taimei の app を読み直した後に、手順 1 のチームの一覧と手順 2 の共通ログイン画面を開き直す。保存し直した変更は戻す
-  4. taimei の compose を落とし (`docker compose -f docker-compose.yml -f ./node_modules/@taimei-code/auth-client-non-production/compose.development.yml -f docker-compose.auth-dev.yml down`)、開発環境を動かしたまま、つながない方を起動する。止まったら `docker compose down` で落とす
-  5. 本 repo で `docker compose stop auth-service` の後に、つなぐ方を起動し、止まったら taimei の repo で `docker compose -f docker-compose.yml -f ./node_modules/@taimei-code/auth-client-non-production/compose.development.yml -f docker-compose.auth-dev.yml logs taimei-auth` を見て、手順 4 と同じ command で落とす
-  6. 本 repo で `docker compose down` の後に、つなぐ方を起動する
-  7. 開発環境を落としたまま、つながない方を起動し、`http://app.taimei-code.localhost:3001/dev-home` で `dev-owner@example.com` を選び直して (場面ごとに auth が違い、前の場面の session は使えない)、チームの一覧を開き、チームを 1 つ作る。taimei を落とし、開発環境を起動してからつなぐ方を起動し、同じく開発者ホームで `dev-owner@example.com` を選び直して、チームの一覧を開く
-  8. 後片付け: 手順 1 と 7 で作ったチームを「チームを削除」で消し、taimei を手順 4 と同じ command で落とす
-- **期待結果**: 手順 1 の開発者ホームは auth ホスト (`http://auth.taimei-code.localhost:3100`) に開き、「フィーチャーフラグ」の link を出す (試験用の image は出さないので、開発環境が応えていることが分かる)。選んだ利用者で taimei のチームの一覧に入り、チームを作れる。手順 2 で開発環境の auth ホストの共通ログイン画面が開く。手順 3 は watch が app を読み直してもログインしたままで、共通ログイン画面も開く。手順 4 は `port is already allocated` で止まり、taimei の DB と試験用の image の DB の container が起動したまま残る。手順 5 は約 1 分で `container taimei-taimei-auth-1 is unhealthy` で止まり、`taimei-auth` の log に `開発環境 (auth-service:3100) に届かない` が出る。手順 6 は数秒で `network taimei-network declared as external, but could not be found` で止まる (中継の container は作られず、log は出ない)。手順 7 は、つながない方の開発者ホームが「フィーチャーフラグ」の link を出さず、どちらの場面のチームの一覧にも、手順 1 と 7 で作ったチームが両方出る
+  3. つなぐ方を止め、開発環境を動かしたまま、つながない方を起動する
+  4. 本 repo で `docker compose stop auth-service` の後に、つなぐ方を起動する
+  5. 開発環境を落としたまま (`docker compose down`)、つながない方を起動し、`http://app.taimei-code.localhost:3001/dev-home` で `dev-owner@example.com` を選び直して (場面ごとに auth が違い、前の場面の session は使えない)、チームの一覧を開き、チームを 1 つ作る。taimei を止め、開発環境を起動してからつなぐ方を起動し、同じく選び直して、チームの一覧を開く
+  6. 後片付け: 手順 1 と 5 で作ったチームを「チームを削除」で消し、taimei を止める
+- **期待結果**: 手順 1 の開発者ホームは auth ホスト (`http://auth.taimei-code.localhost:3100`) に開き、「フィーチャーフラグ」の link を出す (試験の環境は出さないので、開発環境が応えていることが分かる)。選んだ利用者で taimei のチームの一覧に入り、チームを作れる。手順 2 で開発環境の auth ホストの共通ログイン画面が開く。手順 3 は、port 3100 を開発環境が使っているので、つながない方の起動が失敗する。手順 4 は、つなぐ方が `開発環境が … で答えない。先に起動する` と出してすぐに終わる。手順 5 は、つながない方の開発者ホームが「フィーチャーフラグ」の link を出さず、どちらの場面のチームの一覧にも、手順 1 と 5 で作ったチームが両方出る
 
 ## QA-MR-15: 名前付き entrypoint を service binding で呼ぶ (実 workerd)
 

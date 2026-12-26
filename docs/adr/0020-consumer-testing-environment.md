@@ -6,6 +6,8 @@ Accepted (2026-10-19)。判断主体は maintainer。実装は taimei-code/taime
 
 (2026-12-01 追記) Decision 1 と Decision 8 のうち、断片と上書きの file を配る package (SDK) は [ADR-0032](./0032-sdk-split-production-and-non-production.md) が置き換えた。本番以外のものは `@taimei-code/auth-client-non-production` で配り、SDK の major で SDK から消す。これに伴い、Decision 2 と Consequences の「consumer が固定する版は SDK の 1 か所」は、SDK と本番以外の package を同じ版で固定する 2 か所になる。
 
+(2026-12-26 追記 (#960)) Decision 1・2・8 と、Decision 6 の volume をやめた。試験の環境を起動する方法は、Decision 9 の command だけにする。理由と影響は Decision 10 に書いた。
+
 関連: ADR-0014 (Docker の stage と既定 target)、GLOSSARY.md の **試験 API**。
 
 ## Context
@@ -52,11 +54,17 @@ consumer app の e2e と手元の確認 (以下、試験の環境) は、taimei-
    - 上書きを足した consumer の環境は **試験の環境** ではない (GLOSSARY.md の **試験の環境**)
    - (2026-11-28 追記 (#615)) 開発環境は consumer が渡した値を使わず、自分の固定の値で動く。そのうち auth ホストの URL、cookie の domain、開発環境が信頼する consumer の origin の 3 つは、service key と同じく、SDK の `testing/development-environment.env` に置く。開発環境の compose はこの file を `.env` より後ろの `env_file` で読み、consumer の app は開発環境につなぐ時に同じ file を `env_file` で読む。信頼する origin の一覧 (`AUTH_TRUSTED_ORIGINS`) は consumer の origin と auth ホストの URL を直に並べ、同じ file の 2 つの値と等しいことを test が固定する。consumer の TypeScript も同じ file を標準の関数で読む (読み方は本番以外の package の README の「開発環境につなぐ」にある (2026-12-01 に SDK の README から移した))。この file の package の中の場所と変数名は、Decision 3 の公開の契約に加わる。変数名は auth が決め、consumer の app はその名前で読む。値の意味を知っているのは auth だけだからである。値を変えると、consumer のログインが通らないか cookie が届かなくなるので、SDK の版の扱いを決めてから変える。consumer の origin は consumer の host を含むが、開発環境の compose がもともと 1 つに決めて consumer が合わせる値なので、SDK に置いても SDK が consumer を知ることには当たらない ([ADR-0028](./0028-sdk-public-interface.md) の 5 層目の例外)
 9. **試験用の server を、package の command でも起動できる (2026-12-26 追加 (#932))**。`@taimei-code/auth-client-non-production` に、server・migration・画面をまとめた file と command `taimei-auth-testing` を入れる。consumer の CI は image (圧縮で 638 MB) の取得だけで 29 秒かかっていたが、まとめた file は圧縮で 1.2 MB で、package と一緒に届く。断片と image は残す
-   - 変数名は Decision 3 の契約と同じにする。command の名前と `DATABASE_URL` も公開の契約に加わる。断片と command が同じ値から同じ環境変数を作ることを `src/__tests__/testing-fragment.test.ts` が固定する
+   - 変数名は Decision 3 の契約と同じにする。command の名前と `DATABASE_URL` も公開の契約に加わる。command が作る環境変数と README の表を `src/__tests__/testing-environment.test.ts` が固定する
    - Decision 5 の守りは migration を流す前に確かめる。host の環境変数は作った値のほかを消してから server を動かす。container と違い、consumer の `.env` や CI の変数が混ざるためである
    - DB は taimei-auth だけが使うものを求め、ほかの表か migration の記録がある DB を拒む。consumer の app も drizzle を使うと migration の記録を共有し、どちらかの migration が黙って飛ばされるためである
    - 待ち受けは `127.0.0.1` だけにする。資格情報なしに session を作れる server を、LAN に開かないためである
    - server は command と同じ process で動かす。子の process にすると、command を SIGKILL で止めた時に server が残る
+10. **断片、試験用の image、開発環境への中継をやめる (2026-12-26 追加 (#960))**。唯一の consumer の taimei が、どれも使わなくなった (YasuakiOmokawa/taimei#841)。方法を 1 つにすると、consumer は 2 つの違いを覚えなくてよく、CI は image を build しなくてよい。repo の中身を写した image を配らないので、除外の書き漏れで手元の秘密が出ることも無い
+   - Decision 3 の公開の契約は、command が読む変数、package の `development-environment.env` の場所と変数名、command の名前になる。service 名 `taimei-auth`、compose の `default` network、`node_modules` からの `include:` は契約から外れる
+   - 開発環境につなぐ時は、consumer の app を開発環境の固定の値で起動する。開発環境は host の port で待ち受けるので、間に置く物は無い
+   - session と利用者は、consumer が用意した DB に残る。消す時は、その DB を作り直す
+   - 公開済みの 8.x の断片と image は消さない。8.x に留まる consumer はそのまま使える
+   - 失うもの: consumer の app を compose の container で動かしたまま、試験の環境や開発環境につなぐことはできない。試験の環境は `127.0.0.1` だけで待ち受け、開発環境につなぐ network は上書きの file と一緒にやめたためである
 
 ## 採らなかった案
 
@@ -78,6 +86,8 @@ consumer app の e2e と手元の確認 (以下、試験の環境) は、taimei-
 - **SDK が同じ値を、file から生成したコードの定数としても公開する** (2026-11-28): 値の写しと、生成の script と、生成し忘れの検査が増え、SDK の公開物に開発環境の値が入る。consumer の TypeScript は標準の関数で同じ file を読める
 
 ## Consequences
+
+断片、image、中継、上書きの file に触れている項目は、2026-12-26 に無効になった (#960。Decision 10)。
 
 - taimei-auth の更新に consumer が追従する手順は、SDK の版上げ 1 つになる (Dependabot の PR 1 本)
 - 断片の変数名、service 名、compose の project の `default` network、`node_modules` からの `include:` が公開の契約になる。変えると consumer の compose が動かなくなるので、SDK の版の扱いを決めてから変える

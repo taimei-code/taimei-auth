@@ -16,7 +16,7 @@ ADR-0020 は consumer の試験の環境 (compose の断片と、digest で固�
 2. 2 つは同じ版で同時に publish する。本番以外の package は SDK を同じ版に固定した peerDependency で宣言する。本番以外の package は SDK の公開の口に依存してよく、SDK は本番以外の package に依存しない
 3. 移行は expand–contract で行う。expand の間 (6.x) は SDK の `/testing` と `testing/` を残し、本番以外の package が配る code と file の元も SDK に置く。本番以外の package は SDK の `/testing` を re-export し、file は publish の前に SDK の `testing/` から写す。写しを手で直す道を作らないためと、依存の向き (本番以外 → SDK) を保ったまま写せるためである。SDK の major で `/testing` と `testing/` を消し、code と file の元を本番以外の package に移す
 4. 本番以外の package は file を package の root に置く。consumer の移行は import と file の path の `@taimei-code/auth-client/testing` を `@taimei-code/auth-client-non-production` に置き換える 1 つの規則で済む
-5. 試験の環境の実体 (本番と同じコードの testing image を digest で指す断片) は変えない
+5. 試験の環境の実体 (本番と同じコードの testing image を digest で指す断片) は変えない ((2026-12-26 追記 (#960)) やめた。実体は package の command になった。[ADR-0020](./0020-consumer-testing-environment.md) の Decision 10)
 
 ## Considered Options
 
@@ -28,5 +28,5 @@ ADR-0020 は consumer の試験の環境 (compose の断片と、digest で固�
 ## Consequences
 
 - consumer は 2 つの package を入れ、版を揃える。consumer が片方だけを上げると、試験の環境と本番の client が違う版で動きうる (consumer 側の試験で止める)
-- publish の workflow は SDK の後に本番以外の package を出す。本番以外の package の断片の検査と build は SDK の publish の前に済ませるので、SDK の後に失敗しうるのは registry への送信だけである。2 つ目の publish だけが失敗すると、release の tag が無いので、再実行は SDK の publish で止まる。その時は push 済みの testing image (tag `auth-client-v<版>`) の digest で断片を作り直して本番以外の package を手で publish し、tag `auth-client-v<版>` を手で打つ (2026-12-01 改訂: 7.0.0 で断片が SDK から本番以外の package に移るまでは、publish 済みの SDK の tarball の断片を使った)
+- publish の workflow は SDK の後に本番以外の package を出す。本番以外の package の中身の検査と build は SDK の publish の前に済ませるので、SDK の後に失敗しうるのは registry への送信だけである。2 つ目の publish だけが失敗すると、release の tag が無いので、再実行は SDK の publish で止まる。その時は tag を打つ commit で `bun run build:packages && bun run build:testing-server` を流し、本番以外の package を手で publish し、tag `auth-client-v<版>` を手で打つ (2026-12-01 改訂: 7.0.0 で断片が SDK から本番以外の package に移るまでは、publish 済みの SDK の tarball の断片を使った)
 - 本番以外の使い方の説明は、6.7.0 から本番以外の package の README だけが持ち、SDK の README はそこを指す。SDK の `/testing` が残る expand の間も、説明を 2 か所に置かない
