@@ -1,7 +1,7 @@
-import { and, asc, count, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, count, eq, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { db } from "../client";
 import { mfaRecoveryCode, mfaTotp } from "../schema";
-import { type DbOrTx, firstRow } from "../transaction";
+import { type DbOrTx, type DbTx, firstRow } from "../transaction";
 
 export type MfaTotpRow = typeof mfaTotp.$inferSelect;
 
@@ -82,12 +82,21 @@ export const consumeTotpTimestep = async ({
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length === 1);
 
-export const deleteMfaTotp = async (userId: string, txOrDb: DbOrTx = db) =>
+const deleteMfaTotpWhere = async (condition: SQL | undefined, txOrDb: DbOrTx) =>
   txOrDb
     .delete(mfaTotp)
-    .where(eq(mfaTotp.userId, userId))
+    .where(condition)
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length);
+
+export const deleteMfaTotp = async (userId: string, txOrDb: DbOrTx = db) =>
+  deleteMfaTotpWhere(eq(mfaTotp.userId, userId), txOrDb);
+
+export const deleteMfaTotpEnrollment = async (
+  { userId, enrollmentId }: { userId: string; enrollmentId: string },
+  tx: DbTx,
+) =>
+  deleteMfaTotpWhere(and(eq(mfaTotp.userId, userId), eq(mfaTotp.enrollmentId, enrollmentId)), tx);
 
 export type NewMfaRecoveryCode = Omit<typeof mfaRecoveryCode.$inferInsert, "usedAt">;
 

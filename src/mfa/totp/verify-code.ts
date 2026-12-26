@@ -8,7 +8,7 @@ import { matchTotpCode } from "./totp-engine";
 
 type MatchedOwnedCode =
   | { kind: "totp"; enrollmentId: string; timestep: number }
-  | { kind: "recovery_code"; id: string };
+  | { kind: "recovery_code"; enrollmentId: string; id: string };
 
 export const matchOwnedCode = Effect.fnUntraced(function* (
   userId: string,
@@ -29,7 +29,11 @@ export const matchOwnedCode = Effect.fnUntraced(function* (
   for (const candidate of yield* mfa.listUnusedRecoveryCodes(userId)) {
     const plain = yield* Effect.promise(() => decryptText(ring, codeCipher(candidate), userId));
     if (plain !== input.code) continue;
-    return { kind: "recovery_code", id: candidate.id } satisfies MatchedOwnedCode;
+    return {
+      kind: "recovery_code",
+      enrollmentId: row.enrollmentId,
+      id: candidate.id,
+    } satisfies MatchedOwnedCode;
   }
   return yield* new InvalidCode();
 });

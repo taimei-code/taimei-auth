@@ -5,34 +5,32 @@ import { MfaTotpRepo, UserRepo } from "../../repositories";
 import { getClientContext } from "../../request-context";
 import { Transaction } from "../../transaction";
 import { resetDisableAttempts, spendDisableAttempt } from "../disable-attempt-budget";
+import { InvalidCode } from "../errors";
 import type { MfaCodeKind } from "../mfa-contract";
 import { notifyMfaDisabled, notifyMfaDisabledForManagement } from "../notification-adapter";
 import { requireEnabled } from "./registration";
 import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
 import { consumeMatchedCode, matchOwnedCode } from "./verify-code";
 
-const deleteEnrollment = Effect.fnUntraced(function* (userId: string) {
+const deleteRegistration = Effect.fnUntraced(function* (userId: string, enrollmentId?: string) {
   const mfa = yield* MfaTotpRepo;
   const tx = yield* Transaction;
   return yield* tx.run(
     Effect.fnUntraced(function* (t) {
-      const rows = yield* mfa.deleteMfaTotp(userId, t);
-      yield* mfa.deleteRecoveryCodesByUserId(userId, t);
+      const rows =
+        enrollmentId === undefined
+          ? yield* mfa.deleteMfaTotp(userId, t)
+          : yield* mfa.deleteMfaTotpEnrollment({ userId, enrollmentId }, t);
+      if (rows > 0 || enrollmentId === undefined) yield* mfa.deleteRecoveryCodesByUserId(userId, t);
       return rows;
     }),
   );
 });
 
-const disableEnrollment = Effect.fnUntraced(function* (
-  userId: string,
-  client: { readonly ip: string | null; readonly userAgent: string },
-) {
-  const deleted = yield* deleteEnrollment(userId);
-  if (deleted > 0) {
-    yield* appendAuditBestEffort({ eventType: "mfa_disabled", userId, payload: client });
-  }
-  return deleted;
-});
+type AuditedClient = { readonly ip: string | null; readonly userAgent: string };
+
+const recordDisabled = (userId: string, client: AuditedClient) =>
+  appendAuditBestEffort({ eventType: "mfa_disabled", userId, payload: client });
 
 export const disable = Effect.fnUntraced(function* (input: {
   actor: Pick<Actor, "id" | "email">;
@@ -49,7 +47,9 @@ export const disable = Effect.fnUntraced(function* (input: {
   yield* consumeMatchedCode(input.actor.id, matched);
   yield* resetDisableAttempts(input.actor.id);
 
-  yield* disableEnrollment(input.actor.id, getClientContext(input.headers));
+  if ((yield* deleteRegistration(input.actor.id, matched.enrollmentId)) === 0)
+    return yield* new InvalidCode();
+  yield* recordDisabled(input.actor.id, getClientContext(input.headers));
   yield* notifyMfaDisabled(input.actor.email);
   return { sessionChanges };
 });
@@ -64,8 +64,9 @@ export type ForceDisableResult =
 const MANAGEMENT_CLI_CLIENT = { ip: null, userAgent: "management/disable-user-mfa" } as const;
 
 const forceDisableRegistered = Effect.fnUntraced(function* (userId: string, email: string) {
-  if ((yield* disableEnrollment(userId, MANAGEMENT_CLI_CLIENT)) === 0)
+  if ((yield* deleteRegistration(userId)) === 0)
     return { _tag: "AlreadyDisabled" } as const satisfies ForceDisableResult;
+  yield* recordDisabled(userId, MANAGEMENT_CLI_CLIENT);
   const notified = yield* notifyMfaDisabledForManagement(email);
   return { _tag: "Disabled", notified } as const satisfies ForceDisableResult;
 });
@@ -76,11 +77,11 @@ export const forceDisableMfa = Effect.fnUntraced(function* (userId: string) {
   const mfa = yield* MfaTotpRepo;
   return yield* Match.valueTags(yield* mfa.readMfaVerification(userId), {
     Unregistered: () =>
-      deleteEnrollment(userId).pipe(
+      deleteRegistration(userId).pipe(
         Effect.as({ _tag: "NotRegistered" } as const satisfies ForceDisableResult),
       ),
     Unverified: () =>
-      deleteEnrollment(userId).pipe(
+      deleteRegistration(userId).pipe(
         Effect.as({ _tag: "UnverifiedCleared" } as const satisfies ForceDisableResult),
       ),
     Enabled: () => forceDisableRegistered(userId, user.email),

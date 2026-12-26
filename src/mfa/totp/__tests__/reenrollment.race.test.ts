@@ -2,9 +2,10 @@ import { expect } from "bun:test";
 import { Deferred, Effect } from "effect";
 import { drained, envForEachTest } from "../../../__tests__/live-runner";
 import { dbSuite } from "../../../__tests__/scenario";
-import { mfaTotpRepoWith, waitBefore } from "../../../__tests__/test-layers";
+import { mfaTotpRepoWith } from "../../../__tests__/test-layers";
 import {
   cleanupIssuedChallenges,
+  countRecoveryCodeRows,
   enableMfaFor,
   findMfaTotpRow,
   issueTestChallenge,
@@ -18,29 +19,51 @@ const { it } = dbSuite("mfa-reenroll-race-");
 
 envForEachTest({ APP_NAME: "taimei-test" });
 
-const reenrolledBeforeConsuming = Effect.fnUntraced(function* <A, E, R>(
+type Hold = <A, E, R>(step: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+
+const whileReenrolling = Effect.fnUntraced(function* <A, E, R>(
   enabled: { readonly user: { readonly id: string; readonly email: string } },
   consuming: Effect.Effect<A, E, R>,
+  heldBy: (hold: Hold) => ReturnType<typeof mfaTotpRepoWith>,
 ) {
-  const matched = yield* Deferred.make<void>();
+  const reached = yield* Deferred.make<void>();
   const reenrolled = yield* Deferred.make<void>();
-  const holdBeforeConsuming = mfaTotpRepoWith((live) => ({
-    consumeTotpTimestep: (...args) =>
-      live.consumeTotpTimestep(...args).pipe(waitBefore(matched, reenrolled)),
-  }));
-  const reenrolling = Deferred.await(matched).pipe(
+  const hold: Hold = (step) =>
+    Deferred.succeed(reached, undefined).pipe(
+      Effect.andThen(Deferred.await(reenrolled)),
+      Effect.andThen(step),
+    );
+  const reenrolling = Deferred.await(reached).pipe(
     Effect.andThen(drained(forceDisableMfa(enabled.user.id))),
     Effect.andThen(drained(enableMfaFor(enabled.user))),
     Effect.ensuring(Deferred.succeed(reenrolled, undefined)),
   );
   const [consumed, renewed] = yield* Effect.all(
-    [consuming.pipe(Effect.provide(holdBeforeConsuming), Effect.exit), reenrolling],
+    [
+      consuming.pipe(
+        Effect.provide(heldBy(hold)),
+        Effect.ensuring(Deferred.succeed(reached, undefined)),
+        Effect.exit,
+      ),
+      reenrolling,
+    ],
     { concurrency: "unbounded" },
   );
   const row = yield* findMfaTotpRow(enabled.user.id);
   expect([row?.enrollmentId, row?.verifiedAt === null]).toEqual([renewed.enrollmentId, false]);
+  expect(yield* countRecoveryCodeRows(enabled.user.id)).toBe(10);
   return yield* Effect.flip(consumed);
 });
+
+const beforeConsuming = (hold: Hold) =>
+  mfaTotpRepoWith((live) => ({
+    consumeTotpTimestep: (...args) => live.consumeTotpTimestep(...args).pipe(hold),
+  }));
+
+const beforeDeleting = (hold: Hold) =>
+  mfaTotpRepoWith((live) => ({
+    deleteMfaTotpEnrollment: (...args) => live.deleteMfaTotpEnrollment(...args).pipe(hold),
+  }));
 
 it("コードを照合してから消費するまでに登録し直すと、前の登録のコードでのログインは InvalidCode になる", function* () {
   const enabled = yield* seedMfaUser("login");
@@ -54,12 +77,19 @@ it("コードを照合してから消費するまでに登録し直すと、前�
     kind: "totp",
   });
 
-  expect((yield* reenrolledBeforeConsuming(enabled, login))._tag).toBe("InvalidCode");
+  expect((yield* whileReenrolling(enabled, login, beforeConsuming))._tag).toBe("InvalidCode");
   yield* cleanupIssuedChallenges();
 });
 
-it("コードを照合してから消費するまでに登録し直すと、前の登録のコードでの無効化は InvalidCode で、新しい登録は残る", function* () {
-  const enabled = yield* seedMfaUser("disable");
+it.each([
+  ["照合してから消費する", "consume", beforeConsuming],
+  ["消費してから登録を消す", "delete", beforeDeleting],
+] as const)("コードを%sまでに登録し直すと、前の登録のコードでの無効化は InvalidCode で、新しい登録は残る", function* ([
+  ,
+  name,
+  heldBy,
+]) {
+  const enabled = yield* seedMfaUser(`disable-${name}`);
   const disabling = drained(
     disable({
       actor: enabled.actor,
@@ -69,5 +99,5 @@ it("コードを照合してから消費するまでに登録し直すと、前�
     }),
   );
 
-  expect((yield* reenrolledBeforeConsuming(enabled, disabling))._tag).toBe("InvalidCode");
+  expect((yield* whileReenrolling(enabled, disabling, heldBy))._tag).toBe("InvalidCode");
 });

@@ -29,7 +29,8 @@ TOTP 検証、暗号保管、チャレンジ、session 発行の全書き込み�
 - 状態の実体は `mfa_totp` 行のみとする (行なしは未登録、`verified_at` が NULL は登録済み未有効、非 NULL は
   有効の 3 状態。用語の定義は GLOSSARY.md「MFA 登録状態」)。flag 列は持たず、「中断した有効化 / 無効化」は構造的に存在しない
 - 並行制御は遷移 guard でなく操作文が担う。enroll は PK + ON CONFLICT、activate は識別子照合と
-  verified 化と timestep (TOTP の 30 秒刻みの counter) 消費を条件に付けた単文 UPDATE、コード消費は単調比較または `used_at IS NULL` の単文で行う。
+  verified 化と timestep (TOTP の 30 秒刻みの counter) 消費を条件に付けた単文 UPDATE、コード消費は識別子照合と単調比較、または `used_at IS NULL` の単文で行う。
+  無効化の削除も、コードを照合した登録の識別子を条件に付ける (2026-12-26 追記 (#883)。前の登録のコードで、登録し直した後の登録を消さない)。
   勝者はちょうど 1 つになる
 - チャレンジ状態は **TTL store** の 1 key (`mfa:login-challenge:*`、TTL 600 秒) と自前で署名した cookie
   `__Host-mfa_login_challenge` (HMAC 鍵は AUTH_SECRET を共有) で持つ。単回消費は getAndDelete で行う。試行枠は
