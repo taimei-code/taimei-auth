@@ -14,7 +14,6 @@ import {
 } from "./scopes.mts";
 import {
   aliasedEffectModulesOf,
-  BROWSER_GLOBALS,
   bypassesRunners,
   CLOCK_AND_RANDOM_CALLS,
   commandServiceOptionsOf,
@@ -26,7 +25,9 @@ import {
   isDeferredByRuntime,
   isEffectRunPath,
   isFalse,
+  isBrowserGlobal,
   isGlobalReference,
+  isOwnerOfBrowserGlobal,
   isModelBuiltOutsideStep,
   isUnkeyedRowElement,
   listMapArgumentsOf,
@@ -74,8 +75,8 @@ export const webEffectUiRules = {
     check: inFilesImporting(EFFECT_UI_SOURCE, (report, context) => ({
       Identifier: (node) => {
         if (
-          BROWSER_GLOBALS.has(node.name ?? "") &&
-          isGlobalReference(context, node) &&
+          isBrowserGlobal(context, node) &&
+          !isOwnerOfBrowserGlobal(context, node) &&
           !context.sourceCode.getAncestors(node).some(isDeferredByRuntime)
         ) {
           report(node);

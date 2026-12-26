@@ -38,6 +38,8 @@ type Referent = {
 
 const localReferent = (segments: readonly string[]): Referent => ({ isGlobal: false, segments });
 
+const VALUE_OF_UNKNOWN_ORIGIN = localReferent([""]);
+
 const memberOf = (base: Referent, keys: readonly string[]): Referent =>
   keys.length === 0 ? base : { isGlobal: base.isGlobal, segments: [...base.segments, ...keys] };
 
@@ -102,23 +104,25 @@ export const bindingOf = (context: RuleContext, identifier: AstNode): Binding | 
     : { variable, definition };
 };
 
+const isRebound = ({ defs, references }: ScopeVariable) =>
+  defs.filter(isValueDefinition).length > 1 ||
+  references.some((reference) => reference.isWrite() && !reference.init);
+
+const originOf = (origin: Referent | undefined, keys: readonly string[]) =>
+  origin ?? (keys.length > 0 ? VALUE_OF_UNKNOWN_ORIGIN : undefined);
+
 const referentOfVariable = (
   context: RuleContext,
   { variable, definition }: Binding,
   visited: ReadonlySet<AstNode>,
 ): Referent | undefined => {
-  const isRebound =
-    variable.defs.filter(isValueDefinition).length > 1 ||
-    variable.references.some((reference) => reference.isWrite() && !reference.init);
-  const init = definition.node.init;
-  if (isRebound || init === null || init === undefined || visited.has(definition.name)) {
+  const { init, id } = definition.node;
+  const keys = keysTo(id, definition.name);
+  if (!init || keys === undefined || isRebound(variable) || visited.has(definition.name)) {
     return undefined;
   }
-  const keys = keysTo(definition.node.id, definition.name);
-  if (keys === undefined) {
-    return undefined;
-  }
-  const base = referentOf(context, init, new Set([...visited, definition.name]));
+  const origin = referentOf(context, init, new Set([...visited, definition.name]));
+  const base = originOf(origin, keys);
   return base === undefined ? undefined : memberOf(base, keys);
 };
 
@@ -162,7 +166,7 @@ export const referentOf = (
     const name = memberNameOf(node);
     return name === undefined
       ? undefined
-      : memberOf(referentOf(context, node.object, visited) ?? localReferent([""]), [name]);
+      : memberOf(referentOf(context, node.object, visited) ?? VALUE_OF_UNKNOWN_ORIGIN, [name]);
   }
   const imported =
     node.type === "AwaitExpression" && node.argument?.type === "ImportExpression"

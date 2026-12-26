@@ -205,7 +205,17 @@ const CLOCK = "no-timer-clock-random-in-web";
 const BLOB = "blob-client-only-in-avatar-upload";
 const BETTER_AUTH_COOKIE = "get-session-cookie-only-in-auth";
 
+const TAG_COMPARISON = "no-tag-comparison-in-web";
+
 const ENGINE_PROBES: readonly Probe[] = [
+  ...probes(TAG_COMPARISON, WEB_PROBE, true, {
+    呼び出しの結果から名前を変えて分割代入: 'const { _tag: kind } = read();\nkind === "A";',
+    呼び出しの結果の入れ子の分割代入: 'const { failure: { _tag: kind } } = read();\nkind === "A";',
+  }),
+  ...probes(TAG_COMPARISON, WEB_PROBE, false, {
+    呼び出しの結果そのもの: 'const kind = read();\nkind === "A";',
+    別の_property_の分割代入: 'const { name: kind } = read();\nkind === "A";',
+  }),
   ...probes(CLOCK, WEB_PROBE, true, {
     分割代入した名前: "const { now } = Date;\nnow();",
     文字列の計算した綴りの分割代入: 'const { ["now"]: read } = Date;\nread();',
@@ -691,6 +701,21 @@ describe("RouteHref の印を付ける形は、1 つの書き方につき指摘�
     ]);
     expect(diagnostics.filter(({ filename }) => filename === path).map(({ code }) => code)).toEqual(
       ["taimei(route-href-brand-only-in-route-href)"],
+    );
+  });
+});
+
+describe("browser の global を読む形は、1 つの書き方につき指摘が 1 件だけになる", () => {
+  test.each([
+    ["window.location.href"],
+    ["globalThis.location"],
+    ["window.scrollY"],
+  ])("%s", async (expression) => {
+    const path = "web/src/mfa/browser-global-count-probe.ts";
+    const source = `import { Component } from "effect/ui";\nexport const view = () => [Component, ${expression}];`;
+    const diagnostics = await lintFiles([{ path, source }]);
+    expect(diagnostics.filter(({ filename }) => filename === path).map(({ code }) => code)).toEqual(
+      ["taimei(no-browser-global-outside-command)"],
     );
   });
 });

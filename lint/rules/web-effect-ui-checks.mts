@@ -25,7 +25,7 @@ import {
   refersToGlobal,
 } from "../engine/referent.mts";
 
-export const BROWSER_GLOBALS = new Set([
+const BROWSER_GLOBALS = new Set([
   "window",
   "document",
   "navigator",
@@ -88,6 +88,19 @@ export const isGlobalReference = (context: RuleContext, node: AstNode) =>
     ? node.parent?.type === "MemberExpression" &&
       refersToGlobal(context, node.parent, node.name ?? "")
     : bindingOf(context, node) === undefined;
+
+export const isBrowserGlobal = (context: RuleContext, node: AstNode) =>
+  BROWSER_GLOBALS.has(node.name ?? "") && isGlobalReference(context, node);
+
+export const isOwnerOfBrowserGlobal = (context: RuleContext, node: AstNode) => {
+  const { parent } = node;
+  return (
+    parent?.type === "MemberExpression" &&
+    parent.object === node &&
+    parent.property?.type === "Identifier" &&
+    isBrowserGlobal(context, parent.property)
+  );
+};
 
 export const componentUpdateOf = (call: AstNode): AstNode | undefined => {
   const options = withoutAssertion(call.arguments?.[0]);
