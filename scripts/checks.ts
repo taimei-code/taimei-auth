@@ -16,6 +16,7 @@ export type Preparation =
   | "domainProjects"
   | "database"
   | "nonProductionWeb"
+  | "browser"
   | "testingServer"
   | "images"
   | "testingImage";
@@ -33,6 +34,10 @@ export const PREPARATIONS: Readonly<Record<Preparation, Step>> = {
   workerTypes: { command: "bun run types", needs: ["dependencies"] },
   domainProjects: { command: "bun scripts/web-domain-projects.ts", needs: [] },
   nonProductionWeb: { command: "bun run build:web:non-production", needs: ["packages"] },
+  browser: {
+    command: "node_modules/.bin/playwright install --only-shell chromium",
+    needs: ["dependencies"],
+  },
   testingServer: { command: "bun testing/bundle-server.ts", needs: ["nonProductionWeb"] },
   testingImage: {
     command:
@@ -70,7 +75,11 @@ export const CHECKS = {
   },
   shellcheck: { job: "lint", command: "git ls-files '*.sh' | xargs shellcheck", needs: [] },
   unit: { job: "test", command: "bun testing/run-tests.ts", needs: ["packages", "database"] },
-  e2e: { job: "e2e", command: "bun testing/e2e.ts", needs: ["packages", "database"] },
+  e2e: {
+    job: "e2e",
+    command: "bun testing/e2e.ts",
+    needs: ["nonProductionWeb", "browser", "database"],
+  },
   productionTree: {
     job: "docker",
     command: 'bash scripts/build-production-tree.sh "$(mktemp -d)"',
