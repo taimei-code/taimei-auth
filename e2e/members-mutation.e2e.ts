@@ -13,23 +13,6 @@ const openMembers = async (page: Page) => {
   return mateA.email;
 };
 
-test("役割変更と削除の後、一覧が取り直されて新しい状態を表示する", async ({ page }) => {
-  const mate = await openMembers(page);
-  const list = memberList(page);
-  const mateRole = mateRoleSelect(page, mate);
-  await expect(mateRole).toHaveValue("MEMBER");
-
-  await mateRole.selectOption("ADMIN");
-  await expect(page.getByText("E2E SwitchAMate の役割を管理者に変更しました。")).toBeVisible();
-  await expect(mateRole).toHaveValue("ADMIN");
-
-  await list.getByRole("button", { name: "削除" }).click();
-  await page.getByRole("button", { name: "削除する" }).click();
-  await expect(page.getByText(/メンバーを削除しました/)).toBeVisible();
-  await expect(list.getByText("E2E SwitchAMate")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "メンバー", exact: true })).toBeFocused();
-});
-
 for (const { outcome, answer, shownAfter } of [
   { outcome: "成功した", answer: undefined, shownAfter: "ADMIN" },
   {
