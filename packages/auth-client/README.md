@@ -78,7 +78,7 @@ export は次のとおりである。値の形は `dist/consumer-api.d.ts` に�
 
 ## 本番以外 (試験の環境、開発環境、開発者ホーム、試験 API)
 
-試験の環境の compose の断片、開発環境につなぐ上書き、開発者ホームの URL、試験 API の client は、本番以外の package `@taimei-code/auth-client-non-production` が配る。使い方はその package の README にある。6.x から移る手順は `CHANGELOG.md` の 7.0.0 の「移行」にある。
+試験の環境を起動する command、開発環境の固定の値の file、開発者ホームの URL、試験 API の client は、本番以外の package `@taimei-code/auth-client-non-production` が配る。使い方はその package の README にある。6.x から移る手順は `CHANGELOG.md` の 7.0.0 の「移行」にある。
 
 ## 版上げ
 

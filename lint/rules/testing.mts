@@ -107,7 +107,7 @@ export const testingRules = {
     in: ["testing/dev-worker.ts", "testing/server.ts"],
     target: /^testing\/feature-flags(\.ts)?$/,
     message:
-      "開発環境の入口 testing/dev-worker.ts と試験用の image の入口 testing/server.ts は Flagship の偽物を渡さない。開発環境は本番と同じ評価の実装で wrangler の手元の置き場を読み、試験用の image は featureFlagsAllOff ですべての flag を未公開にする (ADR-0030 の Decision 6)",
+      "開発環境の入口 testing/dev-worker.ts と試験の環境の入口 testing/server.ts は Flagship の偽物を渡さない。開発環境は本番と同じ評価の実装で wrangler の手元の置き場を読み、試験の環境は featureFlagsAllOff ですべての flag を未公開にする (ADR-0030 の Decision 6)",
     at: ["testing/server.ts", "testing/dev-worker.ts"],
     bad: 'import { fakeFlagship } from "./feature-flags";',
   },

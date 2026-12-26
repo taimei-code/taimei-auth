@@ -1,6 +1,6 @@
 {
   "name": "@taimei-code/auth-client-non-production",
-  "version": "8.1.0",
+  "version": "9.0.0",
   "description": "taimei-auth を本番以外 (試験の環境、開発環境、開発者ホーム、試験 API) で使うための道具",
   "type": "module",
   "main": "dist/index.js",
@@ -20,20 +20,17 @@
   "files": [
     "dist",
     "server",
-    "compose.yml",
-    "compose.development.yml",
     "development-environment.env",
     "CHANGELOG.md"
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.json",
     "api": "bun run build && rm -rf api && mkdir api && cp dist/*.d.ts api/",
-    "check:testing-fragment": "grep -q 'taimei-auth-testing@sha256:' compose.yml",
     "check:testing-server": "test -s server/testing/start-on-host.js && test -s server/web/dist/index.html",
-    "prepublishOnly": "bun run check:testing-fragment && bun run check:testing-server && bun run build"
+    "prepublishOnly": "bun run check:testing-server && bun run build"
   },
   "peerDependencies": {
-    "@taimei-code/auth-client": "8.1.0"
+    "@taimei-code/auth-client": "9.0.0"
   },
   "devDependencies": {
     "typescript": "7.0.2"

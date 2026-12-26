@@ -201,6 +201,3 @@ jobs:
             echo "::error::docker-smoke.sh dev が失敗した (exit=$smoke_status)。上の FAIL 行が契約違反の内訳 (詳細: docs/adr/0014-docker-runner-dev-stage-separation.md)。"
             exit "$smoke_status"
           fi
-
-      - name: Start the dev image with the compose fragment and sign in with the testing client
-        run: bash scripts/testing-image-smoke.sh smoke-dev
