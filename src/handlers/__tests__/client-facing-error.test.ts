@@ -79,7 +79,6 @@ describe("失敗の宣言", () => {
       EnrollmentChanged: 409,
       InvalidCode: 400,
       Locked: 429,
-      MfaNotFound: 404,
       NotEnabled: 409,
     });
   });

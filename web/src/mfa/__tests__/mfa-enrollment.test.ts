@@ -247,7 +247,6 @@ describe("MFA の有効化の確認コード", () => {
     ],
     ["EnrollmentChanged", ENROLLMENT_CHANGED],
     ["AlreadyEnabled", ALREADY_ENABLED],
-    ["MfaNotFound", GENERIC_FAILURE],
     ["RateLimited", RATE_LIMITED],
     ["Unexpected", GENERIC_FAILURE],
   ])("有効化が %s で失敗すると、理由を出して欄へ focus する", function* ([tag, text]) {

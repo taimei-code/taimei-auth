@@ -2,6 +2,7 @@ import { Data, Effect } from "effect";
 import { RateLimited } from "./failures";
 import { TtlStore } from "./ttl-store-service";
 import { captureCauseAs } from "./sentry";
+import type { WindowFrom } from "./ttl-rules";
 import { type OwnKeyPrefix, ownKey, type TtlKey } from "./ttl-key";
 
 export class AttemptBudgetExhausted extends Data.TaggedError("AttemptBudgetExhausted") {}
@@ -13,6 +14,7 @@ export type WhenUncountable = "allow" | "deny";
 export type AttemptBudget<Policy extends WhenUncountable> = {
   readonly keyPrefix: OwnKeyPrefix;
   readonly windowSeconds: number;
+  readonly windowFrom: WindowFrom;
   readonly maxAttempts: () => number;
   readonly whenUncountable: Policy;
   readonly component: string;
@@ -29,6 +31,7 @@ const perMinuteRouteBudget = (keyPrefix: OwnKeyPrefix, limit: number) =>
   ({
     keyPrefix,
     windowSeconds: 60,
+    windowFrom: "firstAttempt",
     maxAttempts: () => limit,
     whenUncountable: "allow",
     component: "rate-limit",
@@ -46,6 +49,7 @@ export const ATTEMPT_BUDGETS = {
   invitationsPerCompanyHour: {
     keyPrefix: "invitation_rate",
     windowSeconds: 60 * 60,
+    windowFrom: "firstAttempt",
     maxAttempts: invitationsPerCompanyHour,
     whenUncountable: "allow",
     component: "invitation-rate-limit",
@@ -53,6 +57,7 @@ export const ATTEMPT_BUDGETS = {
   mfaDisablePerUser: {
     keyPrefix: "mfa:disable-attempts",
     windowSeconds: 15 * 60,
+    windowFrom: "lastAttempt",
     maxAttempts: () => 5,
     whenUncountable: "deny",
     component: "mfa-disable-attempt-budget",
@@ -60,6 +65,7 @@ export const ATTEMPT_BUDGETS = {
   mfaLoginChallenge: {
     keyPrefix: "mfa:login-challenge-attempts",
     windowSeconds: 600,
+    windowFrom: "lastAttempt",
     maxAttempts: () => 5,
     whenUncountable: "deny",
     component: "mfa-login-challenge",
@@ -75,7 +81,7 @@ const spend = Effect.fnUntraced(function* (
 ) {
   const ttlStore = yield* TtlStore;
   const counted = yield* ttlStore
-    .incrementRateWindow(attemptBudgetKey(budget, subject), budget.windowSeconds)
+    .incrementRateWindow(attemptBudgetKey(budget, subject), budget.windowSeconds, budget.windowFrom)
     .pipe(Effect.catch(captureCauseAs(null, { tags: { component: budget.component } })));
   if (!counted) return yield* new AttemptBudgetUnavailable();
   const maxAttempts = budget.maxAttempts();

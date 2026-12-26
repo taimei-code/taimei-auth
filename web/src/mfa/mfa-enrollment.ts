@@ -64,7 +64,6 @@ const ActivateFailure = contractFailure([
   "Locked",
   "EnrollmentChanged",
   "AlreadyEnabled",
-  "MfaNotFound",
   "RateLimited",
   "Unauthorized",
   "ReauthenticationRequired",

@@ -19,7 +19,6 @@ const MFA_FAILURE_MESSAGES: FailureMessages<MfaFailure> = {
   AlreadyEnabled: "多要素認証 (MFA) はすでに有効です。ページを再読み込みしてください。",
   EnrollmentChanged: "登録情報が更新されました。もう一度登録を開始してください。",
   NotEnabled: "多要素認証 (MFA) は有効になっていません。ページを再読み込みしてください。",
-  MfaNotFound: MFA_GENERIC_FAILURE_MESSAGE,
 };
 
 const MFA_FAILURE_TEXTS = failureTexts<typeof MFA_FAILURE_MESSAGES>(

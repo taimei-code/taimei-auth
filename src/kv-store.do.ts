@@ -1,5 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { type Change, type Entry, liveEntry, type Step, ttlRules } from "./ttl-rules";
+import {
+  type Change,
+  type Entry,
+  liveEntry,
+  type Step,
+  ttlRules,
+  type WindowFrom,
+} from "./ttl-rules";
 
 const ENTRY = "e";
 
@@ -46,8 +53,8 @@ export class KvStore<Env = unknown> extends DurableObject<Env> {
     await this.transact(ttlRules.mergeSessionIndex(value));
   }
 
-  async incrementWindow(windowSec: number): Promise<number> {
-    return Number(await this.transact(ttlRules.incrementWindow(windowSec)));
+  async incrementWindow(windowSec: number, windowFrom: WindowFrom): Promise<number> {
+    return Number(await this.transact(ttlRules.incrementWindow(windowSec, windowFrom)));
   }
 
   async alarm(): Promise<void> {

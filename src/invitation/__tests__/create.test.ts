@@ -12,7 +12,7 @@ import { RateLimited } from "../../failures";
 import { buildAppAs } from "../../handlers/__tests__/helpers";
 import { auditHeldOn } from "../../membership/__tests__/test-layers";
 import { inviteGrantForTest, memberForTest } from "../../membership/__tests__/verified-for-test";
-import { UserRepo } from "../../repositories";
+import { InvitationRepo, UserRepo } from "../../repositories";
 import { createInvitation } from "../create";
 import { revokeInvitation } from "../revoke";
 
@@ -42,10 +42,10 @@ const scene = Effect.fnUntraced(function* (key: string) {
   const w = yield* world(key);
   const email = w.db.ids.email(`${key}-invitee`);
   const links = magicLinks();
-  const create = (api: Parameters<typeof authApiWith>[0] = () => links) =>
+  const create = (api: Parameters<typeof authApiWith>[0] = () => links, role: Role = "ADMIN") =>
     drained(
       createInvitation(
-        inviteGrantForTest({ actorUserId: w.owner.id, companyId: w.co, email, role: "ADMIN" }),
+        inviteGrantForTest({ actorUserId: w.owner.id, companyId: w.co, email, role }),
       ),
     ).pipe(Effect.provide(authApiWith(api)));
   const postInvite = (redirectTarget?: unknown) =>
@@ -110,7 +110,7 @@ describe("createInvitation (use-case)", () => {
     });
     if (inviterRole === undefined) yield* UserRepo.use((users) => users.deleteUser(inviter.id));
 
-    const result = yield* s.create();
+    const result = yield* s.create(undefined, "OWNER");
 
     expect([result.reused, result.invitation.id === existing.id]).toEqual([reused, reused]);
     expect(yield* s.rows).toHaveLength(reused ? 1 : 2);
@@ -118,7 +118,7 @@ describe("createInvitation (use-case)", () => {
 
   it("未対応の招待がある email への再送は、同じ招待を返し、試行枠を 1 消費し、audit を残さず、その token の Magic Link を 1 回送る", function* () {
     const s = yield* scene("send-reused");
-    const existing = yield* s.invite({ email: s.email });
+    const existing = yield* s.invite({ email: s.email, role: "ADMIN" });
     s.presetRate("49");
     const result = yield* s.create();
 
@@ -128,9 +128,49 @@ describe("createInvitation (use-case)", () => {
     expect(s.links.sent).toEqual([{ email: s.email, callbackURL: acceptLink(existing.token) }]);
   });
 
+  it("role を変えて招待し直すと、前の role の招待だけを取り消して audit に残し、新しい role の招待の Magic Link を送る", function* () {
+    const s = yield* scene("change-role");
+    const elsewhere = yield* s.invite({ role: "OWNER", email: s.db.ids.email("other-invitee") });
+    const expired = yield* s.invite({
+      role: "OWNER",
+      email: s.email,
+      expiresAt: new Date(Date.now() - DAY_MS),
+    });
+    const previous = yield* s.invite({ role: "OWNER", email: s.email.toUpperCase() });
+
+    const result = yield* s.create();
+
+    expect([result.reused, result.invitation.role]).toEqual([false, "ADMIN"]);
+    const statusOf = (token: string) =>
+      InvitationRepo.use((repo) => repo.findInvitationByToken(token)).pipe(
+        Effect.map((row) => row?.status),
+      );
+    expect([
+      yield* statusOf(previous.token),
+      yield* statusOf(expired.token),
+      yield* statusOf(elsewhere.token),
+    ]).toEqual(["REVOKED", "PENDING", "PENDING"]);
+    const revoked = yield* auditRowsFor(s.owner.id, "invitation_revoked");
+    expect(revoked.map(({ payload }) => payload)).toEqual<unknown>([
+      { invitation_id: previous.id, company_id: s.co, revoked_by_user_id: s.owner.id },
+    ]);
+    expect(s.links.sent).toEqual([
+      { email: s.email, callbackURL: acceptLink(result.invitation.token) },
+    ]);
+  });
+
+  it("同じ email へ違う role で同時に招待しても、未対応の招待は 1 件だけになる", function* () {
+    const s = yield* scene("roles-at-once");
+    const roles: readonly Role[] = ["MEMBER", "ADMIN", "OWNER", "MEMBER", "ADMIN"];
+
+    yield* Effect.forEach(roles, (role) => s.create(undefined, role), { concurrency: "unbounded" });
+
+    expect((yield* s.rows).filter(({ status }) => status === "PENDING")).toHaveLength(1);
+  });
+
   it("試行枠が上限なら、未対応の招待がある email への再送も RateLimited で、Magic Link を送らない", function* () {
     const s = yield* scene("resend-limited");
-    yield* s.invite({ email: s.email });
+    yield* s.invite({ email: s.email, role: "ADMIN" });
     s.presetRate("50");
 
     expect((yield* Effect.flip(s.create()))._tag).toBe("RateLimited");
@@ -155,7 +195,7 @@ describe("createInvitation (use-case)", () => {
 
   it("取消の commit 前に始めた再送は、取り消した招待を使い回さず、新しい招待を作る", function* () {
     const s = yield* scene("resend-revoking");
-    const existing = yield* s.invite({ email: s.email });
+    const existing = yield* s.invite({ email: s.email, role: "ADMIN" });
     const revoked = yield* Deferred.make<void>();
     const resent = yield* Deferred.make<void>();
 
@@ -210,7 +250,7 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
     { target, resend, search },
   ]) {
     const s = yield* scene("target");
-    if (resend) yield* s.invite({ email: s.email });
+    if (resend) yield* s.invite({ email: s.email, role: "MEMBER" });
 
     expect(yield* s.postInvite(target)).toMatchObject({ status: 200, body: { reused: resend } });
 

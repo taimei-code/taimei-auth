@@ -86,7 +86,9 @@ describe("試験用の entry の TTL store は、container を作り直しても
     const store = await openStore();
     const ten = Array.from({ length: 10 }, (_, i) => i + 1);
 
-    const counted = await Promise.all(ten.map(() => store.incrementRateWindow(k("count"), 60)));
+    const counted = await Promise.all(
+      ten.map(() => store.incrementRateWindow(k("count"), 60, "lastAttempt")),
+    );
     await store.set(k("once"), "token", 60);
     const taken = await Promise.all(ten.map(() => store.getAndDelete(k("once"))));
 

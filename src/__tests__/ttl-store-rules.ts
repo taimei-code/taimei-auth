@@ -75,6 +75,23 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       },
     );
 
+    rule(
+      "session の写しは、古い版の user が後から届いても新しい user を残し、session の項目は届いたものにする",
+      async ({ backend }) => {
+        const key = newSessionKey();
+        const copy = (expiresAt: string, revision: number, name: string) =>
+          JSON.stringify({ session: { expiresAt }, user: { id: "u1", name, revision } });
+
+        await backend.writeSession(key, copy("first", 1, "前の名前"), 3600);
+        await backend.writeSession(key, copy("second", 3, "新しい名前"), 3600);
+        await backend.writeSession(key, copy("third", 2, "間の名前"), 3600);
+        expect(await backend.get(key)).toBe(copy("third", 3, "新しい名前"));
+
+        await backend.writeSession(key, copy("fourth", 3, "同じ版"), 3600);
+        expect(await backend.get(key)).toBe(copy("fourth", 3, "同じ版"));
+      },
+    );
+
     rule("TTL の内側では値を読め、TTL を過ぎると null", async ({ backend, elapse }) => {
       await backend.set(k("ttl"), "v", 60);
 
@@ -136,23 +153,51 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
     );
 
     rule("試行枠の計数は key ごとに 1 ずつ増える", async ({ backend }) => {
-      expect(await backend.incrementRateWindow(k("count-a"), 60)).toEqual({ count: 1 });
-      expect(await backend.incrementRateWindow(k("count-a"), 60)).toEqual({ count: 2 });
-      expect(await backend.incrementRateWindow(k("count-b"), 60)).toEqual({ count: 1 });
+      expect(await backend.incrementRateWindow(k("count-a"), 60, "lastAttempt")).toEqual({
+        count: 1,
+      });
+      expect(await backend.incrementRateWindow(k("count-a"), 60, "lastAttempt")).toEqual({
+        count: 2,
+      });
+      expect(await backend.incrementRateWindow(k("count-b"), 60, "lastAttempt")).toEqual({
+        count: 1,
+      });
     });
 
     rule(
-      "試行枠の計数は数えるたびに TTL を延ばし、最後に数えてから window が過ぎると 1 から数え直す",
+      "最後の試行から数える窓は、数えるたびに期限を延ばし、最後に数えてから window が過ぎると 1 から数え直す",
       async ({ backend, elapse }) => {
-        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 1 });
+        expect(await backend.incrementRateWindow(k("window"), 60, "lastAttempt")).toEqual({
+          count: 1,
+        });
         await elapse(40);
-        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 2 });
+        expect(await backend.incrementRateWindow(k("window"), 60, "lastAttempt")).toEqual({
+          count: 2,
+        });
         await elapse(40);
-        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 3 });
+        expect(await backend.incrementRateWindow(k("window"), 60, "lastAttempt")).toEqual({
+          count: 3,
+        });
 
         await elapse(61);
 
-        expect(await backend.incrementRateWindow(k("window"), 60)).toEqual({ count: 1 });
+        expect(await backend.incrementRateWindow(k("window"), 60, "lastAttempt")).toEqual({
+          count: 1,
+        });
+      },
+    );
+
+    rule(
+      "最初の試行から数える窓は、途中で何度数えても期限を延ばさず、window が過ぎると 1 から数え直す",
+      async ({ backend, elapse }) => {
+        const attempt = () => backend.incrementRateWindow(k("fixed-window"), 60, "firstAttempt");
+        expect(await attempt()).toEqual({ count: 1 });
+        await elapse(40);
+        expect(await attempt()).toEqual({ count: 2 });
+
+        await elapse(21);
+
+        expect(await attempt()).toEqual({ count: 1 });
       },
     );
 
@@ -160,7 +205,9 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       for (const stored of ["value", "1.5", "-5", "", "0x10", "1e3"]) {
         await backend.set(k("not-a-count"), stored, 60);
 
-        await expect(backend.incrementRateWindow(k("not-a-count"), 60)).rejects.toThrow();
+        await expect(
+          backend.incrementRateWindow(k("not-a-count"), 60, "lastAttempt"),
+        ).rejects.toThrow();
 
         expect(await backend.get(k("not-a-count"))).toBe(stored);
       }
