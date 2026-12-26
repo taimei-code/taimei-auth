@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Array, Effect, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -39,12 +39,8 @@ const SecurityMessage = UiSchema.TaggedEnum({
   SucceededLoadSecuritySettings: {
     mfa: MfaRegistration,
     passkeyList: PasskeyList,
-    maybeActionText: Schema.Option(Schema.String),
   },
-  FailedLoadSecuritySettings: {
-    failure: LoadFailure,
-    maybeActionText: Schema.Option(Schema.String),
-  },
+  FailedLoadSecuritySettings: { failure: LoadFailure },
   ClosedAfterEnablingMfa: {},
   DisabledMfa: {},
   RegisteredPasskey: {},
@@ -70,7 +66,6 @@ const LOW_RECOVERY_CODE_THRESHOLD = 3;
 class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   "account/LoadSecuritySettings",
   {
-    args: { maybeActionText: Schema.Option(Schema.String) },
     success: SecurityMessage,
     mode: "switch",
   },
@@ -78,14 +73,13 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      return ({ maybeActionText }) =>
+      return () =>
         Effect.all(
           { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
           { concurrency: "unbounded" },
         ).pipe(
           Effect.map(({ status, passkeyList }) =>
             SecurityMessage.SucceededLoadSecuritySettings({
-              maybeActionText,
               passkeyList,
               mfa: status.enabled
                 ? MfaRegistration.Enabled({
@@ -96,16 +90,30 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
           ),
           messageOnFailure({
             failure: LoadFailure,
-            toMessage: (failure) =>
-              SecurityMessage.FailedLoadSecuritySettings({ failure, maybeActionText }),
+            toMessage: (failure) => SecurityMessage.FailedLoadSecuritySettings({ failure }),
           }),
         );
     }),
   );
 }
 
-const reloadAfter = (actionText: string) =>
-  LoadSecuritySettings.make({ maybeActionText: Option.some(actionText) });
+const SecurityModel = Schema.Struct({
+  settings: SecuritySettings,
+  unannouncedActions: Schema.Array(Schema.String),
+});
+
+type SecurityStep = Component.Step<typeof SecurityModel.Type, SecurityMessage, PageEvents>;
+
+const reloadAfter = ($: SecurityStep, actionText: string) =>
+  $.evolve({ unannouncedActions: Array.append(actionText) }).run(LoadSecuritySettings.make());
+
+const announcing = ($: SecurityStep, noticeOf: (actionText: string) => PageEvents) =>
+  $.evolve({ unannouncedActions: () => [] }).emit(...$.model.unannouncedActions.map(noticeOf));
+
+const doneNotice = (actionText: string) => {
+  const { tone, doneText } = textsWhenDone(actionText);
+  return PageEvents.Notified({ tone, text: doneText });
+};
 
 const MFA_TITLE_ID = "mfa-title";
 
@@ -183,36 +191,34 @@ const passkeySettingsView = (h: Html.H<SecurityMessage>, list: PasskeyList) =>
 const SecurityNoDeps = Html.component({
   name: "Security",
   props: SecurityPage.props,
-  model: Schema.Struct({ settings: SecuritySettings }),
+  model: SecurityModel,
   message: SecurityMessage,
   events: SecurityPage.events,
 }).make({
   init: ($) =>
-    $.set({ settings: SecuritySettings.Loading() }).run(
-      LoadSecuritySettings.make({ maybeActionText: Option.none() }),
+    $.set({ settings: SecuritySettings.Loading(), unannouncedActions: [] }).run(
+      LoadSecuritySettings.make(),
     ),
   update: {
-    SucceededLoadSecuritySettings: ($, { mfa, passkeyList, maybeActionText }) =>
-      $.evolve({ settings: () => SecuritySettings.Loaded({ mfa, passkeyList }) }).emit(
-        ...Option.match(Option.map(maybeActionText, textsWhenDone), {
-          onNone: () => [],
-          onSome: ({ tone, doneText }) => [PageEvents.Notified({ tone, text: doneText })],
-        }),
+    SucceededLoadSecuritySettings: ($, { mfa, passkeyList }) =>
+      announcing(
+        $.evolve({ settings: () => SecuritySettings.Loaded({ mfa, passkeyList }) }),
+        doneNotice,
       ),
-    FailedLoadSecuritySettings: ($, { failure, maybeActionText }) =>
-      failure === "Unauthorized"
-        ? $.emit(PageEvents.RequiredSignIn())
-        : Option.match(maybeActionText, {
-            onNone: () => $.evolve({ settings: () => SecuritySettings.Failed({ failure }) }),
-            onSome: (actionText) =>
-              $.emit(
-                PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
-              ),
-          }),
-    ClosedAfterEnablingMfa: ($) => $.run(focusMfaTitle, reloadAfter(AFTER_ENABLING)),
-    DisabledMfa: ($) => $.run(focusMfaTitle, reloadAfter(AFTER_DISABLING)),
-    RegisteredPasskey: ($) => $.run(reloadAfter(AFTER_REGISTERING_PASSKEY)),
-    DeletedPasskey: ($) => $.run(reloadAfter(AFTER_DELETING_PASSKEY)),
+    FailedLoadSecuritySettings: ($, { failure }) => {
+      if (failure === "Unauthorized") {
+        return $.emit(PageEvents.RequiredSignIn());
+      }
+      return Array.isReadonlyArrayEmpty($.model.unannouncedActions)
+        ? $.evolve({ settings: () => SecuritySettings.Failed({ failure }) })
+        : announcing($, (actionText) =>
+            PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+          );
+    },
+    ClosedAfterEnablingMfa: ($) => reloadAfter($, AFTER_ENABLING).run(focusMfaTitle),
+    DisabledMfa: ($) => reloadAfter($, AFTER_DISABLING).run(focusMfaTitle),
+    RegisteredPasskey: ($) => reloadAfter($, AFTER_REGISTERING_PASSKEY),
+    DeletedPasskey: ($) => reloadAfter($, AFTER_DELETING_PASSKEY),
     NotifiedPasskey: ($, { tone, text }) => $.emit(PageEvents.Notified({ tone, text })),
     RequiredSignInSetting: ($) => $.emit(PageEvents.RequiredSignIn()),
     RequiredReauthenticationSetting: ($) => $.emit(PageEvents.RequiredReauthentication()),
