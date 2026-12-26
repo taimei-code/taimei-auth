@@ -17,7 +17,10 @@ import { recordSentry } from "./sentry-recorder";
 
 const userRow = userRowOf("u1", { revision: 7 });
 const session = sessionOf("u1", { revision: 7 });
-const sessionOfPreviousEmail = sessionOf("u1", { email: "previous@example.com" });
+const sessionOfPreviousEmail = sessionOf("u1", {
+  revision: 7,
+  email: "previous@example.com",
+});
 
 describe("checkSession は有効な session の判定を 1 か所で返す", () => {
   const layerOf = (found: Session | null, users: UserRow[]) =>

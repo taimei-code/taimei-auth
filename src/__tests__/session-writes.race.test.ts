@@ -43,6 +43,11 @@ const holdFirstWriteOf = Effect.fnUntraced(function* (isHeld: (key: SessionToken
     );
 });
 
+const snapshotOf = (session: TestSession) =>
+  AuthApi.use((authApi) => authApi.getSession(session.headers)).pipe(
+    Effect.map((found) => found?.user),
+  );
+
 const saveProfile = (session: TestSession, changes: { name?: string; image?: string }) =>
   callAuth("update-user", session.headers, changes).pipe(
     Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))),
@@ -74,6 +79,7 @@ it("名前と写真を同時に保存して、写しが入れ替わって届い�
     saveProfile(session, { image: "https://example.com/avatar.png" }),
   );
 
+  expect((yield* snapshotOf(session))?.image).toBeNull();
   expect((yield* consumerSessionOf(session.headers)).user).toMatchObject({
     name: "Renamed",
     image: "https://example.com/avatar.png",
@@ -90,6 +96,7 @@ it("ログインと名前の保存が重なっても、ログインした sessio
     saveProfile(saving, { name: "Renamed" }),
   );
 
+  expect((yield* snapshotOf(loggedIn))?.name).not.toBe("Renamed");
   expect((yield* consumerSessionOf(loggedIn.headers)).user.name).toBe("Renamed");
 });
 

@@ -49,5 +49,5 @@ Accepted (2026-12-10)。判断主体は maintainer。設計の全体は taimei-c
 - 本番と **staging** の入口の公開の default export が consumer の API 契約の path に応えないことは、Worker の export の試験で止める。契約の path は名前付き entrypoint が使うので本番の bundle にも入り、本番の bundle の検査では守れない
 - `effect` を上げて wire の形が変わった時は、型と試験では見つからないことがある。consumer app の **staging** での確認で見つける
 - deploy の順番は **auth ホスト** を先、consumer app を後にする。Decision 6 の検査が「古い client と新しい handler」の向きだけを見るのは、この順番を前提にしている
-- consumer app からの session の確認は、session の発行の後に user の名前、email、email を確かめたかどうか、画像、パスワードのどれかが変わっていたら、session を終えて拒否を返す (session を消せなかった場合も拒否する)
+- consumer app からの session の確認は、session の発行の後に user の email が変わっていたら、session を終えて拒否を返す (session を消せなかった場合も拒否する。2026-12-26 改訂 (#878))。それまでは、名前、画像、email を確かめたかどうか、パスワードの変更でも終えていた。確認の答えは DB の user の行から作るので、session の写しの名前と画像が古くても consumer app に渡らない。保存が重なって写しが入れ替わっただけで、ログアウトさせてしまっていた。パスワードでのログインは使っておらず、email を確かめていない account の昇格では better-auth が session を消す
 - TypeScript 以外の consumer が現れたら、この判断を見直す。consumer の API 契約から出す OpenAPI (#694) は、契約の差分を PR で読むことと互換の検査に使い、ほかの言語の client の生成には使わない
