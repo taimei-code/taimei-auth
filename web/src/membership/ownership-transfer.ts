@@ -18,9 +18,13 @@ import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { focusOpener } from "../shared/ui/focus-target";
 import { loadingStatusView } from "../shared/ui/icon-view";
-import { memberLabel } from "./member-label";
+import { distinctMemberLabel, memberLabel } from "./member-label";
 
-const Candidate = Schema.Struct({ userId: Schema.String, label: Schema.String });
+const Candidate = Schema.Struct({
+  userId: Schema.String,
+  label: Schema.String,
+  email: Schema.String,
+});
 type Candidate = typeof Candidate.Type;
 
 const Candidates = UiSchema.TaggedEnum({
@@ -72,7 +76,11 @@ class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadC
             OwnershipTransferMessage.SucceededLoadCandidates({
               candidates: members
                 .filter((member) => member.user_id !== selfUserId)
-                .map((member) => ({ userId: member.user_id, label: memberLabel(member) })),
+                .map((member) => ({
+                  userId: member.user_id,
+                  label: memberLabel(member),
+                  email: member.user_email,
+                })),
             }),
           ),
           messageOnFailure({
@@ -142,13 +150,16 @@ const candidateRowView = (
   { maybeSubmittedUserId, isBlocked }: RowState,
 ): View.Element<OwnershipTransferMessage> =>
   View.build(
-    h.div
+    h.li
       .key(candidate.userId)
-      .class("flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm"),
+      .class(
+        "flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm",
+      ),
     [
-      h.span.children(candidate.label),
+      h.span.class("min-w-0").children(distinctMemberLabel(candidate)),
       buttonView(h, {
         label: "委譲",
+        accessibleNamePrefix: `${distinctMemberLabel(candidate)} に`,
         type: "button",
         look: "primarySmall",
         submission: submissionWhile(Option.contains(maybeSubmittedUserId, candidate.userId)),
@@ -174,7 +185,7 @@ const candidatesView = (
           ]),
         onNonEmpty: (rows) =>
           View.build(
-            h.div.class("space-y-2"),
+            h.ul.attr("role", "list").class("space-y-2"),
             rows.map((candidate) => candidateRowView(h, candidate, state)),
           ),
       }),
@@ -257,6 +268,7 @@ const OwnershipTransferNoDeps = Html.component({
       h.props.showsOpener &&
         buttonView(h, {
           label: "オーナーを委譲",
+          accessibleNamePrefix: `「${h.props.companyName}」の`,
           type: "button",
           look: "outlineSmall",
           submission: Submission.Idle(),

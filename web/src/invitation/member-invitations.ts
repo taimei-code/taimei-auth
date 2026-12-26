@@ -338,16 +338,16 @@ const pendingRowView = (
   isCompanyChanging: boolean,
 ): View.Element<MemberInvitationsMessage> =>
   View.build(
-    h.div
+    h.li
       .key(id)
       .class(
-        "flex items-center justify-between gap-3 rounded-md border border-dashed border-border px-4 py-3 text-sm",
+        "flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-border px-4 py-3 text-sm",
       ),
     [
       h.div
         .class("min-w-0")
         .children(
-          h.p.attr("title", email).class("truncate font-medium text-foreground").children(email),
+          h.p.class("font-medium text-foreground").children(email),
           h.p
             .class("text-xs text-muted-foreground")
             .children(`${roleLabelJa(role)} / 期限 ${expiresAtText}`),
@@ -358,6 +358,7 @@ const pendingRowView = (
           View.build(h.span.class("size-4 text-muted-foreground"), [spinnerView(h)]),
         buttonView(h, {
           label: "取消",
+          accessibleNamePrefix: `${email} への招待を`,
           type: "button",
           look: "outlineSmall",
           submission: Submission.Idle(),
@@ -386,7 +387,10 @@ const pendingView = (
           separatorView(h, "my-8"),
           View.build(h.section.attr("aria-label", "招待中").class("space-y-2"), [
             h.h2.class("text-sm font-medium text-foreground").children("招待中"),
-            rows.map((invitation) => pendingRowView(h, invitation, model, isCompanyChanging)),
+            View.build(
+              h.ul.attr("role", "list").class("space-y-2"),
+              rows.map((invitation) => pendingRowView(h, invitation, model, isCompanyChanging)),
+            ),
           ]),
         ],
       }),

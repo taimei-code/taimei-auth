@@ -221,16 +221,16 @@ describe("URL と画面", () => {
 
   it.each(
     PAGES,
-  )("%s へ移ると、内容と title を出し、そのリンクだけを表示中にして focus を奪わない", function* ([
+  )("%s へ移ると、内容と title を出し、そのリンクだけを表示中にして、本文の見出しへ 1 回だけ focus を移す", function* ([
     name,
     path,
     shown,
   ]) {
     const app = yield* openAccountApp(path === SECURITY ? "/account" : SECURITY);
-    yield* app.ui.focus(navLink(name));
+    expect(app.titleFocuses()).toBe(0);
     yield* app.visit(path);
     yield* app.ui.sees(heading(name), Locator.text(shown));
-    yield* app.ui.expect(navLink(name)).toBeFocused();
+    expect(app.titleFocuses()).toBe(1);
     expect(app.head<HtmlHead.HtmlHead>().title).toBe(`${name} | taimei-auth`);
     for (const [other, href] of PAGES) {
       const link = app.ui.expect(Locator.inside(NAVIGATION, navLink(other)));
@@ -241,7 +241,14 @@ describe("URL と画面", () => {
     yield* app.ui.expect(navLink(name)).toHaveAttribute("class", /data-\[active\]:font-semibold/);
   });
 
-  test("router は、移動の後に押した link の focus を document の先頭へ戻さない (Router.memory は focus を動かさないので画面の移動では見えない)", () => {
+  it("「本文へ移動」を押すと、画面を移らずに本文の見出しへ focus を移す", function* () {
+    const app = yield* openAccountApp(SECURITY);
+    yield* app.ui.click(button("本文へ移動"));
+    expect(app.titleFocuses()).toBe(1);
+    expect(app.history.entries()).toEqual([SECURITY]);
+  });
+
+  test("router は focus を動かさない (見出しへ移すのは application で、router が後から document の先頭へ戻すと消える。Router.memory は focus を動かさないので画面の移動では見えない)", () => {
     expect(ACCOUNT_ROUTER.focus).toBe(false);
   });
 
@@ -557,27 +564,15 @@ describe("事業所の状態の読み直し", () => {
 });
 
 describe("所属が残る事業所の削除の後", () => {
-  it("一覧へ移って見出しに 1 回だけ focus し、残った事業所を出して知らせる。「戻る」と残った事業所の設定になる", function* () {
+  it("一覧へ移って見出しに 1 回だけ focus を移し、残った事業所を出して知らせる。「戻る」と残った事業所の設定になる", function* () {
     const app = yield* deletingA(memberships(COMPANY_B.company_id, [COMPANY_B]));
     expect(app.history.entries()).toEqual([SETTINGS, COMPANIES]);
     yield* app.ui.sees(rowOf("事業所B"), exactly("「事業所A」を削除しました。"));
     yield* app.ui.misses(DELETION_DIALOG, rowOf("事業所A"));
-    yield* app.ui.expect(heading("所属事業所")).toBeFocused();
-    yield* app.ui.focus(logout);
+    expect(app.titleFocuses()).toBe(1);
     yield* app.router.back;
     yield* app.ui.sees(NOT_OWNER);
     yield* app.ui.misses(DELETION_DIALOG);
-    yield* app.visit(COMPANIES);
-    yield* app.ui.sees(heading("所属事業所"));
-    yield* app.ui.expect(logout).toBeFocused();
-  });
-
-  it("移った後に別の画面を経て一覧を開き直しても、見出しに focus しない", function* () {
-    const app = yield* deletingA(memberships(COMPANY_B.company_id, [COMPANY_B]));
-    yield* app.ui.focus(logout);
-    yield* app.visit(SECURITY);
-    yield* app.visit(COMPANIES);
-    yield* app.ui.expect(logout).toBeFocused();
   });
 
   it("読み直しに失敗すると、一覧へ移り、削除したが表示の更新に失敗した旨を知らせる", function* () {

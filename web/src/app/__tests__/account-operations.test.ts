@@ -90,9 +90,9 @@ const OPERATIONS: ReadonlyArray<readonly [string, Operation]> = [
       request: TRANSFER_A,
       ready: ({ ui, api }) => {
         api.on(LEAVE_A, refused("LastOwner"));
-        return Effect.andThen(ui.click(leaveOf("事業所A")), ui.click(button("オーナーを委譲")));
+        return Effect.andThen(ui.click(leaveOf("事業所A")), ui.click(button(/のオーナーを委譲$/)));
       },
-      control: button("委譲"),
+      control: button(/ に委譲$/),
       body: { ok: true },
       done: "仲間 にオーナーを委譲しました。",
       reloads: true,
@@ -142,7 +142,7 @@ const OPERATIONS: ReadonlyArray<readonly [string, Operation]> = [
     {
       path: MEMBERS,
       request: REMOVE_MATE,
-      ready: ({ ui }) => ui.click(button("削除")),
+      ready: ({ ui }) => ui.click(button(/を削除$/)),
       control: Locator.inside(dialog("メンバーの削除"), button("削除する")),
       body: { ok: true, account_deleted: true },
       done: "メンバーを削除しました。他に所属が無いためアカウントも削除されました。",
@@ -168,7 +168,7 @@ const OPERATIONS: ReadonlyArray<readonly [string, Operation]> = [
       path: MEMBERS,
       request: REVOKE,
       ready: nothing,
-      control: button("取消"),
+      control: button(/への招待を取消$/),
       body: { ok: true },
       done: "招待を取り消しました。",
       reloads: false,
@@ -302,7 +302,7 @@ describe("事業所を変える操作の応答の後", () => {
 
   it("外した相手のアカウントが残る時も、document を離れず読み直さない", function* () {
     const app = yield* openAccountApp(MEMBERS);
-    yield* app.ui.click(button("削除"));
+    yield* app.ui.click(button(/を削除$/));
     yield* app.ui.click(Locator.inside(dialog("メンバーの削除"), button("削除する")));
     yield* app.ui.sees(exactly("メンバーを削除しました。"));
     expect([app.left, reloadsOf(app)]).toEqual([[], 0]);
@@ -336,8 +336,8 @@ describe("事業所を変える操作の応答の後", () => {
 
 describe("page の間で排他しない操作", () => {
   it.each([
-    ["招待の送信中に、取り消し", INVITE, "招待する", REVOKE, "取消"],
-    ["招待の取り消し中に、送信", REVOKE, "取消", INVITE, "招待する"],
+    ["招待の送信中に、取り消し", INVITE, "招待する", REVOKE, /への招待を取消$/],
+    ["招待の取り消し中に、送信", REVOKE, /への招待を取消$/, INVITE, "招待する"],
   ])("%sも送れる", function* ([, first, firstName, second, secondName]) {
     const app = yield* openAccountApp(MEMBERS);
     app.hold(first);

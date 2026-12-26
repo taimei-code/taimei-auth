@@ -354,7 +354,7 @@ const ProfileNoDeps = Html.component({
   },
   view: (h, model) =>
     ProfileState.match(model.profile, {
-      Loading: () => h.div(),
+      Loading: () => View.build(h.div, [accountPageHeaderView(h, ...PAGE_TITLE)]),
       Unavailable: () =>
         View.build(h.div, [
           accountPageHeaderView(h, ...PAGE_TITLE),

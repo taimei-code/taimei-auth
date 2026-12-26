@@ -106,11 +106,12 @@ type RowsState = Readonly<{
 
 const switchButtonView = (
   h: Html.H<CompaniesMessage>,
-  { companyId }: Membership,
+  { companyId, companyName }: Membership,
   state: RowsState,
 ): View.Element<CompaniesMessage> =>
   buttonView(h, {
     label: "切替",
+    accessibleNamePrefix: `「${companyName}」に`,
     type: "button",
     look: "outlineSmall",
     submission: submissionWhile(
@@ -127,6 +128,7 @@ const leaveButtonView = (
 ): View.Element<CompaniesMessage> =>
   buttonView(h, {
     label: "抜ける",
+    accessibleNamePrefix: `「${companyName}」から`,
     type: "button",
     look: "ghostSmall",
     submission: Submission.Idle(),
@@ -144,13 +146,15 @@ const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, sta
     Leaving.guards.RefusedAsSoleOwner(state.model.leaving) &&
     state.model.leaving.companyId === companyId;
   return View.build(
-    h.div
+    h.li
       .key(companyId)
-      .class("flex items-center justify-between rounded-md border border-border px-4 py-3 text-sm"),
+      .class(
+        "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-border px-4 py-3 text-sm",
+      ),
     [
       h.div.children(
         h.p
-          .class("flex items-center gap-2 font-medium text-foreground")
+          .class("flex flex-wrap items-center gap-2 font-medium text-foreground")
           .children(
             companyName,
             isCurrent &&
@@ -162,7 +166,7 @@ const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, sta
           .class("text-xs text-muted-foreground")
           .children(`${roleLabelJa(role)} ・ ${orgCodeLabelJa(orgCode)}`),
       ),
-      View.build(h.div.class("flex items-center gap-2"), [
+      View.build(h.div.class("flex flex-wrap items-center gap-2"), [
         !isCurrent && switchButtonView(h, membership, state),
         !isRefused && leaveButtonView(h, membership, state),
         Option.match(state.model.maybeSelfUserId, {
@@ -185,7 +189,7 @@ const companyRowView = (h: Html.H<CompaniesMessage>, membership: Membership, sta
 
 const companyRowsView = (h: Html.H<CompaniesMessage>, state: RowsState) =>
   View.build(
-    h.div.class("space-y-2"),
+    h.ul.attr("role", "list").class("space-y-2"),
     membershipsOf(state.companyMemberships).map((membership) =>
       companyRowView(h, membership, state),
     ),
@@ -205,10 +209,7 @@ const CompaniesNoDeps = Html.component({
   },
 }).make({
   init: ($) =>
-    $.set({ maybeSelfUserId: Option.none(), leaving: Leaving.Idle() }).run(
-      readSignedInUserId,
-      ...($.props.focusesTitle ? [focusPageTitle] : []),
-    ),
+    $.set({ maybeSelfUserId: Option.none(), leaving: Leaving.Idle() }).run(readSignedInUserId),
   update: {
     CompletedReadSignedInUserId: ($, { maybeUserId }) =>
       $.evolve({ maybeSelfUserId: () => maybeUserId }),

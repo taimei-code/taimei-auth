@@ -1,5 +1,5 @@
 import { Context, Effect, Layer } from "effect";
-import { Router } from "effect/ui";
+import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
@@ -24,6 +24,7 @@ import {
   memberOnWire,
   membershipOnWire,
 } from "../../shared/__tests__/wire-rows";
+import { FocusPageTitle } from "../focus-page-title";
 import { LoadReleasedFeatures } from "../released-features";
 import { ShowNotice } from "../toast-view";
 import { accountAppProviding, SignOut } from "../account/main";
@@ -126,6 +127,7 @@ export const openAccountApp = (url: string, api: Wire = accountWire()) =>
       Layer.mergeAll(Router.memory({ ...ACCOUNT_ROUTER, history }), api.layer),
     );
     const left: Array<DocumentLeft> = [];
+    let titleFocuses = 0;
     const services = Layer.mergeAll(
       ACCOUNT_PAGES,
       ShowNotice.layer,
@@ -135,6 +137,12 @@ export const openAccountApp = (url: string, api: Wire = accountWire()) =>
       RefreshCompanyState.layer,
       SignOut.layer,
       Router.Push.layer,
+      FocusPageTitle.toLayer(() =>
+        Effect.sync(() => {
+          titleFocuses += 1;
+          return Component.noop;
+        }),
+      ),
       recordingDocumentNavigation((entry) => {
         left.push(entry);
       }),
@@ -147,7 +155,15 @@ export const openAccountApp = (url: string, api: Wire = accountWire()) =>
     );
     const router = Context.get(context, Router.Router);
     const visit = (path: string) => Effect.andThen(router.navigate(path), passes(0));
-    return { ...screen, history, left, router, visit, hold: api.hold };
+    return {
+      ...screen,
+      history,
+      left,
+      router,
+      visit,
+      hold: api.hold,
+      titleFocuses: () => titleFocuses,
+    };
   });
 
 export type AccountApp = Effect.Success<ReturnType<typeof openAccountApp>>;
@@ -169,8 +185,9 @@ export const DELETION_DIALOG = dialog("事業所削除の確認");
 export const NOT_OWNER = exactly("事業所設定の編集はオーナーのみ可能です。");
 
 export const rowOf = (name: string) => rowWith(Locator.className("py-3"), name);
-export const leaveOf = (name: string) => Locator.inside(rowOf(name), button("抜ける"));
-export const switchOf = (name: string) => Locator.inside(rowOf(name), button("切替"));
+export const leaveOf = (name: string) =>
+  Locator.inside(rowOf(name), button(`「${name}」から抜ける`));
+export const switchOf = (name: string) => Locator.inside(rowOf(name), button(`「${name}」に切替`));
 
 export const memberRowOf = (id: string) =>
   rowWith(HtmlLocator.role("listitem"), `${id}@example.com`);

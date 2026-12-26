@@ -40,7 +40,7 @@ const REVOKE_SECOND = `POST ${INVITATIONS}/invitation-2/revoke`;
 const EMAIL = HtmlLocator.label("メールアドレス");
 const ROLE = HtmlLocator.label("役割");
 const INVITE = button("招待する");
-const REVOKE = button("取消");
+const REVOKE = button(/への招待を取消$/);
 const INVITE_REGION = HtmlLocator.role("region", { name: "メンバーを招待" });
 const PENDING_REGION = HtmlLocator.role("region", { name: "招待中" });
 const rowOf = (email: string) => rowWith(Locator.className("border-dashed"), email);

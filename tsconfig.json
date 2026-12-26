@@ -20,7 +20,12 @@
       {
         "name": "@effect/language-service",
         "ignoreEffectSuggestionsInTscExitCode": false,
-        "allowedUnstableApis": ["effect/http-api", "effect/http", "effect/ErrorReporter"],
+        "allowedUnstableApis": [
+          "effect/http-api",
+          "effect/http",
+          "effect/ErrorReporter",
+          "effect/Arbitrary"
+        ],
         "diagnosticSeverity": {
           "lazyEffect": "off",
           "schemaClassMissingBrand": "off"
