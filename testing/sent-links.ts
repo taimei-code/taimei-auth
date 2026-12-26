@@ -9,27 +9,32 @@ import {
   WELCOME_EMAIL_LOG,
 } from "./local-delivery-log";
 
-const sentLinks = new Map<string, string[]>();
+type SentLink = { callbackURL: string | null; url: string };
 
-const sentLinksKey = (email: string, callbackURL: string | null) =>
-  JSON.stringify([email, callbackURL]);
+const sentLinks = new Map<string, SentLink[]>();
 
 const record = (email: string, url: string) =>
   Effect.sync(() => {
-    const key = sentLinksKey(email, new URL(url).searchParams.get("callbackURL"));
-    const urls = sentLinks.get(key);
-    if (urls) urls.push(url);
-    else sentLinks.set(key, [url]);
+    const link = { callbackURL: new URL(url).searchParams.get("callbackURL"), url };
+    const links = sentLinks.get(email);
+    if (links) links.push(link);
+    else sentLinks.set(email, [link]);
+  });
+
+const takeNewestLink = (email: string, matches: (link: SentLink) => boolean) =>
+  Effect.sync(() => {
+    const links = sentLinks.get(email) ?? [];
+    const index = links.findLastIndex(matches);
+    if (index === -1) return undefined;
+    const [taken] = links.splice(index, 1);
+    if (links.length === 0) sentLinks.delete(email);
+    return taken?.url;
   });
 
 export const takeSentLink = (email: string, callbackURL: string) =>
-  Effect.sync(() => {
-    const key = sentLinksKey(email, callbackURL);
-    const urls = sentLinks.get(key);
-    const url = urls?.pop();
-    if (urls?.length === 0) sentLinks.delete(key);
-    return url;
-  });
+  takeNewestLink(email, (link) => link.callbackURL === callbackURL);
+
+export const takeLatestSentLink = (email: string) => takeNewestLink(email, () => true);
 
 export const magicLinkUrlFor = Effect.fnUntraced(function* (email: string, callbackURL: string) {
   yield* AuthApi.use((authApi) => authApi.signInMagicLink({ email, callbackURL }));

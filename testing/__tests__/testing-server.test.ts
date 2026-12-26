@@ -177,6 +177,7 @@ describe("起動した試験用の entry", () => {
 
   test.each([
     ["taimei-auth 自身の e2e だけが使うログイン URL の試験 API", `${TESTING_PATH}/login-links`],
+    ["taimei-auth 自身の e2e だけが使う送ったメールの試験 API", `${TESTING_PATH}/sent-links`],
     [
       "以前の共通ログイン画面の一覧が送っていた選ぶ POST",
       `${TESTING_PATH}/account-picker${SIGN_IN_QUERY}`,
