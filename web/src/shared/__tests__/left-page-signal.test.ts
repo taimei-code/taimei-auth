@@ -1,8 +1,8 @@
 import { describe, expect } from "bun:test";
-import { Deferred, Effect, Exit, Fiber, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Stream } from "effect";
 
-import { it, passes } from "../../shared/__tests__/screen";
-import { CompanyChangedSignal } from "../company-changed-signal";
+import { it, passes } from "./screen";
+import { LeftPageSignal } from "../left-page-signal";
 
 type Answer = Exit.Exit<Readonly<{ changed: boolean }>, "rejected">;
 
@@ -23,7 +23,7 @@ const outcomeOf = (exit: Exit.Exit<unknown, unknown>) =>
 
 const sendEach = (sent: ReadonlyArray<Sent>) =>
   Effect.gen(function* () {
-    const signal = yield* CompanyChangedSignal;
+    const signal = yield* LeftPageSignal;
     let raised = 0;
     yield* Effect.forkScoped(
       Stream.runForEach(signal.raised, () =>
@@ -37,7 +37,9 @@ const sendEach = (sent: ReadonlyArray<Sent>) =>
       const response = Deferred.makeUnsafe<Readonly<{ changed: boolean }>, "rejected">();
       const request = Deferred.await(response);
       const command = yield* Effect.forkScoped(
-        signal.raisedIfPageLeft(request, ({ changed }) => changed),
+        signal.raisedIfPageLeft(request, ({ changed }) =>
+          changed ? Option.some("CompanyChanged") : Option.none(),
+        ),
       );
       yield* passes(0);
       if (leftPage) {
@@ -50,7 +52,7 @@ const sendEach = (sent: ReadonlyArray<Sent>) =>
     }
     yield* passes(0);
     return { raised, exits };
-  }).pipe(Effect.provide(CompanyChangedSignal.layer));
+  }).pipe(Effect.provide(LeftPageSignal.layer));
 
 describe("page を離れた後に届いた、事業所を変えた成功の知らせ", () => {
   it.each<[string, number, ReadonlyArray<Sent>]>([

@@ -2,6 +2,7 @@ import { Array, Effect, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { MfaChangesInFlight } from "../../mfa/mfa-changes";
 import { MfaDisabling } from "../../mfa/mfa-disabling";
 import { MfaEnrollment } from "../../mfa/mfa-enrollment";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
@@ -73,10 +74,13 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const inFlight = yield* MfaChangesInFlight;
       return () =>
-        Effect.all(
-          { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
-          { concurrency: "unbounded" },
+        Effect.andThen(inFlight.settled, () =>
+          Effect.all(
+            { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
+            { concurrency: "unbounded" },
+          ),
         ).pipe(
           Effect.map(({ status, passkeyList }) =>
             SecurityMessage.SucceededLoadSecuritySettings({

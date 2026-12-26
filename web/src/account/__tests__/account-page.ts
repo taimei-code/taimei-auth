@@ -4,8 +4,8 @@ import { Component } from "effect/ui";
 import type { Role } from "@core/membership/policy";
 
 import type { Wire } from "../../shared/__tests__/screen";
-import { CompanyChangedSignal } from "../company-changed-signal";
 import { CompanyMemberships, type Membership } from "../current-company";
+import { LeftPageSignal } from "../../shared/left-page-signal";
 import { OwnAccountDeletedSignal } from "../own-account-deleted-signal";
 import { PageEvents } from "../page-contracts";
 import { PageOperations } from "../page-operations";
@@ -31,7 +31,7 @@ export const COMPANY_B: Membership = {
 };
 
 export const accountPageServices = (api: Wire) =>
-  Layer.mergeAll(api.layer, OwnAccountDeletedSignal.layer, CompanyChangedSignal.layer);
+  Layer.mergeAll(api.layer, OwnAccountDeletedSignal.layer, LeftPageSignal.layer);
 
 export const onAccountPage = (api: Wire, operations = { isCompanyChanging: false }) =>
   flow(

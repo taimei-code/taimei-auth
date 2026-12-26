@@ -26,6 +26,7 @@ const ANNOUNCED_ENDPOINTS = {
   company: ["add", "update", "delete"],
   membership: ["transferOwnership", "remove"],
   account: ["deleteAccount"],
+  mfa: ["activate", "disable"],
 } as const;
 
 type Announced = typeof ANNOUNCED_ENDPOINTS;
@@ -34,6 +35,7 @@ const SCREEN_ENDPOINTS = {
   company: ["create"],
   membership: ["list", "changeRole"],
   account: ["memberships", "switchCompany", "avatarUploadToken"],
+  mfa: ["status", "enroll"],
 } as const satisfies {
   readonly [Group in keyof Announced]: ReadonlyArray<
     Exclude<keyof SpaClient[Group], Announced[Group][number]>
@@ -55,6 +57,7 @@ const announcedRequestsOf = (client: SpaClient): AnnouncedRequests => ({
   company: Struct.pick(client.company, ANNOUNCED_ENDPOINTS.company),
   membership: Struct.pick(client.membership, ANNOUNCED_ENDPOINTS.membership),
   account: Struct.pick(client.account, ANNOUNCED_ENDPOINTS.account),
+  mfa: Struct.pick(client.mfa, ANNOUNCED_ENDPOINTS.mfa),
 });
 
 const screenRequestsOf = (client: SpaClient): ScreenRequests => ({
@@ -62,6 +65,7 @@ const screenRequestsOf = (client: SpaClient): ScreenRequests => ({
   company: Struct.pick(client.company, SCREEN_ENDPOINTS.company),
   membership: Struct.pick(client.membership, SCREEN_ENDPOINTS.membership),
   account: Struct.pick(client.account, SCREEN_ENDPOINTS.account),
+  mfa: Struct.pick(client.mfa, SCREEN_ENDPOINTS.mfa),
 });
 
 export class UnannouncedSpaRequests extends Context.Service<

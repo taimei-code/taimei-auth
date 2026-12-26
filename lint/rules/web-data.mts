@@ -10,6 +10,7 @@ import {
 } from "./scopes.mts";
 import {
   ANNOUNCED_CHANGES,
+  MFA_CHANGES,
   caughtTagsOf,
   COMPANY_OPERATIONS,
   companyOperationOutsideExclusion,
@@ -195,10 +196,10 @@ export const webDataRules = {
   },
   "unannounced-requests-only-in-announced-changes": {
     in: WEB_SRC,
-    by: [ANNOUNCED_CHANGES],
+    by: [ANNOUNCED_CHANGES, MFA_CHANGES],
     check: namedImport(SPA_HTTP_CLIENT_MODULE, ["UnannouncedSpaRequests"]),
     message:
-      "知らせを伴わない素の変更の要求 (UnannouncedSpaRequests) を読むのは account/announced-changes.ts だけ。画面は announcedChanges の関数で送る。素のまま送ると、page を離れた後の成功を application が知らず、事業所の状態を読み直さないか、退会が済んでもログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
+      "知らせを伴わない素の変更の要求 (UnannouncedSpaRequests) を読むのは account/announced-changes.ts と mfa/mfa-changes.ts だけ。画面は announcedChanges と mfaChanges の関数で送る。素のまま送ると、page を離れた後の成功を application が知らず、事業所の状態を読み直さないか、作り直した page が MFA の古い状態を出すか、退会が済んでもログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
     at: "web/src/company/pages/UnannouncedProbe.ts",
     bad: 'import { UnannouncedSpaRequests } from "../../shared/spa-http-client"; import "effect/ui";',
   },
@@ -243,14 +244,16 @@ export const webDataRules = {
     by: ["web/src/app/**"],
     reads: [
       "OwnAccountDeletedSignal.layer",
-      "CompanyChangedSignal.layer",
+      "LeftPageSignal.layer",
+      "MfaChangesInFlight.layer",
       "LatestAvatarUpload.layer",
     ],
     message:
-      "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・CompanyChangedSignal・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
+      "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・LeftPageSignal・MfaChangesInFlight・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
     bad: [
       "export const provided = OwnAccountDeletedSignal.layer;",
-      "export const a = CompanyChangedSignal.layer;",
+      "export const a = LeftPageSignal.layer;",
+      "export const c = MfaChangesInFlight.layer;",
       "export const b = LatestAvatarUpload.layer;",
     ],
   },
@@ -258,13 +261,13 @@ export const webDataRules = {
     in: WEB_SRC,
     by: [
       "web/src/shared/spa-http-client.ts",
-      "web/src/account/company-changed-signal.ts",
+      "web/src/shared/left-page-signal.ts",
       "web/src/account/own-account-deleted-signal.ts",
       "web/src/passkey/passkey-registration.ts",
     ],
     reads: ["Effect.uninterruptible", "Effect.uninterruptibleMask"],
     message:
-      "画面に Effect.uninterruptible を書かない。GET でない要求を最後まで送るのは shared/spa-http-client.ts の client、知らせを伴う要求は account/announced-changes.ts (中で account/company-changed-signal.ts と account/own-account-deleted-signal.ts が包む)、パスキーの登録の 3 段は passkey/passkey-registration.ts が受け持つ (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
+      "画面に Effect.uninterruptible を書かない。GET でない要求を最後まで送るのは shared/spa-http-client.ts の client、知らせを伴う要求は account/announced-changes.ts (中で shared/left-page-signal.ts と account/own-account-deleted-signal.ts が包む)、パスキーの登録の 3 段は passkey/passkey-registration.ts が受け持つ (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
     bad: [
       "export const sent = client.send().pipe(Effect.uninterruptible);",
       "export const sent = Effect.uninterruptibleMask(send);",
