@@ -20,14 +20,17 @@ const radioView = <Value extends string, M>(
   option: RadioOption<Value>,
 ): View.Element<M> => {
   const id = `${config.id}-${option.value}`;
-  return View.build(h.label.attr("for", id).class("flex items-center gap-2 text-sm"), [
-    Input(h, { props: { value: option.value, disabled: config.isDisabled } })
-      .id(id)
-      .attrs({ type: "radio", name: config.name })
-      .checked(option.value === config.selected)
-      .on("change", config.onSelect(option.value)),
-    option.label,
-  ]);
+  return View.build(
+    h.label.attr("for", id).class("flex min-h-target min-w-target items-center gap-2 text-sm"),
+    [
+      Input(h, { props: { value: option.value, disabled: config.isDisabled } })
+        .id(id)
+        .attrs({ type: "radio", name: config.name })
+        .checked(option.value === config.selected)
+        .on("change", config.onSelect(option.value)),
+      option.label,
+    ],
+  );
 };
 
 export const radioFieldsetView = <Value extends string, M>(

@@ -55,6 +55,15 @@ const config: Config = {
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
       },
+      minHeight: {
+        target: "var(--target-size)",
+        control: "max(2.5rem, var(--target-size))",
+        "control-xs": "max(2rem, var(--target-size))",
+        "control-sm": "max(2.25rem, var(--target-size))",
+      },
+      minWidth: {
+        target: "var(--target-size)",
+      },
       borderColor: {
         DEFAULT: "hsl(var(--border))",
       },

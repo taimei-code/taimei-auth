@@ -249,7 +249,7 @@ const COMPANY_NAV_TAGS: ReadonlyArray<NavTag> = ["Companies", "Members", "Compan
 const ACCOUNT_NAV_TAGS: ReadonlyArray<NavTag> = ["Profile", "Security", "Sessions", "Connections"];
 
 const NAV_LINK_CLASS =
-  "flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[active]:bg-accent data-[active]:font-semibold data-[active]:text-accent-foreground [&_svg]:size-4";
+  "flex min-h-target items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[active]:bg-accent data-[active]:font-semibold data-[active]:text-accent-foreground [&_svg]:size-4";
 
 const NAV_GROUP_LABEL_CLASS =
   "mb-1 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground";
