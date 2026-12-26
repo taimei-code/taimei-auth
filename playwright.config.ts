@@ -8,12 +8,12 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: /.*\.e2e\.ts/,
   fullyParallel: true,
-  workers: Number(process.env.E2E_WORKERS ?? "4"),
+  workers: 4,
   retries: 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
     baseURL: AUTH_BASE_URL,
-    trace: process.env.E2E_TRACE === "on" ? "retain-on-failure" : "off",
+    trace: "off",
   },
   projects: [
     {

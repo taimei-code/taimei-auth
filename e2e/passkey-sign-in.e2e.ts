@@ -3,6 +3,7 @@ import {
   ACCOUNT_SESSIONS_URL,
   accountsSignInUrl,
   addVirtualAuthenticator,
+  discardSession,
   expectDocumentRequestedFor,
   passkeyItems,
   passkeySignInButton,
@@ -17,7 +18,7 @@ const registerPasskeyAndSignOut = async (page: Page) => {
   await page.goto("/account/security");
   await registerPasskeyButton(page).click();
   await expect(passkeyItems(page)).toHaveCount(1);
-  await page.context().clearCookies();
+  await discardSession(page);
 };
 
 test("パスキーを登録した user は、共通ログイン画面でメールアドレスを入れずにパスキーでログインし、受けた redirect_url へ移る", async ({

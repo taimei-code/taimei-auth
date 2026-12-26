@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import {
+  discardSession,
   expectDocumentRequestedFor,
   newUser,
   signInNewUser,
@@ -40,11 +41,11 @@ test("新規 user の sign-up は事業所登録に誘導され、作成後に /
   await expectDocumentRequestedFor(documents, "/account");
 });
 
-test("使用済み magic link の再クリックでは session を得られない", async ({ page, context }) => {
+test("使用済み magic link の再クリックでは session を得られない", async ({ page }) => {
   const { loginUrl: usedLink } = await signInNewUser(page);
   await expect(page).toHaveURL(/\/account/);
 
-  await context.clearCookies();
+  await discardSession(page);
   await page.goto(usedLink);
 
   await expect(page).toHaveURL(/\/auth\//);

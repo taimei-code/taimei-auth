@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { routeEndpoint, routeOutsideContract } from "./contract-mock";
 import {
   BASE_URL,
+  expireSessionUnderOpenPage,
   noticeText,
   signInNewUser,
   test,
@@ -50,7 +51,7 @@ test("session が切れた後に名前を保存すると、今の画面を戻り
 }) => {
   await openProfile(page);
   const documents = watchMainFrameDocumentRequests(page);
-  await page.context().clearCookies();
+  await expireSessionUnderOpenPage(page);
 
   await page.getByRole("button", { name: "保存" }).click();
 
