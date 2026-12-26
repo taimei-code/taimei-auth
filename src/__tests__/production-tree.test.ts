@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CHECKS } from "../../scripts/checks";
 import { NON_PRODUCTION_DIRS, REPO_ROOT } from "./config-invariant-helpers";
 import { grepFiles, readRepoFile } from "./source-scan";
 import { stepsOf, workflowFile, type WorkflowFile } from "./workflow-file";
@@ -62,7 +63,7 @@ describe("本番は本番以外の code が無い tree からだけ build する
   });
 
   test("PR の CI は除外した tree で本番を build する", () => {
-    expect(treeBuilds(workflowFile("ci.yml"))).toBe(1);
+    expect(CHECKS.productionTree.command).toBe(`bash ${PRODUCTION_TREE_SCRIPT} "$(mktemp -d)"`);
   });
 
   test("deploy は、この repository の main への push の CI と、main からの手動の起動だけで走る", () => {

@@ -2,8 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { indexOfStepRunning, REPO_ROOT, tempDirs, writeFiles } from "./config-invariant-helpers";
-import { workflowFile } from "./workflow-file";
+import { CHECKS, PREPARATIONS, type Step } from "../../scripts/checks";
+import { REPO_ROOT, tempDirs, writeFiles } from "./config-invariant-helpers";
+import { stepsOf, workflowFile } from "./workflow-file";
 
 const CHECK_SCRIPT = "scripts/check-lockfile-release-age.ts";
 const SEVEN_DAYS_IN_SECONDS = 7 * 86_400;
@@ -13,31 +14,51 @@ const SPAWN_TIMEOUT_MS = 60_000;
 const { NODE_ENV: _testRunnerNodeEnv, ...shellEnv } = process.env;
 
 const ci = workflowFile("ci.yml");
+const table: Readonly<Record<string, Step>> = { ...PREPARATIONS, ...CHECKS };
 
-const checkJobs = Object.values(ci.jobs).flatMap(({ steps = [] }) => {
-  const at = indexOfStepRunning(steps, CHECK_SCRIPT);
-  const step = steps[at];
-  return step === undefined ? [] : [{ step, before: steps.slice(0, at) }];
-});
+const waitsForDependencies = ({ needs }: Step): boolean =>
+  needs.some((need) => need === "dependencies" || waitsForDependencies(PREPARATIONS[need]));
 
-describe("bun.lock の公開日時の検査は、CI の PR で、依存を入れる前に、全ての履歴を持つ checkout で走る (ADR-0009 §H)", () => {
-  test("bun.lock の公開日時の step より前は、run の step が無く、checkout は merge-base を引ける fetch-depth: 0 だけ", () => {
-    expect(checkJobs.length).toBeGreaterThan(0);
-    for (const { before } of checkJobs) {
-      expect(before.filter((step) => step.run !== undefined)).toEqual([]);
-      expect(
-        before
-          .filter((step) => step.uses?.startsWith("actions/checkout@") === true)
-          .map((step) => step.with?.["fetch-depth"]),
-      ).toEqual([0]);
-    }
+describe("bun.lock の公開日時の検査は、CI の PR で、依存を入れる前に走る (ADR-0009 §H)", () => {
+  test("依存を入れるのは用意 dependencies だけで、版の検査が通ってから始まる", () => {
+    expect(
+      Object.entries(table).flatMap(([name, { command }]) =>
+        /\bbun install\b/.test(command) ? [name] : [],
+      ),
+    ).toEqual(["dependencies"]);
+    expect(PREPARATIONS.dependencies.needs).toEqual(["releaseAge"]);
+    expect(PREPARATIONS.releaseAge.command).toContain(CHECK_SCRIPT);
   });
 
-  test("pull_request で走る ci.yml の bun.lock の step は、if と continue-on-error を持たない", () => {
-    expect(ci.on).toHaveProperty("pull_request");
-    expect(checkJobs.map(({ step }) => [step.if, step["continue-on-error"]])).toEqual([
-      [undefined, undefined],
+  test("依存を待たずに始まる行は、依存の package の code を動かさない物だけ (行を足す時は、動かさないことを確かめてからここに書く)", () => {
+    expect(
+      Object.entries(table).flatMap(([name, step]) => (waitsForDependencies(step) ? [] : [name])),
+    ).toEqual([
+      "releaseAge",
+      "dependencies",
+      "nodeInMemory",
+      "database",
+      "images",
+      "domainProjects",
+      "audit",
+      "shellcheck",
     ]);
+  });
+
+  test("ci.yml は pull_request で走り、表の行のほかに何も流さず、checkout は比べる相手の commit まで取る", () => {
+    expect(ci.on).toHaveProperty("pull_request");
+    const steps = stepsOf(ci, "check");
+    expect(steps.flatMap(({ run }) => run ?? [])).toEqual([
+      `bun scripts/check.ts \${{ matrix.check }}`,
+    ]);
+    expect(steps.map((step) => [step.if, step["continue-on-error"]])).toEqual(
+      steps.map(() => [undefined, undefined]),
+    );
+    expect(
+      steps
+        .filter((step) => step.uses?.startsWith("actions/checkout@") === true)
+        .map((step) => step.with),
+    ).toEqual([{ "fetch-depth": 2, "persist-credentials": false }]);
   });
 });
 
@@ -144,7 +165,7 @@ const checkPullRequest = async ({
 
   const command = fromSubdirectory
     ? ["bun", join(REPO_ROOT, CHECK_SCRIPT), "origin/main"]
-    : ["sh", "-c", checkJobs[0]?.step.run ?? "false"];
+    : ["sh", "-c", PREPARATIONS.releaseAge.command];
   const child = Bun.spawn(command, {
     cwd: fromSubdirectory ? join(root, "web") : root,
     env: shellEnv,
@@ -167,7 +188,7 @@ const endsWith = (exitCode: number, shown: string): unknown => ({
   output: expect.stringContaining(shown),
 });
 
-describe("CI の bun.lock の step は、bun.lock に入った公開から 7 日未満の版と、公開日時を確かめられない entry を止める", () => {
+describe("表の版の検査は、bun.lock に入った公開から 7 日未満の版と、公開日時を確かめられない entry を止める", () => {
   test.each<[string, PullRequest, number, string]>([
     ["公開から 1 日の版を足した", { added: [YOUNG] }, FAILS, `taimei-auth-young@${VERSION}`],
     ["公開から 30 日の版だけを足した", { added: [ANOTHER_OLD] }, PASSES, "1 版"],
