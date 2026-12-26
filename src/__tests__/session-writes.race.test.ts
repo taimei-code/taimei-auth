@@ -69,7 +69,7 @@ it("失効させる session が名前の変更を送っている途中でも、�
   expect(yield* sessionUserIdOf(other.headers)).toBeUndefined();
 });
 
-it("名前と写真を同時に保存して、写しが入れ替わって届いても、consumer app から見た session は切れず、両方の変更を返す", function* () {
+it("名前と写真を同時に保存して、写しが入れ替わって届いても、session の写しにも consumer app にも、両方の変更が残る", function* () {
   const user = yield* seedUser("profile");
   const session = yield* createSessionFor(user.id);
   const whileFirstSaveIsHeld = yield* holdFirstWriteOf(() => true);
@@ -79,11 +79,9 @@ it("名前と写真を同時に保存して、写しが入れ替わって届い�
     saveProfile(session, { image: "https://example.com/avatar.png" }),
   );
 
-  expect((yield* snapshotOf(session))?.image).toBeNull();
-  expect((yield* consumerSessionOf(session.headers)).user).toMatchObject({
-    name: "Renamed",
-    image: "https://example.com/avatar.png",
-  });
+  const saved = { name: "Renamed", image: "https://example.com/avatar.png" };
+  expect(yield* snapshotOf(session)).toMatchObject(saved);
+  expect((yield* consumerSessionOf(session.headers)).user).toMatchObject(saved);
 });
 
 it("ログインと名前の保存が重なっても、ログインした session は consumer app から見て切れない", function* () {
