@@ -16,9 +16,12 @@ import {
   transferGrantForTest,
 } from "./verified-for-test";
 import {
+  holdUntilReleased,
+  meetOrBlock,
   membershipRepoWith,
-  reachedOrSkipped,
+  reachedOrBlocked,
   signalThenWait,
+  untilBlocked,
   userRepoWith,
   waitBefore,
 } from "../../__tests__/test-layers";
@@ -28,28 +31,19 @@ const { it } = dbSuite("race-test-");
 const removal = (actorUserId: string, targetUserId: string, companyId: string, targetRole: Role) =>
   removeMember(removalGrantForTest({ actorUserId, targetUserId, companyId, targetRole }));
 
-const slowDelete = membershipRepoWith((live) => ({
-  deleteMembership: (...args) =>
-    Effect.sleep("100 millis").pipe(Effect.andThen(live.deleteMembership(...args))),
-}));
-
-it.each([
-  [1],
-  [2],
-  [3],
-  [4],
-  [5],
-])("%i 回目: OWNER 2 人の同時の離脱は片方だけが成功し、もう片方は LastOwner で、OWNER が 1 人残る", function* ([
-  round,
-]) {
-  const w = yield* world(`race-${round}`);
+it("OWNER 2 人の同時の離脱は片方だけが成功し、もう片方は LastOwner で、OWNER が 1 人残る", function* () {
+  const w = yield* world("race");
   const second = yield* w.join("second", "OWNER");
+  const meet = yield* meetOrBlock(2);
+  const deletingTogether = membershipRepoWith((live) => ({
+    deleteMembership: (...args) => meet(live.deleteMembership(...args)),
+  }));
 
   const results = yield* Effect.forEach(
     [w.owner, second],
     ({ id }) => Effect.exit(removal(id, id, w.co, "OWNER")),
     { concurrency: "unbounded" },
-  ).pipe(Effect.provide(slowDelete));
+  ).pipe(Effect.provide(deletingTogether));
 
   const failed = results.filter(Exit.isFailure);
   expect(failed).toHaveLength(1);
@@ -120,8 +114,6 @@ it("先の除名の commit 前に別の事業所の除名が現在を付け替�
   expect((yield* w.db.readUser(member.id))?.lastUsedCompanyId).toBe(remaining);
 });
 
-const lockWait = Effect.sleep("50 millis");
-
 it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜けても、OWNER が 1 人残る", function* () {
   const w = yield* world("four");
   const rising = yield* w.join("rising", "MEMBER");
@@ -134,7 +126,9 @@ it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜
   const transferring = transferOwnership(
     transferGrantForTest({ actorUserId: w.owner.id, toUserId: successor.id, companyId: w.co }),
   ).pipe(
-    Effect.provide(auditHeldOn("ownership_transferred", signalThenWait(transferred, bothWaiting))),
+    Effect.provide(
+      auditHeldOn("ownership_transferred", holdUntilReleased(transferred, bothWaiting)),
+    ),
   );
   const promoting = Deferred.await(transferred).pipe(
     Effect.andThen(
@@ -148,14 +142,22 @@ it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜
         }),
       ),
     ),
-    Effect.provide(auditHeldOn("role_changed", signalThenWait(promoted, successorRemoved))),
+    Effect.provide(
+      auditHeldOn("role_changed", (step) =>
+        step.pipe(
+          Effect.tap(() => Deferred.succeed(promoted, undefined)),
+          Effect.tap(() => reachedOrBlocked(successorRemoved, 2)),
+        ),
+      ),
+    ),
+    Effect.ensuring(Deferred.succeed(promoted, undefined)),
   );
   const risingLeaving = Deferred.await(transferred).pipe(
-    Effect.andThen(lockWait),
+    Effect.andThen(untilBlocked(1)),
     Effect.andThen(leaves(rising.id, "MEMBER")),
     Effect.provide(auditHeldOn("membership_removed", signalThenWait(risingRemoved, successorLeft))),
   );
-  const successorLeaving = reachedOrSkipped(promoted).pipe(
+  const successorLeaving = Deferred.await(promoted).pipe(
     Effect.andThen(leaves(successor.id, "OWNER")),
     Effect.provide(
       membershipRepoWith((live) => ({
@@ -166,8 +168,7 @@ it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜
     Effect.ensuring(Deferred.succeed(successorLeft, undefined)),
   );
   const startBothWaits = Deferred.await(transferred).pipe(
-    Effect.andThen(lockWait),
-    Effect.andThen(lockWait),
+    Effect.andThen(untilBlocked(2)),
     Effect.andThen(Deferred.succeed(bothWaiting, undefined)),
   );
   const [, promotion] = yield* Effect.all(

@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from "effect";
+import * as lockWaits from "@/db/testing/lock-waits";
 import * as migrationStatus from "@/db/testing/migration-status";
 import * as read from "@/db/testing/read";
 import { createSeed, ids } from "@/db/testing/seed";
@@ -26,3 +27,5 @@ export const ownerIdsOf = (companyId: string) =>
   );
 
 export const testDbMigrations = liftAll(migrationStatus);
+
+export const testDbLockWaits = liftAll(lockWaits);

@@ -1,4 +1,4 @@
-import { type Context, Deferred, Effect, Layer, Ref } from "effect";
+import { type Context, Deferred, Effect, Layer, Ref, Schedule } from "effect";
 import {
   AuditLog,
   CompanyRepo,
@@ -16,7 +16,7 @@ import { AuthApiError, DbError, TtlStoreError } from "../errors";
 import type { RateWindowResult } from "../ttl-store";
 import { TtlStore } from "../ttl-store-service";
 import { partial } from "./live-runner";
-import { TestDb } from "./test-db";
+import { TestDb, testDbLockWaits } from "./test-db";
 
 export const failingTtlStoreLayer: Layer.Layer<TtlStore> = Layer.succeed(
   TtlStore,
@@ -77,11 +77,38 @@ export const holdUntilReleased =
       Effect.tap(() => Deferred.await(release)),
     );
 
-export const reachedOrSkipped = (event: Deferred.Deferred<void>) =>
-  Deferred.await(event).pipe(Effect.timeoutOption("500 millis"));
+const LOCK_WAIT_DEADLINE = "3 seconds";
+
+export const untilBlocked = (waiters = 1) =>
+  testDbLockWaits.countBackendsWaitingOnLock().pipe(
+    Effect.orDie,
+    Effect.repeat({ until: (count) => count >= waiters, schedule: Schedule.spaced("1 millis") }),
+    Effect.timeoutOrElse({
+      duration: LOCK_WAIT_DEADLINE,
+      orElse: () => Effect.die(new Error(`lock を待つ接続が ${waiters} 本にならない`)),
+    }),
+    Effect.asVoid,
+  );
+
+export const reachedOrBlocked = (event: Deferred.Deferred<void>, waiters = 1) =>
+  Effect.raceFirst(Deferred.await(event), untilBlocked(waiters));
+
+export const meetOrBlock = Effect.fnUntraced(function* (parties: number) {
+  const arrivals = yield* Ref.make(0);
+  const allArrived = yield* Deferred.make<void>();
+  const meet: Step = (step) =>
+    Ref.updateAndGet(arrivals, (count) => count + 1).pipe(
+      Effect.flatMap((count) =>
+        count >= parties ? Deferred.succeed(allArrived, undefined) : Effect.void,
+      ),
+      Effect.andThen(reachedOrBlocked(allArrived)),
+      Effect.andThen(step),
+    );
+  return meet;
+});
 
 const signalAndWait = (reached: Deferred.Deferred<void>, until: Deferred.Deferred<void>) =>
-  Deferred.succeed(reached, undefined).pipe(Effect.andThen(reachedOrSkipped(until)));
+  Deferred.succeed(reached, undefined).pipe(Effect.andThen(reachedOrBlocked(until)));
 
 export const signalThenWait =
   (reached: Deferred.Deferred<void>, until: Deferred.Deferred<void>): Step =>

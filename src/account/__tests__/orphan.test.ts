@@ -4,7 +4,7 @@ import { auditPayloadsOf, inTx } from "../../__tests__/live-runner";
 import { dbSuite, world } from "../../__tests__/scenario";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { TestDb } from "../../__tests__/test-db";
-import { holdUntilReleased } from "../../__tests__/test-layers";
+import { holdUntilReleased, untilBlocked } from "../../__tests__/test-layers";
 import { areSessionsStored } from "../../__tests__/test-ttl-store";
 import { addCompany } from "../../company/create";
 import { auditHeldOn } from "../../membership/__tests__/test-layers";
@@ -82,7 +82,7 @@ it.each([
   ).pipe(Effect.map(({ accountDeleted }) => (accountDeleted ? "deleted" : "kept")));
   const counting = Deferred.await(written).pipe(Effect.andThen(member ? removal : check(user.id)));
   const releaseShortlyAfterWrite = Deferred.await(written).pipe(
-    Effect.andThen(Effect.sleep("50 millis")),
+    Effect.andThen(untilBlocked()),
     Effect.andThen(Deferred.succeed(release, undefined)),
   );
 

@@ -330,6 +330,11 @@ export const repoRules = {
           "src/__tests__/feature-gate.test.ts",
         ].map((path) => [path, ["effect/http-api", "effect/http"]]),
       ),
+      ...Object.fromEntries(
+        ["src/__tests__/feature-flags.test.ts", "src/__tests__/ttl-store-better-auth.test.ts"].map(
+          (path) => [path, ["effect/testing"]],
+        ),
+      ),
     },
     anyImport: /^effect\//,
     message:
