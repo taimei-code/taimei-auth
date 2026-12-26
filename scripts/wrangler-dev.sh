@@ -13,8 +13,8 @@ PASS_THROUGH=(
   INVITATION_HOURLY_LIMIT_PER_COMPANY BLOB_READ_WRITE_TOKEN SENTRY_DSN
 )
 database_url="${DATABASE_URL:-postgres://postgres:password@127.0.0.1:5435/auth}"
-env_file="$PWD/.wrangler/dev.env"
-mkdir -p .wrangler
+env_file="${DEV_ENV_FILE:-$PWD/.wrangler/dev.env}"
+mkdir -p "$(dirname "$env_file")"
 : > "$env_file"
 # single quote で囲まないと dotenv-expand が `$` を展開し、` #` 以降を落とす
 for k in "${OVERRIDE_ALWAYS[@]}"; do printf "%s='%s'\n" "$k" "${!k:-}" >> "$env_file"; done
@@ -29,4 +29,4 @@ export WRANGLER_SEND_METRICS=false
 upstream="${AUTH_SERVICE_URL#http://}"
 upstream="${upstream#https://}"
 
-exec bunx wrangler dev --ip 0.0.0.0 --port "${PORT:-3100}" --env-file "$env_file" --local-upstream "$upstream" "$@"
+exec bunx wrangler dev --ip "${DEV_IP:-0.0.0.0}" --port "${PORT:-3100}" --env-file "$env_file" --local-upstream "$upstream" "$@"

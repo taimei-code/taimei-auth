@@ -27,7 +27,7 @@ const isPassedToOutsideProductionCheck = (read: AstNode | undefined) => {
 export const testingRules = {
   "app-env-only-in-outside-production-check": {
     in: TESTING,
-    by: ["testing/serve-only-outside-production.ts"],
+    by: ["testing/serve-only-outside-production.ts", "testing/servers.ts"],
     check: (report) => ({
       Identifier: (node) => {
         if (node.name === "APP_ENV" && !isPassedToOutsideProductionCheck(node.parent)) {
@@ -36,8 +36,12 @@ export const testingRules = {
       },
     }),
     message:
-      "testing/ で APP_ENV を読むのは、判定の file と isOutsideProduction に渡す行だけ (ADR-0021)",
-    bad: 'export const production = process.env.APP_ENV === "production";',
+      "testing/ で APP_ENV を扱うのは、判定の file、isOutsideProduction に渡す行、e2e の server へ渡す env を作る servers.ts だけ (ADR-0021)",
+    bad: [
+      'export const production = process.env.APP_ENV === "production";',
+      "export const { APP_ENV } = process.env;",
+      'export const env = { ...process.env, APP_ENV: "development" };',
+    ],
     ok: "if (!isOutsideProduction(process.env.APP_ENV)) { process.exit(1); }",
   },
   "test-db-layer-only-in-db-suite": {
@@ -206,6 +210,23 @@ export const testingRules = {
       'import { HtmlScene } from "effect/ui/html/testing";',
     ],
     ok: 'import { HtmlPlay } from "effect/ui/html/testing";',
+  },
+  "e2e-test-only-from-helpers": {
+    in: E2E,
+    by: ["e2e/helpers.ts"],
+    check: namedImport("@playwright/test", ["test", "default"]),
+    message:
+      "e2e の test は helpers.ts から import する。Playwright の test を直接使うと、test ごとの client IP が付かず、IP ごとの回数の枠 (magic link は 1 分に 5 回) を並行する test が分け合って、429 で落ちたり落ちなかったりする",
+    bad: ['import { test } from "@playwright/test";', 'import test from "@playwright/test";'],
+    ok: 'import { expect } from "@playwright/test";',
+  },
+  "clear-cookies-only-in-helpers": {
+    in: E2E,
+    by: ["e2e/helpers.ts"],
+    reads: [".clearCookies"],
+    message:
+      "cookie を消すのは helpers.ts の discardSession (画面を閉じてから消す) か expireSessionUnderOpenPage (開いた画面の session が切れる spec)。画面の要求が飛んでいる間に消すと、401 を受けた SPA が自分でログイン画面へ移り、次の page.goto が net::ERR_ABORTED で落ちたり落ちなかったりする",
+    bad: "browser.context.clearCookies();",
   },
   "page-route-only-in-contract-mock": {
     in: E2E,
