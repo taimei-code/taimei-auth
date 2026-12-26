@@ -75,6 +75,23 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
       },
     );
 
+    rule(
+      "session の写しは、古い版の user が後から届いても新しい user を残し、session の項目は届いたものにする",
+      async ({ backend }) => {
+        const key = newSessionKey();
+        const copy = (expiresAt: string, revision: number, name: string) =>
+          JSON.stringify({ session: { expiresAt }, user: { id: "u1", name, revision } });
+
+        await backend.writeSession(key, copy("first", 1, "前の名前"), 3600);
+        await backend.writeSession(key, copy("second", 3, "新しい名前"), 3600);
+        await backend.writeSession(key, copy("third", 2, "間の名前"), 3600);
+        expect(await backend.get(key)).toBe(copy("third", 3, "新しい名前"));
+
+        await backend.writeSession(key, copy("fourth", 3, "同じ版"), 3600);
+        expect(await backend.get(key)).toBe(copy("fourth", 3, "同じ版"));
+      },
+    );
+
     rule("TTL の内側では値を読め、TTL を過ぎると null", async ({ backend, elapse }) => {
       await backend.set(k("ttl"), "v", 60);
 
