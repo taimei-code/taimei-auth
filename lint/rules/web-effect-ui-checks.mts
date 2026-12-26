@@ -13,6 +13,7 @@ import {
   type RuleContext,
   spelledPathOf,
   stringOf,
+  TRANSPARENT_NODES,
   withoutAssertion,
 } from "../engine/ast.mts";
 import type { EffectUiMember } from "../engine/imports.mts";
@@ -92,8 +93,11 @@ export const isGlobalReference = (context: RuleContext, node: AstNode) =>
 export const isBrowserGlobal = (context: RuleContext, node: AstNode) =>
   BROWSER_GLOBALS.has(node.name ?? "") && isGlobalReference(context, node);
 
-export const isOwnerOfBrowserGlobal = (context: RuleContext, node: AstNode) => {
+export const isOwnerOfBrowserGlobal = (context: RuleContext, node: AstNode): boolean => {
   const { parent } = node;
+  if (parent !== undefined && TRANSPARENT_NODES.has(parent.type)) {
+    return isOwnerOfBrowserGlobal(context, parent);
+  }
   return (
     parent?.type === "MemberExpression" &&
     parent.object === node &&

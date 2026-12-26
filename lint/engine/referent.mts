@@ -108,21 +108,30 @@ const isRebound = ({ defs, references }: ScopeVariable) =>
   defs.filter(isValueDefinition).length > 1 ||
   references.some((reference) => reference.isWrite() && !reference.init);
 
-const originOf = (origin: Referent | undefined, keys: readonly string[]) =>
-  origin ?? (keys.length > 0 ? VALUE_OF_UNKNOWN_ORIGIN : undefined);
+const isRenamed = (keys: readonly string[], localName: string | undefined) =>
+  keys.length > 0 && keys.at(-1) !== localName;
+
+const patternsOf = ({ type, node }: ScopeDefinition): readonly (AstNode | undefined)[] => {
+  if (type === "Variable") {
+    return [node.id];
+  }
+  return type === "CatchClause" ? [nodeOrUndefined(node.param)] : (node.params ?? []);
+};
 
 const referentOfVariable = (
   context: RuleContext,
   { variable, definition }: Binding,
   visited: ReadonlySet<AstNode>,
 ): Referent | undefined => {
-  const { init, id } = definition.node;
-  const keys = keysTo(id, definition.name);
-  if (!init || keys === undefined || isRebound(variable) || visited.has(definition.name)) {
+  const keys = patternsOf(definition)
+    .map((pattern) => keysTo(pattern, definition.name))
+    .find((found) => found !== undefined);
+  if (keys === undefined || isRebound(variable) || visited.has(definition.name)) {
     return undefined;
   }
-  const origin = referentOf(context, init, new Set([...visited, definition.name]));
-  const base = originOf(origin, keys);
+  const origin = referentOf(context, definition.node.init, new Set([...visited, definition.name]));
+  const base =
+    origin ?? (isRenamed(keys, definition.name.name) ? VALUE_OF_UNKNOWN_ORIGIN : undefined);
   return base === undefined ? undefined : memberOf(base, keys);
 };
 
@@ -139,9 +148,7 @@ const referentOfIdentifier = (
   const referent =
     binding.definition.type === "ImportBinding"
       ? referentOfImport(binding.definition)
-      : binding.definition.type === "Variable"
-        ? referentOfVariable(context, binding, visited)
-        : undefined;
+      : referentOfVariable(context, binding, visited);
   return referent ?? localReferent([name]);
 };
 

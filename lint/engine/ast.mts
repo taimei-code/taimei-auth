@@ -11,6 +11,7 @@ export type AstNode = {
   readonly meta?: AstNode;
   readonly callee?: AstNode;
   readonly arguments?: readonly AstNode[];
+  readonly param?: unknown;
   readonly params?: readonly AstNode[];
   readonly left?: AstNode;
   readonly right?: AstNode;
