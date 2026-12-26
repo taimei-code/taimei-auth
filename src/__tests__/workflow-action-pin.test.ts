@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT, workflowFileNames } from "./config-invariant-helpers";
 import { compositeAction, stepsOf, workflowFile } from "./workflow-file";
-import { readRepoFile } from "./source-scan";
+import { readRepoFile, repoFiles } from "./source-scan";
 
 const actionNames = readdirSync(join(REPO_ROOT, ".github/actions"));
 
@@ -55,4 +55,12 @@ describe("GitHub Actions が使う物の版", () => {
     const runs = stepsOf(workflowFile("ci.yml")).flatMap(({ run }) => run ?? []);
     expect(runs.filter((run) => /shellcheck .*scripts\/\*\.sh/.test(run))).toEqual([]);
   });
+});
+
+test("workflow・action・script は、apt を呼ばない (配布元が詰まると、CI が何分も止まる)", () => {
+  const files = repoFiles(".github", "*.sh", "package.json");
+  const callsApt = (text: string) => /--with-deps\b|\binstall-deps\b|\bapt(-get)?\s/.test(text);
+  expect(files.length).toBeGreaterThan(20);
+  expect(files.filter((path) => callsApt(readRepoFile(path)))).toEqual([]);
+  expect(callsApt("bunx playwright install --with-deps chromium")).toBe(true);
 });
