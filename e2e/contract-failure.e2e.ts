@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { routeEndpoint } from "./contract-mock";
-import { BASE_URL, signInWithMagicLink } from "./helpers";
+import { BASE_URL, signInNewUser } from "./helpers";
 
 test("SPA が読めない形の応答が届くと、値を含めずに要求の path と項目の位置を auth ホストへ 1 回知らせる", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, "e2e-signin@example.com");
+  await signInNewUser(page);
   await expect(page).toHaveURL(`${BASE_URL}/account`);
   await routeEndpoint(page, "mfa.status", (route) =>
     route.fulfill({ json: { enabled: "はい", recovery_codes_remaining: 0 } }),

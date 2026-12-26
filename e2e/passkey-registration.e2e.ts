@@ -5,20 +5,16 @@ import {
   agePastReauthenticationWindow,
   enableMfaViaApi,
   openSecurity,
-  PASSKEY_EMAIL,
   passkeyItems,
   passkeyRow,
   passMfaChallenge,
   registerPasskeyButton,
-  reseedFixture,
   signInAgainFromReauthentication,
-  signInWithMagicLink,
+  signInNewUser,
 } from "./helpers";
 
 const RETRY_PROMPT = /もう一度|やり直/;
 const BROWSER_CEREMONY_TIMEOUT_MS = 2_000;
-
-test.beforeEach(() => reseedFixture("passkey"));
 
 const shortenBrowserCeremony = (page: Page) =>
   routeEndpoint(page, "passkey.registrationOptions", async (route) => {
@@ -103,13 +99,13 @@ test("MFA が有効な user は、古い session で「登録する」を押す�
 }) => {
   test.setTimeout(90_000);
   await addVirtualAuthenticator(page);
-  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  const { email } = await signInNewUser(page);
   const { secret } = await enableMfaViaApi(page);
   await page.goto("/account/security");
   await agePastReauthenticationWindow(page);
 
   await registerPasskeyButton(page).click();
-  await signInAgainFromReauthentication(page, PASSKEY_EMAIL);
+  await signInAgainFromReauthentication(page, email);
   await passMfaChallenge(page, secret);
   await expect(page).toHaveURL(/\/account\/security$/);
   await registerPasskeyButton(page).click();

@@ -2,9 +2,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   BASE_URL,
   expectPageScrollLocked,
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
+  signInNewUser,
+  signInOwnerOfTwoCompanies,
 } from "./helpers";
 
 const MEMBERS_URL = `${BASE_URL}/account/members`;
@@ -19,7 +18,7 @@ const expectOpenDialogHoldsScrollLock = async (page: Page, dialog: Locator) => {
 test("dialog を開いたまま「戻る」で別の page へ移ると、scroll を止める overflow: hidden が残らず、Tab で focus が次の link へ動く", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, "e2e-danger@example.com");
+  await signInNewUser(page);
   await expect(page).toHaveURL(PROFILE_URL);
   await page.getByRole("link", { name: "メンバー" }).click();
   await expect(page).toHaveURL(MEMBERS_URL);
@@ -41,8 +40,7 @@ test("dialog を開いたまま「戻る」で別の page へ移ると、scroll 
 test("dialog を開いたまま「戻る」で同じ種類の page を入れ直すと、scroll を止める overflow: hidden が残らず、sidebar の link で別の page へ移れる", async ({
   page,
 }) => {
-  reseedFixture("switch");
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await page.goto(MEMBERS_URL_FROM_CONSUMER);
   await expect(page.getByRole("region", { name: "メンバー一覧" })).toBeVisible();
   await page.getByRole("link", { name: "メンバー" }).click();

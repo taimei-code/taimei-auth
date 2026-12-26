@@ -45,6 +45,8 @@ export const LoginLinkRequest = Schema.Struct({
   returnTo: TrustedReturnTo,
 });
 
+export const SentLinkRequest = Schema.Struct({ email: Schema.String });
+
 const SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
 
 export const SessionAgeRequest = Schema.Struct({

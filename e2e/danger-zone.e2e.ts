@@ -1,9 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addColleague,
   expectDocumentRequestedFor,
   expectSignInLanding,
-  reseedFixture,
-  signInWithMagicLink,
+  signInNewUser,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 
@@ -38,13 +38,13 @@ const fadesAndScales = (phase: "enter" | "leave") =>
   ]);
 
 const signedInSoleOwner = async (page: Page) => {
-  await signInWithMagicLink(page, "e2e-danger@example.com");
+  await signInNewUser(page);
   await expect(page).toHaveURL(/\/account/);
 };
 
 test("共同 OWNER がいれば退会でき、共通ログイン画面へ移り session が消える", async ({ page }) => {
-  reseedFixture("withdraw");
-  await signInWithMagicLink(page, "e2e-withdraw@example.com");
+  const { companyIds } = await signInNewUser(page);
+  await addColleague(companyIds[0] ?? "", { name: "E2E WithdrawCoOwner", role: "OWNER" });
   await expect(page).toHaveURL(/\/account/);
   const documents = watchMainFrameDocumentRequests(page);
 

@@ -4,12 +4,10 @@ import {
   accountsSignInUrl,
   addVirtualAuthenticator,
   expectDocumentRequestedFor,
-  PASSKEY_EMAIL,
   passkeyItems,
   passkeySignInButton,
   registerPasskeyButton,
-  reseedFixture,
-  signInWithMagicLink,
+  signInNewUser,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 
@@ -28,14 +26,12 @@ const settledGets = (page: Page): Promise<number> =>
   page.evaluate(() => window.__settledGets.settled);
 
 const registerPasskeyAndSignOut = async (page: Page) => {
-  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  await signInNewUser(page);
   await page.goto("/account/security");
   await registerPasskeyButton(page).click();
   await expect(passkeyItems(page)).toHaveCount(1);
   await page.context().clearCookies();
 };
-
-test.beforeEach(() => reseedFixture("passkey"));
 
 test("パスキーを登録した user は、共通ログイン画面でメールアドレスを入れずにパスキーでログインし、受けた redirect_url へ移る", async ({
   page,

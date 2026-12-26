@@ -3,11 +3,8 @@ import {
   authEntryUrl,
   BASE_URL,
   enableMfaViaApi,
-  MFA_EMAIL,
   mfaRow,
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
+  signInOwnerOfTwoCompanies,
 } from "./helpers";
 
 const FINE_POINTER_MINIMUM = 24;
@@ -50,7 +47,7 @@ const visitEveryPage = async (page: Page, minimum: number) => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     expect.soft(await smallTargets(page, minimum), url).toEqual([]);
   }
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   for (const path of ACCOUNT_PATHS) {
     await page.goto(`${BASE_URL}${path}`);
     await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
@@ -62,8 +59,6 @@ const visitEveryPage = async (page: Page, minimum: number) => {
   const adding = page.getByRole("dialog", { name: "事業所を追加" });
   await expect(adding).toHaveCSS("opacity", "1");
   expect.soft(await smallTargets(page, minimum), "事業所の追加の dialog").toEqual([]);
-  await page.context().clearCookies();
-  await signInWithMagicLink(page, MFA_EMAIL);
   await enableMfaViaApi(page);
   await page.goto(`${BASE_URL}/account/security`);
   await mfaRow(page).getByRole("button", { name: "無効にする" }).click();
@@ -71,11 +66,6 @@ const visitEveryPage = async (page: Page, minimum: number) => {
   await expect(dialog).toHaveCSS("opacity", "1");
   expect.soft(await smallTargets(page, minimum), "MFA の無効化の dialog").toEqual([]);
 };
-
-test.beforeEach(() => {
-  reseedFixture("mfa");
-  reseedFixture("switch");
-});
 
 test("ログイン・登録・アカウント管理の各画面と dialog の操作対象は、24px 四方以上ある", async ({
   page,
@@ -97,7 +87,7 @@ test("背の低い画面でも、dialog は画面に収まり、中を scroll �
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 300 });
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await page.goto(`${BASE_URL}/account/companies`);
   await page.getByRole("button", { name: "事業所を追加" }).click();
   const adding = page.getByRole("dialog", { name: "事業所を追加" });

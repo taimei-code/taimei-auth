@@ -1,7 +1,7 @@
-import { createTestingClient, DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
+import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
 import { expect, type Page, test } from "@playwright/test";
 import { routeOutsideContract } from "./contract-mock";
-import { BASE_URL } from "./helpers";
+import { BASE_URL, signInNewUser } from "./helpers";
 
 const OWNER_EMAIL = "dev-owner@example.com";
 const ADMIN_EMAIL = "dev-admin@example.com";
@@ -24,11 +24,7 @@ const chooseOnDevHome = async (page: Page, email: string) => {
 };
 
 const signInAsNewUserInThisBrowser = async (page: Page) => {
-  const { email, loginUrl } = await createTestingClient(BASE_URL).createSignedInUser({
-    companies: [{ role: "OWNER" }],
-    returnTo: `${BASE_URL}${DEV_HOME_PATH}`,
-  });
-  await page.goto(loginUrl);
+  const { email } = await signInNewUser(page, { returnTo: `${BASE_URL}${DEV_HOME_PATH}` });
   await expect(signedInEmail(page, email)).toBeVisible();
   return email;
 };

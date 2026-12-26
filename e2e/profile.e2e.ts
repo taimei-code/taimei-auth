@@ -1,13 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { routeEndpoint, routeOutsideContract } from "./contract-mock";
-import {
-  BASE_URL,
-  noticeText,
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
-  watchMainFrameDocumentRequests,
-} from "./helpers";
+import { BASE_URL, noticeText, signInNewUser, watchMainFrameDocumentRequests } from "./helpers";
 
 const PROFILE_URL = `${BASE_URL}/account`;
 const PUBLIC_BLOB = "https://e2e.public.blob.vercel-storage.com";
@@ -18,7 +11,7 @@ const photoInput = (page: Page) => page.getByLabel("画像を変更");
 const shownPhoto = (page: Page) => page.getByRole("main").getByRole("img");
 
 const openProfile = async (page: Page) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInNewUser(page);
   await expect(page).toHaveURL(PROFILE_URL);
   await expect(photoInput(page)).toBeEnabled();
 };
@@ -45,8 +38,6 @@ const answerBlobUpload = async (page: Page) => {
     route.fulfill({ contentType: "image/png", body: "" }),
   );
 };
-
-test.beforeEach(() => reseedFixture("switch"));
 
 test("session が切れた後に名前を保存すると、今の画面を戻り先にして共通ログイン画面へ移る", async ({
   page,

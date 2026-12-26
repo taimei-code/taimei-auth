@@ -1,13 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import {
-  companySwitcher,
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
-  watchMainFrameNavigations,
-} from "./helpers";
-
-test.beforeEach(() => reseedFixture("switch"));
+import { companySwitcher, signInOwnerOfTwoCompanies, watchMainFrameNavigations } from "./helpers";
 
 const companyRow = (page: Page, name: string) =>
   page.getByRole("main").getByRole("listitem").filter({ hasText: name });
@@ -15,7 +7,7 @@ const companyRow = (page: Page, name: string) =>
 test("事業所を追加すると、再読み込みなしで事業所一覧に載り、現在の事業所になる", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await page.goto("/account/companies");
   await expect(companyRow(page, "e2e-co-switch-a")).toBeVisible();
   const navigations = watchMainFrameNavigations(page);
@@ -36,7 +28,7 @@ test("事業所を追加すると、再読み込みなしで事業所一覧に�
 test("事業所設定は切替で入力欄を入れ直し、保存すると再読み込みなしで新しい名前になる", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await page.goto("/account/company-settings");
   const nameInput = page.getByLabel("事業所名");
   await expect(nameInput).toHaveValue("e2e-co-switch-a");
@@ -58,7 +50,7 @@ test("事業所設定は切替で入力欄を入れ直し、保存すると再�
 test("唯一のオーナーがキーボードで「抜ける」を押して拒まれると、focus は同じ場所の「オーナーを委譲」にあり、dialog を Esc で閉じるとそこへ戻り、委譲した後は再読み込みなしで抜けられる", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await page.goto("/account/companies");
   const rowA = companyRow(page, "e2e-co-switch-a");
   const transfer = rowA.getByRole("button", { name: "オーナーを委譲" });

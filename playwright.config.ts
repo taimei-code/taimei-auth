@@ -1,18 +1,19 @@
 import { defineConfig } from "@playwright/test";
 
-const PORT = 3110;
-const SPECS_SHARE_SERVER_LOG_AND_SEED = { fullyParallel: false, workers: 1 };
+const { AUTH_BASE_URL } = process.env;
+if (AUTH_BASE_URL === undefined) throw new Error("bun run test:e2e で走らせる");
 const SPECS_INJECTING_TEST_ONLY_INLINE_STYLE = /dialog-closing-back-navigation\.e2e\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
   testMatch: /.*\.e2e\.ts/,
-  ...SPECS_SHARE_SERVER_LOG_AND_SEED,
-  retries: process.env.CI ? 1 : 0,
+  fullyParallel: true,
+  workers: Number(process.env.E2E_WORKERS ?? "4"),
+  retries: 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
-    baseURL: `http://localhost:${PORT}`,
-    trace: "retain-on-failure",
+    baseURL: AUTH_BASE_URL,
+    trace: process.env.E2E_TRACE === "on" ? "retain-on-failure" : "off",
   },
   projects: [
     {
@@ -25,10 +26,4 @@ export default defineConfig({
       use: { bypassCSP: true },
     },
   ],
-  webServer: {
-    command: "bash e2e/start-server.sh",
-    port: PORT,
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
 });

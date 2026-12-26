@@ -1,14 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { DEV_HOME_PATH } from "@taimei-code/auth-client-non-production";
-import {
-  authEntryUrl,
-  BASE_URL,
-  MFA_EMAIL,
-  mfaRow,
-  noticeText,
-  reseedFixture,
-  signInWithMagicLink,
-} from "./helpers";
+import { authEntryUrl, BASE_URL, mfaRow, noticeText, signInNewUser } from "./helpers";
 
 type Violation = Window["__cspViolations"][number];
 
@@ -56,9 +48,8 @@ test("共通ログイン画面・共通サインアップ画面・エラー画�
 test("アカウント管理画面の各 page と、MFA の QR コードと通知は CSP に違反しない", async ({
   page,
 }) => {
-  reseedFixture("mfa");
   const violations = await collectViolations(page);
-  await signInWithMagicLink(page, MFA_EMAIL);
+  await signInNewUser(page);
   for (const path of ACCOUNT_PATHS) {
     const response = await page.goto(`${BASE_URL}${path}`);
     expect(response?.headers()["content-security-policy"]).toContain("script-src 'self'");

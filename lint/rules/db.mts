@@ -46,10 +46,10 @@ export const dbRules = {
   "db-testing-import-only-in-listed-files": {
     in: REPO,
     tests: true,
-    by: ["db/**", "testing/**", "src/__tests__/test-db.ts", "e2e/fixtures.ts"],
+    by: ["db/**", "testing/**", "src/__tests__/test-db.ts"],
     target: /^db\/testing(\/|$)/,
     message:
-      "db/testing/* (test の seed・観測・cleanup) を値で import するのは、src の test の面 src/__tests__/test-db.ts (ADR-0017)、e2e の seed (e2e/fixtures.ts)、本番以外の entry の testing/** (ADR-0020・ADR-0022) だけ",
+      "db/testing/* (test の seed・観測・cleanup) を値で import するのは、src の test の面 src/__tests__/test-db.ts (ADR-0017)、本番以外の entry の testing/** (ADR-0020・ADR-0022) だけ",
     bad: 'import { createSeed } from "@/db/testing/seed";',
   },
   "non-production-database-mark-only-in-tests": {

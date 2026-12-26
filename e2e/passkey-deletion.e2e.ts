@@ -2,19 +2,15 @@ import { expect, type Page, test } from "@playwright/test";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
   addVirtualAuthenticator,
-  PASSKEY_EMAIL,
   passkeyItems,
   passkeyTitle,
   registerPasskeyButton,
-  reseedFixture,
-  signInWithMagicLink,
+  signInNewUser,
 } from "./helpers";
-
-test.beforeEach(() => reseedFixture("passkey"));
 
 const openSecurityWithRegisteredPasskey = async (page: Page) => {
   await addVirtualAuthenticator(page);
-  await signInWithMagicLink(page, PASSKEY_EMAIL);
+  await signInNewUser(page);
   await page.goto("/account/security");
   await registerPasskeyButton(page).click();
   await expect(passkeyItems(page)).toHaveCount(1);

@@ -1,12 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { holdRequest, routeEndpoint } from "./contract-mock";
-import {
-  BASE_URL,
-  companySwitcher,
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
-} from "./helpers";
+import { BASE_URL, companySwitcher, signInOwnerOfTwoCompanies } from "./helpers";
 
 const PAGES = [
   ["プロフィール", "/account"],
@@ -41,13 +35,11 @@ const outsideViewport = (page: Page) =>
     return { scrollsBy: document.documentElement.scrollWidth - width, clipped };
   });
 
-test.beforeEach(() => reseedFixture("switch"));
-
 test("幅 320px で、アカウント管理画面のどの画面も横に scroll せず、文字も操作対象もはみ出さない", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   for (const [, path] of PAGES) {
     await openLoaded(page, path);
     expect.soft(await outsideViewport(page), path).toEqual({ scrollsBy: 0, clipped: [] });
@@ -56,7 +48,7 @@ test("幅 320px で、アカウント管理画面のどの画面も横に scroll
 
 test("幅 320px で、区切りの無い長い事業所名があっても横に scroll しない", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   const company = {
     id: "membership-long",
     company_id: "co-long",
@@ -80,7 +72,7 @@ test("幅 320px で、区切りの無い長い事業所名があっても横に 
 test("開いて最初の Tab で「本文へ移動」に届き、Enter で本文の見出しへ focus が移る", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await openLoaded(page, "/account/members");
   const skip = page.getByRole("button", { name: "本文へ移動" });
 
@@ -96,7 +88,7 @@ test("開いて最初の Tab で「本文へ移動」に届き、Enter で本文
 test("sidebar の link と「戻る」で画面が変わると、新しい画面の見出しへ focus が移る", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await openLoaded(page, "/account/company-settings");
   for (const [name] of PAGES) {
     await page.getByRole("link", { name }).click();
@@ -111,7 +103,7 @@ test("sidebar の link と「戻る」で画面が変わると、新しい画面
 
 test("背の低い狭い画面でも、メニューから移った画面の見出しが見える所に来る", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 256 });
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await openLoaded(page, "/account");
 
   await page.getByRole("link", { name: "セッション" }).click();
@@ -122,7 +114,7 @@ test("背の低い狭い画面でも、メニューから移った画面の見�
 });
 
 test("移った後に事業所の読み直しで画面が作り直されても、focus は見出しに残る", async ({ page }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInOwnerOfTwoCompanies(page);
   await openLoaded(page, "/account");
   const refresh = await holdRequest(page, "account.memberships");
   await companySwitcher(page).selectOption({ label: "e2e-co-switch-b" });
@@ -133,16 +125,14 @@ test("移った後に事業所の読み直しで画面が作り直されても�
   refresh.release();
 
   await expect(companySwitcher(page).locator("option:checked")).toHaveText("e2e-co-switch-b");
-  await expect(
-    page.getByRole("listitem").filter({ hasText: "e2e-switch-b-mate@example.com" }),
-  ).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "E2E SwitchBMate" })).toBeVisible();
   await expect(titleOf(page)).toBeFocused();
 });
 
 test("所属事業所とメンバーの一覧は ul と li で、行のボタンの名前は行ごとに違う", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  const { mateA } = await signInOwnerOfTwoCompanies(page);
   await openLoaded(page, "/account/companies");
   const leaving = page
     .getByRole("main")
@@ -158,7 +148,9 @@ test("所属事業所とメンバーの一覧は ul と li で、行のボタン
       .getByRole("main")
       .getByRole("listitem")
       .getByRole("button", {
-        name: /^E2E SwitchAMate \(e2e-switch-a-mate@example\.com\) を\s?削除$/,
+        name: new RegExp(
+          `^E2E SwitchAMate \\(${mateA.email.replaceAll(".", "\\.")}\\) を\\s?削除$`,
+        ),
       }),
   ).toBeVisible();
 });

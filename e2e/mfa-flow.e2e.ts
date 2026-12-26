@@ -5,11 +5,10 @@ import {
   decodeTotpSecret,
   enableMfaViaApi,
   expectDocumentRequestedFor,
-  MFA_EMAIL,
   mfaRow,
   passMfaChallenge,
-  reseedFixture,
   signInAgainReturningToSecurity,
+  signInNewUser,
   signInWithMagicLink,
   totpCode,
   watchMainFrameDocumentRequests,
@@ -17,8 +16,6 @@ import {
 } from "./helpers";
 
 test.describe.configure({ timeout: 90_000 });
-
-test.beforeEach(() => reseedFixture("mfa"));
 
 const enablingDialog = (page: Page) =>
   page.getByRole("dialog", { name: "多要素認証 (MFA) を有効にする" });
@@ -35,7 +32,7 @@ const activateWith = async (page: Page, secret: string): Promise<void> => {
 test("MFA の有効化は QR・確認コード・リカバリーコードの順に進み、Esc で閉じると再読み込みなしで行が有効と残数になり、focus は MFA の見出しに移る", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, MFA_EMAIL);
+  await signInNewUser(page);
   await page.goto("/account/security");
   const row = mfaRow(page);
   await expect(row.getByText("無効", { exact: true })).toBeVisible();
@@ -64,13 +61,13 @@ test("MFA の有効化は QR・確認コード・リカバリーコードの順�
 test("MFA 有効化後のログインはチャレンジ画面を挟み、通過すると履歴を積まずに元の遷移先に着地する", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, MFA_EMAIL);
+  const { email } = await signInNewUser(page);
   await expect(page).toHaveURL(/\/account/);
   const { secret } = await enableMfaViaApi(page);
   await page.getByRole("button", { name: "ログアウト" }).click();
   await expect(page).toHaveURL(/\/auth\//);
 
-  await signInWithMagicLink(page, MFA_EMAIL);
+  await signInWithMagicLink(page, email);
   await expect(page.getByText("ログインを完了するには、追加の確認が必要です")).toBeVisible();
   const historyLengthOnChallenge = await page.evaluate(() => history.length);
   const documents = watchMainFrameDocumentRequests(page);
@@ -85,7 +82,7 @@ test("MFA 有効化後のログインはチャレンジ画面を挟み、通過�
 test("有効化で再認証が要ると入口へ移り、ログインし直すとセキュリティの画面へ戻って、同じ secret のまま有効化できる", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, MFA_EMAIL);
+  const { email } = await signInNewUser(page);
   await page.goto("/account/security");
   const dialog = enablingDialog(page);
   const showSecret = async (): Promise<string> => {
@@ -101,7 +98,7 @@ test("有効化で再認証が要ると入口へ移り、ログインし直す�
   await activateWith(page, firstSecret);
   await expectDocumentRequestedFor(documents, "/auth/reauthenticate");
 
-  await signInAgainReturningToSecurity(page, MFA_EMAIL);
+  await signInAgainReturningToSecurity(page, email);
 
   expect(await showSecret()).toBe(firstSecret);
   await activateWith(page, firstSecret);
@@ -113,7 +110,7 @@ test("有効化で再認証が要ると入口へ移り、ログインし直す�
 test("無効化の途中で「戻る」「進む」をしても、作り直したセキュリティの画面は、無効化が済んだ後の状態を出す", async ({
   page,
 }) => {
-  await signInWithMagicLink(page, MFA_EMAIL);
+  await signInNewUser(page);
   const { recoveryCodes } = await enableMfaViaApi(page);
   await page.getByRole("link", { name: "セキュリティ" }).click();
   const disabling = await holdRequest(page, "mfa.disable");
