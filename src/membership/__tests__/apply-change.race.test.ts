@@ -140,7 +140,7 @@ it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜
     Effect.andThen(
       changeRole(
         roleChangeGrantForTest({
-          actorUserId: w.owner.id,
+          actorUserId: successor.id,
           targetUserId: rising.id,
           companyId: w.co,
           beforeRole: "MEMBER",
@@ -170,7 +170,7 @@ it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜
     Effect.andThen(lockWait),
     Effect.andThen(Deferred.succeed(bothWaiting, undefined)),
   );
-  yield* Effect.all(
+  const [, promotion] = yield* Effect.all(
     [
       Effect.exit(transferring),
       Effect.exit(promoting),
@@ -181,6 +181,7 @@ it("委譲を待っていた昇格と離脱の間に、委譲先の OWNER が抜
     { concurrency: "unbounded" },
   );
 
+  expect(Exit.isSuccess(promotion)).toBe(true);
   expect(yield* ownerIdsOf(w.co)).toHaveLength(1);
 });
 

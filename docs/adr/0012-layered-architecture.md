@@ -30,7 +30,7 @@ Rails との対応: Controller が Transport、before_action と Pundit が Guar
 
 `src/membership/guard.ts` が generic entry (`requireActor` / `requireMembershipOf`) と操作単位の entry (次の表) を持つ。
 
-entry は印を付けた値 (`Verified<T>`) を返し、use-case と、事業所を指す読み出しはその値だけを引数に受ける。`requireMembershipOf(actor, companyId, minRole)` は `VerifiedMember<minRole>` を返し、必要な role は use-case の引数の型 (`VerifiedMember<"OWNER">` など) が宣言する。handler が guard を呼び忘れるか、弱い role の値を渡すと型エラーになる。印を付ける関数は export しないので、ほかの file は印を作れない。`as` で印を付ける書き方は lint の `typescript/no-unsafe-type-assertion` が止める。use-case 側の TOCTOU の再検証は、事業所の削除、OWNER 招待の受諾、役割の変更、委譲、除名で行う (2026-12-26 改訂 (#879)。後の 3 つは事業所の行の lock が増えることを避けて外していたが、#870 で 3 つとも lock を取るようになった)。役割の変更、委譲、除名は、事業所の行を lock した後に、同じ guard の entry を transaction の中で通し直す。確かめ直した役割は **audit event** の「変更前」にも使う (#881)。招待の作成には広げない。作った招待は取り消せて、OWNER の招待は受諾の時に招待者を確かめる。
+entry は印を付けた値 (`Verified<T>`) を返し、use-case と、事業所を指す読み出しはその値だけを引数に受ける。`requireMembershipOf(actor, companyId, minRole)` は `VerifiedMember<minRole>` を返し、必要な role は use-case の引数の型 (`VerifiedMember<"OWNER">` など) が宣言する。handler が guard を呼び忘れるか、弱い role の値を渡すと型エラーになる。印を付ける関数は export しないので、ほかの file は印を作れない。`as` で印を付ける書き方は lint の `typescript/no-unsafe-type-assertion` が止める。use-case 側の TOCTOU の再検証は、事業所の削除、OWNER 招待の受諾、事業所の変更、役割の変更、委譲、除名で行う (2026-12-26 改訂 (#879)。後の 3 つは事業所の行の lock が増えることを避けて外していたが、#870 で 3 つとも lock を取るようになった)。事業所の変更、役割の変更、委譲、除名は、事業所の行を lock した後に、同じ guard の entry を transaction の中で通し直す。確かめ直した役割は **audit event** の「変更前」にも使う (#881)。招待の作成には広げない。作った招待は取り消せて、OWNER の招待は受諾の時に招待者を確かめる。
 
 操作の認可が generic entry で足りる route は、操作単位の entry を作らない。事業所切替は認可を use-case の tx 内で行っているので、そのままにする。事業所削除は `requireMembershipOf(..., "OWNER")` を通す (認可が use-case の存在判定より後にあると、非メンバーが company の存在と状態を観測できる)。
 
@@ -57,7 +57,7 @@ OWNER 招待受諾の再検証は entry (tx 外) ではなく、accept use-case 
 
 受諾できなくなった OWNER の招待は、自動では取り消さない。管理者が一覧から取り消せて、長くても 24 時間で一覧から消える。同じ宛先を招待し直した時は使い回さず、新しい招待を作る。自動で取り消すには、降格・委譲・除名・退会のすべてに招待の取消と記帳を足すことになる。
 
-`verifyInviter(found)` は `src/membership/policy.ts` に置き、lookup 結果を `Accept | Reject(seen)` の直和型に判定する。`seen` は拒否時に見た招待者の状態 (`Demoted(role)` / `Missing`) で、拒否の規則が広がる時は `verifyInviter` の分岐と `seen` の枝だけを足す。use-case は `Reject` を拒否に変換するだけで規則を持たない。未知の invitedRole は DB の CHECK 制約により存在しない (ADR-0018)。
+`verifyInviter(found)` は `src/membership/policy.ts` に置き、lookup 結果を `Accept | Reject(seen)` の直和型に判定する。`seen` は拒否時に見た招待者の状態 (`Demoted(role)` / `Missing`) で、拒否の規則が広がる時は `verifyInviter` の分岐と `seen` の枝を足し、招待し直しで使い回す招待の条件 (`findActivePendingInvitation`) も同じ規則にそろえる。use-case は `Reject` を拒否に変換するだけで規則を持たない。未知の invitedRole は DB の CHECK 制約により存在しない (ADR-0018)。
 
 ### tx isolation の前提 (READ COMMITTED)
 

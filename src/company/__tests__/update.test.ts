@@ -57,6 +57,15 @@ it("同時に 2 回変えると、2 件目の記録の変更前は、1 件目の
   ]);
 });
 
+it("権限を確かめた後に OWNER でなくなっていたら、更新は Forbidden で、行も audit も変えない", function* () {
+  const s = yield* scene("demoted");
+  yield* s.db.setMembershipRole(s.owner.id, s.co, "ADMIN");
+
+  expect((yield* Effect.flip(s.update(s.co)))._tag).toBe("Forbidden");
+  expect(yield* s.row).toEqual(["coupd-test-co-demoted", "PERSONAL"]);
+  expect(yield* s.audits).toEqual([]);
+});
+
 it.each([
   ["削除済みの事業所", true],
   ["存在しない事業所", false],

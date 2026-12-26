@@ -20,22 +20,28 @@ type Write = (
   tx: DbTx,
 ) => Effect.Effect<MembershipRow | undefined, DbError>;
 
-const keepingAnOwner = Effect.fnUntraced(function* <Grant, E, R>(
+const keepingAnOwner = Effect.fnUntraced(function* <
+  Grant extends { readonly companyId: string },
+  Rechecked,
+  E,
+  R,
+>(
   tx: DbTx,
-  companyId: string,
-  recheck: Effect.Effect<Grant, E, R>,
+  grant: Grant,
+  recheckedBy: (grant: Grant, tx: DbTx) => Effect.Effect<Rechecked, E, R>,
   ...writes: readonly [Write, ...Write[]]
 ) {
+  const { companyId } = grant;
   const repo = yield* MembershipRepo;
   yield* CompanyRepo.use((companies) => companies.lockCompanyById(tx, companyId));
-  const grant = yield* recheck;
+  const rechecked = yield* recheckedBy(grant, tx);
   yield* Effect.forEach(writes, (write) => write(repo, tx).pipe(orNotFound), { discard: true });
   if ((yield* repo.countOwnerMemberships(tx, companyId)) < 1) return yield* new LastOwner();
-  return grant;
+  return rechecked;
 });
 
 export const applyRoleChange = (tx: DbTx, grant: RoleChangeGrant) =>
-  keepingAnOwner(tx, grant.companyId, requireRoleChange(grant, tx), (repo, t) =>
+  keepingAnOwner(tx, grant, requireRoleChange, (repo, t) =>
     repo.updateMembershipRole(grant.targetUserId, grant.companyId, grant.nextRole, t),
   ).pipe(Effect.map(({ targetRole }) => ({ beforeRole: targetRole })));
 
@@ -50,7 +56,7 @@ export const applyJoin = (
   ).pipe(Effect.tap(() => becomeCurrentOnJoin(tx, row.userId, row.companyId)));
 
 export const applyRemoval = (tx: DbTx, grant: RemovalGrant) =>
-  keepingAnOwner(tx, grant.companyId, requireRemoval(grant, tx), (repo, t) =>
+  keepingAnOwner(tx, grant, requireRemoval, (repo, t) =>
     repo.deleteMembership(grant.targetUserId, grant.companyId, t),
   ).pipe(
     Effect.map(({ targetRole }) => ({ removedRole: targetRole })),
@@ -71,8 +77,8 @@ export const applyCompanyRemoval = (tx: DbTx, companyId: string) =>
 export const applyTransfer = (tx: DbTx, grant: OwnershipTransferGrant) =>
   keepingAnOwner(
     tx,
-    grant.companyId,
-    requireTransferOwnership(grant, tx),
+    grant,
+    requireTransferOwnership,
     (repo, t) => repo.updateMembershipRole(grant.toUserId, grant.companyId, "OWNER", t),
     (repo, t) => repo.updateMembershipRole(grant.actor.id, grant.companyId, "ADMIN", t),
   );

@@ -8,6 +8,8 @@ import type { RoleChangeGrant } from "./guard";
 export const changeRole = Effect.fnUntraced(function* (grant: RoleChangeGrant) {
   const { targetUserId, companyId, nextRole } = grant;
   const actorUserId = grant.actor.id;
+  if (grant.targetRole === nextRole) return;
+
   const tx = yield* Transaction;
 
   yield* tx.run(
