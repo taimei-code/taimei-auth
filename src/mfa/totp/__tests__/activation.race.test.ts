@@ -14,6 +14,7 @@ import {
 import { seedUser } from "../../../__tests__/test-db";
 import { mfaTotpRepoWith, waitBefore } from "../../../__tests__/test-layers";
 import { secretFromTotpUri, totpCode } from "../../__tests__/helpers";
+import { AlreadyEnabled, EnrollmentChanged } from "../../errors";
 import { activate } from "../activate-mfa";
 import { forceDisableMfa } from "../disable-mfa";
 import { enroll } from "../enroll-mfa";
@@ -91,20 +92,20 @@ it.each([
   [
     "登録が消える",
     "gone",
-    "EnrollmentChanged",
+    EnrollmentChanged,
     ({ id }: ReturnType<typeof actorOf>) => drained(forceDisableMfa(id)),
   ],
   [
     "登録し直される",
     "replaced",
-    "EnrollmentChanged",
+    EnrollmentChanged,
     (actor: ReturnType<typeof actorOf>) =>
       Effect.andThen(drained(forceDisableMfa(actor.id)), enroll({ actor })),
   ],
   [
     "別の要求が有効にする",
     "enabled",
-    "AlreadyEnabled",
+    AlreadyEnabled,
     (actor: ReturnType<typeof actorOf>, headers: Headers, enrolled: Enrolled) =>
       drained(activate({ actor, headers, ...enrolled })),
   ],
@@ -132,11 +133,12 @@ it.each([
     [
       Effect.flip(activate({ actor, headers, ...enrolled })).pipe(
         Effect.provide(holdBeforeEnabling),
+        Effect.ensuring(Deferred.succeed(enabling, undefined)),
       ),
       changing,
     ],
     { concurrency: "unbounded" },
   );
 
-  expect(rejected._tag).toBe(expected);
+  expect(rejected).toBeInstanceOf(expected);
 });

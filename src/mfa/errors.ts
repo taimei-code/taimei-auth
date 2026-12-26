@@ -11,5 +11,3 @@ export class AlreadyEnabled extends failure<AlreadyEnabled>()("AlreadyEnabled", 
 export class EnrollmentChanged extends failure<EnrollmentChanged>()("EnrollmentChanged", {}, 409) {}
 
 export class NotEnabled extends failure<NotEnabled>()("NotEnabled", {}, 409) {}
-
-export class MfaNotFound extends failure<MfaNotFound>()("MfaNotFound", {}, 404) {}

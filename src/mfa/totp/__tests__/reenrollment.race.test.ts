@@ -12,6 +12,7 @@ import {
   seedMfaUser,
   totpCode,
 } from "../../__tests__/helpers";
+import { ChallengeExpired } from "../../errors";
 import { completeLoginChallenge } from "../complete-login-challenge";
 import { disable, forceDisableMfa } from "../disable-mfa";
 
@@ -77,7 +78,7 @@ it("コードを照合してから消費するまでに登録し直すと、前�
     kind: "totp",
   });
 
-  expect((yield* whileReenrolling(enabled, login, beforeConsuming))._tag).toBe("ChallengeExpired");
+  expect(yield* whileReenrolling(enabled, login, beforeConsuming)).toBeInstanceOf(ChallengeExpired);
   yield* cleanupIssuedChallenges();
 });
 

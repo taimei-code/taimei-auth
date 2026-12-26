@@ -184,7 +184,7 @@ describe("ログインチャレンジ", () => {
     expect(yield* c.signIns).toEqual([signedInBy("github")]);
   });
 
-  it("ほかのログインで使い終えたコードは、チャレンジを使い切るので ChallengeExpired になり、入れ直しを促さない", function* () {
+  it("ほかのログインで使い終えたコードは InvalidCode で、チャレンジは残り、次のコードで通れる", function* () {
     const c = yield* challenged("spent-code");
     const code = yield* totpCode(c.secret);
     yield* c.send(code);
@@ -198,8 +198,12 @@ describe("ログインチャレンジ", () => {
       completeLoginChallenge(next.headers, { code, kind: "totp" }),
     );
 
-    expect(rejected).toBeInstanceOf(ChallengeExpired);
-    expect(yield* readLoginChallengeState(next.headers)).toEqual({ pending: false });
+    expect(rejected).toBeInstanceOf(InvalidCode);
+    expect(yield* readLoginChallengeState(next.headers)).toEqual({ pending: true });
+    yield* completeLoginChallenge(next.headers, {
+      code: yield* totpCode(c.secret, 1),
+      kind: "totp",
+    });
   });
 
   it("チャレンジの消費で並行送信に負けた側は、リカバリーコードを使わない", function* () {

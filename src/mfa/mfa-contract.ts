@@ -13,7 +13,6 @@ import {
   EnrollmentChanged,
   InvalidCode,
   Locked,
-  MfaNotFound,
   NotEnabled,
 } from "./errors";
 
@@ -66,7 +65,7 @@ export class MfaGroup extends HttpApiGroup.make("mfa")
     HttpApiEndpoint.post("activate", "/api/account/mfa/activate", {
       payload: ActivateRequest,
       success: Ok,
-      error: [InvalidCode, Locked, EnrollmentChanged, AlreadyEnabled, MfaNotFound],
+      error: [InvalidCode, Locked, EnrollmentChanged, AlreadyEnabled],
     })
       .middleware(Reauthenticated)
       .middleware(MfaChangeBudget),
