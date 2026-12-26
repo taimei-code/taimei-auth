@@ -1,13 +1,13 @@
 import { defineConfig } from "@playwright/test";
 
 const PORT = 3110;
-const SPECS_SHARE_SERVER_LOG_AND_SEED = { fullyParallel: false, workers: 1 };
 const SPECS_INJECTING_TEST_ONLY_INLINE_STYLE = /dialog-closing-back-navigation\.e2e\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
   testMatch: /.*\.e2e\.ts/,
-  ...SPECS_SHARE_SERVER_LOG_AND_SEED,
+  fullyParallel: false,
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {

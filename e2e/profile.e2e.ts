@@ -1,11 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { routeEndpoint, routeOutsideContract } from "./contract-mock";
 import {
   BASE_URL,
+  expireSessionUnderOpenPage,
   noticeText,
-  reseedFixture,
-  signInWithMagicLink,
-  SWITCH_EMAIL,
+  signInNewUser,
+  test,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 
@@ -18,7 +18,7 @@ const photoInput = (page: Page) => page.getByLabel("画像を変更");
 const shownPhoto = (page: Page) => page.getByRole("main").getByRole("img");
 
 const openProfile = async (page: Page) => {
-  await signInWithMagicLink(page, SWITCH_EMAIL);
+  await signInNewUser(page);
   await expect(page).toHaveURL(PROFILE_URL);
   await expect(photoInput(page)).toBeEnabled();
 };
@@ -46,14 +46,12 @@ const answerBlobUpload = async (page: Page) => {
   );
 };
 
-test.beforeEach(() => reseedFixture("switch"));
-
 test("session が切れた後に名前を保存すると、今の画面を戻り先にして共通ログイン画面へ移る", async ({
   page,
 }) => {
   await openProfile(page);
   const documents = watchMainFrameDocumentRequests(page);
-  await page.context().clearCookies();
+  await expireSessionUnderOpenPage(page);
 
   await page.getByRole("button", { name: "保存" }).click();
 

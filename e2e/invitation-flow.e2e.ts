@@ -1,19 +1,32 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   authEntryUrl,
   BASE_URL,
+  discardSession,
   expectDocumentRequestedFor,
-  reseedFixture,
+  mailedLink,
+  newEmail,
   sendMagicLinkFromForm,
-  sentLinkAfter,
-  signInWithMagicLink,
+  signInNewUser,
+  test,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 
-test.beforeEach(() => reseedFixture("invitation"));
+const invitationTokenIn = (link: string): string => {
+  const callbackURL = new URL(link).searchParams.get("callbackURL") ?? "";
+  return new URL(callbackURL).searchParams.get("invitation_token") ?? "";
+};
 
-const INVITEE_EMAIL = "e2e-invitee@example.com";
-const INVITATION_TOKEN = "e2e-invitation-token";
+const invitedByNewOwner = async (page: Page, email: string): Promise<string> => {
+  const { companyIds } = await signInNewUser(page);
+  const response = await page.request.post(`/api/account/companies/${companyIds[0]}/invitations`, {
+    headers: { origin: BASE_URL },
+    data: { email, role: "MEMBER" },
+  });
+  expect(response.status()).toBe(200);
+  await discardSession(page);
+  return invitationTokenIn(await mailedLink(email));
+};
 
 test("共通ログイン画面からの magic link でも招待を受諾でき /account に到達する", async ({
   page,
@@ -24,12 +37,14 @@ test("共通ログイン画面からの magic link でも招待を受諾でき /
       acceptPosts++;
     }
   });
-  await page.goto(authEntryUrl({ invitationToken: INVITATION_TOKEN }));
+  const inviteeEmail = newEmail("invitee");
+  const invitationToken = await invitedByNewOwner(page, inviteeEmail);
+  await page.goto(authEntryUrl({ invitationToken }));
 
   await expect(page.getByRole("button", { name: "Magic Link を送信" })).toBeVisible();
   await expect(page.getByRole("button", { name: "GitHub でログイン" })).toHaveCount(0);
 
-  const link = await sendMagicLinkFromForm(page, INVITEE_EMAIL);
+  const link = await sendMagicLinkFromForm(page, inviteeEmail);
   const documents = watchMainFrameDocumentRequests(page);
 
   await page.goto(link);
@@ -41,7 +56,7 @@ test("共通ログイン画面からの magic link でも招待を受諾でき /
 
   await page.goto("/account/members");
   const list = page.getByRole("region", { name: "メンバー一覧" });
-  await expect(list.getByText(INVITEE_EMAIL).first()).toBeVisible();
+  await expect(list.getByText(inviteeEmail).first()).toBeVisible();
 });
 
 test("メンバー画面が受けた redirect_url へ、招待された人が受諾後に着地する", async ({
@@ -49,15 +64,15 @@ test("メンバー画面が受けた redirect_url へ、招待された人が受
   browser,
 }) => {
   const redirectUrl = `${BASE_URL}/health`;
-  await signInWithMagicLink(page, "e2e-signin@example.com");
+  const inviteeEmail = newEmail("invitee");
+  await signInNewUser(page);
   await page.goto(
     `/account/members?service_name=taimei&redirect_url=${encodeURIComponent(redirectUrl)}`,
   );
   const inviteForm = page.getByRole("region", { name: "メンバーを招待" });
-  await inviteForm.getByLabel("メールアドレス").fill(INVITEE_EMAIL);
-  const invitationLink = await sentLinkAfter(INVITEE_EMAIL, () =>
-    inviteForm.getByRole("button", { name: "招待する" }).click(),
-  );
+  await inviteForm.getByLabel("メールアドレス").fill(inviteeEmail);
+  await inviteForm.getByRole("button", { name: "招待する" }).click();
+  const invitationLink = await mailedLink(inviteeEmail);
 
   const inviteePage = await (await browser.newContext()).newPage();
   await inviteePage.goto(invitationLink);

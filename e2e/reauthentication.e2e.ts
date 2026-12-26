@@ -1,21 +1,18 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   addVirtualAuthenticator,
   BASE_URL,
   enableMfaViaApi,
   fieldOf,
-  MFA_EMAIL,
-  PASSKEY_EMAIL,
   passkeyItems,
   passMfaChallenge,
   registerPasskeyButton,
-  reseedFixture,
   sendMagicLinkFromForm,
-  signInWithMagicLink,
+  signInNewUser,
   stringFieldOf,
+  test,
 } from "./helpers";
 
-const SIGN_IN_EMAIL = "e2e-signin@example.com";
 const RETURN_TO = `${BASE_URL}/account/security`;
 
 test.describe.configure({ timeout: 90_000 });
@@ -33,10 +30,10 @@ const sessionIdOf = async (page: Page): Promise<string> => {
   return stringFieldOf(session, "id");
 };
 
-const signedIn = async (page: Page, email: string): Promise<string> => {
-  await signInWithMagicLink(page, email);
+const signedIn = async (page: Page) => {
+  const { email } = await signInNewUser(page);
   await expect(page).toHaveURL(/\/account/);
-  return sessionIdOf(page);
+  return { email, sessionId: await sessionIdOf(page) };
 };
 
 const signInAgainWithMagicLink = async (page: Page, email: string) => {
@@ -47,7 +44,7 @@ const signInAgainWithMagicLink = async (page: Page, email: string) => {
 test("ログイン済みの user が再認証の入口を開くと、元の画面へ戻されずにログインの手段が出る", async ({
   page,
 }) => {
-  await signedIn(page, SIGN_IN_EMAIL);
+  await signedIn(page);
 
   await page.goto(reauthenticationUrl());
 
@@ -60,12 +57,12 @@ test("MFA を有効にしていない user が Magic Link でログインし直�
   page,
   request,
 }) => {
-  const sessionBefore = await signedIn(page, SIGN_IN_EMAIL);
+  const { email, sessionId: sessionBefore } = await signedIn(page);
   const cookieHeaderBefore = (await page.context().cookies())
     .map(({ name, value }) => `${name}=${value}`)
     .join("; ");
 
-  await signInAgainWithMagicLink(page, SIGN_IN_EMAIL);
+  await signInAgainWithMagicLink(page, email);
 
   await expect(page).toHaveURL(RETURN_TO);
   expect(await sessionIdOf(page)).not.toBe(sessionBefore);
@@ -76,20 +73,18 @@ test("MFA を有効にしていない user が Magic Link でログインし直�
 });
 
 test("MFA を有効にした user は、MFA チャレンジを通ってから指定した画面へ戻る", async ({ page }) => {
-  reseedFixture("mfa");
-  await signedIn(page, MFA_EMAIL);
+  const { email } = await signedIn(page);
   const { secret } = await enableMfaViaApi(page);
 
-  await signInAgainWithMagicLink(page, MFA_EMAIL);
+  await signInAgainWithMagicLink(page, email);
   await passMfaChallenge(page, secret);
 
   await expect(page).toHaveURL(RETURN_TO);
 });
 
 test("パスキーでログインし直すと、新しい session で指定した画面へ戻る", async ({ page }) => {
-  reseedFixture("passkey");
   await addVirtualAuthenticator(page);
-  await signedIn(page, PASSKEY_EMAIL);
+  await signedIn(page);
   await page.goto("/account/security");
   await registerPasskeyButton(page).click();
   await expect(passkeyItems(page)).toHaveCount(1);

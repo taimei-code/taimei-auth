@@ -1,18 +1,23 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { declaredFailure, routeEndpoint } from "./contract-mock";
 import {
   expectDocumentRequestedFor,
   expectPageScrollLocked,
   expectSignInLanding,
   noticeText,
-  reseedFixture,
-  signInWithMagicLink,
+  signInNewUser,
+  test,
   watchMainFrameDocumentRequests,
 } from "./helpers";
 
+const DELETED_COMPANY = "e2e-co-delete-multi-current";
+const TWO_COMPANIES = [
+  { name: DELETED_COMPANY, role: "OWNER" },
+  { name: "e2e-co-delete-multi-other", role: "OWNER" },
+] as const;
+
 test("最後の事業所削除はアカウントごと削除され、共通ログイン画面に着地する", async ({ page }) => {
-  reseedFixture("delete");
-  await signInWithMagicLink(page, "e2e-delete@example.com");
+  await signInNewUser(page);
   await expect(page).toHaveURL(/\/account/);
 
   await page.goto("/account/company-settings");
@@ -30,8 +35,7 @@ test("最後の事業所削除はアカウントごと削除され、共通ロ�
 test("キーボードだけで削除の確認を開いて Esc で閉じると focus は「削除する」へ戻り、拒まれて閉じた後も同じ所にある", async ({
   page,
 }) => {
-  reseedFixture("delete-multi");
-  await signInWithMagicLink(page, "e2e-delete-multi@example.com");
+  await signInNewUser(page, { companies: TWO_COMPANIES });
   await expect(page).toHaveURL(/\/account/);
   await page.goto("/account/company-settings");
   const opener = page.getByRole("main").getByRole("button", { name: "削除する" });
@@ -59,11 +63,8 @@ test("キーボードだけで削除の確認を開いて Esc で閉じると fo
   await expect(opener).toBeFocused();
 });
 
-const DELETED_COMPANY = "e2e-co-delete-multi-current";
-
 test("所属が残る事業所削除は一覧へ遷移し、遷移先で成功トーストが出る", async ({ page }) => {
-  reseedFixture("delete-multi");
-  await signInWithMagicLink(page, "e2e-delete-multi@example.com");
+  await signInNewUser(page, { companies: TWO_COMPANIES });
   await expect(page).toHaveURL(/\/account/);
 
   await page.goto("/account/company-settings");
