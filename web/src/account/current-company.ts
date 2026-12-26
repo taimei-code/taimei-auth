@@ -76,7 +76,7 @@ export const currentCompanyMessages = {
   FailedRefreshCompanyState: {
     refreshNumber: Schema.Int,
     failure: RefreshFailure,
-    actionText: Schema.String,
+    texts: RefreshTexts,
   },
 } as const;
 
@@ -194,7 +194,7 @@ export class RefreshCompanyState extends Command.Service<RefreshCompanyState>()(
               CurrentCompanyMessage.FailedRefreshCompanyState({
                 refreshNumber,
                 failure,
-                actionText: texts.actionText,
+                texts,
               }),
           }),
         );
@@ -267,6 +267,13 @@ export const refreshSettled = (company: CurrentCompanyModel): CurrentCompanyMode
   ...company,
   pendingRefreshCount: company.pendingRefreshCount - 1,
 });
+
+export const isShownStateUpToNewerRefresh = (
+  company: CurrentCompanyModel,
+  refreshNumber: number,
+): boolean =>
+  company.appliedRefreshNumber > refreshNumber ||
+  (company.refreshNumber > refreshNumber && company.pendingRefreshCount > 0);
 
 export const refreshed = (
   company: CurrentCompanyModel,
