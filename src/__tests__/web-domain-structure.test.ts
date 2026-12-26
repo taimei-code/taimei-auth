@@ -7,6 +7,7 @@ import { WEB_DOMAINS, writeWebDomainProjects } from "../../scripts/web-domain-pr
 import {
   decodeJson,
   effectTsgo,
+  readPackageJson,
   tempDirs,
   TYPECHECK_TIMEOUT_MS,
   writeFiles,
@@ -235,10 +236,13 @@ describe("web の domain project の型検査は、出力の cache に左右さ�
     expect(second).toEqual({ exitCode: 0, output: "" });
   });
 
-  test("web の domain project の型検査の script は、出力の cache が残っていても TS6307 で落とす", () => {
-    const script = join(REPO_ROOT, "scripts/typecheck-web-domain-projects.sh");
+  test("bun run typecheck が tsc -b に渡す flag は、出力の cache が残っていても TS6307 で落とす", () => {
+    const [, flags = ""] =
+      /effect-tsgo tsc -b tsconfig\.check\.json (.+)$/.exec(
+        readPackageJson().scripts?.["typecheck"] ?? "",
+      ) ?? [];
     const { first, second } = buildAfterUnlistingImportedFile((project) =>
-      runBuild("bash", [script, effectTsgo(), project]),
+      runBuild(effectTsgo(), ["-b", project, ...flags.split(" ")]),
     );
 
     expect(first).toEqual({ exitCode: 0, output: "" });
