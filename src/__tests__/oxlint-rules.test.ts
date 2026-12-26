@@ -39,6 +39,8 @@ type Diagnostic = (typeof OxlintReport.Type)["diagnostics"][number];
 
 type File = { readonly path: string; readonly source: string };
 
+type Mode = "Syntax" | "TypeAware";
+
 const FIXTURE_ADRS: readonly File[] = [
   {
     path: "docs/adr/9001-old.md",
@@ -73,12 +75,7 @@ const MANIFESTS = ["package.json", "packages/auth-client/package.json"];
 const fixtureDirs: string[] = [];
 const lintedFileCounts: { readonly written: number; readonly linted: number }[] = [];
 
-const lintFiles = async (
-  files: readonly File[],
-  mode: "Syntax" | "TypeAware" = "Syntax",
-): Promise<readonly Diagnostic[]> => {
-  const fixtureDir = mkdtempSync(join(tmpdir(), "oxlint-rules-"));
-  fixtureDirs.push(fixtureDir);
+const writeFixture = (root: string, files: readonly File[], mode: Mode) => {
   const written: readonly File[] = [
     { path: "oxlint.config.mts", source: `export default ${JSON.stringify(fixtureConfig)};` },
     { path: "packages/auth-client/src/types.ts", source: "export type Types = 1;" },
@@ -90,9 +87,22 @@ const lintFiles = async (
     ...MANIFESTS.map((path) => ({ path, source: readFileSync(join(REPO_ROOT, path), "utf8") })),
     ...(mode === "TypeAware" ? [{ path: "tsconfig.json", source: TYPE_AWARE_TSCONFIG }] : []),
   ]) {
-    mkdirSync(dirname(join(fixtureDir, path)), { recursive: true });
-    writeFileSync(join(fixtureDir, path), `${source}\n`);
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), `${source}\n`);
   }
+  return written.length;
+};
+
+const lintRoots = async (
+  roots: readonly (readonly File[])[],
+  mode: Mode = "Syntax",
+): Promise<readonly (readonly Diagnostic[])[]> => {
+  const fixtureDir = mkdtempSync(join(tmpdir(), "oxlint-rules-"));
+  fixtureDirs.push(fixtureDir);
+  const written = roots.map((files, index) =>
+    writeFixture(join(fixtureDir, `root-${index}`), files, mode),
+  );
+  writeFileSync(join(fixtureDir, ".oxlintrc.json"), "{}");
   const typeAware = mode === "TypeAware" ? ["--type-aware"] : [];
   const oxlint = Bun.spawn([OXLINT, ...typeAware, "--format", "json", "."], {
     cwd: fixtureDir,
@@ -104,13 +114,24 @@ const lintFiles = async (
   });
   const report = await new Response(oxlint.stdout).text();
   const { diagnostics, number_of_files } = decodeJson(OxlintReport, report);
-  lintedFileCounts.push({ written: written.length, linted: number_of_files });
-  return diagnostics;
+  lintedFileCounts.push({
+    written: written.reduce((sum, count) => sum + count, 0),
+    linted: number_of_files,
+  });
+  const byRoot = roots.map((): Diagnostic[] => []);
+  for (const diagnostic of diagnostics) {
+    const [, index = "", filename = ""] = /^root-(\d+)\/(.+)$/.exec(diagnostic.filename) ?? [];
+    const root = byRoot[Number(index || NaN)];
+    if (root === undefined)
+      throw new Error(`例の file の外に指摘がある: ${JSON.stringify(diagnostic)}`);
+    root.push({ ...diagnostic, filename });
+  }
+  return byRoot;
 };
 
 const lintEach = async (
   files: readonly File[],
-  mode: "Syntax" | "TypeAware" = "Syntax",
+  mode: Mode = "Syntax",
 ): Promise<ReadonlyMap<File, readonly string[]>> => {
   const groups: File[][] = [];
   for (const file of files) {
@@ -118,16 +139,15 @@ const lintEach = async (
     if (group === undefined) groups.push([file]);
     else group.push(file);
   }
-  const linted = await Promise.all(
-    groups.map(async (group) => {
-      const diagnostics = await lintFiles(group, mode);
-      return group.map((file) => {
-        const codes = diagnostics.filter(({ filename }) => filename === file.path);
-        return [file, [...new Set(codes.map(({ code }) => code))].toSorted()] as const;
-      });
-    }),
+  const linted = await lintRoots(groups, mode);
+  return new Map(
+    groups.flatMap((group, index) =>
+      group.map((file) => {
+        const codes = (linted[index] ?? []).filter(({ filename }) => filename === file.path);
+        return [file, codes.map(({ code }) => code)] as const;
+      }),
+    ),
   );
-  return new Map(linted.flat());
 };
 
 const ruleCodes = (codes: readonly string[] = []) =>
@@ -631,7 +651,34 @@ const TYPE_AWARE_CASES: readonly Case[] = [
   },
 ];
 
+const SINGLE_REPORT_CASES = [
+  ...[
+    { written: "RouteHref.make の呼び出し", line: 'export const href = RouteHref.make("/auth");' },
+    { written: "別名の変数の宣言", line: "export const Brand = RouteHref;" },
+    { written: "make の分割代入", line: "export const { make } = RouteHref;" },
+    { written: "残りの要素の分割代入", line: "export const { ...Brand } = RouteHref;" },
+  ].map(({ written, line }) => ({
+    name: `RouteHref の印を付ける形: ${written}`,
+    path: "web/src/mfa/route-href-count-probe.ts",
+    source: `import { RouteHref } from "../shared/route-href";\n${line}`,
+    code: "taimei(route-href-brand-only-in-route-href)",
+  })),
+  ...[
+    "window.location.href",
+    "globalThis.location",
+    "window!.location",
+    "(window as Window).location",
+    "window.scrollY",
+  ].map((expression) => ({
+    name: `browser の global を読む形: ${expression}`,
+    path: "web/src/mfa/browser-global-count-probe.ts",
+    source: `import { Component } from "effect/ui";\nexport const view = () => [Component, ${expression}];`,
+    code: "taimei(no-browser-global-outside-command)",
+  })),
+];
+
 const found = new Map<File, readonly string[]>();
+const codesOf = (file: File) => [...new Set(found.get(file))].toSorted();
 const LINT_ALL_FIXTURES_TIMEOUT_MS = 60_000;
 
 beforeAll(async () => {
@@ -640,6 +687,7 @@ beforeAll(async () => {
     ...NAMED_EXCEPTIONS,
     ...ENGINE_PROBES,
     ...BUILT_IN_CASES,
+    ...SINGLE_REPORT_CASES,
   ];
   for (const entry of await lintEach(syntax)) found.set(...entry);
   for (const entry of await lintEach(TYPE_AWARE_CASES, "TypeAware")) found.set(...entry);
@@ -656,7 +704,7 @@ describe("lint の表の行は、行が持つ例のとおりに止める", () =>
     const only = `taimei(${name})`;
     expect(
       (EXPECTATIONS.get(name) ?? []).flatMap((expectation) => {
-        const codes = ruleCodes(found.get(expectation));
+        const codes = ruleCodes(codesOf(expectation));
         const holds =
           expectation.expects === "onlyThisRule" ? codes.join() === only : !codes.includes(only);
         return holds ? [] : [{ ...expectation, codes }];
@@ -666,7 +714,7 @@ describe("lint の表の行は、行が持つ例のとおりに止める", () =>
 
   test("名指しで許す file は、許さなければ同じ行に止められる (役目の終わった例外を残さない)", () => {
     expect(
-      NAMED_EXCEPTIONS.filter((file) => found.get(file)?.includes(file.code) !== true).map(
+      NAMED_EXCEPTIONS.filter((file) => codesOf(file)?.includes(file.code) !== true).map(
         ({ exception }) => exception,
       ),
     ).toEqual([]);
@@ -681,56 +729,25 @@ describe("lint の表の行は、行が持つ例のとおりに止める", () =>
 
 describe("lint は参照先を辿り、書き方を変えた違反を止める", () => {
   test.each(ENGINE_PROBES.filter(({ stops }) => stops))("$rule: $name", (probe) => {
-    expect(found.get(probe)).toContain(`taimei(${probe.rule})`);
+    expect(codesOf(probe)).toContain(`taimei(${probe.rule})`);
   });
 });
 
 describe("lint は別の値を指す名前と、行の範囲の外の書き方を止めず、通る", () => {
   test.each(ENGINE_PROBES.filter(({ stops }) => !stops))("$rule: $name", (probe) => {
-    expect(found.get(probe)).not.toContain(`taimei(${probe.rule})`);
+    expect(codesOf(probe)).not.toContain(`taimei(${probe.rule})`);
   });
 });
 
 describe("oxlint の組み込みの rule は、oxlint.config.mts で決めた path に効く", () => {
   test.each([...BUILT_IN_CASES, ...TYPE_AWARE_CASES])("$name", (testCase) => {
-    expect(found.get(testCase)).toEqual(testCase.codes.toSorted());
+    expect(codesOf(testCase)).toEqual(testCase.codes.toSorted());
   });
 });
 
-describe("RouteHref の印を付ける形は、1 つの書き方につき指摘が 1 件だけになる", () => {
-  test.each([
-    { written: "RouteHref.make の呼び出し", line: 'export const href = RouteHref.make("/auth");' },
-    { written: "別名の変数の宣言", line: "export const Brand = RouteHref;" },
-    { written: "make の分割代入", line: "export const { make } = RouteHref;" },
-    { written: "残りの要素の分割代入", line: "export const { ...Brand } = RouteHref;" },
-  ])("$written", async ({ line }) => {
-    const path = "web/src/mfa/route-href-count-probe.ts";
-    const diagnostics = await lintFiles([
-      { path, source: ['import { RouteHref } from "../shared/route-href";', line].join("\n") },
-    ]);
-    expect(diagnostics.filter(({ filename }) => filename === path).map(({ code }) => code)).toEqual(
-      ["taimei(route-href-brand-only-in-route-href)"],
-    );
-  });
-});
-
-describe("browser の global を読む形は、1 つの書き方につき指摘が 1 件だけになる", () => {
-  test.each([
-    ["window.location.href"],
-    ["globalThis.location"],
-    ["window!.location"],
-    ["(window as Window).location"],
-    ["window.scrollY"],
-  ])("%s", async (expression) => {
-    const path = "web/src/mfa/browser-global-count-probe.ts";
-    const source = `import { Component } from "effect/ui";\nexport const view = () => [Component, ${expression}];`;
-    const diagnostics = await lintFiles([{ path, source }]);
-    expect(
-      diagnostics.filter(
-        ({ filename, code }) =>
-          filename === path && code === "taimei(no-browser-global-outside-command)",
-      ),
-    ).toHaveLength(1);
+describe("止める行は、1 つの書き方につき指摘を 1 件だけ出す", () => {
+  test.each(SINGLE_REPORT_CASES)("$name", (testCase) => {
+    expect(ruleCodes(found.get(testCase))).toEqual([testCase.code]);
   });
 });
 
