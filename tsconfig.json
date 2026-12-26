@@ -57,6 +57,7 @@
     "e2e/**/*.ts",
     "web/src/shared/landing-paths.ts",
     "web/src/shared/spa-http-client.ts",
+    "web/src/shared/unreadable-response.ts",
     "web/src/shared/failure-message.ts",
     "web/src/shared/spa-contract-failure.ts",
     "web/src/passkey/webauthn.ts",

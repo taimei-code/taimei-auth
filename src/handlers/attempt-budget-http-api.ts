@@ -7,6 +7,7 @@ import {
   type AttemptBudget,
   spendAttemptBudgetOrRateLimited,
 } from "../attempt-budget";
+import { ClientReportBudget } from "../client-report/client-report-contract";
 import { ChallengeStateBudget, ChallengeVerifyBudget, MfaChangeBudget } from "../mfa/mfa-contract";
 import { PasskeyChangeBudget, PasskeySignInBudget } from "../passkey/passkey-contract";
 import { getClientContext } from "../request-context";
@@ -51,5 +52,9 @@ export const AttemptBudgetsLive = Layer.mergeAll(
   Layer.effect(
     PasskeySignInBudget,
     perIpBudget(ATTEMPT_BUDGETS.passkeySignInPerIp, (ip, endpoint) => `${endpoint}:${ip}`),
+  ),
+  Layer.effect(
+    ClientReportBudget,
+    perIpBudget(ATTEMPT_BUDGETS.clientReportPerIp, (ip) => ip),
   ),
 );
