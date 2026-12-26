@@ -60,11 +60,10 @@ const sendBlob = (file: File, token: string) =>
 const sendAndSave = Effect.fnUntraced(function* (file: File, token: string) {
   const { url: imageUrl } = yield* sendBlob(file, token);
   const sessionExpiry = yield* SessionExpiry;
-  return yield* updateSignedInUser({ image: imageUrl }).pipe(
+  return yield* updateSignedInUser({ image: imageUrl })(sessionExpiry).pipe(
     Effect.timeout(SPA_RESPONSE_LIMIT),
     Effect.as(AvatarUploadOutcome.Saved({ imageUrl })),
-    Effect.catchTag("Unauthorized", () => sessionExpiry.leave),
-    Effect.catchTag(["UserNotUpdated", "TimeoutError"], () =>
+    Effect.catchTag(["AuthClientFailed", "TimeoutError"], () =>
       Effect.succeed(AvatarUploadOutcome.SentButNotSaved({ imageUrl })),
     ),
   );

@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { checkSession } from "../../auth/sign-in-client";
+import { readSession } from "../../auth/sign-in-client";
 import { type FailureMessages, failureTexts } from "../../shared/failure-message";
 import { ACCOUNT_HOME_PATH } from "@core/account-paths";
 import { SessionExpiry } from "../../shared/session-expiry";
@@ -53,16 +53,13 @@ class AcceptInvitation extends Command.Service<AcceptInvitation>()("invitation/A
       const sessionExpiry = yield* SessionExpiry;
       return ({ invitationToken }) =>
         Effect.gen(function* () {
-          const isSignedIn = yield* checkSession;
-          if (!isSignedIn) {
-            return yield* sessionExpiry.leave;
-          }
+          yield* readSession(sessionExpiry);
           yield* client.invitation.accept({ payload: { invitationToken } });
           return AcceptInvitationPageMessage.SucceededAcceptInvitation();
         }).pipe(
           messageOnFailure({
             failure: AcceptFailure,
-            asUnexpected: ["UnknownError"],
+            asUnexpected: ["AuthClientFailed"],
             toMessage: (failure) => AcceptInvitationPageMessage.FailedAcceptInvitation({ failure }),
           }),
         );

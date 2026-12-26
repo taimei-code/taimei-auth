@@ -10,6 +10,7 @@ import {
   listEmptyView,
   listFootnoteView,
 } from "../account-page-header-view";
+import { SessionExpiry } from "../../shared/session-expiry";
 import { listSessions } from "../auth-client-read";
 import { SessionsPage } from "../page-contracts";
 
@@ -40,20 +41,24 @@ const expiresAtFormatter = new Intl.DateTimeFormat("ja-JP", {
 class LoadSessions extends Command.Service<LoadSessions>()("account/LoadSessions", {
   success: SessionsMessage,
 }) {
-  static readonly layer = this.toLayer(() =>
-    listSessions.pipe(
-      Effect.map((sessions) =>
-        SessionList.Loaded({
-          sessions: sessions.map((session) => ({
-            id: session.id,
-            userAgent: session.userAgent ?? "",
-            ipAddress: session.ipAddress ?? "",
-            expiresAtLabel: expiresAtFormatter.format(new Date(session.expiresAt)),
-          })),
-        }),
-      ),
-      Effect.catchTag("AuthClientReadFailed", () => Effect.succeed(SessionList.Failed())),
-      Effect.map((list) => SessionsMessage.CompletedLoadSessions({ list })),
+  static readonly layer = this.toLayer(
+    Effect.map(
+      SessionExpiry,
+      (sessionExpiry) => () =>
+        listSessions(sessionExpiry).pipe(
+          Effect.map((sessions) =>
+            SessionList.Loaded({
+              sessions: sessions.map((session) => ({
+                id: session.id,
+                userAgent: session.userAgent ?? "",
+                ipAddress: session.ipAddress ?? "",
+                expiresAtLabel: expiresAtFormatter.format(new Date(session.expiresAt)),
+              })),
+            }),
+          ),
+          Effect.catchTag("AuthClientFailed", () => Effect.succeed(SessionList.Failed())),
+          Effect.map((list) => SessionsMessage.CompletedLoadSessions({ list })),
+        ),
     ),
   );
 }
