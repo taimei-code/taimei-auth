@@ -4,7 +4,7 @@ import { Authenticated } from "../account/actor-contract";
 import { EmailMismatch, ExpiredOrUsed } from "./errors";
 import { Forbidden, NotFound, RateLimited } from "../failures";
 import { RoleSchema } from "../membership/membership-contract";
-import { CompanyParams, IsoDateTime, Ok } from "../spa-contract-schemas";
+import { CompanyParams, IsoDateTime, Ok, PathId } from "../spa-contract-schemas";
 import { InvitationToken, RedirectTarget } from "../sign-in-params";
 import { NotFoundOrNotPending } from "./errors";
 
@@ -57,7 +57,7 @@ export class InvitationGroup extends HttpApiGroup.make("invitation")
       "revoke",
       "/api/account/companies/:companyId/invitations/:invitationId/revoke",
       {
-        params: { ...CompanyParams, invitationId: Schema.String },
+        params: { ...CompanyParams, invitationId: PathId },
         success: Ok,
         error: [Forbidden, NotFoundOrNotPending],
       },

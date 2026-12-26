@@ -6,7 +6,7 @@ import {
   type WithinSessionAttemptBudget,
 } from "../account/reauthentication-contract";
 import { NotFound, RateLimited } from "../failures";
-import { IsoDateTime, Ok, SignedIn } from "../spa-contract-schemas";
+import { IsoDateTime, Ok, PathId, SignedIn } from "../spa-contract-schemas";
 import { PasskeyAlreadyRegistered, PasskeyLimitReached, PasskeyRejected } from "./errors";
 
 const PasskeyList = Schema.Struct({
@@ -114,7 +114,7 @@ export class PasskeyGroup extends HttpApiGroup.make("passkey")
       .middleware(Reauthenticated)
       .middleware(PasskeyChangeBudget),
     HttpApiEndpoint.post("delete", "/api/account/passkeys/:passkeyId/delete", {
-      params: { passkeyId: Schema.String },
+      params: { passkeyId: PathId },
       success: Ok,
       error: [NotFound],
     }).middleware(PasskeyChangeBudget),

@@ -30,7 +30,7 @@ export const httpApiResponder = (
           Layer.provide(httpApiErrorReporterLayer(handler)),
           Layer.provide(HttpServer.layerServices),
         ),
-        { disableLogger: true },
+        { disableLogger: true, routerConfig: { maxParamLength: Number.POSITIVE_INFINITY } },
       ).handler;
     }
     return respond(request);

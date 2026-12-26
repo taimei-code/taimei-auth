@@ -3,17 +3,7 @@ import { Layer } from "effect";
 import { membershipRepoLayer, signedIn } from "../../membership/__tests__/test-layers";
 import { spaEndpointTable } from "../../spa-contract-table";
 import { JSON_HEADERS } from "../client-facing-error";
-import { buildAppWith, SESSION_COOKIE_HEADER } from "./helpers";
-
-const SAMPLE_PAYLOADS: Record<string, unknown> = {
-  "POST /api/account/companies/:companyId/members/:targetUserId/role": { role: "ADMIN" },
-  "POST /api/account/companies/:companyId/transfer-ownership": { to_user_id: "u_other" },
-  "POST /api/account/companies/:companyId": { name: "Acme", org_code: "CORPORATE" },
-  "POST /api/account/companies/:companyId/invitations": {
-    email: "invitee@example.com",
-    role: "MEMBER",
-  },
-};
+import { buildAppWith, SAMPLE_PAYLOADS, SESSION_COOKIE_HEADER } from "./helpers";
 
 const companyScoped = spaEndpointTable().filter(({ path }) => path.includes(":companyId"));
 

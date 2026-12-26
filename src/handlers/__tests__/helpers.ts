@@ -166,6 +166,16 @@ export const expectReauthenticationRequired = (
   ).toBe(status);
 };
 
+export const SAMPLE_PAYLOADS: Record<string, unknown> = {
+  "POST /api/account/companies/:companyId/members/:targetUserId/role": { role: "ADMIN" },
+  "POST /api/account/companies/:companyId/transfer-ownership": { to_user_id: "u_other" },
+  "POST /api/account/companies/:companyId": { name: "Acme", org_code: "CORPORATE" },
+  "POST /api/account/companies/:companyId/invitations": {
+    email: "invitee@example.com",
+    role: "MEMBER",
+  },
+};
+
 export const sameOriginHeaders = (cookie: string) => ({
   ...JSON_HEADERS,
   cookie,
