@@ -82,13 +82,8 @@ const MemberInvitationsModel = Schema.Struct({
 });
 type MemberInvitationsModel = typeof MemberInvitationsModel.Type;
 
-const LoadInvitationsFailure = contractFailure(["Unauthorized"]);
-const CreateInvitationFailure = contractFailure(["Forbidden", "RateLimited", "Unauthorized"]);
-const RevokeInvitationFailure = contractFailure([
-  "Forbidden",
-  "NotFoundOrNotPending",
-  "Unauthorized",
-]);
+const CreateInvitationFailure = contractFailure(["Forbidden", "RateLimited"]);
+const RevokeInvitationFailure = contractFailure(["Forbidden", "NotFoundOrNotPending"]);
 
 const MemberInvitationsMessage = UiSchema.TaggedEnum({
   UpdatedEmail: { value: Schema.String },
@@ -107,14 +102,13 @@ const MemberInvitationsMessage = UiSchema.TaggedEnum({
   FailedLoadInvitations: {
     listNumber: Schema.Int,
     reload: Reload,
-    failure: LoadInvitationsFailure,
+    failure: UndistinguishedFailure,
   },
 });
 type MemberInvitationsMessage = typeof MemberInvitationsMessage.Type;
 
 const MemberInvitationsEvents = UiSchema.TaggedEnum({
   Notified: { tone: NoticeTone, text: Schema.String },
-  RequiredSignIn: {},
 });
 type MemberInvitationsEvents = typeof MemberInvitationsEvents.Type;
 
@@ -172,7 +166,7 @@ class LoadInvitations extends Command.Service<LoadInvitations>()("invitation/Loa
             }),
           ),
           messageOnFailure({
-            failure: LoadInvitationsFailure,
+            failure: UndistinguishedFailure,
             asUnexpected: ["Forbidden"],
             toMessage: (failure) =>
               MemberInvitationsMessage.FailedLoadInvitations({ listNumber, reload, failure }),
@@ -465,14 +459,9 @@ const MemberInvitationsNoDeps = Html.component({
       if (!isSubmitting($.model.sending)) {
         return $.model;
       }
-      return failure === "Unauthorized"
-        ? $.emit(MemberInvitationsEvents.RequiredSignIn())
-        : $.evolve({ sending: Submission.Idle() }).emit(
-            MemberInvitationsEvents.Notified({
-              tone: "Error",
-              text: CREATE_FAILURE_MESSAGES[failure],
-            }),
-          );
+      return $.evolve({ sending: Submission.Idle() }).emit(
+        MemberInvitationsEvents.Notified({ tone: "Error", text: CREATE_FAILURE_MESSAGES[failure] }),
+      );
     },
     ClickedRevoke: ($, { invitationId }) =>
       isRevoking($.model.revoking) || $.reads.operations.isCompanyChanging
@@ -489,14 +478,9 @@ const MemberInvitationsNoDeps = Html.component({
       if (failure === "NotFoundOrNotPending") {
         return reloading($, $.props.companyId, Reload.RevokeTargetGone());
       }
-      return failure === "Unauthorized"
-        ? $.emit(MemberInvitationsEvents.RequiredSignIn())
-        : $.evolve({ revoking: () => RevokeProgress.Idle() }).emit(
-            MemberInvitationsEvents.Notified({
-              tone: "Error",
-              text: REVOKE_FAILURE_MESSAGES[failure],
-            }),
-          );
+      return $.evolve({ revoking: () => RevokeProgress.Idle() }).emit(
+        MemberInvitationsEvents.Notified({ tone: "Error", text: REVOKE_FAILURE_MESSAGES[failure] }),
+      );
     },
     SucceededLoadInvitations: ($, { listNumber, reload, invitations }) =>
       settledReload(
@@ -507,9 +491,6 @@ const MemberInvitationsNoDeps = Html.component({
         doneNotice,
       ),
     FailedLoadInvitations: ($, { listNumber, reload, failure }) => {
-      if (failure === "Unauthorized") {
-        return $.emit(MemberInvitationsEvents.RequiredSignIn());
-      }
       if (showsNewerList($.model, listNumber)) {
         return settledReload($, reload, doneNotice);
       }

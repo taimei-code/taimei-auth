@@ -1,10 +1,11 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import {
   PASSKEY_FAILURE_MESSAGES,
   passkeyFailureText,
 } from "../../web/src/passkey/passkey-failure-messages";
 import { registerPasskey } from "../../web/src/passkey/passkey-registration";
+import { SessionExpiryLive } from "../../web/src/shared/session-expiry";
 import { SpaHttpClient } from "../../web/src/shared/spa-http-client";
 import { restoreKvStoreAfterEach } from "../handlers/__tests__/helpers";
 import {
@@ -88,7 +89,9 @@ const registrationThroughSpa = (me: PasskeyActor) => {
         Effect.catch((failure) =>
           Effect.succeed({ kind: "Failed", text: MESSAGE_BY_TAG[failure._tag] }),
         ),
-        Effect.provide(SpaHttpClient.layer("http://localhost:3100")),
+        Effect.provide(
+          SpaHttpClient.layer("http://localhost:3100").pipe(Layer.provide(SessionExpiryLive)),
+        ),
         Effect.map((outcome) => ({ ...outcome, requested })),
       ),
   );

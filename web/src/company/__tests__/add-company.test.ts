@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { onAccountPage, SIGN_IN_REQUIRED } from "../../account/__tests__/account-page";
+import { onAccountPage } from "../../account/__tests__/account-page";
 import { describeOperation } from "../../shared/__tests__/operation-rules";
 import {
   ALERT,
@@ -137,5 +137,4 @@ describeOperation("事業所の追加", {
       yield* ui.enabled(NAME, CREATE);
       expect(emitted).toEqual([]);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });

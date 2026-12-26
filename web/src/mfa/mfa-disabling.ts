@@ -33,13 +33,7 @@ const Draft = Schema.Struct({
 });
 type Draft = typeof Draft.Type;
 
-const DisableFailure = contractFailure([
-  "InvalidCode",
-  "Locked",
-  "NotEnabled",
-  "RateLimited",
-  "Unauthorized",
-]);
+const DisableFailure = contractFailure(["InvalidCode", "Locked", "NotEnabled", "RateLimited"]);
 
 const MfaDisablingMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
@@ -52,7 +46,7 @@ const MfaDisablingMessage = UiSchema.TaggedEnum({
 });
 type MfaDisablingMessage = typeof MfaDisablingMessage.Type;
 
-export const MfaDisablingEvents = UiSchema.TaggedEnum({ Disabled: {}, RequiredSignIn: {} });
+export const MfaDisablingEvents = UiSchema.TaggedEnum({ Disabled: {} });
 
 class DisableMfa extends Command.Service<DisableMfa>()("mfa/DisableMfa", {
   args: { code: Schema.String, kind: MfaCodeKindSchema },
@@ -168,15 +162,11 @@ const MfaDisablingNoDeps = Html.component({
     SucceededDisableMfa: ($) =>
       ConfirmationDialog.closeThen($, MfaDisablingEvents.Disabled(), returnFocusToOpener),
     FailedDisableMfa: ($, { failure }) =>
-      ConfirmationDialog.whenRefused($, failure, {
-        signIn: MfaDisablingEvents.RequiredSignIn(),
-        otherwise: (refusal) =>
-          ConfirmationDialog.returnToConfirming(
-            $,
-            (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(refusal)) }),
-            [focusDisablingCode],
-          ),
-      }),
+      ConfirmationDialog.returnToConfirming(
+        $,
+        (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(failure)) }),
+        [focusDisablingCode],
+      ),
   },
   view: (h, { confirmation }) =>
     View.build(h.div.class("contents"), [

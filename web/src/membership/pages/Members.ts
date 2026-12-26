@@ -93,14 +93,13 @@ const MembersModel = Schema.Struct({
 });
 type MembersModel = typeof MembersModel.Type;
 
-const LoadMembersFailure = contractFailure(["Unauthorized"]);
-const MemberChangeFailure = contractFailure(["Forbidden", "NotFound", "LastOwner", "Unauthorized"]);
+const MemberChangeFailure = contractFailure(["Forbidden", "NotFound", "LastOwner"]);
 
 const MembersMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   CompletedReadSelfUserId: { maybeUserId: Schema.Option(Schema.String) },
   SucceededLoadMembers: { reload: MembersReload, members: Schema.Array(Member) },
-  FailedLoadMembers: { reload: MembersReload, failure: LoadMembersFailure },
+  FailedLoadMembers: { reload: MembersReload, failure: UndistinguishedFailure },
   SelectedRole: { member: Member, value: Schema.String },
   SucceededChangeRole: { label: Schema.String, role: RoleSchema },
   FailedChangeRole: { failure: MemberChangeFailure },
@@ -109,7 +108,6 @@ const MembersMessage = UiSchema.TaggedEnum({
   SucceededRemoveMember: { isAccountDeleted: Schema.Boolean },
   FailedRemoveMember: { failure: MemberChangeFailure },
   NotifiedInvitations: { tone: NoticeTone, text: Schema.String },
-  RequiredSignInInvitations: {},
 });
 type MembersMessage = typeof MembersMessage.Type;
 
@@ -171,7 +169,7 @@ class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers
             }),
           ),
           messageOnFailure({
-            failure: LoadMembersFailure,
+            failure: UndistinguishedFailure,
             asUnexpected: ["Forbidden"],
             toMessage: (failure) => MembersMessage.FailedLoadMembers({ reload, failure }),
           }),
@@ -436,17 +434,14 @@ const MembersNoDeps = Html.component({
         ({ tone, doneText }) => PageEvents.Notified({ tone, text: doneText }),
       ),
     FailedLoadMembers: ($, { reload, failure }) =>
-      failure === "Unauthorized"
-        ? $.emit(PageEvents.RequiredSignIn())
-        : settledReload(
-            $.evolve({
-              list: (list) =>
-                MemberList.guards.Loaded(list) ? list : MemberList.Failed({ failure }),
-            }),
-            reload,
-            ({ actionText }) =>
-              PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
-          ),
+      settledReload(
+        $.evolve({
+          list: (list) => (MemberList.guards.Loaded(list) ? list : MemberList.Failed({ failure })),
+        }),
+        reload,
+        ({ actionText }) =>
+          PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+      ),
     SelectedRole: ($, { member, value }) =>
       Option.match(maybeCurrentMembership($.props.companyMemberships), {
         onNone: () => $.model,
@@ -478,12 +473,10 @@ const MembersNoDeps = Html.component({
           MembersReload.RoleChangeTargetGone({ userId: roleChange.userId }),
         );
       }
-      return failure === "Unauthorized"
-        ? $.emit(PageEvents.RequiredSignIn())
-        : settledRoleChange(
-            $,
-            PageEvents.Notified({ tone: "Error", text: ROLE_CHANGE_FAILURE_MESSAGES[failure] }),
-          );
+      return settledRoleChange(
+        $,
+        PageEvents.Notified({ tone: "Error", text: ROLE_CHANGE_FAILURE_MESSAGES[failure] }),
+      );
     },
     ClickedRemove: ($, { member }) =>
       isOperating($.model) ? $.model : ConfirmationDialog.open($, { target: member, draft: null }),
@@ -506,19 +499,16 @@ const MembersNoDeps = Html.component({
         reloading($, $.props.companyMemberships, MembersReload.Removed({ isAccountDeleted })),
       ),
     FailedRemoveMember: ($, { failure }) =>
-      ConfirmationDialog.whenRefused($, failure, {
-        signIn: PageEvents.RequiredSignIn(),
-        otherwise: (refusal) =>
-          refusal === "NotFound"
-            ? reloading($, $.props.companyMemberships, MembersReload.RemovalTargetGone())
-            : closedRemoval(
-                $,
-                PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[refusal] }),
-                returnFocusToOpener,
-              ),
-      }),
+      ConfirmationDialog.whileSubmitting($, () =>
+        failure === "NotFound"
+          ? reloading($, $.props.companyMemberships, MembersReload.RemovalTargetGone())
+          : closedRemoval(
+              $,
+              PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[failure] }),
+              returnFocusToOpener,
+            ),
+      ),
     NotifiedInvitations: ($, { tone, text }) => $.emit(PageEvents.Notified({ tone, text })),
-    RequiredSignInInvitations: ($) => $.emit(PageEvents.RequiredSignIn()),
   },
   view: (h, model) => {
     const { isCompanyChanging } = h.reads.operations;
@@ -540,7 +530,6 @@ const MembersNoDeps = Html.component({
               },
               onEmit: {
                 Notified: ({ tone, text }) => MembersMessage.NotifiedInvitations({ tone, text }),
-                RequiredSignIn: () => MembersMessage.RequiredSignInInvitations(),
               },
             }),
           ],

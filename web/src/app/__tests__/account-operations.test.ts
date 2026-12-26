@@ -295,10 +295,28 @@ describe("事業所を変える操作の応答の後", () => {
     expect(reloadsOf(app)).toBe(0);
   });
 
-  it.each(OPERATIONS)("%sで session が切れていたら、ログイン画面へ移る", function* ([, operation]) {
+  it.each(
+    OPERATIONS,
+  )("%sで session が切れていたら、ログイン画面へ移り、操作はもう一度送れる状態に戻らない", function* ([
+    ,
+    operation,
+  ]) {
     const app = yield* openReady(operation);
     app.api.on(operation.request, refused("Unauthorized"));
     yield* press(app, operation);
+    expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
+    yield* pressBlocked(app, operation);
+    expect(app.api.countOf(operation.request)).toBe(1);
+  });
+
+  it.each(
+    RELOADING,
+  )("%sの session 切れが page を離れた後に届いても、ログイン画面へ 1 回だけ移る (ほかの操作は、page を離れると要求を取りやめるので届かない)", function* ([
+    ,
+    operation,
+  ]) {
+    const { app, sent } = yield* sendThenLeave(operation);
+    yield* sent.answer(refused("Unauthorized"));
     expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
   });
 

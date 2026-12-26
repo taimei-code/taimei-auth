@@ -1,10 +1,11 @@
 import { test } from "bun:test";
 import { spaEndpointTable } from "@core/spa-contract-table";
-import { type Duration, Effect, Layer, type Scope } from "effect";
+import { Deferred, type Duration, Effect, Layer, type Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HtmlLocator, type HtmlPlay } from "effect/ui/html/testing";
 import { Locator, type Play, TestHost } from "effect/ui/testing";
 
+import { SessionExpiry, sessionExpiryOf } from "../session-expiry";
 import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../spa-http-client";
 import { advanceClock, runOnTestHost } from "./effect-ui-runners";
 import { dispatchToMounted } from "./mounted-component";
@@ -104,6 +105,7 @@ export const wire = (routes: Readonly<Record<string, Reply>>) => {
       answering(request, reply),
     ]),
   );
+  const expired = Deferred.makeUnsafe<void>();
   const sent: Array<Readonly<{ request: string; body: string }>> = [];
   const waiting = new Set<(response: Response) => void>();
   const arrivals = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
@@ -156,8 +158,10 @@ export const wire = (routes: Readonly<Record<string, Reply>>) => {
     countOf: (request: string) => sent.filter((each) => each.request === request).length,
     bodyOf: (request: string): unknown =>
       JSON.parse(sent.findLast((each) => each.request === request)?.body ?? "null"),
+    signInRequired: () => Deferred.isDoneUnsafe(expired),
     layer: SpaHttpClient.layer("http://localhost").pipe(
       Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+      Layer.provideMerge(Layer.succeed(SessionExpiry, sessionExpiryOf(expired))),
     ),
     connected: Effect.acquireRelease(
       Effect.sync(() => {

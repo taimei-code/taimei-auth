@@ -9,7 +9,6 @@ import {
   failed,
   membershipOf,
   onAccountPage,
-  SIGN_IN_REQUIRED,
 } from "../../account/__tests__/account-page";
 import { CompanyMemberships } from "../../account/current-company";
 import { CompanySettingsPageEvents } from "../../account/page-contracts";
@@ -166,7 +165,6 @@ describeOperation("事業所の保存", {
       expect(emitted).toEqual([failed(text)]);
       yield* ui.enabled(NAME, SAVE);
     }),
-  signInRequired: SIGN_IN_REQUIRED,
 });
 
 describe("事業所の削除の部品", () => {
@@ -196,7 +194,6 @@ describe("事業所の削除の部品", () => {
       refused("Forbidden"),
       failed("この事業所を削除する権限がないか、既に削除されています。"),
     ],
-    ["session 切れ", refused("Unauthorized"), SIGN_IN_REQUIRED],
   ])("%sを、そのまま application に伝える", function* ([, reply, event]) {
     const { ui, api, emitted } = yield* openSettings();
     api.on(DELETE, reply);

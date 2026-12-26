@@ -15,7 +15,7 @@ import {
   TIMED_OUT,
   wire,
 } from "../../shared/__tests__/screen";
-import { AccountDeletion, AccountDeletionEvents } from "../account-deletion";
+import { AccountDeletion } from "../account-deletion";
 import { OwnAccountDeletedSignal } from "../own-account-deleted-signal";
 import { accountPageServices } from "./account-page";
 
@@ -120,7 +120,6 @@ describeOperation("退会", {
       yield* ui.expect(ALERT).toHaveText(text);
       expect(emitted).toEqual([]);
     }),
-  signInRequired: AccountDeletionEvents.RequiredSignIn(),
 });
 
 describe("アカウントが消えた知らせ", () => {

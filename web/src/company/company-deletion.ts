@@ -13,7 +13,7 @@ import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { NoticeTone } from "../shared/notice-tone";
 
-const DeleteCompanyFailure = contractFailure(["Forbidden", "LastOwner", "Unauthorized"]);
+const DeleteCompanyFailure = contractFailure(["Forbidden", "LastOwner"]);
 
 const CompanyDeletionMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
@@ -27,7 +27,6 @@ type CompanyDeletionMessage = typeof CompanyDeletionMessage.Type;
 export const CompanyDeletionEvents = UiSchema.TaggedEnum({
   DeletedCompany: { companyName: Schema.String },
   Notified: { tone: NoticeTone, text: Schema.String },
-  RequiredSignIn: {},
 });
 
 const DELETE_FAILED = "事業所の削除に失敗しました。";
@@ -121,15 +120,11 @@ const CompanyDeletionNoDeps = Html.component({
         returnFocusToOpener,
       ),
     FailedDeleteCompany: ($, { failure }) =>
-      ConfirmationDialog.whenRefused($, failure, {
-        signIn: CompanyDeletionEvents.RequiredSignIn(),
-        otherwise: (refusal) =>
-          ConfirmationDialog.closeThen(
-            $,
-            CompanyDeletionEvents.Notified({ tone: "Error", text: FAILURE_MESSAGES[refusal] }),
-            returnFocusToOpener,
-          ),
-      }),
+      ConfirmationDialog.closeThen(
+        $,
+        CompanyDeletionEvents.Notified({ tone: "Error", text: FAILURE_MESSAGES[failure] }),
+        returnFocusToOpener,
+      ),
   },
   view: (h, { confirmation }) => {
     const { companyName, isLastCompany, isSaving } = h.props;

@@ -356,7 +356,7 @@ export const webViewRules = {
         : [],
     ),
     message:
-      "application が page の契約を描く時は、render の options に onEmit を直に書く (SessionsPage.render(h, { ..., onEmit: ... }))。effect/ui は onEmit の書き忘れを型で止めず、page が出した知らせと session 切れが黙って捨てられる",
+      "application が page の契約を描く時は、render の options に onEmit を直に書く (SessionsPage.render(h, { ..., onEmit: ... }))。effect/ui は onEmit の書き忘れを型で止めず、page が出した知らせが黙って捨てられる",
     bad: 'export const view = SessionsPage.render({}, { key: "a" });',
   },
   "child-component-handles-events": {
@@ -370,7 +370,7 @@ export const webViewRules = {
         ? [call]
         : [];
     }),
-    message: `effect/ui の子の component を置く時は、options に onEmit を直に書く (MfaDisabling(h, { props, onEmit: { ... } }))。effect/ui は onEmit の書き忘れを型で止めず、子が出した結果と session 切れが黙って捨てられる。event を出さない子は lint/rules/web-view-checks.mts の CHILDREN_WITHOUT_EVENTS (${CHILDREN_WITHOUT_EVENTS.join("・")}) に足す`,
+    message: `effect/ui の子の component を置く時は、options に onEmit を直に書く (MfaDisabling(h, { props, onEmit: { ... } }))。effect/ui は onEmit の書き忘れを型で止めず、子が出した結果が黙って捨てられる。event を出さない子は lint/rules/web-view-checks.mts の CHILDREN_WITHOUT_EVENTS (${CHILDREN_WITHOUT_EVENTS.join("・")}) に足す`,
     bad: 'import { MfaDisabling as Child } from "../../mfa/mfa-disabling";\nexport const view = Child({}, { props: {} });',
     ok: 'import { Toaster } from "effect/ui";\nimport { CopyResult } from "../../mfa/copy-result";\nimport { MfaDisabling } from "../../mfa/mfa-disabling";\nimport { focusField } from "../../shared/focus-field";\nexport const view = [Toaster({}), CopyResult({}), MfaDisabling({}, { onEmit: {} }), focusField("code")];',
   },

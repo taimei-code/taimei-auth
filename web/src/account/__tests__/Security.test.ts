@@ -26,7 +26,7 @@ import { MfaChangesInFlight } from "../../mfa/mfa-changes";
 import { LeftPageSignal } from "../../shared/left-page-signal";
 import { PageEvents } from "../page-contracts";
 import { Security } from "../pages/Security";
-import { failed, SIGN_IN_REQUIRED, succeeded } from "./account-page";
+import { failed, succeeded } from "./account-page";
 
 const STATUS = "GET /api/account/mfa";
 const ENROLL = "POST /api/account/mfa/enroll";
@@ -213,13 +213,6 @@ describe("セキュリティの画面を開く", () => {
     expect(emitted).toEqual([]);
   });
 
-  it("session が切れていたら、ログインを頼む", function* () {
-    const api = routes();
-    api.on(STATUS, refused("Unauthorized"));
-    const { emitted } = yield* openSecurity(api);
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
-  });
-
   it.each([
     ["失敗の応答で終わる", UNEXPECTED_FAILURE, LIST_UNAVAILABLE],
     [
@@ -300,7 +293,6 @@ describe("MFA やパスキーを変えた後の読み直し", () => {
         "多要素認証 (MFA) を無効にしましたが、表示の更新が時間切れになりました。ページを再読み込みしてください。",
       ),
     ],
-    ["session 切れになる", refused("Unauthorized"), SIGN_IN_REQUIRED],
   ])("読み直しが%s時は、その結果を知らせる", function* ([, reply, event]) {
     const screen = yield* openSecurity(routes(8));
     screen.api.on(STATUS, reply);
@@ -368,16 +360,6 @@ describe("部品から届く依頼と通知", () => {
       },
     ],
     [
-      "パスキーの削除が session 切れになる",
-      {
-        mfa: "disabled",
-        request: DELETE,
-        tag: "Unauthorized",
-        operate: deletePasskey,
-        event: SIGN_IN_REQUIRED,
-      },
-    ],
-    [
       "パスキーの削除が見つからずに終わる",
       {
         mfa: "disabled",
@@ -431,7 +413,10 @@ describe("部品から届く依頼と通知", () => {
     yield* reload.answer(Response.json(statusOf(after)));
     api.on(request, refused("Unauthorized"));
     yield* ui.click(inDialog(submit));
-    expect(emitted).toEqual([succeeded("パスキーを削除しました。"), SIGN_IN_REQUIRED]);
+    expect([emitted, api.signInRequired()]).toEqual([
+      [succeeded("パスキーを削除しました。")],
+      true,
+    ]);
   });
 
   it("別の読み直しが「有効」で届いても、リカバリーコードの表示は消えない", function* () {

@@ -20,13 +20,7 @@ import { LatestAvatarUpload } from "../avatar-upload";
 import { CompanyMemberships } from "../current-company";
 import { ProfilePage } from "../page-contracts";
 import { Profile } from "../pages/Profile";
-import {
-  accountPageServices,
-  currentAs,
-  failed,
-  SIGN_IN_REQUIRED,
-  succeeded,
-} from "./account-page";
+import { accountPageServices, currentAs, failed, succeeded } from "./account-page";
 import {
   blobStore,
   pngOf,
@@ -39,7 +33,6 @@ import {
 import { openPage } from "./open-page";
 
 const SESSION = "GET /api/auth/get-session";
-const DELETE = "POST /api/account/delete";
 
 const HEADING = HtmlLocator.role("heading", { level: 1, name: "プロフィール" });
 const NAME = HtmlLocator.label("名前");
@@ -115,11 +108,11 @@ describe("プロフィールを開く", () => {
   });
 
   it("session が無ければ、ログインを頼む", function* () {
-    const { ui, emitted } = yield* openProfile({
+    const { ui, api, emitted } = yield* openProfile({
       api: uploadingWire({ [SESSION]: answer(null) }),
     });
     yield* ui.misses(NAME, ALERT);
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
+    expect([emitted, api.signInRequired()]).toEqual([[], true]);
   });
 
   it.each([
@@ -180,7 +173,7 @@ describe("名前の保存", () => {
     const { ui, api, emitted } = yield* openProfile();
     api.on(UPDATE_USER, undeclared(401, "Unauthorized"));
     yield* ui.click(SAVE);
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
+    expect([emitted, api.signInRequired()]).toEqual([[], true]);
   });
 
   it("空白だけの名前は送らず、必須の誤りを出して名前の欄へ focus し、直して送ると誤りを消す", function* () {
@@ -248,12 +241,12 @@ describe("プロフィール写真", () => {
   });
 
   it("送信で session が切れていたら、文言を出さずにログインを頼む", function* () {
-    const { ui, choose, emitted } = yield* openProfile({
+    const { ui, api, choose, emitted } = yield* openProfile({
       api: uploadingWire({ [UPLOAD_TOKEN]: refused("Unauthorized") }),
     });
     yield* choose(pngOf("me.png"));
     yield* ui.misses(ALERT);
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
+    expect([emitted, api.signInRequired()]).toEqual([[], true]);
   });
 });
 
@@ -297,15 +290,5 @@ describe("写真の送信の途中で画面を開き直す", () => {
     yield* reopen;
     yield* ui.enabled(FILE);
     yield* ui.misses(ALERT);
-  });
-});
-
-describe("退会の入口", () => {
-  it("退会で session が切れていたら、ログインを頼む", function* () {
-    const api = uploadingWire({ [DELETE]: refused("Unauthorized") });
-    const { ui, emitted } = yield* openProfile({ api });
-    yield* ui.click(HtmlLocator.role("button", { name: "退会する" }));
-    yield* ui.click(HtmlLocator.role("button", { name: "退会を確定する" }));
-    expect(emitted).toEqual([SIGN_IN_REQUIRED]);
   });
 });

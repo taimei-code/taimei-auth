@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 import { Effect, type Scope } from "effect";
 import type { Locator, TestHost } from "effect/ui/testing";
 
-import { failureNamed, it, refused, responseLimitPasses, type Screen } from "./screen";
+import { failureNamed, it, responseLimitPasses, type Screen } from "./screen";
 
 type Step = Effect.Effect<unknown, unknown, Scope.Scope | TestHost.TestHost>;
 
@@ -18,12 +18,11 @@ type Operation<Opened extends Screen> = Readonly<{
   failures: ReadonlyArray<readonly [tag: string, text: string]>;
   timedOut: string;
   shows: (opened: Opened, text: string) => Step;
-  signInRequired: unknown;
 }>;
 
 export const describeOperation = <Opened extends Screen>(
   name: string,
-  { open, start, request, failures, timedOut, shows, signInRequired }: Operation<Opened>,
+  { open, start, request, failures, timedOut, shows }: Operation<Opened>,
 ) => {
   const startOnce = ({ ui }: Screen) => {
     if ("select" in start) {
@@ -62,13 +61,6 @@ export const describeOperation = <Opened extends Screen>(
       yield* startOnce(opened);
       yield* responseLimitPasses;
       yield* shows(opened, timedOut);
-    });
-
-    it("session が切れていたら、文言を出さずにログインを頼む", function* () {
-      const opened = yield* open();
-      opened.api.on(request, refused("Unauthorized"));
-      yield* startOnce(opened);
-      expect(opened.emitted).toEqual([signInRequired]);
     });
   });
 };

@@ -56,7 +56,6 @@ const EnrollFailure = contractFailure([
   "AlreadyEnabled",
   "EnrollmentChanged",
   "RateLimited",
-  "Unauthorized",
   "ReauthenticationRequired",
 ]);
 
@@ -66,7 +65,6 @@ const ActivateFailure = contractFailure([
   "EnrollmentChanged",
   "AlreadyEnabled",
   "RateLimited",
-  "Unauthorized",
   "ReauthenticationRequired",
 ]);
 
@@ -89,17 +87,8 @@ type MfaEnrollmentMessage = typeof MfaEnrollmentMessage.Type;
 
 export const MfaEnrollmentEvents = UiSchema.TaggedEnum({
   ClosedAfterEnabling: {},
-  RequiredSignIn: {},
   RequiredReauthentication: {},
 });
-
-const LEAVING_EVENTS = {
-  Unauthorized: MfaEnrollmentEvents.RequiredSignIn(),
-  ReauthenticationRequired: MfaEnrollmentEvents.RequiredReauthentication(),
-} as const;
-
-const isLeavingFailure = (failure: string): failure is keyof typeof LEAVING_EVENTS =>
-  Object.hasOwn(LEAVING_EVENTS, failure);
 
 const QR_CODE_WIDTH = 192;
 
@@ -422,8 +411,8 @@ const MfaEnrollmentNoDeps = Html.component({
       ),
     FailedEnrollMfa: ($, { failure }) =>
       whileStarting($.model, () =>
-        isLeavingFailure(failure)
-          ? $.emit(LEAVING_EVENTS[failure])
+        failure === "ReauthenticationRequired"
+          ? $.emit(MfaEnrollmentEvents.RequiredReauthentication())
           : $.evolve({ step: () => Step.Failed({ message: mfaFailureText(failure) }) }),
       ),
     SucceededDrawQrCode: ($, { enrollmentId, dataUrl }) =>
@@ -469,8 +458,8 @@ const MfaEnrollmentNoDeps = Html.component({
       ),
     FailedActivateMfa: ($, { failure }) =>
       whileVerifying($.model, true, (verify) =>
-        isLeavingFailure(failure)
-          ? $.emit(LEAVING_EVENTS[failure])
+        failure === "ReauthenticationRequired"
+          ? $.emit(MfaEnrollmentEvents.RequiredReauthentication())
           : $.evolve({
               step: () => rejected(verify, mfaFailureText(failure)),
               maybeResumableEnrollment: (current) =>
