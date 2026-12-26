@@ -294,7 +294,7 @@ describe("MFA やパスキーを変えた後の読み直し", () => {
     expect(screen.emitted).toEqual([event]);
   });
 
-  it("読み直しの途中に次の操作が済むと、後の読み直しの結果と通知だけを使う", function* () {
+  it("読み直しの途中に次の操作が済むと、後の読み直しの結果を使い、両方の完了を済んだ順に知らせる", function* () {
     const screen = yield* openSecurity(routes(9));
     const { ui, api, emitted } = screen;
     const first = api.hold(STATUS);
@@ -305,7 +305,28 @@ describe("MFA やパスキーを変えた後の読み直し", () => {
     yield* first.answer(Response.json(statusOf(3)));
     yield* ui.sees(ENABLE);
     yield* ui.misses(DISABLE);
-    expect(emitted).toEqual([succeeded("多要素認証 (MFA) を無効にしました。")]);
+    const announced = [
+      succeeded("パスキーを削除しました。"),
+      succeeded("多要素認証 (MFA) を無効にしました。"),
+    ];
+    expect(emitted).toEqual(announced);
+    api.on(STATUS, answer(statusOf("disabled")));
+    yield* ui.finishClosingDialog;
+    yield* registerPasskey(screen);
+    expect(emitted).toEqual([...announced, succeeded("パスキーを登録しました。")]);
+  });
+
+  it("続けて済んだ操作の読み直しが失敗すると、それぞれの操作について表示が古い旨を知らせる", function* () {
+    const screen = yield* openSecurity(routes(9));
+    screen.api.hold(STATUS);
+    yield* deletePasskey(screen);
+    screen.api.on(STATUS, UNEXPECTED_FAILURE);
+    yield* disableMfa(screen);
+    expect(screen.emitted).toEqual(
+      ["パスキーを削除しました", "多要素認証 (MFA) を無効にしました"].map((done) =>
+        failed(`${done}が、表示の更新に失敗しました。ページを再読み込みしてください。`),
+      ),
+    );
   });
 });
 
