@@ -82,6 +82,7 @@ export const UNSAFE_TYPE_EXCEPTIONS: Readonly<Record<string, readonly string[]>>
   "src/handlers/__tests__/run-route.test.ts": [
     "catalog の外の failure が届いた時の守りを試すため、型の外の値を RouteError として渡す",
   ],
+  "src/spa-contract-schemas.ts": ["欄ごとの wire の名前は、Record.map を通ると型検査が追えない"],
   "src/handlers/client-facing-error.ts": [
     "httpApiStatus の注釈を持つ failure の class は services を要らない schema で、Schema.isSchema は services の型まで絞れない",
   ],
@@ -328,6 +329,7 @@ export const repoRules = {
           "src/handlers/*-http-api.ts",
           "testing/smoke/*.ts",
           "src/__tests__/feature-gate.test.ts",
+          "src/__tests__/spa-contract-schemas.test.ts",
         ].map((path) => [path, ["effect/http-api", "effect/http"]]),
       ),
       "src/**/__tests__/**": ["effect/testing"],

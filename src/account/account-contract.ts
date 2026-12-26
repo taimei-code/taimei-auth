@@ -4,19 +4,19 @@ import { LastOwner } from "../membership/errors";
 import { Forbidden, NotFound } from "../failures";
 import { OrgCodeSchema } from "../company/company-contract";
 import { RoleSchema } from "../membership/membership-contract";
-import { Id, Ok } from "../spa-contract-schemas";
+import { Id, IsoDateTime, Ok, WireStruct } from "../spa-contract-schemas";
 import { Authenticated } from "./actor-contract";
 
-const CompanyState = Schema.Struct({
-  current_company_id: Schema.NullOr(Schema.String),
+const CompanyState = WireStruct({
+  currentCompanyId: Schema.NullOr(Schema.String),
   memberships: Schema.Array(
-    Schema.Struct({
+    WireStruct({
       id: Schema.String,
-      company_id: Schema.String,
-      company_name: Schema.String,
-      company_org_code: OrgCodeSchema,
+      companyId: Schema.String,
+      companyName: Schema.String,
+      companyOrgCode: OrgCodeSchema,
       role: RoleSchema,
-      joined_at: Schema.String,
+      joinedAt: IsoDateTime,
     }),
   ),
 });
@@ -34,8 +34,8 @@ export class AccountGroup extends HttpApiGroup.make("account")
   .add(
     HttpApiEndpoint.get("memberships", "/api/account/memberships", { success: CompanyState }),
     HttpApiEndpoint.post("switchCompany", "/api/account/current-company", {
-      payload: Schema.Struct({ company_id: Id }),
-      success: Schema.Struct({ ...Ok.fields, company_id: Schema.String }),
+      payload: WireStruct({ companyId: Id }),
+      success: WireStruct({ ...Ok.fields, companyId: Schema.String }),
       error: Forbidden,
     }),
     HttpApiEndpoint.post("deleteAccount", "/api/account/delete", {

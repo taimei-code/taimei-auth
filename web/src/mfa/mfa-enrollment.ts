@@ -118,9 +118,9 @@ class EnrollMfa extends Command.Service<EnrollMfa>()("mfa/EnrollMfa", {
           Effect.map((enrollment) =>
             MfaEnrollmentMessage.SucceededEnrollMfa({
               enrollment: {
-                enrollmentId: enrollment.enrollment_id,
-                totpUri: Redacted.make(enrollment.totp_uri),
-                recoveryCodes: Redacted.make(enrollment.recovery_codes),
+                enrollmentId: enrollment.enrollmentId,
+                totpUri: Redacted.make(enrollment.totpUri),
+                recoveryCodes: Redacted.make(enrollment.recoveryCodes),
               },
             }),
           ),
@@ -141,7 +141,7 @@ class ActivateMfa extends Command.Service<ActivateMfa>()("mfa/ActivateMfa", {
     Effect.gen(function* () {
       const changes = yield* mfaChanges;
       return ({ code, enrollmentId }) =>
-        changes.activate({ payload: { code, enrollment_id: enrollmentId } }).pipe(
+        changes.activate({ payload: { code, enrollmentId } }).pipe(
           Effect.as(MfaEnrollmentMessage.SucceededActivateMfa()),
           messageOnFailure({
             failure: ActivateFailure,

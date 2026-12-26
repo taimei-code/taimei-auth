@@ -1,6 +1,6 @@
 import type { PasskeyListResponse } from "@core/passkey/passkey-contract";
 import { isPasskeyLimitReached } from "@core/passkey/policy";
-import { Array, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Array, Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -26,8 +26,8 @@ const UNKNOWN_PROVIDER_NAME = "パスキー";
 
 const ListedPasskey = Schema.Struct({
   id: Schema.String,
-  createdAt: Schema.DateTimeUtc,
-  maybeLastUsedAt: Schema.Option(Schema.DateTimeUtc),
+  createdAt: Schema.Date,
+  maybeLastUsedAt: Schema.Option(Schema.Date),
   providerName: Schema.String,
 });
 type ListedPasskey = typeof ListedPasskey.Type;
@@ -42,9 +42,9 @@ const passkeyListOf = (wire: PasskeyListResponse, browserSupported: boolean): Pa
   PasskeyList.Shown({
     passkeys: wire.passkeys.map((passkey) => ({
       id: passkey.id,
-      createdAt: passkey.created_at,
-      maybeLastUsedAt: Option.fromNullishOr(passkey.last_used_at),
-      providerName: passkey.provider_name ?? UNKNOWN_PROVIDER_NAME,
+      createdAt: passkey.createdAt,
+      maybeLastUsedAt: Option.fromNullishOr(passkey.lastUsedAt),
+      providerName: passkey.providerName ?? UNKNOWN_PROVIDER_NAME,
     })),
     registrable: browserSupported,
   });
@@ -182,8 +182,8 @@ const eventOfRegistrationFailure = (failure: RegistrationFailure): PasskeySettin
 
 const LIST_UNAVAILABLE = "パスキーの一覧を取得できませんでした。";
 
-const dayOf = (dateTime: DateTime.Utc): string =>
-  new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" }).format(DateTime.toDateUtc(dateTime));
+const dayOf = (date: Date): string =>
+  new Intl.DateTimeFormat("ja-JP", { dateStyle: "medium" }).format(date);
 
 const registeredOnText = (passkey: ListedPasskey): string => `登録日 ${dayOf(passkey.createdAt)}`;
 

@@ -46,7 +46,7 @@ export const inviteGrantForTest = (p: {
     requireInvite({
       actor: actorOf(p.actorUserId),
       companyId: p.companyId,
-      body: { email: p.email, role: p.role, redirect_target: p.redirectTarget },
+      body: { email: p.email, role: p.role, redirectTarget: p.redirectTarget },
     }),
     [{ userId: p.actorUserId, companyId: p.companyId, role: "OWNER" }],
   );

@@ -6,16 +6,16 @@ import {
   type WithinSessionAttemptBudget,
 } from "../account/reauthentication-contract";
 import { NotFound, RateLimited } from "../failures";
-import { IsoDateTime, Ok, PathId, SignedIn } from "../spa-contract-schemas";
+import { IsoDateTime, Ok, PathId, SignedIn, WireStruct } from "../spa-contract-schemas";
 import { PasskeyAlreadyRegistered, PasskeyLimitReached, PasskeyRejected } from "./errors";
 
 const PasskeyList = Schema.Struct({
   passkeys: Schema.Array(
-    Schema.Struct({
+    WireStruct({
       id: Schema.String,
-      created_at: IsoDateTime,
-      last_used_at: Schema.NullOr(IsoDateTime),
-      provider_name: Schema.NullOr(Schema.String),
+      createdAt: IsoDateTime,
+      lastUsedAt: Schema.NullOr(IsoDateTime),
+      providerName: Schema.NullOr(Schema.String),
     }),
   ),
 });
@@ -131,8 +131,8 @@ export class PasskeySignInBudget extends HttpApiMiddleware.Service<PasskeySignIn
 export class PasskeySignInGroup extends HttpApiGroup.make("passkeySignIn")
   .add(
     HttpApiEndpoint.post("options", "/api/passkey/sign-in/options", {
-      payload: Schema.Struct({
-        redirect_url: Schema.optional(
+      payload: WireStruct({
+        redirectUrl: Schema.optional(
           Schema.String.check(Schema.isMaxLength(REDIRECT_URL_MAX_LENGTH)),
         ),
       }),

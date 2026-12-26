@@ -1,4 +1,4 @@
-import { DateTime, Effect } from "effect";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { CurrentActor } from "../account/actor-contract";
 import { acceptInvitation } from "../invitation/accept";
@@ -13,16 +13,7 @@ export const InvitationHandlers = HttpApiBuilder.group(SpaApi, "invitation", (ha
   handlers.handleAll({
     pending: Effect.fnUntraced(function* ({ params }) {
       const member = yield* requireMembershipOf(yield* CurrentActor, params.companyId, "ADMIN");
-      const invitations = yield* pendingInvitationsOf(member);
-      return {
-        invitations: invitations.map((inv) => ({
-          id: inv.id,
-          email: inv.email,
-          role: inv.role,
-          expires_at: DateTime.fromDateUnsafe(inv.expiresAt),
-          created_at: inv.createdAt.toISOString(),
-        })),
-      };
+      return { invitations: yield* pendingInvitationsOf(member) };
     }, dieOnBoundary),
     create: Effect.fnUntraced(function* ({ params, payload }) {
       const grant = yield* requireInvite({
@@ -30,16 +21,7 @@ export const InvitationHandlers = HttpApiBuilder.group(SpaApi, "invitation", (ha
         companyId: params.companyId,
         body: payload,
       });
-      const { invitation, reused } = yield* createInvitation(grant);
-      return {
-        invitation: {
-          id: invitation.id,
-          email: invitation.email,
-          role: invitation.role,
-          expires_at: invitation.expiresAt.toISOString(),
-        },
-        reused,
-      };
+      return yield* createInvitation(grant);
     }, dieOnBoundary),
     revoke: Effect.fnUntraced(function* ({ params }) {
       const member = yield* requireMembershipOf(yield* CurrentActor, params.companyId, "ADMIN");
@@ -49,13 +31,13 @@ export const InvitationHandlers = HttpApiBuilder.group(SpaApi, "invitation", (ha
     accept: Effect.fnUntraced(function* ({ payload }) {
       const grant = yield* requireInvitationAccept({
         actor: yield* CurrentActor,
-        token: payload.invitation_token,
+        token: payload.invitationToken,
       });
       if (grant.mode === "reused") {
-        return { ok: true as const, company_id: grant.companyId, reused: true as const };
+        return { ok: true as const, companyId: grant.companyId, reused: true as const };
       }
-      const result = yield* acceptInvitation(grant);
-      return { ok: true as const, company_id: result.companyId };
+      const { companyId } = yield* acceptInvitation(grant);
+      return { ok: true as const, companyId };
     }, dieOnBoundary),
   }),
 );

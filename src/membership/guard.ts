@@ -118,12 +118,12 @@ export type InviteGrant = Verified<
   }
 >;
 export const requireInvite = Effect.fnUntraced(function* (
-  opts: Scope & { body: { email: string; role: Role; redirect_target?: RedirectTarget } },
+  opts: Scope & { body: { email: string; role: Role; redirectTarget?: RedirectTarget } },
 ) {
   const { actor, companyId, body } = opts;
   const member = yield* requireMembershipOf(actor, companyId, "ADMIN");
   if (!canInviteRole(member.role, body.role)) return yield* new Forbidden();
-  const { email, role, redirect_target: redirectTarget } = body;
+  const { email, role, redirectTarget } = body;
   return verified({ actor, companyId, email, role, redirectTarget }) satisfies InviteGrant;
 });
 

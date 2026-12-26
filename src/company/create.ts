@@ -11,7 +11,7 @@ import { AlreadyExists } from "./errors";
 
 type CreateCompanyInput = { name: string; orgCode: OrgCode };
 
-export type CreatedCompany = { company: CompanyRow; membership: MembershipRow };
+type CreatedCompany = { company: CompanyRow; membership: MembershipRow };
 
 const createCompanyWithOwner = Effect.fnUntraced(function* (
   tx: DbTx,

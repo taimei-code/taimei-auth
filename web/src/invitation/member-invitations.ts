@@ -1,4 +1,4 @@
-import { Array, DateTime, Effect, Layer, Option, Schema, String } from "effect";
+import { Array, Effect, Layer, Option, Schema, String } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -163,11 +163,11 @@ class LoadInvitations extends Command.Service<LoadInvitations>()("invitation/Loa
             MemberInvitationsMessage.SucceededLoadInvitations({
               listNumber,
               reload,
-              invitations: invitations.map(({ id, email, role, expires_at }) => ({
+              invitations: invitations.map(({ id, email, role, expiresAt }) => ({
                 id,
                 email,
                 role,
-                expiresAtText: expiresAtFormatter.format(DateTime.toDateUtc(expires_at)),
+                expiresAtText: expiresAtFormatter.format(expiresAt),
               })),
             }),
           ),
@@ -202,7 +202,7 @@ class CreateInvitation extends Command.Service<CreateInvitation>()("invitation/C
             payload: {
               email,
               role,
-              ...(redirectTarget === undefined ? {} : { redirect_target: redirectTarget }),
+              ...(redirectTarget === undefined ? {} : { redirectTarget }),
             },
           })
           .pipe(

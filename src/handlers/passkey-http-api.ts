@@ -1,4 +1,4 @@
-import { DateTime, Effect } from "effect";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { CurrentActor } from "../account/actor-contract";
 import { deleteOwnedPasskey } from "../passkey/delete-passkey";
@@ -12,16 +12,7 @@ import { dieOnBoundary, forwardSetCookies, headersOf } from "./request-http-api"
 export const PasskeyHandlers = HttpApiBuilder.group(SpaApi, "passkey", (handlers) =>
   handlers.handleAll({
     list: Effect.fnUntraced(function* () {
-      const owned = yield* listOwnedPasskeys(yield* CurrentActor);
-      return {
-        passkeys: owned.passkeys.map((passkey) => ({
-          id: passkey.id,
-          created_at: DateTime.fromDateUnsafe(passkey.createdAt),
-          last_used_at:
-            passkey.lastUsedAt === null ? null : DateTime.fromDateUnsafe(passkey.lastUsedAt),
-          provider_name: passkey.providerName,
-        })),
-      };
+      return yield* listOwnedPasskeys(yield* CurrentActor);
     }, dieOnBoundary),
     registrationOptions: Effect.fnUntraced(function* () {
       return yield* issueRegistrationOptions(yield* CurrentActor);
@@ -40,11 +31,11 @@ export const PasskeyHandlers = HttpApiBuilder.group(SpaApi, "passkey", (handlers
 export const PasskeySignInHandlers = HttpApiBuilder.group(SpaApi, "passkeySignIn", (handlers) =>
   handlers.handleAll({
     options: ({ payload }) =>
-      authenticationOptions({ redirectUrl: payload.redirect_url }).pipe(dieOnBoundary),
+      authenticationOptions({ redirectUrl: payload.redirectUrl }).pipe(dieOnBoundary),
     verify: Effect.fnUntraced(function* ({ payload, request }) {
       const signedIn = yield* signInWithPasskey(headersOf(request), payload);
       yield* forwardSetCookies(signedIn.forwardedHeaders);
-      return { redirect_url: signedIn.redirectUrl };
+      return { redirectUrl: signedIn.redirectUrl };
     }, dieOnBoundary),
   }),
 );
