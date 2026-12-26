@@ -81,6 +81,7 @@
     "sharp": "0.35.5"
   },
   "patchedDependencies": {
-    "effect@4.2.1": "patches/effect@4.2.1.patch"
+    "effect@4.2.1": "patches/effect@4.2.1.patch",
+    "drizzle-orm@0.45.2": "patches/drizzle-orm@0.45.2.patch"
   }
 }

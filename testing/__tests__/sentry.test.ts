@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import * as SentryBun from "@sentry/bun";
 import { Effect, Exit } from "effect";
 import {
   captureCauseAs,
   captureException,
   captureMessage,
   consoleSentryBackend,
+  SENTRY_REQUEST_PRIVACY,
   type SentryEvent,
   setSentryBackend,
   withoutRequestSecrets,
@@ -12,7 +14,9 @@ import {
 import { captureThrown } from "../../src/handlers/client-facing-error";
 import { initBunSentry } from "../sentry-bun";
 import { grepFiles, readRepoFile } from "../../src/__tests__/source-scan";
+import { dbSuite } from "../../src/__tests__/scenario";
 import { recordSentry } from "../../src/__tests__/sentry-recorder";
+import { UserRepo } from "../../src/repositories";
 import { setEnv } from "../../src/__tests__/live-runner";
 
 const optionsPassedToWorkerSentry = () =>
@@ -157,5 +161,70 @@ describe("Sentry の SDK は既定で request の header・本文・query を ev
       grepFiles("\\.\\.\\.SENTRY_REQUEST_PRIVACY", ["src", "testing"], { tests: "exclude" }).sort(),
     ).toEqual(["src/sentry-options.ts", "testing/sentry-bun.ts"]);
     expect(optionsPassedToWorkerSentry()).toEqual(["sentryOptions", "sentryOptions"]);
+  });
+});
+
+describe("drizzle の失敗は、patches/ の patch で SQL に渡した値を message に入れない (Sentry は stack の行も message も送り、frame として読んだ行は beforeSend から消せない)", () => {
+  const SECRET = "invitee@example.com";
+  const { it } = dbSuite("sentry-sql-values-");
+  const failedQuery = UserRepo.use((users) =>
+    users.findUserById(`${SECRET}\n    at 改行の後の値\0`),
+  ).pipe(
+    Effect.flip,
+    Effect.map(({ cause }) => {
+      if (!(cause instanceof Error)) throw new Error("DB の失敗が Error でない");
+      return cause;
+    }),
+  );
+
+  const sentEnvelopes = async (record: (client: SentryBun.NodeClient) => void) => {
+    const sent: string[] = [];
+    const client = new SentryBun.NodeClient({
+      ...SENTRY_REQUEST_PRIVACY,
+      dsn: "https://public@sentry.invalid/1",
+      integrations: [SentryBun.linkedErrorsIntegration()],
+      stackParser: SentryBun.defaultStackParser,
+      transport: (options) =>
+        SentryBun.createTransport(options, async ({ body }) => {
+          sent.push(typeof body === "string" ? body : new TextDecoder().decode(body));
+          return { statusCode: 200 };
+        }),
+    });
+    client.init();
+    record(client);
+    await client.flush(1000);
+    return sent.join("\n");
+  };
+
+  it.each<[string, (client: SentryBun.NodeClient, error: Error) => void]>([
+    ["失敗そのもの", (client, error) => client.captureException(error)],
+    [
+      "cause の連鎖の途中",
+      (client, error) => {
+        const originalException = new Error("wrapped", { cause: error });
+        client.captureException(originalException, { originalException });
+      },
+    ],
+    [
+      "console の breadcrumb と extra",
+      (client, error) => {
+        const scope = new SentryBun.Scope();
+        scope.addBreadcrumb({
+          category: "console",
+          message: String(error.stack),
+          data: { arguments: [error.message, error] },
+        });
+        scope.setExtra("reason", error);
+        client.captureException(new Error(error.message), {}, scope);
+      },
+    ],
+  ])("%sにある時も、値を送らず、SQL の文は残す", function* ([, record]) {
+    const error = yield* failedQuery;
+
+    const envelopes = yield* Effect.promise(() => sentEnvelopes((client) => record(client, error)));
+
+    expect(envelopes).not.toContain(SECRET);
+    expect(envelopes).not.toContain("改行の後の値");
+    expect(envelopes).toContain("= $1");
   });
 });
