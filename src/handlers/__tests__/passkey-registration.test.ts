@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime } from "bun:test";
-import { Effect, Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { fakeFlagship } from "../../../testing/feature-flags";
 import { UserRepo } from "../../repositories";
 import { answerOf, dbSuite, failed, ok, UNREADABLE_BODY } from "../../__tests__/scenario";
@@ -7,6 +7,7 @@ import {
   PAST_REAUTHENTICATION_WINDOW_MS,
   WITHIN_REAUTHENTICATION_WINDOW_MS,
 } from "../../__tests__/session-helpers";
+import { passkeyRepoWith } from "../../__tests__/test-layers";
 import {
   ttlStoreWithoutChallengeLookup,
   ttlStoreWithoutCounting,
@@ -101,6 +102,12 @@ describe("パスキーの登録の options と要求の形", () => {
     const { response: _dropped, ...withoutResponse } = browserShapedResponse;
 
     expect(yield* me.submit(withoutResponse)).toEqual(UNREADABLE_BODY);
+  });
+
+  it("DB に置けない文字を含む id の応答は、保存済みかを引かずに検証で落ちる", function* () {
+    const me = yield* signedInActor();
+
+    expect(yield* me.submit({ ...browserShapedResponse, id: "ab\u0000cd" })).toEqual(REJECTED);
   });
 
   it("options を取ると、TTL store にその user の id そのものが 1 つ預けられる", function* () {
@@ -269,6 +276,27 @@ describe("options の challenge で署名した応答の登録", () => {
     expect([yield* me.savedIds, yield* other.savedIds]).toEqual(before);
   });
 
+  it("最初の要求が保存している途中に同じ応答がもう一度届いても、使えるパスキーを PasskeyRejected と答えない", function* () {
+    const saving = yield* Deferred.make<void>();
+    const slowSaving = passkeyRepoWith((live) => ({
+      insertPasskey: (...args) =>
+        Deferred.succeed(saving, undefined).pipe(
+          Effect.andThen(Effect.sleep("100 millis")),
+          Effect.andThen(live.insertPasskey(...args)),
+        ),
+    }));
+    const me = yield* signedInActor("owner", slowSaving);
+    const { response, made } = yield* me.sign();
+
+    const outcomes = yield* Effect.all(
+      [me.submit(response), Deferred.await(saving).pipe(Effect.andThen(me.submit(response)))],
+      { concurrency: "unbounded" },
+    );
+
+    expect(outcomes).toEqual([ok({ ok: true }), ALREADY_REGISTERED]);
+    expect(yield* me.savedIds).toEqual([made.id]);
+  });
+
   it("TTL store で challenge を取り出せない時の登録は、4xx でなく 500 の失敗になり、行が増えない", function* () {
     const me = yield* signedInActor();
     const { response } = yield* me.sign();
@@ -301,8 +329,10 @@ describe("パスキーの変更の試行枠は session ごとに 1 分で 10 回
   ])("%sは試行枠の失敗になる", function* ([, consume, next]) {
     const me = yield* signedInActor();
 
-    const statuses = yield* Effect.forEach(Array.from({ length: ATTEMPTS_PER_MINUTE }), () =>
-      Effect.map(consume(me), ({ status }) => status),
+    const statuses = yield* Effect.forEach(
+      Array.from({ length: ATTEMPTS_PER_MINUTE }),
+      () => Effect.map(consume(me), ({ status }) => status),
+      { concurrency: "unbounded" },
     );
 
     expect(statuses).not.toContain(429);

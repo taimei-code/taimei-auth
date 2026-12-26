@@ -8,7 +8,7 @@ import type { RegistrationResponse } from "./passkey-contract";
 import { notifyPasskeyChanged } from "./notify-passkey-change";
 import { isPasskeyLimitReached } from "./policy";
 import { PasskeyRepo } from "../repositories";
-import { registrationOptions, verifyRegistration } from "./webauthn";
+import { isStorableCredentialId, registrationOptions, verifyRegistration } from "./webauthn";
 
 export const issueRegistrationOptions = Effect.fnUntraced(function* (
   actor: Pick<Actor, "id" | "email">,
@@ -24,10 +24,17 @@ const FAILURE_BY_SAVING_REFUSAL = {
   UserMissing: PasskeyRejected,
 } satisfies Record<PasskeySavingRefusal, unknown>;
 
-const isSavedFor = (userId: string, credentialId: string) =>
-  PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(credentialId)).pipe(
+const OVERLAPPING_REGISTRATION_SETTLES = "500 millis";
+
+const isSavedFor = Effect.fnUntraced(function* (userId: string, credentialId: string) {
+  if (!isStorableCredentialId(credentialId)) return false;
+  const isSavedNow = PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(credentialId)).pipe(
     Effect.map((saved) => saved?.userId === userId),
   );
+  if (yield* isSavedNow) return true;
+  yield* Effect.sleep(OVERLAPPING_REGISTRATION_SETTLES);
+  return yield* isSavedNow;
+});
 
 export const registerPasskey = Effect.fnUntraced(function* (
   actor: Pick<Actor, "id" | "email">,
