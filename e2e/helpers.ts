@@ -25,10 +25,9 @@ export const PASSKEY_EMAIL = "e2e-passkey@example.com";
 
 export const addVirtualAuthenticator = async (
   page: Page,
-  { userVerified = true, presence = true }: { userVerified?: boolean; presence?: boolean } = {},
+  { userVerified = true }: { userVerified?: boolean } = {},
 ): Promise<{
   verifyUser: () => Promise<unknown>;
-  refuseUser: () => Promise<unknown>;
   storedCount: () => Promise<number>;
 }> => {
   const cdp = await page.context().newCDPSession(page);
@@ -40,14 +39,12 @@ export const addVirtualAuthenticator = async (
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: userVerified,
-      automaticPresenceSimulation: presence,
+      automaticPresenceSimulation: true,
     },
   });
   return {
     verifyUser: () =>
       cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: true }),
-    refuseUser: () =>
-      cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false }),
     storedCount: async () =>
       (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length,
   };
