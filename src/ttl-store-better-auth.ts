@@ -1,7 +1,7 @@
 import type { BetterAuthOptions } from "better-auth";
-import type { Effect } from "effect";
+import { Effect } from "effect";
 import type { TtlStoreError } from "./errors";
-import { betterAuthKey, isSessionIndexKey, type TtlKey } from "./ttl-key";
+import { betterAuthKey, isSessionIndexKey, isSessionTokenKey, type StoredKey } from "./ttl-key";
 import { TtlStore } from "./ttl-store-service";
 
 type TtlStoreRunner = {
@@ -17,7 +17,7 @@ export const betterAuthStorage = (
   const unlessUnknownKey = <A>(
     key: string,
     absent: A,
-    use: (store: TtlStoreShape, parsed: TtlKey) => Effect.Effect<A, TtlStoreError>,
+    use: (store: TtlStoreShape, parsed: StoredKey) => Effect.Effect<A, TtlStoreError>,
   ): Promise<A> => {
     const parsed = betterAuthKey(key);
     return parsed === null
@@ -27,8 +27,15 @@ export const betterAuthStorage = (
   return {
     get: (key) => unlessUnknownKey(key, null, (store, parsed) => store.get(parsed)),
     getAndDelete: (key) =>
-      unlessUnknownKey(key, null, (store, parsed) => store.getAndDelete(parsed)),
-    delete: (key) => unlessUnknownKey(key, undefined, (store, parsed) => store.delete(parsed)),
+      unlessUnknownKey(key, null, (store, parsed) =>
+        isSessionTokenKey(parsed)
+          ? Effect.die(new Error("TTL store: session は 1 回限りの値でないので取り出さない"))
+          : store.getAndDelete(parsed),
+      ),
+    delete: (key) =>
+      unlessUnknownKey(key, undefined, (store, parsed) =>
+        isSessionTokenKey(parsed) ? store.endSession(parsed) : store.delete(parsed),
+      ),
     increment: () =>
       Promise.reject(
         new Error("TTL store: better-auth の rate limit は使わないので increment は書かない"),
@@ -41,11 +48,12 @@ export const betterAuthStorage = (
         );
       }
       return run(
-        TtlStore.use((store) =>
-          isSessionIndexKey(parsed)
+        TtlStore.use((store) => {
+          if (isSessionTokenKey(parsed)) return store.writeSession(parsed, value, ttl);
+          return isSessionIndexKey(parsed)
             ? store.mergeSessionIndex(parsed, value)
-            : store.set(parsed, value, ttl),
-        ),
+            : store.set(parsed, value, ttl);
+        }),
       );
     },
   };

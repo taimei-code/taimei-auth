@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { AuthApi } from "../src/auth-service";
 import { Forbidden } from "../src/failures";
-import { betterAuthKey } from "../src/ttl-key";
+import { betterAuthKey, isSessionTokenKey } from "../src/ttl-key";
 import { TtlStore } from "../src/ttl-store-service";
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json);
@@ -27,7 +27,7 @@ export const backdateSignedInSession = Effect.fnUntraced(function* (
 ) {
   const signedIn = yield* AuthApi.use((authApi) => authApi.getSession(headers));
   const key = signedIn === null ? null : betterAuthKey(signedIn.session.token);
-  if (key === null) return yield* new Forbidden();
+  if (key === null || !isSessionTokenKey(key)) return yield* new Forbidden();
   const ttlStore = yield* TtlStore;
   const stored = yield* decodeStoredSession(yield* ttlStore.get(key));
   const now = Date.now();
@@ -35,5 +35,5 @@ export const backdateSignedInSession = Effect.fnUntraced(function* (
     createdAt: new Date(now - issuedSecondsAgo * 1000).toISOString(),
   });
   const remainingSeconds = Math.ceil((new Date(stored.session.expiresAt).getTime() - now) / 1000);
-  yield* ttlStore.set(key, JSON.stringify(backdated), remainingSeconds);
+  yield* ttlStore.writeSession(key, JSON.stringify(backdated), remainingSeconds);
 });

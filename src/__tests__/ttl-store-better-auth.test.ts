@@ -21,6 +21,8 @@ const watchedStorage = () => {
     set: spyOn(backend, "set"),
     delete: spyOn(backend, "delete"),
     getAndDelete: spyOn(backend, "getAndDelete"),
+    writeSession: spyOn(backend, "writeSession"),
+    endSession: spyOn(backend, "endSession"),
     mergeSessionIndex: spyOn(backend, "mergeSessionIndex"),
     incrementRateWindow: spyOn(backend, "incrementRateWindow"),
   };
@@ -59,13 +61,15 @@ describe("better-auth の TTL store の入口", () => {
     expect(touched()).toEqual([]);
   });
 
-  test("session の一覧でない key への書き込みは、合わせずにそのまま書く", async () => {
+  test("session token の key への書き込みと削除だけが、失効の印を見る操作になる", async () => {
     const { storage, touched } = watchedStorage();
 
     await storage.set("verification:abc", "v", 60);
+    await storage.delete("verification:abc");
     await storage.set(SESSION_TOKEN, "s", 60);
+    await storage.delete(SESSION_TOKEN);
 
-    expect(touched()).toEqual(["set", "set"]);
+    expect(touched()).toEqual(["set", "delete", "writeSession", "endSession"]);
   });
 
   test("backend の失敗は TtlStoreError として better-auth に返る", async () => {
@@ -82,7 +86,7 @@ describe("better-auth の TTL store の入口", () => {
       getAndDelete: silent,
     });
 
-    const rejection = await rejectionOf(storage.getAndDelete?.(SESSION_TOKEN));
+    const rejection = await rejectionOf(storage.getAndDelete?.("verification:abc"));
 
     expect(rejection).toBeInstanceOf(TtlStoreError);
   }, 5_000);
