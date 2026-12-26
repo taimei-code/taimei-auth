@@ -262,9 +262,10 @@ describe("事業所を変える操作の応答の後", () => {
     yield* app.ui.change(switcher, COMPANY_B.company_id);
     yield* sent.answer(Response.json(operation.body));
     yield* app.ui.sees(exactly(operation.done));
-    expect([app.api.countOf(SWITCH_COMPANY), reloadsOf(app)]).toEqual([
+    expect([app.api.countOf(SWITCH_COMPANY), reloadsOf(app), app.left]).toEqual([
       0,
       operation.reloads ? 1 : 0,
+      [],
     ]);
     if (operation.closes === undefined) {
       yield* app.ui.enabled(switcher);
