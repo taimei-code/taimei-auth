@@ -34,6 +34,14 @@ export class KvStore<Env = unknown> extends DurableObject<Env> {
     return this.transact(ttlRules.getAndDelete);
   }
 
+  async writeSession(value: string, ttlSec?: number): Promise<void> {
+    await this.transact(ttlRules.writeSession(value, ttlSec));
+  }
+
+  async endSession(): Promise<void> {
+    await this.commit(ttlRules.endSession(null, Date.now()));
+  }
+
   async mergeSessionIndex(value: string): Promise<void> {
     await this.transact(ttlRules.mergeSessionIndex(value));
   }
