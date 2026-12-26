@@ -28,7 +28,7 @@ export const verifiedUserOf = Effect.fnUntraced(function* (
   if (status._tag !== "Active") return yield* new NotSignedIn();
 
   const { session, user } = status;
-  if (user.revision !== session.user.revision) {
+  if (user.email !== session.user.email) {
     yield* AuthApi.use((authApi) => authApi.signOut(headers)).pipe(
       Effect.catch(captureCause({ tags: { handler: "consumerApiSession" } })),
     );

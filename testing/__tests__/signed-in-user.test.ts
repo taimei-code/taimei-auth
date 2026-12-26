@@ -6,12 +6,13 @@ import {
   TESTING_PATH,
 } from "@taimei-code/auth-client-non-production";
 import { Effect, Schema } from "effect";
-import { companySeenByConsumer } from "../../src/__tests__/consumer-company-view";
+import {
+  companySeenByConsumer,
+  consumerSessionAs,
+} from "../../src/__tests__/consumer-company-view";
 import { getTrustedOrigins } from "../../src/env";
 import { dbSuite } from "../../src/__tests__/scenario";
 import { TestDb } from "../../src/__tests__/test-db";
-import { authLayer, sessionOf } from "../../src/membership/__tests__/test-layers";
-import { consumerSessionOf } from "../../src/membership/consumer-session";
 import { testingApiRoutes } from "../routes";
 
 const decodeCompanyPayload = Schema.decodeUnknownSync(Schema.Struct({ company_id: Schema.String }));
@@ -182,9 +183,7 @@ describe("試験 API で作る利用者と事業所", () => {
 
   it("作った直後の利用者は、consumer の API の session で justSignedUp が true になる", function* () {
     const signedIn = yield* createSignedInUser([]);
-    const session = yield* consumerSessionOf(new Headers()).pipe(
-      Effect.provide(authLayer(() => sessionOf(signedIn.userId))),
-    );
+    const session = yield* consumerSessionAs("signed-in-", signedIn.userId);
     expect(session.justSignedUp).toBe(true);
   });
 });

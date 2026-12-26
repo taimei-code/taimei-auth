@@ -2,49 +2,102 @@ import { expect, spyOn } from "bun:test";
 import { Deferred, Effect } from "effect";
 import { auth } from "../auth";
 import { AuthApi } from "../auth-service";
+import { consumerSessionOf } from "../membership/consumer-session";
+import type { SessionTokenKey } from "../ttl-key";
 import { withSpy } from "./live-runner";
 import { dbSuite } from "./scenario";
-import { callAuth, createSessionFor, sessionUserIdOf } from "./session-helpers";
+import { callAuth, createSessionFor, sessionUserIdOf, type TestSession } from "./session-helpers";
 import { seedUser } from "./test-db";
 import { betterAuthKeyOf, sessionTokenKeyOf, testTtlStore } from "./test-ttl-store";
 
 const { it } = dbSuite("session-race-test-");
 
-it("失効させる session が名前の変更を送っている途中でも、ほかの session の失効の後に、その session は有効に戻らない", function* () {
-  const user = yield* seedUser("revoked");
-  const mine = yield* createSessionFor(user.id);
-  const other = yield* createSessionFor(user.id);
-  const heldKey = sessionTokenKeyOf(other.token);
+const holdFirstWriteOf = Effect.fnUntraced(function* (isHeld: (key: SessionTokenKey) => boolean) {
   const reached = yield* Deferred.make<void>();
   const release = yield* Deferred.make<void>();
   const context = yield* Effect.context();
   const live = testTtlStore.writeSession;
-  const holdWriteBack = () =>
+  let first = true;
+  const holdFirstWrite = () =>
     spyOn(testTtlStore, "writeSession").mockImplementation(async (key, value, ttl) => {
-      if (key === heldKey) {
+      if (first && isHeld(key)) {
+        first = false;
         await Effect.runPromiseWith(context)(
           Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release))),
         );
       }
       return live(key, value, ttl);
     });
+  return <A, E, R, B, E2, R2>(held: Effect.Effect<A, E, R>, meanwhile: Effect.Effect<B, E2, R2>) =>
+    withSpy(holdFirstWrite, () =>
+      Effect.all(
+        [
+          held,
+          Deferred.await(reached).pipe(
+            Effect.andThen(meanwhile),
+            Effect.ensuring(Deferred.succeed(release, undefined)),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    );
+});
 
-  const [renamed] = yield* withSpy(holdWriteBack, () =>
-    Effect.all(
-      [
-        callAuth("update-user", other.headers, { name: "Renamed" }),
-        Deferred.await(reached).pipe(
-          Effect.andThen(AuthApi.use((authApi) => authApi.revokeOtherSessions(mine.headers))),
-          Effect.ensuring(Deferred.succeed(release, undefined)),
-        ),
-      ],
-      { concurrency: "unbounded" },
-    ),
+const snapshotOf = (session: TestSession) =>
+  AuthApi.use((authApi) => authApi.getSession(session.headers)).pipe(
+    Effect.map((found) => found?.user),
   );
 
-  expect(renamed.status).toBe(200);
+const saveProfile = (session: TestSession, changes: { name?: string; image?: string }) =>
+  callAuth("update-user", session.headers, changes).pipe(
+    Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))),
+  );
+
+it("失効させる session が名前の変更を送っている途中でも、ほかの session の失効の後に、その session は有効に戻らない", function* () {
+  const user = yield* seedUser("revoked");
+  const mine = yield* createSessionFor(user.id);
+  const other = yield* createSessionFor(user.id);
+  const heldKey = sessionTokenKeyOf(other.token);
+  const whileWriteBackIsHeld = yield* holdFirstWriteOf((key) => key === heldKey);
+
+  yield* whileWriteBackIsHeld(
+    saveProfile(other, { name: "Renamed" }),
+    AuthApi.use((authApi) => authApi.revokeOtherSessions(mine.headers)),
+  );
+
   expect(yield* sessionUserIdOf(mine.headers)).toBe(user.id);
   expect(yield* sessionUserIdOf(other.headers)).toBeUndefined();
+});
+
+it("名前と写真を同時に保存して、写しが入れ替わって届いても、consumer app から見た session は切れず、両方の変更を返す", function* () {
+  const user = yield* seedUser("profile");
+  const session = yield* createSessionFor(user.id);
+  const whileFirstSaveIsHeld = yield* holdFirstWriteOf(() => true);
+
+  yield* whileFirstSaveIsHeld(
+    saveProfile(session, { name: "Renamed" }),
+    saveProfile(session, { image: "https://example.com/avatar.png" }),
+  );
+
+  expect((yield* snapshotOf(session))?.image).toBeNull();
+  expect((yield* consumerSessionOf(session.headers)).user).toMatchObject({
+    name: "Renamed",
+    image: "https://example.com/avatar.png",
+  });
+});
+
+it("ログインと名前の保存が重なっても、ログインした session は consumer app から見て切れない", function* () {
+  const user = yield* seedUser("login-while-saving");
+  const saving = yield* createSessionFor(user.id);
+  const whileLoginIsHeld = yield* holdFirstWriteOf(() => true);
+
+  const [loggedIn] = yield* whileLoginIsHeld(
+    createSessionFor(user.id),
+    saveProfile(saving, { name: "Renamed" }),
+  );
+
+  expect((yield* snapshotOf(loggedIn))?.name).not.toBe("Renamed");
+  expect((yield* consumerSessionOf(loggedIn.headers)).user.name).toBe("Renamed");
 });
 
 it("最後の session を終える途中で作った session も、session の一覧に出る", function* () {
