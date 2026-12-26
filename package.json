@@ -9,7 +9,7 @@
   "scripts": {
     "dev:web": "vite --configLoader runner --config web/non-production/vite.config.ts",
     "build:packages": "bun run --cwd packages/auth-client build && bun run --cwd packages/auth-client-non-production build",
-    "build:testing-server": "bun testing/bundle-server.ts",
+    "build:testing-server": "bun run build:web:non-production && bun testing/bundle-server.ts",
     "build:web": "vite build --configLoader runner --config web/vite.config.ts",
     "build:web:non-production": "vite build --configLoader runner --config web/non-production/vite.config.ts",
     "db:generate": "bash scripts/db-generate.sh",

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { argv, cwd, env, exit } from "node:process";
-import { type Check, CHECKS, type Job, type Preparation, PREPARATIONS } from "./checks";
+import { type Check, CHECKS, type Job, type Preparation, PREPARATIONS, type Step } from "./checks";
 
 const run = (name: string, command: string, live = false) =>
   new Promise<boolean>((resolve) => {
@@ -24,11 +24,14 @@ const run = (name: string, command: string, live = false) =>
 
 const prepared = new Map<Preparation, Promise<boolean>>();
 
-const prepare = (name: Preparation) => {
-  const running = prepared.get(name) ?? run(`(${name})`, PREPARATIONS[name]);
+const prepare = (name: Preparation): Promise<boolean> => {
+  const running = prepared.get(name) ?? ready(`(${name})`, PREPARATIONS[name]);
   prepared.set(name, running);
   return running;
 };
+
+const ready = async (name: string, { command, needs = [] }: Step, live = false) =>
+  (await Promise.all(needs.map(prepare))).every(Boolean) && run(name, command, live);
 
 const NEEDS_DEV_ENVIRONMENT_DOWN: Job = "docker";
 
@@ -39,8 +42,7 @@ const chosen = all.filter(([name, { job }]) =>
 );
 if (chosen.length === 0) throw new Error(`知らない検査: ${wanted}`);
 
-const pass = async ([name, { command, needs = [] }]: readonly [string, Check]) =>
-  (await Promise.all(needs.map(prepare))).every(Boolean) && run(name, command, chosen.length === 1);
-
-const results = await Promise.all(chosen.map(pass));
+const results = await Promise.all(
+  chosen.map(([name, check]) => ready(name, check, chosen.length === 1)),
+);
 exit(results.every(Boolean) ? 0 : 1);

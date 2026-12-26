@@ -2,21 +2,37 @@ import { env } from "node:process";
 
 export type Job = "check" | "lint" | "test" | "e2e" | "docker";
 
-export type Check = {
-  readonly job: Job;
+export type Step = {
   readonly command: string;
   readonly needs?: readonly Preparation[];
 };
 
-export const PREPARATIONS = {
-  packages: "bun run build:packages",
-  workerTypes: "bun run types",
-  domainProjects: "bun scripts/web-domain-projects.ts",
-  database: "bash testing/postgres.sh",
-  testingImage: "bash scripts/build-testing-image.sh",
-} as const;
+export type Check = Step & { readonly job: Job };
 
-export type Preparation = keyof typeof PREPARATIONS;
+export type Preparation =
+  | "packages"
+  | "workerTypes"
+  | "domainProjects"
+  | "database"
+  | "nonProductionWeb"
+  | "testingServer"
+  | "images"
+  | "testingImage";
+
+export const PREPARATIONS: Readonly<Record<Preparation, Step>> = {
+  packages: { command: "bun run build:packages" },
+  workerTypes: { command: "bun run types" },
+  domainProjects: { command: "bun scripts/web-domain-projects.ts" },
+  database: { command: "bash testing/postgres.sh" },
+  nonProductionWeb: { command: "bun run build:web:non-production", needs: ["packages"] },
+  testingServer: { command: "bun testing/bundle-server.ts", needs: ["nonProductionWeb"] },
+  images: { command: "bash scripts/pull-testing-images.sh" },
+  testingImage: {
+    command:
+      "docker build -q -f testing/Dockerfile -t taimei-auth-testing packages/auth-client-non-production/server",
+    needs: ["testingServer", "images"],
+  },
+};
 
 const BASE = env.CI === undefined ? "origin/main" : "HEAD^1";
 
@@ -54,12 +70,22 @@ export const CHECKS = {
   },
   e2e: {
     job: "e2e",
-    command: "bun run build:web:non-production && bun testing/e2e.ts",
-    needs: ["packages", "database"],
+    command: "bun testing/e2e.ts",
+    needs: ["nonProductionWeb", "database"],
   },
   productionTree: {
     job: "docker",
     command: 'bash scripts/build-production-tree.sh "$(mktemp -d)"',
+  },
+  stagingBundle: {
+    job: "docker",
+    command: "bash scripts/bundle-staging.sh",
+    needs: ["nonProductionWeb"],
+  },
+  packedServer: {
+    job: "docker",
+    command: "bun testing/smoke/packed-server.ts",
+    needs: ["testingServer", "database"],
   },
   testingImage: {
     job: "docker",
