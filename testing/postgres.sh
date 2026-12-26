@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-port=5432
+url="${DATABASE_URL:-postgres://postgres:password@127.0.0.1:5435/auth}"
+[[ "$url" =~ @([^:/]+):([0-9]+)/ ]] || { echo "DATABASE_URL から host と port を読めない" >&2; exit 1; }
+host="${BASH_REMATCH[1]}"
+port="${BASH_REMATCH[2]}"
+
+answers() { (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null; }
+
+if answers; then exit 0; fi
+if [[ -z "${CI:-}" ]]; then exec docker compose up -d --wait auth-postgres; fi
+
 data=/dev/shm/taimei-auth-postgres
-
-if [[ -z "${CI:-}" ]]; then
-  exec docker compose up -d --wait auth-postgres
-fi
-
 bin=$(dirname "$(find /usr/lib/postgresql -name initdb | sort -V | tail -1)")
 "$bin/initdb" -D "$data" -U postgres -A trust -E UTF8 --locale=C.UTF-8 --no-sync >/dev/null
 "$bin/pg_ctl" -D "$data" -l "$data/server.log" -w \

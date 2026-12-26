@@ -12,9 +12,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  DATABASE_URL: postgres://postgres:password@127.0.0.1:5435/auth
   GIT_HTTP_LOW_SPEED_LIMIT: "1000"
   GIT_HTTP_LOW_SPEED_TIME: "5"
-  DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/auth
 
 jobs:
   check:
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [check]
+        job: [check, lint, test, e2e, docker]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
@@ -30,5 +30,5 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: ./.github/actions/poc-setup
-      - run: bun .poc/check.ts ${{ matrix.job }}
+      - uses: ./.github/actions/setup
+      - run: bun scripts/check.ts ${{ matrix.job }}

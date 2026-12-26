@@ -3,12 +3,12 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, symlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Schema } from "effect";
+import { CHECKS } from "../../scripts/checks";
 import { WEB_DOMAINS, writeWebDomainProjects } from "../../scripts/web-domain-projects";
 import {
   decodeJson,
   diagnosticsOf,
   effectTsgo,
-  readPackageJson,
   tempDirs,
   TYPECHECK_TIMEOUT_MS,
   writeFiles,
@@ -301,9 +301,8 @@ describe("web の domain project の型検査は、出力の cache に左右さ�
     expect(second.output).toContain("TS6307");
   });
 
-  test("typecheck は domain の project を含む全体を --force で build し、--noCheck を付けない (--noCheck は TS6307 も出さなくなる)", () => {
-    const { scripts = {} } = readPackageJson();
-    expect(scripts.typecheck).toContain("tsc -b tsconfig.check.json --force");
-    expect(scripts.typecheck).not.toContain("--noCheck");
+  test("検査の表の types は domain の project を含む全体を --force で build し、--noCheck を付けない (--noCheck は TS6307 も出さなくなる)", () => {
+    expect(CHECKS.types.command).toContain("tsc -b tsconfig.check.json --force");
+    expect(CHECKS.types.command).not.toContain("--noCheck");
   });
 });

@@ -27,7 +27,6 @@ const templateName = `${prefix}_template`;
 const databases: Awaited<ReturnType<typeof createTemporaryDatabase>>[] = [];
 let exitCode = 1;
 try {
-  await succeed(["bun", "run", "build:packages"]);
   const template = await createTemporaryDatabase(url, templateName);
   databases.push(template);
   await succeed(["bun", "run", "db:migrate"], { DATABASE_URL: template.url });
