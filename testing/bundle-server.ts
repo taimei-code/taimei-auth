@@ -21,16 +21,4 @@ const built = await Bun.build({
 });
 if (!built.success) throw new AggregateError(built.logs, "試験用の server をまとめられない");
 cpSync(path.join(root, "drizzle"), path.join(output, "drizzle"), { recursive: true });
-
-const web = Bun.spawnSync(
-  [
-    "bun",
-    "run",
-    "build:web:non-production",
-    "--outDir",
-    path.join(output, "web/dist"),
-    "--emptyOutDir",
-  ],
-  { cwd: root, stdio: ["ignore", "inherit", "inherit"] },
-);
-if (web.exitCode !== 0) throw new Error("本番以外の画面を build できない");
+cpSync(path.join(root, "web/dist"), path.join(output, "web/dist"), { recursive: true });

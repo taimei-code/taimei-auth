@@ -190,8 +190,13 @@ describe("deploy は、本番の状態を変える前に本番の bundle を検�
     ],
     [
       "staging の bundle を作る script",
-      "scripts/build-staging-bundle.sh",
+      "scripts/bundle-staging.sh",
       `bash ${EXPORT_CHECK} ${STAGES.staging.entry.replace(/^\.\//, "")}`,
+    ],
+    [
+      "staging の deploy が呼ぶ script",
+      "scripts/build-staging-bundle.sh",
+      "bash scripts/bundle-staging.sh",
     ],
   ])("%s は、検査を最後の行で流す", (_, script, check) => {
     const lines = readRepoFile(script).trimEnd().split("\n");

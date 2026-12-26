@@ -1,14 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
+import { CHECKS } from "../../scripts/checks";
 import { WEB_DOMAINS } from "../../scripts/web-domain-projects";
-import {
-  effectTsgo,
-  readPackageJson,
-  tempDirs,
-  TYPECHECK_TIMEOUT_MS,
-  writeFiles,
-} from "./config-invariant-helpers";
+import { effectTsgo, tempDirs, TYPECHECK_TIMEOUT_MS, writeFiles } from "./config-invariant-helpers";
 import {
   disallowedImportsReachableFrom,
   readRepoFile,
@@ -180,11 +175,8 @@ describe("web の domain project の型検査は、出力の cache に左右さ�
     expect(second).toEqual({ exitCode: 0, output: "" });
   });
 
-  test("bun run typecheck が tsc -b に渡す flag は、出力の cache が残っていても TS6307 で落とす", () => {
-    const [, flags = ""] =
-      /effect-tsgo tsc -b tsconfig\.check\.json (.+)$/.exec(
-        readPackageJson().scripts?.["typecheck"] ?? "",
-      ) ?? [];
+  test("検査の表の types が tsc -b に渡す flag は、出力の cache が残っていても TS6307 で落とす", () => {
+    const [, flags = ""] = CHECKS.types.command.split("tsc -b tsconfig.check.json ");
     const { first, second } = buildAfterUnlistingImportedFile((project) =>
       runBuild(effectTsgo(), ["-b", project, ...flags.split(" ")]),
     );

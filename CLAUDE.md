@@ -11,7 +11,7 @@
 
 ## 検証
 
-- 変更を終える前に `bun run check` を走らせる。画面か e2e の対象を触ったら `bun run test:e2e` も走らせる。
+- 変更を終える前に `bun run check` を走らせる。1 つだけ流す時は、`bun run check types` のように検査か job の名前を渡す。
 
 ## Effect
 
