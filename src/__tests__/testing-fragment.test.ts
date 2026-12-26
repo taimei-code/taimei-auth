@@ -11,6 +11,7 @@ import {
   tempDirs,
   UnknownRecord,
 } from "./config-invariant-helpers";
+import { hostEnvironment } from "../../testing/host-environment";
 import { readRepoFile, repoFiles } from "./source-scan";
 import { TEST_AUTH_SECRET, TEST_MFA_TOTP_ENCRYPTION_KEYS } from "./test-env";
 import { stepsOf, workflowFile } from "./workflow-file";
@@ -31,7 +32,9 @@ const Compose = Schema.Struct({
       Schema.Struct({
         image: Schema.optionalKey(Schema.String),
         platform: Schema.optionalKey(Schema.String),
-        command: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+        command: Schema.optionalKey(
+          Schema.NullOr(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+        ),
         networks: Schema.optionalKey(Schema.Unknown),
         environment: Schema.optionalKey(UnknownRecord),
         volumes: Schema.optionalKey(Schema.Array(Schema.Unknown)),
@@ -99,7 +102,12 @@ const fragmentPathOfPublishWorkflow = () => {
   return /> (\S+)\s*$/.exec(generation?.run ?? "")?.[1] ?? "";
 };
 
-const publishTreeWith = (fragment: string | undefined) => {
+const TESTING_SERVER_FILES = ["server/testing/start-on-host.js", "server/web/dist/index.html"];
+
+const publishTreeWith = (
+  fragment: string | undefined,
+  { testingServerFiles = TESTING_SERVER_FILES } = {},
+) => {
   const root = temporaryDir();
   for (const file of repoFiles("packages/auth-client", NON_PRODUCTION_PACKAGE)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -107,7 +115,12 @@ const publishTreeWith = (fragment: string | undefined) => {
   }
   if (fragment !== undefined) writeFileSync(join(root, fragmentPathOfPublishWorkflow()), fragment);
   symlinkSync(join(REPO_ROOT, "node_modules"), join(root, "node_modules"));
-  return join(root, NON_PRODUCTION_PACKAGE);
+  const dir = join(root, NON_PRODUCTION_PACKAGE);
+  for (const file of testingServerFiles) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), "bundled");
+  }
+  return dir;
 };
 
 const PackedFiles = Schema.Tuple([
@@ -121,13 +134,16 @@ const packedPaths = (dir: string) => {
 };
 
 describe("publish の workflow が生成した断片を、本番以外の package が配る", () => {
-  test("断片は git の対象外 (git で管理せず、publish の時に生成する)", () => {
-    expect(
-      run(["git", "check-ignore", "-q", `${NON_PRODUCTION_PACKAGE}/compose.yml`]).exitCode,
-    ).toBe(0);
+  test.each([
+    ["断片", "compose.yml"],
+    ["まとめた試験用の server", "server/testing/start-on-host.js"],
+  ])("%s は git の対象外 (git で管理せず、publish の時に生成する)", (_, file) => {
+    expect(run(["git", "check-ignore", "-q", `${NON_PRODUCTION_PACKAGE}/${file}`]).exitCode).toBe(
+      0,
+    );
   });
 
-  test("publish の workflow が生成する断片を置いて publish の準備をすると、npm pack の一覧は dist と、git の対象の root の yml と env の file (template を除く) と、断片、CHANGELOG.md、README.md、package.json だけになる (手元に残った .env などを publish しない)", () => {
+  test("publish の workflow が生成する断片を置いて publish の準備をすると、npm pack の一覧は dist と、まとめた試験用の server と、git の対象の root の yml と env の file (template を除く) と、断片、CHANGELOG.md、README.md、package.json だけになる (手元に残った .env などを publish しない)", () => {
     const fragment = generateFragment(IMAGE_WITH_DIGEST).stdout;
     const dir = publishTreeWith(fragment);
     for (const name of [".env", "local.env", "docker-compose.override.yml"]) {
@@ -146,16 +162,33 @@ describe("publish の workflow が生成した断片を、本番以外の packag
     expect(committed.sort()).toEqual(["compose.development.yml", "development-environment.env"]);
     expect(paths).toContain("dist/index.js");
     expect(paths.filter((path) => !path.startsWith("dist/")).sort()).toEqual(
-      ["CHANGELOG.md", "README.md", "compose.yml", "package.json", ...committed].sort(),
+      [
+        "CHANGELOG.md",
+        "README.md",
+        "compose.yml",
+        "package.json",
+        ...TESTING_SERVER_FILES,
+        ...committed,
+      ].sort(),
     );
     expect(readFileSync(join(dir, "compose.yml"), "utf8")).toBe(fragment);
   });
 
   test.each([
-    ["断片が無い", () => undefined],
-    ["断片が template のまま", template],
-  ])("%s と、publish の前の検査は build の前に 0 以外で終わる", (_, fragment) => {
-    const result = run(["bun", "run", "prepublishOnly"], publishTreeWith(fragment()));
+    ["断片が無い", () => publishTreeWith(undefined)],
+    ["断片が template のまま", () => publishTreeWith(template())],
+    ...TESTING_SERVER_FILES.map(
+      (missing) =>
+        [
+          `まとめた試験用の server の ${missing} が無い`,
+          () =>
+            publishTreeWith(generateFragment(IMAGE_WITH_DIGEST).stdout, {
+              testingServerFiles: TESTING_SERVER_FILES.filter((file) => file !== missing),
+            }),
+        ] as const,
+    ),
+  ] as const)("%s と、publish の前の検査は build の前に 0 以外で終わる", (_, publishTree) => {
+    const result = run(["bun", "run", "prepublishOnly"], publishTree());
 
     expect(result.exitCode).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).not.toContain("rm -rf dist");
@@ -181,7 +214,11 @@ const resolveConsumerCompose = (variables: Record<string, string>) => {
       ([name]) => !name.startsWith("TAIMEI_AUTH_") && !name.startsWith("COMPOSE_"),
     ),
   );
-  return run(["docker", "compose", "-f", join(dir, "compose.yml"), "config"], dir, cleanEnv);
+  return run(
+    ["docker", "compose", "-f", join(dir, "compose.yml"), "config", "--format", "json"],
+    dir,
+    cleanEnv,
+  );
 };
 
 describe("consumer は断片の変数を include の env_file で渡し、secret は渡さなくてよい", () => {
@@ -217,6 +254,34 @@ describe("consumer は断片の変数を include の env_file で渡し、secret
     );
 
     expect(readmeRows).toEqual(requiredByFragment);
+  });
+});
+
+describe("起動の command は、断片と同じ TAIMEI_AUTH_* から、断片の auth ホストと同じ環境変数を作る", () => {
+  const LOCAL_DATABASE = "postgres://postgres@127.0.0.1:5432/auth";
+  const withoutDatabase = ({ DATABASE_URL: _, ...rest }: Readonly<Record<string, unknown>>) => rest;
+
+  test.each([
+    ["必須の変数だけ", CONSUMER_VARIABLES],
+    [
+      "localhost で動かす時の空の cookie の domain",
+      { ...CONSUMER_VARIABLES, TAIMEI_AUTH_COOKIE_DOMAIN: "" },
+    ],
+    [
+      "任意の変数も",
+      {
+        ...CONSUMER_VARIABLES,
+        TAIMEI_AUTH_PORT: "4100",
+        TAIMEI_AUTH_SECRET: "another-secret-given-by-the-consumer",
+      },
+    ],
+    ["空の任意の変数", { ...CONSUMER_VARIABLES, TAIMEI_AUTH_PORT: "", TAIMEI_AUTH_SECRET: "" }],
+  ])("%s を渡すと、DB の接続先のほかは全部が等しい", (_, variables) => {
+    const { services } = decodeJson(Compose, resolveConsumerCompose(variables).stdout);
+
+    expect(
+      withoutDatabase(hostEnvironment({ ...variables, DATABASE_URL: LOCAL_DATABASE })),
+    ).toEqual(withoutDatabase(services["taimei-auth"]?.environment ?? {}));
   });
 });
 

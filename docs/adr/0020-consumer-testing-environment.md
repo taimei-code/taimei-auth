@@ -51,6 +51,12 @@ consumer app の e2e と手元の確認 (以下、試験の環境) は、taimei-
    - 上書きの file は変数を持たない。consumer は断片の変数を `include:` に閉じた env の file で渡すので、2 つ目の `-f` の file からは見えない
    - 上書きを足した consumer の環境は **試験の環境** ではない (GLOSSARY.md の **試験の環境**)
    - (2026-11-28 追記 (#615)) 開発環境は consumer が渡した値を使わず、自分の固定の値で動く。そのうち auth ホストの URL、cookie の domain、開発環境が信頼する consumer の origin の 3 つは、service key と同じく、SDK の `testing/development-environment.env` に置く。開発環境の compose はこの file を `.env` より後ろの `env_file` で読み、consumer の app は開発環境につなぐ時に同じ file を `env_file` で読む。信頼する origin の一覧 (`AUTH_TRUSTED_ORIGINS`) は consumer の origin と auth ホストの URL を直に並べ、同じ file の 2 つの値と等しいことを test が固定する。consumer の TypeScript も同じ file を標準の関数で読む (読み方は本番以外の package の README の「開発環境につなぐ」にある (2026-12-01 に SDK の README から移した))。この file の package の中の場所と変数名は、Decision 3 の公開の契約に加わる。変数名は auth が決め、consumer の app はその名前で読む。値の意味を知っているのは auth だけだからである。値を変えると、consumer のログインが通らないか cookie が届かなくなるので、SDK の版の扱いを決めてから変える。consumer の origin は consumer の host を含むが、開発環境の compose がもともと 1 つに決めて consumer が合わせる値なので、SDK に置いても SDK が consumer を知ることには当たらない ([ADR-0028](./0028-sdk-public-interface.md) の 5 層目の例外)
+9. **試験用の server を、package の command でも起動できる (2026-12-26 追加 (#932))**。`@taimei-code/auth-client-non-production` に、server・migration・画面をまとめた file と command `taimei-auth-testing` を入れる。consumer の CI は image (圧縮で 638 MB) の取得だけで 29 秒かかっていたが、まとめた file は圧縮で 1.2 MB で、package と一緒に届く。断片と image は残す
+   - 変数名は Decision 3 の契約と同じにする。command の名前と `DATABASE_URL` も公開の契約に加わる。断片と command が同じ値から同じ環境変数を作ることを `src/__tests__/testing-fragment.test.ts` が固定する
+   - Decision 5 の守りは migration を流す前に確かめる。host の環境変数は作った値のほかを消してから server を動かす。container と違い、consumer の `.env` や CI の変数が混ざるためである
+   - DB は taimei-auth だけが使うものを求め、ほかの表か migration の記録がある DB を拒む。consumer の app も drizzle を使うと migration の記録を共有し、どちらかの migration が黙って飛ばされるためである
+   - 待ち受けは `127.0.0.1` だけにする。資格情報なしに session を作れる server を、LAN に開かないためである
+   - server は command と同じ process で動かす。子の process にすると、command を SIGKILL で止めた時に server が残る
 
 ## 採らなかった案
 

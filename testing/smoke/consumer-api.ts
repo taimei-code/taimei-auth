@@ -13,6 +13,7 @@ const user = await createTestingClient(authUrl).createSignedInUser({
   returnTo: `${authUrl}/account`,
 });
 const login = await fetch(user.loginUrl, { redirect: "manual" });
+if (login.status !== 302) throw new Error(`loginUrl が ${login.status} を返す`);
 const cookie = login.headers
   .getSetCookie()
   .map((setCookie) => setCookie.split(";")[0])

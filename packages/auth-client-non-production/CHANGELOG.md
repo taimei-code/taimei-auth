@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.1.0 — 2026-12-26
+
+### Features
+
+- 試験用の server を Docker を使わずに起動する command `taimei-auth-testing` を足した。使い方は README の「Docker を使わずに起動する」にある。断片と試験用の image は変わらない
+
 ## 8.0.0 — 2026-12-17
 
 SDK (`@taimei-code/auth-client`) 8.0.0 が古い export を消したので、同じ major に上げる。試験の環境と開発環境は、service key の file 無しで起動する。

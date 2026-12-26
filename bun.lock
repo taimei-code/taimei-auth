@@ -53,7 +53,7 @@
     },
     "packages/auth-client": {
       "name": "@taimei-code/auth-client",
-      "version": "8.0.0",
+      "version": "8.1.0",
       "devDependencies": {
         "typescript": "7.0.2",
       },
@@ -66,12 +66,15 @@
     },
     "packages/auth-client-non-production": {
       "name": "@taimei-code/auth-client-non-production",
-      "version": "8.0.0",
+      "version": "8.1.0",
+      "bin": {
+        "taimei-auth-testing": "server/testing/start-on-host.js",
+      },
       "devDependencies": {
         "typescript": "7.0.2",
       },
       "peerDependencies": {
-        "@taimei-code/auth-client": "8.0.0",
+        "@taimei-code/auth-client": "8.1.0",
       },
     },
   },

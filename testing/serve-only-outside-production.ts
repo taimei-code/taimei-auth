@@ -12,6 +12,15 @@ export const OUTSIDE_PRODUCTION_ONLY_MESSAGE =
 export const isOutsideProduction = (appEnv: string | undefined): boolean =>
   APP_ENVS_OUTSIDE_PRODUCTION.has(appEnv);
 
+export const testAppEnvUnlessGivenProduction = (given: {
+  readonly APP_ENV?: string | undefined;
+}): { readonly APP_ENV: "test" } => {
+  if (given.APP_ENV !== undefined && !isOutsideProduction(given.APP_ENV)) {
+    throw new Error(OUTSIDE_PRODUCTION_ONLY_MESSAGE);
+  }
+  return { APP_ENV: "test" };
+};
+
 export const serveOnlyOutsideProduction = <Env extends { APP_ENV?: string }, Ctx>(
   handler: FetchHandler<Env, Ctx>,
 ): FetchHandler<Env, Ctx> => ({
