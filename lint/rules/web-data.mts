@@ -47,10 +47,14 @@ export const webDataRules = {
   },
   "no-effect-http-value-import-in-web": {
     in: WEB_SRC,
-    by: ["web/src/shared/spa-http-client.ts", "web/src/shared/spa-contract-failure.ts"],
+    by: [
+      "web/src/shared/spa-http-client.ts",
+      "web/src/shared/unreadable-response.ts",
+      "web/src/shared/spa-contract-failure.ts",
+    ],
     valueImport: /^effect\/http$/,
     message:
-      "web は effect/http を値で import しない。通信は SpaHttpClient の Command で書く。例外は、client を組む shared/spa-http-client.ts と、時間切れを判定する shared/spa-contract-failure.ts だけ",
+      "web は effect/http を値で import しない。通信は SpaHttpClient の Command で書く。例外は、client を組む shared/spa-http-client.ts と、時間切れを判定する shared/spa-contract-failure.ts と、読めない応答を見分ける shared/unreadable-response.ts だけ",
     bad: 'import { HttpClient } from "effect/http";',
   },
   "spa-transport-failure-only-in-contract-failure": {

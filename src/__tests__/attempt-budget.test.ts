@@ -51,6 +51,7 @@ test("試行枠ごとの上限・窓・窓の起点・key・数えられない�
     mfaChangePerSession: perMinuteOfRoute(10, "rate-limit:mfa-attempt:s"),
     passkeyChangePerSession: perMinuteOfRoute(10, "rate-limit:passkey-management:s"),
     passkeySignInPerIp: perMinuteOfRoute(10, "rate-limit:passkey-sign-in:ip:s"),
+    clientReportPerIp: perMinuteOfRoute(10, "rate-limit:client-report:ip:s"),
     invitationsPerCompanyHour: {
       limit: 50,
       windowSeconds: 3600,

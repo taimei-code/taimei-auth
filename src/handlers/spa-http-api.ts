@@ -13,6 +13,7 @@ import { SpaApi } from "../spa-contract";
 import { spaEndpointTable } from "../spa-contract-table";
 import { AccountHandlers } from "./account-http-api";
 import { AttemptBudgetsLive } from "./attempt-budget-http-api";
+import { ClientReportHandlers } from "./client-report-http-api";
 import { CompanyHandlers } from "./company-http-api";
 import { FeatureGateLive, ReleasedFeaturesHandlers } from "./feature-flag-http-api";
 import { InvitationHandlers } from "./invitation-http-api";
@@ -80,6 +81,7 @@ const spaRoutes = HttpApiBuilder.layer(SpaApi).pipe(
     PasskeyHandlers,
     PasskeySignInHandlers,
     ReleasedFeaturesHandlers,
+    ClientReportHandlers,
   ]),
   Layer.provide([AuthenticatedLive, AttemptBudgetsLive, ReauthenticatedLive, FeatureGateLive]),
 );

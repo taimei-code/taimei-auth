@@ -13,6 +13,7 @@ export const OWN_KEY_PREFIXES = [
   "rate-limit:mfa-attempt",
   "rate-limit:passkey-management",
   "rate-limit:passkey-sign-in:ip",
+  "rate-limit:client-report:ip",
   "passkey:registration-challenge",
   "passkey:sign-in-challenge",
   "invitation_rate",

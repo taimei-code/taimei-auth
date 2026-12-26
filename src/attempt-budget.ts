@@ -46,6 +46,7 @@ export const ATTEMPT_BUDGETS = {
   mfaChangePerSession: perMinuteRouteBudget("rate-limit:mfa-attempt", 10),
   passkeyChangePerSession: perMinuteRouteBudget("rate-limit:passkey-management", 10),
   passkeySignInPerIp: perMinuteRouteBudget("rate-limit:passkey-sign-in:ip", 10),
+  clientReportPerIp: perMinuteRouteBudget("rate-limit:client-report:ip", 10),
   invitationsPerCompanyHour: {
     keyPrefix: "invitation_rate",
     windowSeconds: 60 * 60,

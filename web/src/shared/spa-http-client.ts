@@ -1,7 +1,15 @@
+import { REPORTED_TEXT_MAX_LENGTH } from "@core/client-report/client-report-contract";
 import { SpaApi } from "@core/spa-contract";
-import { Context, Duration, Effect, flow, Layer, type Schema, Struct } from "effect";
-import { FetchHttpClient, HttpClient, type HttpClientError } from "effect/http";
+import { Context, Duration, Effect, flow, Layer, Option, type Schema, Struct } from "effect";
+import {
+  FetchHttpClient,
+  HttpClient,
+  type HttpClientError,
+  type HttpClientResponse,
+} from "effect/http";
 import { HttpApiClient } from "effect/http-api";
+
+import { unreadablePositionsOf } from "./unreadable-response";
 
 type SpaClient = HttpApiClient.ForApi<typeof SpaApi>;
 
@@ -47,7 +55,7 @@ type AnnouncedRequests = {
   >;
 };
 
-type ScreenRequests = Omit<SpaClient, keyof Announced> & {
+type ScreenRequests = Omit<SpaClient, keyof Announced | "clientReport"> & {
   readonly [Group in keyof Announced]: Omit<SpaClient[Group], Announced[Group][number]>;
 };
 
@@ -58,11 +66,56 @@ const announcedRequestsOf = (client: SpaClient): AnnouncedRequests => ({
 });
 
 const screenRequestsOf = (client: SpaClient): ScreenRequests => ({
-  ...client,
+  ...Struct.omit(client, ["clientReport"]),
   company: Struct.pick(client.company, SCREEN_ENDPOINTS.company),
   membership: Struct.pick(client.membership, SCREEN_ENDPOINTS.membership),
   account: Struct.pick(client.account, SCREEN_ENDPOINTS.account),
 });
+
+type Answered = Readonly<{ method: "GET" | "POST"; path: string }>;
+
+const answeredBy = ({ request }: HttpClientResponse.HttpClientResponse): Answered => ({
+  method: request.method === "GET" ? "GET" : "POST",
+  path: new URL(request.url).pathname.slice(0, REPORTED_TEXT_MAX_LENGTH),
+});
+
+const reportUnreadable = (
+  clientReport: SpaClient["clientReport"],
+  answered: Answered,
+  positions: ReadonlyArray<string>,
+) =>
+  clientReport
+    .unreadableResponse({ payload: { ...answered, positions } })
+    .pipe(Effect.ignore, Effect.forkDetach({ startImmediately: true }));
+
+const reportingUnreadableTo = (clientReport: SpaClient["clientReport"]) => {
+  const lastAnswered = new WeakMap<object, Answered>();
+  return {
+    remember: HttpClient.tap((response) =>
+      Effect.withFiber((fiber) =>
+        Effect.sync(() => {
+          lastAnswered.set(fiber, answeredBy(response));
+        }),
+      ),
+    ),
+    report: <A, E, R>(decoding: Effect.Effect<A, E, R>) =>
+      Effect.tapCause(decoding, (cause) =>
+        Effect.withFiber((fiber) =>
+          Option.match(
+            Option.all([
+              unreadablePositionsOf(cause),
+              Option.fromUndefinedOr(lastAnswered.get(fiber)),
+            ]),
+            {
+              onNone: () => Effect.void,
+              onSome: ([positions, answered]) =>
+                reportUnreadable(clientReport, answered, positions),
+            },
+          ),
+        ),
+      ),
+  };
+};
 
 export class UnannouncedSpaRequests extends Context.Service<
   UnannouncedSpaRequests,
@@ -74,16 +127,21 @@ export class SpaHttpClient extends Context.Service<SpaHttpClient, ScreenRequests
 ) {
   static readonly layer = (baseUrl: string) =>
     Layer.effectContext(
-      Effect.map(
-        HttpApiClient.make(SpaApi, {
+      Effect.gen(function* () {
+        const { clientReport } = yield* HttpApiClient.make(SpaApi, {
           baseUrl,
-          transformClient: flow(readBodyWithinLimit, sendEveryChangeToTheEnd),
-        }),
-        (client) =>
-          Context.make(SpaHttpClient, screenRequestsOf(client)).pipe(
-            Context.add(UnannouncedSpaRequests, announcedRequestsOf(client)),
-          ),
-      ),
+          transformClient: readBodyWithinLimit,
+        });
+        const unreadable = reportingUnreadableTo(clientReport);
+        const client = yield* HttpApiClient.make(SpaApi, {
+          baseUrl,
+          transformClient: flow(readBodyWithinLimit, sendEveryChangeToTheEnd, unreadable.remember),
+          transformResponse: unreadable.report,
+        });
+        return Context.make(SpaHttpClient, screenRequestsOf(client)).pipe(
+          Context.add(UnannouncedSpaRequests, announcedRequestsOf(client)),
+        );
+      }),
     ).pipe(Layer.provide(fetchWithoutTraceHeaders));
 }
 
