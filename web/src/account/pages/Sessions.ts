@@ -65,7 +65,7 @@ const sessionRowView = <M>(h: Html.H<M>, session: SessionRow): View.Element<M> =
       .children(h.span.class("size-5 text-muted-foreground").children(iconView(h, Monitor))),
     h.div.class("min-w-0 flex-1").children(
       h.p
-        .class("truncate font-medium")
+        .class("font-medium [overflow-wrap:anywhere]")
         .attr("translate", "no")
         .children(session.userAgent || "不明なデバイス"),
       h.p

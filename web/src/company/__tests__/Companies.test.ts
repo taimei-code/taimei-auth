@@ -49,12 +49,12 @@ const TRANSFER = "POST /api/account/companies/company-a/transfer-ownership";
 const rowOf = ({ companyName }: Membership) => rowWith(Locator.className("py-3"), companyName);
 const HEADING = HtmlLocator.role("heading", { name: "所属事業所" });
 const OPEN_ADDITION = button("事業所を追加");
-const SWITCH = button("切替");
-const LEAVE = button("抜ける");
+const SWITCH = button(/に切替$/);
+const LEAVE = button(/から抜ける$/);
 const LEAVE_OF_A = Locator.inside(rowOf(COMPANY_A), LEAVE);
 const SWITCH_OF_B = Locator.inside(rowOf(COMPANY_B), SWITCH);
-const OPEN_TRANSFER = button("オーナーを委譲");
-const TRANSFER_TO_MATE = button("委譲");
+const OPEN_TRANSFER = button(/のオーナーを委譲$/);
+const TRANSFER_TO_MATE = button(/ に委譲$/);
 
 const SOLE_OWNER = "唯一のオーナーは事業所から抜けられません。先にオーナーを委譲してください。";
 const LEAVE_FAILED = "事業所から抜けられませんでした。";
@@ -75,13 +75,11 @@ const companiesApi = () =>
 const openCompanies = ({
   companyMemberships = currentAs("OWNER", COMPANY_B),
   switching = Switching.Idle(),
-  focusesTitle = false,
   isCompanyChanging = false,
   api = companiesApi(),
 }: Readonly<{
   companyMemberships?: CompanyMemberships;
   switching?: typeof Switching.Type;
-  focusesTitle?: boolean;
   isCompanyChanging?: boolean;
   api?: ReturnType<typeof companiesApi>;
 }> = {}) =>
@@ -89,7 +87,6 @@ const openCompanies = ({
     HtmlPlay.make(Companies.pipe(onAccountPage(api, { isCompanyChanging })), {
       companyMemberships,
       switching,
-      focusesTitle,
     }),
     api,
   );
@@ -116,11 +113,6 @@ describe("所属事業所の画面を開く", () => {
     );
     yield* ui.enabled(SWITCH_OF_B, LEAVE_OF_A);
     yield* ui.expect(HEADING).toBeFocused(false);
-  });
-
-  it("切り替えの後に開く時は、見出しへ focus を移す", function* () {
-    const { ui } = yield* openCompanies({ focusesTitle: true });
-    yield* ui.expect(HEADING).toBeFocused();
   });
 
   it("事業所が未選択なら、選択中の印を付けず、すべての行に切替を出す", function* () {

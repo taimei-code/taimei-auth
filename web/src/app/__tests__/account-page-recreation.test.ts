@@ -56,9 +56,9 @@ const transferringA = Effect.fnUntraced(function* (path: string) {
   const app = yield* openAccountApp(COMPANIES);
   app.api.on(LEAVE_A, refused("LastOwner"));
   yield* app.ui.click(leaveOf("事業所A"));
-  yield* app.ui.click(button("オーナーを委譲"));
+  yield* app.ui.click(button(/のオーナーを委譲$/));
   const transfer = app.hold(TRANSFER_A);
-  yield* app.ui.click(button("委譲"));
+  yield* app.ui.click(button(/ に委譲$/));
   yield* app.visit(path);
   const demoted = Effect.suspend(() => {
     app.api.on(MEMBERSHIPS, memberships(COMPANY_A.company_id, [DEMOTED_A, COMPANY_B]));

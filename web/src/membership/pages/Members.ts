@@ -321,6 +321,7 @@ const operationsView = (
     }),
     buttonView(h, {
       label: "削除",
+      accessibleNamePrefix: `${member.label} (${member.email}) を`,
       type: "button",
       look: "ghostSmall",
       submission: Submission.Idle(),
@@ -339,20 +340,22 @@ const memberRowView = (
     h.li
       .key(member.userId)
       .class(
-        "flex items-center justify-between gap-3 rounded-md border border-border px-4 py-3 text-sm",
+        "flex flex-wrap items-center justify-between gap-3 rounded-md border border-border px-4 py-3 text-sm",
       ),
     [
       h.div
         .class("min-w-0")
         .children(
           h.p
-            .class("truncate font-medium text-foreground")
+            .class("font-medium text-foreground [overflow-wrap:anywhere]")
             .children(
               member.label,
               isSelf(state.model, member) &&
                 h.span.class("ml-2 text-xs text-muted-foreground").children("(自分)"),
             ),
-          h.p.class("truncate text-xs text-muted-foreground").children(member.email),
+          h.p
+            .class("text-xs text-muted-foreground [overflow-wrap:anywhere]")
+            .children(member.email),
         ),
       View.build(h.div.class("flex shrink-0 items-center gap-2"), [
         isOperatingOn(state.model, member) &&

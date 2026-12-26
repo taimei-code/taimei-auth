@@ -10,7 +10,7 @@ import {
 test.beforeEach(() => reseedFixture("switch"));
 
 const companyRow = (page: Page, name: string) =>
-  page.getByRole("main").locator("div.rounded-md.border").filter({ hasText: name });
+  page.getByRole("main").getByRole("listitem").filter({ hasText: name });
 
 test("事業所を追加すると、再読み込みなしで事業所一覧に載り、現在の事業所になる", async ({
   page,
@@ -74,7 +74,7 @@ test("唯一のオーナーがキーボードで「抜ける」を押して拒�
   await expect(transfer).toBeFocused();
 
   await page.keyboard.press("Enter");
-  await expect(dialog.getByText("E2E SwitchAMate")).toBeVisible();
+  await expect(dialog.getByRole("listitem").filter({ hasText: "E2E SwitchAMate" })).toBeVisible();
   await expect(dialog.getByText("E2E Switch", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

@@ -24,11 +24,11 @@ import { OwnershipTransfer, OwnershipTransferEvents } from "../ownership-transfe
 const LIST = "GET /api/account/companies/company-a/members";
 const TRANSFER = "POST /api/account/companies/company-a/transfer-ownership";
 
-const OPEN = button("オーナーを委譲");
+const OPEN = button(/のオーナーを委譲$/);
 const DIALOG = HtmlLocator.role("dialog", { name: "オーナーを委譲" });
 const CLOSE = button("閉じる");
-const CHOOSE = button("委譲");
-const rowOf = (label: string) => Locator.text(`${label}委譲`);
+const CHOOSE = button(/ に委譲$/);
+const rowOf = (label: string) => Locator.text(`${label}${label} に委譲`);
 const chooseOf = (label: string) => Locator.inside(rowOf(label), CHOOSE);
 const spinnerOf = (label: string) => Locator.inside(rowOf(label), SPINNER);
 const LOADING = Locator.text("読み込み中…");

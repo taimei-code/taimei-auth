@@ -142,13 +142,16 @@ const candidateRowView = (
   { maybeSubmittedUserId, isBlocked }: RowState,
 ): View.Element<OwnershipTransferMessage> =>
   View.build(
-    h.div
+    h.li
       .key(candidate.userId)
-      .class("flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm"),
+      .class(
+        "flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm",
+      ),
     [
-      h.span.children(candidate.label),
+      h.span.class("min-w-0 [overflow-wrap:anywhere]").children(candidate.label),
       buttonView(h, {
         label: "委譲",
+        accessibleNamePrefix: `${candidate.label} に`,
         type: "button",
         look: "primarySmall",
         submission: submissionWhile(Option.contains(maybeSubmittedUserId, candidate.userId)),
@@ -174,7 +177,7 @@ const candidatesView = (
           ]),
         onNonEmpty: (rows) =>
           View.build(
-            h.div.class("space-y-2"),
+            h.ul.attr("role", "list").class("space-y-2"),
             rows.map((candidate) => candidateRowView(h, candidate, state)),
           ),
       }),
@@ -257,6 +260,7 @@ const OwnershipTransferNoDeps = Html.component({
       h.props.showsOpener &&
         buttonView(h, {
           label: "オーナーを委譲",
+          accessibleNamePrefix: `「${h.props.companyName}」の`,
           type: "button",
           look: "outlineSmall",
           submission: Submission.Idle(),

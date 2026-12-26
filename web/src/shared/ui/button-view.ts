@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import type { IconNode } from "lucide";
 
-import { isSubmitting, type Submission } from "../submission";
+import { isSubmitting, Submission } from "../submission";
 import { cn } from "../utils";
 import { buttonVariants, smallLinkButtonClassName, subtleLinkButtonClassName } from "./class-names";
 import { openerRef } from "./focus-target";
@@ -26,6 +26,7 @@ const CLASS_BY_LOOK = {
   ),
   subtleLink: subtleLinkButtonClassName,
   smallLink: smallLinkButtonClassName,
+  skipLink: `${buttonVariants({ variant: "default" })} sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2`,
 } as const satisfies Record<string, string>;
 
 type ButtonLook = keyof typeof CLASS_BY_LOOK;
@@ -90,6 +91,16 @@ export const buttonView = <M>(h: Html.H<M>, config: ButtonViewConfig<M>): View.E
       labelContentOf(h, config),
     ],
   );
+
+export const skipLinkView = <M>(h: Html.H<M>, onClick: M): View.Element<M> =>
+  buttonView(h, {
+    label: "本文へ移動",
+    type: "button",
+    look: "skipLink",
+    submission: Submission.Idle(),
+    isBlocked: false,
+    onClick,
+  });
 
 export const buttonLinkView = <M>(
   h: Html.H<M>,

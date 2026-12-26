@@ -82,7 +82,7 @@ const HEADING = HtmlLocator.role("heading", { name: "メンバー" });
 const LIST_REGION = HtmlLocator.role("region", { name: "メンバー一覧" });
 const INVITE_REGION = HtmlLocator.role("region", { name: "メンバーを招待" });
 const MATE_ROLE = HtmlLocator.label("user-mate@example.com の役割");
-const REMOVE_MATE = button("削除");
+const REMOVE_MATE = button(/を削除$/);
 const DIALOG = HtmlLocator.role("dialog", { name: "メンバーの削除" });
 
 const GONE = "このメンバーは既に事業所から外れています";

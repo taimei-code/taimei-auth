@@ -58,7 +58,6 @@ export class CompaniesPage extends Feature.Service<CompaniesPage>()("account/Com
   props: Schema.Struct({
     companyMemberships: CompanyMemberships,
     switching: Switching,
-    focusesTitle: Schema.Boolean,
   }),
   events: CompaniesPageEvents,
 }) {}

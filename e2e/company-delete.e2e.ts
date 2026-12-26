@@ -79,7 +79,9 @@ test("所属が残る事業所削除は一覧へ遷移し、遷移先で成功�
   await expect(page.getByRole("heading", { name: "所属事業所", exact: true })).toBeFocused();
 
   const main = page.getByRole("main");
-  await expect(main.getByText("e2e-co-delete-multi-other")).toBeVisible();
+  await expect(
+    main.getByRole("listitem").filter({ hasText: "e2e-co-delete-multi-other" }),
+  ).toBeVisible();
   await expect(main.getByText(DELETED_COMPANY)).toHaveCount(0);
 
   await expectPageScrollLocked(page, false);

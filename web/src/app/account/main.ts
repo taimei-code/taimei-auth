@@ -44,9 +44,10 @@ import { PageOperations } from "../../account/page-operations";
 import { authErrorView } from "../../auth/pages/AuthError";
 import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
 import { staleNoticeOf } from "../../shared/failure-message";
+import { FocusPageTitle, settledNavigations } from "../focus-page-title";
 import { LoadReleasedFeatures } from "../released-features";
 import { isSubmitting, Submission } from "../../shared/submission";
-import { buttonView } from "../../shared/ui/button-view";
+import { buttonView, skipLinkView } from "../../shared/ui/button-view";
 import { fullScreenStatusView, iconView, loadingStatusView } from "../../shared/ui/icon-view";
 import { NoticeTone } from "../../shared/notice-tone";
 import { noticeToastView, ShowNotice } from "../toast-view";
@@ -93,7 +94,6 @@ const AccountModel = Schema.Struct({
   entry: Entry,
   signOut: Submission,
   releasedFeatures: ReleasedFeatures,
-  focusesCompaniesTitle: Schema.Boolean,
 });
 type AccountModel = typeof AccountModel.Type;
 
@@ -105,6 +105,8 @@ const AccountMessage = UiSchema.TaggedEnum({
   ClickedSignOut: {},
   SettledSignOut: { result: SignOutResult },
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
+  ClickedSkipToContent: {},
+  SettledNavigation: {},
   RequiredSignInPage: {},
   RequiredReauthenticationPage: {},
   UpdatedCompanyStatePage: { texts: RefreshTexts },
@@ -254,7 +256,7 @@ const sidebarNavView = (h: Html.H<AccountMessage>, route: AccountRoute) =>
     view: (navigationLinks) => {
       const groupView = (label: string, labelClass: string, tags: ReadonlyArray<NavTag>) => [
         h.div.class(labelClass).children(label),
-        navigationLinks.list(h.ul.class("flex flex-col gap-1")).children(
+        navigationLinks.list(h.ul.class("flex flex-row flex-wrap gap-1 md:flex-col")).children(
           tags.map((tag) =>
             navigationLinks.item(h.li.key(tag)).children(
               navigationLinks
@@ -289,14 +291,9 @@ const AccountAppNoDeps = Html.component({
       entry: Entry.Checking(),
       signOut: Submission.Idle(),
       releasedFeatures: NOTHING_RELEASED,
-      focusesCompaniesTitle: false,
     }).run(loadReleasedFeatures, LoadCompanyState.make()),
   update: {
-    ChangedRoute: ($, { route }) =>
-      $.evolve({
-        route,
-        focusesCompaniesTitle: (focuses) => focuses && AccountRoute.guards.Companies(route),
-      }),
+    ChangedRoute: ($, { route }) => $.evolve({ route: () => route }),
     LoadedReleasedFeatures: ($, { releasedFeatures }) => $.evolve({ releasedFeatures }),
     SucceededLoadCompanyState: ($, { state }) =>
       CompanyMemberships.guards.NoCompany(state)
@@ -360,16 +357,22 @@ const AccountAppNoDeps = Html.component({
     RequiredReauthenticationPage: ($) => $.run(LeaveToReauthentication.make()),
     UpdatedCompanyStatePage: ($, { texts }) => refreshing($, texts),
     DeletedCompanyPage: ($, { companyName }) =>
-      refreshing($.evolve({ focusesCompaniesTitle: true }), {
+      refreshing($, {
         maybeDoneText: Option.some(`「${companyName}」を削除しました。`),
         actionText: "事業所を削除しました",
       }).run(pushCompanies),
+    ClickedSkipToContent: ($) => $.run(FocusPageTitle.make()),
+    SettledNavigation: ($) => $.run(FocusPageTitle.make()),
     DeletedAccount: ($) => $.run(LeaveAfterAccountDeleted.make()),
     ChangedCompanyAfterLeavingPage: ($) => refreshing($, AFTER_LEAVING_PAGE),
   },
   subscriptions: ({ model }) => [
     Router.subscription(AccountRoute, model.route, (route) =>
       AccountMessage.ChangedRoute({ route }),
+    ),
+    Subscription.make(
+      "settledNavigation",
+      Stream.map(settledNavigations, () => AccountMessage.SettledNavigation()),
     ),
     Subscription.make("accountDeleted", accountDeleted),
     Subscription.make("companyChangedAfterLeavingPage", companyChangedAfterLeavingPage),
@@ -381,27 +384,33 @@ const AccountAppNoDeps = Html.component({
   view: (h, model) => {
     const pageFallback = () => loadingStatusView(h, "読み込み中…");
     const frameView = <R>(company: CurrentCompanyModel, page: View.Child<AccountMessage, R>) =>
-      View.build(h.div.class("flex min-h-svh bg-background"), [
-        View.build(h.aside.class("flex w-60 flex-col gap-1 border-r p-4"), [
-          currentCompanyView(h, {
-            company,
-            isBlocked: h.reads.operations.isPageOperating,
-            onSelect: (companyId) => AccountMessage.SelectedCompany({ companyId }),
-          }),
-          sidebarNavView(h, model.route),
-          View.build(h.div.class("mt-auto border-t pt-3"), [
-            buttonView(h, {
-              label: "ログアウト",
-              type: "button",
-              look: "navItem",
-              submission: Submission.Idle(),
-              isBlocked: isSubmitting(model.signOut),
-              onClick: AccountMessage.ClickedSignOut(),
-              icon: LogOut,
+      View.build(h.div.class("flex min-h-svh flex-col bg-background md:flex-row"), [
+        skipLinkView(h, AccountMessage.ClickedSkipToContent()),
+        View.build(
+          h.aside.class(
+            "flex w-full flex-col gap-1 border-b p-4 md:w-60 md:shrink-0 md:border-b-0 md:border-r",
+          ),
+          [
+            currentCompanyView(h, {
+              company,
+              isBlocked: h.reads.operations.isPageOperating,
+              onSelect: (companyId) => AccountMessage.SelectedCompany({ companyId }),
             }),
-          ]),
-        ]),
-        View.build(h.main.class("flex-1 p-6 md:p-10"), [
+            sidebarNavView(h, model.route),
+            View.build(h.div.class("mt-auto border-t pt-3"), [
+              buttonView(h, {
+                label: "ログアウト",
+                type: "button",
+                look: "navItem",
+                submission: Submission.Idle(),
+                isBlocked: isSubmitting(model.signOut),
+                onClick: AccountMessage.ClickedSignOut(),
+                icon: LogOut,
+              }),
+            ]),
+          ],
+        ),
+        View.build(h.main.class("min-w-0 flex-1 p-4 sm:p-6 md:p-10"), [
           View.build(h.div.class("mx-auto max-w-2xl"), [page]),
         ]),
       ]);
@@ -428,7 +437,6 @@ const AccountAppNoDeps = Html.component({
                 props: {
                   companyMemberships,
                   switching: company.switching,
-                  focusesTitle: model.focusesCompaniesTitle,
                 },
                 onEmit: companiesPageEventHandlers,
               }),
@@ -488,6 +496,7 @@ const ACCOUNT_COMMANDS = Layer.mergeAll(
   SwitchCompany.layer,
   RefreshCompanyState.layer,
   Router.Push.layer,
+  FocusPageTitle.layer,
   DocumentNavigation,
 );
 
