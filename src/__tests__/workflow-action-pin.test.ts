@@ -65,3 +65,9 @@ test("workflow・action・script は、apt を呼ばない (配布元が詰ま�
   expect(files.filter((path) => callsApt(readRepoFile(path)))).toEqual([]);
   expect(callsApt("bunx playwright install --with-deps chromium")).toBe(true);
 });
+
+test("e2e の browser の用意は、Playwright の browser のほかに何も取ってこない (日本語フォントを GitHub から取っていた時は、配布元の 503 で e2e が落ちた。フォントが無いと文字が細く描かれ、はみ出しの検査が甘くなる)", () => {
+  const script = readRepoFile("e2e/install-browser.sh");
+  expect(script).not.toMatch(/\b(curl|wget|https?:)/);
+  expect(script).toContain("e2e/fonts/NotoSansJP-Regular.otf");
+});
