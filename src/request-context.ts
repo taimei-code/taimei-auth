@@ -1,7 +1,8 @@
 import { isIP } from "node:net";
+import { type AuditedUserAgent, auditedUserAgent } from "@/db/audited-user-agent";
 import { CLIENT_IP_HEADER } from "./client-ip";
 
-export type ClientContext = { ip: string; userAgent: string };
+export type ClientContext = { ip: string; userAgent: AuditedUserAgent };
 
 const UNKNOWN = "unknown";
 
@@ -71,7 +72,7 @@ export function proxyTrustFromEnv(): ProxyTrust {
 }
 
 export function getClientContext(headers: Headers | null | undefined): ClientContext {
-  const userAgent = headers?.get("user-agent") || UNKNOWN;
+  const userAgent = auditedUserAgent(headers?.get("user-agent") || UNKNOWN);
   const ip = parseIpLiteral(headers?.get(CLIENT_IP_HEADER)) ?? UNKNOWN;
   return { ip, userAgent };
 }

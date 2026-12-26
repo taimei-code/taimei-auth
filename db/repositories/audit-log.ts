@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AuditedUserAgent } from "../audited-user-agent";
 import { db } from "../client";
 import { auditLog, type OrgCode, type Role } from "../schema";
 import type { DbOrTx } from "../transaction";
@@ -7,8 +8,8 @@ import type { InviterSeen } from "./membership";
 
 export type RejectReason = "double_accept" | "inviter_not_owner_or_missing";
 
-type Client = { ip: string | null; userAgent: string };
-type SeenClient = { ip: string; userAgent: string };
+type Client = { ip: string | null; userAgent: AuditedUserAgent };
+type SeenClient = { ip: string; userAgent: AuditedUserAgent };
 type PasskeyChange = SeenClient & { passkey_id: string; aaguid: string };
 type CompanyValues = { name: string; org_code: OrgCode };
 type InCompany = { company_id: string };

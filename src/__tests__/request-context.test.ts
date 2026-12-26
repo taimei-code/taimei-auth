@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { AuditLogEntry } from "@/db/repositories/audit-log";
 import { CLIENT_IP_HEADER } from "../client-ip";
 import {
   getClientContext,
@@ -118,7 +119,30 @@ test.each<[string, Record<string, string>, string | null]>([
 describe("getClientContext は、入口が決めて置いた IP の header だけを読む", () => {
   test("入口が置いた IP と user-agent を返す", () => {
     const headers = new Headers({ [CLIENT_IP_HEADER]: "203.0.113.9", "user-agent": "probe/1.0" });
-    expect(getClientContext(headers)).toEqual({ ip: "203.0.113.9", userAgent: "probe/1.0" });
+    expect<unknown>(getClientContext(headers)).toEqual({
+      ip: "203.0.113.9",
+      userAgent: "probe/1.0",
+    });
+  });
+
+  test.each([
+    ["上限ちょうど", 512, 512],
+    ["上限を 1 超えた", 513, 512],
+  ])("%sの長さの user-agent は %i 文字から %i 文字になり、先頭を残す", (_, sent, kept) => {
+    const raw = `probe/${"a".repeat(sent - "probe/".length)}`;
+    expect<string>(getClientContext(new Headers({ "user-agent": raw })).userAgent).toBe(
+      raw.slice(0, kept),
+    );
+  });
+
+  test("audit event の userAgent に、長さを切っていない文字列は渡せない (typecheck が固定する)", () => {
+    type UserAgentOf<Entry> = Entry extends { payload: { userAgent: infer UserAgent } }
+      ? UserAgent
+      : never;
+    const accept = (_: UserAgentOf<AuditLogEntry>) => undefined;
+    // @ts-expect-error
+    const passRaw = (raw: string) => accept(raw);
+    expect(passRaw).toBeFunction();
   });
 
   test.each<[string, Record<string, string>]>([
@@ -130,7 +154,7 @@ describe("getClientContext は、入口が決めて置いた IP の header だ�
   });
 
   test("headers 不在 / ヘッダ無しは unknown", () => {
-    expect([getClientContext(null), getClientContext(new Headers())]).toEqual([
+    expect<unknown>([getClientContext(null), getClientContext(new Headers())]).toEqual([
       { ip: "unknown", userAgent: "unknown" },
       { ip: "unknown", userAgent: "unknown" },
     ]);

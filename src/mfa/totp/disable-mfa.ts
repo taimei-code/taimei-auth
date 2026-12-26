@@ -1,4 +1,5 @@
 import { Effect, Match } from "effect";
+import { type AuditedUserAgent, auditedUserAgent } from "@/db/audited-user-agent";
 import type { Actor } from "../../account/actor-contract";
 import { appendAuditBestEffort } from "../../audit/append";
 import { MfaTotpRepo, UserRepo } from "../../repositories";
@@ -25,7 +26,7 @@ const deleteEnrollment = Effect.fnUntraced(function* (userId: string) {
 
 const disableEnrollment = Effect.fnUntraced(function* (
   userId: string,
-  client: { readonly ip: string | null; readonly userAgent: string },
+  client: { readonly ip: string | null; readonly userAgent: AuditedUserAgent },
 ) {
   const deleted = yield* deleteEnrollment(userId);
   if (deleted > 0) {
@@ -61,7 +62,10 @@ export type ForceDisableResult =
   | { readonly _tag: "AlreadyDisabled" }
   | { readonly _tag: "Disabled"; readonly notified: boolean };
 
-const MANAGEMENT_CLI_CLIENT = { ip: null, userAgent: "management/disable-user-mfa" } as const;
+const MANAGEMENT_CLI_CLIENT = {
+  ip: null,
+  userAgent: auditedUserAgent("management/disable-user-mfa"),
+};
 
 const forceDisableRegistered = Effect.fnUntraced(function* (userId: string, email: string) {
   if ((yield* disableEnrollment(userId, MANAGEMENT_CLI_CLIENT)) === 0)
