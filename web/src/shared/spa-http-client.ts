@@ -37,6 +37,7 @@ const ANNOUNCED_ENDPOINTS = {
   membership: ["transferOwnership", "remove"],
   account: ["deleteAccount"],
   mfa: ["activate", "disable"],
+  passkey: ["register", "delete"],
 } as const;
 
 type Announced = typeof ANNOUNCED_ENDPOINTS;
@@ -46,6 +47,7 @@ const SCREEN_ENDPOINTS = {
   membership: ["list", "changeRole"],
   account: ["memberships", "switchCompany", "avatarUploadToken"],
   mfa: ["status", "enroll"],
+  passkey: ["list", "registrationOptions"],
 } as const satisfies {
   readonly [Group in keyof Announced]: ReadonlyArray<
     Exclude<keyof SpaClient[Group], Announced[Group][number]>
@@ -68,6 +70,7 @@ const announcedRequestsOf = (client: SpaClient): AnnouncedRequests => ({
   membership: Struct.pick(client.membership, ANNOUNCED_ENDPOINTS.membership),
   account: Struct.pick(client.account, ANNOUNCED_ENDPOINTS.account),
   mfa: Struct.pick(client.mfa, ANNOUNCED_ENDPOINTS.mfa),
+  passkey: Struct.pick(client.passkey, ANNOUNCED_ENDPOINTS.passkey),
 });
 
 const screenRequestsOf = (client: SpaClient): ScreenRequests => ({
@@ -76,6 +79,7 @@ const screenRequestsOf = (client: SpaClient): ScreenRequests => ({
   membership: Struct.pick(client.membership, SCREEN_ENDPOINTS.membership),
   account: Struct.pick(client.account, SCREEN_ENDPOINTS.account),
   mfa: Struct.pick(client.mfa, SCREEN_ENDPOINTS.mfa),
+  passkey: Struct.pick(client.passkey, SCREEN_ENDPOINTS.passkey),
 });
 
 type Answered = Readonly<{ method: "GET" | "POST"; path: string }>;

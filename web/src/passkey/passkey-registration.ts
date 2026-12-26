@@ -1,6 +1,7 @@
+import type { Unauthorized } from "@core/failures";
 import { Data, Effect } from "effect";
 
-import type { DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
+import type { DeclaredFailure, SpaHttpClient, TransportFailure } from "../shared/spa-http-client";
 import {
   createPasskey,
   PasskeyCreation,
@@ -10,9 +11,11 @@ import {
 
 export type PasskeyApi = SpaHttpClient["Service"]["passkey"];
 
-export type PasskeyFailure = DeclaredFailure<"passkey", keyof PasskeyApi>;
+export type PasskeyFailure = DeclaredFailure<"passkey", keyof PasskeyApi | "register" | "delete">;
 
-type ApiFailure<Endpoint extends keyof PasskeyApi> = Effect.Error<ReturnType<PasskeyApi[Endpoint]>>;
+type SaveFailure = DeclaredFailure<"passkey", "register"> | TransportFailure | Unauthorized;
+
+type CreatedPasskey = Parameters<typeof PasskeyCreation.Created>[0]["response"];
 
 type PasskeyRegistration = Data.TaggedEnum<{
   Registered: {};
@@ -24,15 +27,16 @@ const REFUSED_AFTER_CHECKING_SAVED = ["PasskeyRejected", "PasskeyLimitReached"] 
 
 export const registerPasskey = (
   passkeyApi: PasskeyApi,
+  save: (response: CreatedPasskey) => Effect.Effect<unknown, SaveFailure>,
 ): Effect.Effect<
   PasskeyRegistration,
-  ApiFailure<"registrationOptions" | "register"> | PasskeyCreationFailed
+  Effect.Error<ReturnType<PasskeyApi["registrationOptions"]>> | SaveFailure | PasskeyCreationFailed
 > =>
   Effect.gen(function* () {
     const options = yield* passkeyApi.registrationOptions();
     return yield* PasskeyCreation.$match(yield* createPasskey(options), {
       Created: ({ response }) =>
-        passkeyApi.register({ payload: response }).pipe(
+        save(response).pipe(
           Effect.tapErrorTag(REFUSED_AFTER_CHECKING_SAVED, () =>
             signalUnknownPasskey(options, response),
           ),

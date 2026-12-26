@@ -10,7 +10,6 @@ import {
   messageOnFailure,
   UndistinguishedFailure,
 } from "../shared/spa-contract-failure";
-import { SpaHttpClient } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
@@ -18,8 +17,9 @@ import { ConfirmationDialog, submit } from "../shared/ui/confirmation-dialog";
 import { moveFocusTo, returnFocusToOpener } from "../shared/ui/focus-after-close";
 import { settingRowView } from "../shared/ui/setting-row-view";
 import { NoticeTone } from "../shared/notice-tone";
+import { passkeyChanges } from "./passkey-changes";
 import { passkeyFailureText } from "./passkey-failure-messages";
-import { type PasskeyApi, PasskeyRegistration, registerPasskey } from "./passkey-registration";
+import { type PasskeyApi, PasskeyRegistration } from "./passkey-registration";
 import { isPasskeySupported } from "./webauthn";
 
 const UNKNOWN_PROVIDER_NAME = "パスキー";
@@ -95,9 +95,9 @@ class RegisterPasskey extends Command.Service<RegisterPasskey>()("passkey/Regist
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
+      const changes = yield* passkeyChanges;
       return () =>
-        registerPasskey(client.passkey).pipe(
+        changes.register.pipe(
           Effect.map(
             PasskeyRegistration.$match({
               Registered: () => PasskeySettingsMessage.SucceededRegisterPasskey(),
@@ -120,9 +120,9 @@ class DeletePasskey extends Command.Service<DeletePasskey>()("passkey/DeletePass
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
+      const changes = yield* passkeyChanges;
       return ({ passkeyId }) =>
-        client.passkey.delete({ params: { passkeyId } }).pipe(
+        changes.delete({ params: { passkeyId } }).pipe(
           Effect.as(PasskeySettingsMessage.SucceededDeletePasskey()),
           messageOnFailure({
             failure: DeletionFailure,

@@ -15,6 +15,8 @@ export const ANNOUNCED_CHANGES = "web/src/account/announced-changes.ts";
 
 export const MFA_CHANGES = "web/src/mfa/mfa-changes.ts";
 
+export const PASSKEY_CHANGES = "web/src/passkey/passkey-changes.ts";
+
 export const SPA_HTTP_CLIENT_MODULE = "web/src/shared/spa-http-client";
 
 export const COMPANY_OPERATIONS = [

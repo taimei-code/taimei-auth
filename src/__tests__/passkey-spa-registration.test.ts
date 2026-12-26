@@ -4,8 +4,10 @@ import {
   PASSKEY_FAILURE_MESSAGES,
   passkeyFailureText,
 } from "../../web/src/passkey/passkey-failure-messages";
-import { registerPasskey } from "../../web/src/passkey/passkey-registration";
+import { passkeyChanges } from "../../web/src/passkey/passkey-changes";
 import { SessionExpiryLive } from "../../web/src/shared/session-expiry";
+import { LeftPageSignal } from "../../web/src/shared/left-page-signal";
+import { SecurityChangesInFlight } from "../../web/src/shared/security-changes-in-flight";
 import { SpaHttpClient } from "../../web/src/shared/spa-http-client";
 import { restoreKvStoreAfterEach } from "../handlers/__tests__/helpers";
 import {
@@ -82,15 +84,19 @@ const registrationThroughSpa = (me: PasskeyActor) => {
     () => spyOn(globalThis, "fetch").mockImplementation(toApp),
     () =>
       Effect.gen(function* () {
-        const client = yield* SpaHttpClient;
-        return yield* registerPasskey(client.passkey);
+        const { register } = yield* passkeyChanges;
+        return yield* register;
       }).pipe(
         Effect.map((registration) => ({ kind: registration._tag, text: "" })),
         Effect.catch((failure) =>
           Effect.succeed({ kind: "Failed", text: MESSAGE_BY_TAG[failure._tag] }),
         ),
         Effect.provide(
-          SpaHttpClient.layer("http://localhost:3100").pipe(Layer.provide(SessionExpiryLive)),
+          Layer.mergeAll(
+            SpaHttpClient.layer("http://localhost:3100").pipe(Layer.provide(SessionExpiryLive)),
+            SecurityChangesInFlight.layer,
+            LeftPageSignal.layer,
+          ),
         ),
         Effect.map((outcome) => ({ ...outcome, requested })),
       ),

@@ -18,7 +18,7 @@ import {
 import { LatestAvatarUpload } from "../../account/avatar-upload";
 import { type LeftPageOutcome, LeftPageSignal } from "../../shared/left-page-signal";
 import { SessionExpiry } from "../../shared/session-expiry";
-import { MfaChangesInFlight } from "../../mfa/mfa-changes";
+import { SecurityChangesInFlight } from "../../shared/security-changes-in-flight";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
   AFTER_SWITCH,
@@ -152,14 +152,25 @@ const sessionExpired = Stream.fromEffect(
 const MFA_ENABLED_AFTER_LEAVING_PAGE =
   "多要素認証 (MFA) を有効にしましたが、画面を移ったためリカバリーコードを表示できませんでした。控えるには、セキュリティの画面で無効にしてから、もう一度登録してください。";
 
+type ApplicationOutcome = Exclude<
+  LeftPageOutcome,
+  "PasskeyRegistered" | "PasskeyRegistrationFailed"
+>;
+
+const isApplicationOutcome = (outcome: LeftPageOutcome): outcome is ApplicationOutcome =>
+  outcome !== "PasskeyRegistered" && outcome !== "PasskeyRegistrationFailed";
+
 const MESSAGE_BY_LEFT_PAGE_OUTCOME = {
   CompanyChanged: AccountMessage.ChangedCompanyAfterLeavingPage(),
   MfaEnabled: AccountMessage.NotifiedPage({ tone: "Error", text: MFA_ENABLED_AFTER_LEAVING_PAGE }),
-} as const satisfies Record<LeftPageOutcome, unknown>;
+} as const satisfies Record<ApplicationOutcome, unknown>;
 
 const settledAfterLeavingPage = Stream.unwrap(
   LeftPageSignal.useSync(({ raised }) =>
-    Stream.map(raised, (outcome) => MESSAGE_BY_LEFT_PAGE_OUTCOME[outcome]),
+    raised.pipe(
+      Stream.filter(isApplicationOutcome),
+      Stream.map((outcome) => MESSAGE_BY_LEFT_PAGE_OUTCOME[outcome]),
+    ),
   ),
 );
 
@@ -534,7 +545,7 @@ export const accountAppProviding = <R>(
         Toaster.layer,
         OwnAccountDeletedSignal.layer,
         LeftPageSignal.layer,
-        MfaChangesInFlight.layer,
+        SecurityChangesInFlight.layer,
         LatestAvatarUpload.layer,
       ),
     ),

@@ -19,6 +19,10 @@ const readAnnouncedRequestsFromScreenClient = (client: SpaHttpClient["Service"])
   void client.mfa.activate;
   // @ts-expect-error MFA の無効化は、画面の client に無い
   void client.mfa.disable;
+  // @ts-expect-error パスキーの保存は、画面の client に無い
+  void client.passkey.register;
+  // @ts-expect-error パスキーの削除は、画面の client に無い
+  void client.passkey.delete;
 };
 
 const readScreenRequestsFromUnannounced = (requests: UnannouncedSpaRequests["Service"]) => {
@@ -30,7 +34,7 @@ const readScreenRequestsFromUnannounced = (requests: UnannouncedSpaRequests["Ser
   void requests.mfa.enroll;
 };
 
-test("知らせを伴う 8 つの要求は画面の client の型に無く、ほかの要求は知らせを伴う側の型に無い (typecheck で検査する)", () => {
+test("知らせを伴う 10 個の要求は画面の client の型に無く、ほかの要求は知らせを伴う側の型に無い (typecheck で検査する)", () => {
   expect([readAnnouncedRequestsFromScreenClient, readScreenRequestsFromUnannounced]).toHaveLength(
     2,
   );
