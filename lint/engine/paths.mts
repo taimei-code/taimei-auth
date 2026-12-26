@@ -8,10 +8,11 @@ export const configRootOf: (dir: string) => string = memo((dir) =>
     : configRootOf(dirname(dir)),
 );
 
-export const pathFromConfigRoot = (filename: string) =>
+export const pathFromConfigRoot = memo((filename) =>
   relative(configRootOf(dirname(filename)), filename)
     .split("\\")
-    .join("/");
+    .join("/"),
+);
 
 const GLOB_TOKENS: Readonly<Record<string, string>> = {
   "**/": "(?:.*/)?",

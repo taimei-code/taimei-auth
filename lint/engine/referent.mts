@@ -38,6 +38,8 @@ type Referent = {
 
 const localReferent = (segments: readonly string[]): Referent => ({ isGlobal: false, segments });
 
+const VALUE_OF_UNKNOWN_ORIGIN = localReferent([""]);
+
 const memberOf = (base: Referent, keys: readonly string[]): Referent =>
   keys.length === 0 ? base : { isGlobal: base.isGlobal, segments: [...base.segments, ...keys] };
 
@@ -102,23 +104,34 @@ export const bindingOf = (context: RuleContext, identifier: AstNode): Binding | 
     : { variable, definition };
 };
 
+const isRebound = ({ defs, references }: ScopeVariable) =>
+  defs.filter(isValueDefinition).length > 1 ||
+  references.some((reference) => reference.isWrite() && !reference.init);
+
+const isRenamed = (keys: readonly string[], localName: string | undefined) =>
+  keys.length > 0 && keys.at(-1) !== localName;
+
+const patternsOf = ({ type, node }: ScopeDefinition): readonly (AstNode | undefined)[] => {
+  if (type === "Variable") {
+    return [node.id];
+  }
+  return type === "CatchClause" ? [nodeOrUndefined(node.param)] : (node.params ?? []);
+};
+
 const referentOfVariable = (
   context: RuleContext,
   { variable, definition }: Binding,
   visited: ReadonlySet<AstNode>,
 ): Referent | undefined => {
-  const isRebound =
-    variable.defs.filter(isValueDefinition).length > 1 ||
-    variable.references.some((reference) => reference.isWrite() && !reference.init);
-  const init = definition.node.init;
-  if (isRebound || init === null || init === undefined || visited.has(definition.name)) {
+  const keys = patternsOf(definition)
+    .map((pattern) => keysTo(pattern, definition.name))
+    .find((found) => found !== undefined);
+  if (keys === undefined || isRebound(variable) || visited.has(definition.name)) {
     return undefined;
   }
-  const keys = keysTo(definition.node.id, definition.name);
-  if (keys === undefined) {
-    return undefined;
-  }
-  const base = referentOf(context, init, new Set([...visited, definition.name]));
+  const origin = referentOf(context, definition.node.init, new Set([...visited, definition.name]));
+  const base =
+    origin ?? (isRenamed(keys, definition.name.name) ? VALUE_OF_UNKNOWN_ORIGIN : undefined);
   return base === undefined ? undefined : memberOf(base, keys);
 };
 
@@ -135,9 +148,7 @@ const referentOfIdentifier = (
   const referent =
     binding.definition.type === "ImportBinding"
       ? referentOfImport(binding.definition)
-      : binding.definition.type === "Variable"
-        ? referentOfVariable(context, binding, visited)
-        : undefined;
+      : referentOfVariable(context, binding, visited);
   return referent ?? localReferent([name]);
 };
 
@@ -162,7 +173,7 @@ export const referentOf = (
     const name = memberNameOf(node);
     return name === undefined
       ? undefined
-      : memberOf(referentOf(context, node.object, visited) ?? localReferent([""]), [name]);
+      : memberOf(referentOf(context, node.object, visited) ?? VALUE_OF_UNKNOWN_ORIGIN, [name]);
   }
   const imported =
     node.type === "AwaitExpression" && node.argument?.type === "ImportExpression"
