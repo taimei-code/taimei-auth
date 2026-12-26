@@ -93,7 +93,7 @@ test("開いて最初の Tab で「本文へ移動」に届き、Enter で本文
   await expect(page).toHaveURL(`${BASE_URL}/account/members`);
 });
 
-test("sidebar の link と「戻る」で画面が変わると、新しい画面の見出しへ focus が移る", async ({
+test("sidebar の link と「戻る」で画面が変わると、title が替わり、新しい画面の見出しへ focus が移る", async ({
   page,
 }) => {
   await signInWithMagicLink(page, SWITCH_EMAIL);
@@ -102,6 +102,7 @@ test("sidebar の link と「戻る」で画面が変わると、新しい画面
     await page.getByRole("link", { name }).click();
     await expect(titleOf(page)).toHaveText(name);
     await expect(titleOf(page)).toBeFocused();
+    await expect(page).toHaveTitle(`${name} | taimei-auth`);
   }
 
   await page.goBack();

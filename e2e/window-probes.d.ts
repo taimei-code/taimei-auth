@@ -8,6 +8,5 @@ declare global {
       disposition: string;
       source: string;
     }[];
-    __settledGets: { settled: number };
   }
 }

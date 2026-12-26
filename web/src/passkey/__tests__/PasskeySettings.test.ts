@@ -34,6 +34,8 @@ import {
 } from "../passkey-settings";
 
 const LIST = "GET /api/account/passkeys";
+const EXPIRED_TEXT =
+  "パスキーを登録できませんでした。時間が経ちすぎた可能性があります。もう一度登録してください。";
 const OPTIONS = "POST /api/account/passkeys/registration-options";
 const REGISTER = "POST /api/account/passkeys";
 const DELETE_SECOND = "POST /api/account/passkeys/passkey-2/delete";
@@ -214,6 +216,15 @@ describe("パスキーの登録", () => {
     expect(emitted).toEqual(events);
   });
 
+  it("browser の確認が時間切れで閉じると、保存を送らずに、やり直しを促す", function* () {
+    const { ui, api, emitted } = yield* openPasskeys({ create: dismissed("NotAllowedError") });
+    api.on(OPTIONS, answer({ ...REGISTRATION_OPTIONS, timeout: 0 }));
+    yield* ui.click(REGISTER_BUTTON);
+    yield* ui.enabled(REGISTER_BUTTON);
+    expect(api.countOf(REGISTER)).toBe(0);
+    expect(emitted).toEqual([notified(EXPIRED_TEXT)]);
+  });
+
   const signalling = () => {
     const signalled: unknown[] = [];
     const signalUnknown = async (unknown: unknown) => {
@@ -260,11 +271,7 @@ describe("パスキーの登録", () => {
     const { ui, api, emitted } = yield* openPasskeys({ signalUnknown });
     api.on(REGISTER, refused("PasskeyRejected"));
     yield* ui.click(REGISTER_BUTTON);
-    expect(emitted).toEqual([
-      notified(
-        "パスキーを登録できませんでした。時間が経ちすぎた可能性があります。もう一度登録してください。",
-      ),
-    ]);
+    expect(emitted).toEqual([notified(EXPIRED_TEXT)]);
   });
 
   it("再認証が要る時は、文言を出さずにログインし直しを頼む", function* () {
