@@ -11,6 +11,7 @@ export type Check = Step & { readonly job: Job };
 
 export type Preparation =
   | "dependencies"
+  | "nodeInMemory"
   | "packages"
   | "workerTypes"
   | "domainProjects"
@@ -27,10 +28,11 @@ export const PREPARATIONS: Readonly<Record<Preparation, Step>> = {
     command: `bun scripts/check-lockfile-release-age.ts ${BASE} && bun install --frozen-lockfile --ignore-scripts`,
     needs: [],
   },
+  nodeInMemory: { command: 'cat "$(command -v node)" >/dev/null', needs: [] },
   database: { command: "bash testing/postgres.sh", needs: [] },
   images: { command: "bash scripts/pull-testing-images.sh", needs: [] },
-  packages: { command: "bun run build:packages", needs: ["dependencies"] },
-  workerTypes: { command: "bun run types", needs: ["dependencies"] },
+  packages: { command: "bun run build:packages", needs: ["dependencies", "nodeInMemory"] },
+  workerTypes: { command: "bun run types", needs: ["dependencies", "nodeInMemory"] },
   domainProjects: { command: "bun scripts/web-domain-projects.ts", needs: [] },
   nonProductionWeb: { command: "bun run build:web:non-production", needs: ["packages"] },
   testingServer: { command: "bun testing/bundle-server.ts", needs: ["nonProductionWeb"] },
