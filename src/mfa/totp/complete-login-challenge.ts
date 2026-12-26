@@ -25,7 +25,9 @@ export const completeLoginChallenge = Effect.fnUntraced(function* (
     }),
   );
   const clearCookie = yield* consumeLoginChallenge(challenge.challengeId);
-  yield* consumeMatchedCode(challenge.userId, matched);
+  yield* consumeMatchedCode(challenge.userId, matched).pipe(
+    Effect.catchTag("InvalidCode", () => new ChallengeExpired()),
+  );
 
   const signedIn = yield* establishSignIn(headers, challenge);
 

@@ -184,6 +184,24 @@ describe("ログインチャレンジ", () => {
     expect(yield* c.signIns).toEqual([signedInBy("github")]);
   });
 
+  it("ほかのログインで使い終えたコードは、チャレンジを使い切るので ChallengeExpired になり、入れ直しを促さない", function* () {
+    const c = yield* challenged("spent-code");
+    const code = yield* totpCode(c.secret);
+    yield* c.send(code);
+    const next = yield* issueTestChallenge({
+      userId: c.user.id,
+      redirectUrl: CONSUMER_CALLBACK,
+      method: "magic_link",
+    });
+
+    const rejected = yield* Effect.flip(
+      completeLoginChallenge(next.headers, { code, kind: "totp" }),
+    );
+
+    expect(rejected).toBeInstanceOf(ChallengeExpired);
+    expect(yield* readLoginChallengeState(next.headers)).toEqual({ pending: false });
+  });
+
   it("チャレンジの消費で並行送信に負けた側は、リカバリーコードを使わない", function* () {
     const c = yield* challenged("recovery-race-loser");
     const ttlStore = yield* TtlStore;

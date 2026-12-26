@@ -45,7 +45,13 @@ export const activate = Effect.fnUntraced(function* (input: {
     row.enrollmentId,
     timestep,
   );
-  if (!wonConcurrentActivation) return yield* new AlreadyEnabled();
+  if (!wonConcurrentActivation) {
+    return yield* Match.valueTags(yield* mfa.findMfaTotp(input.actor.id), {
+      Enabled: () => Effect.fail(new AlreadyEnabled()),
+      Unregistered: () => Effect.fail(new EnrollmentChanged()),
+      Unverified: () => Effect.fail(new EnrollmentChanged()),
+    });
+  }
 
   const { ip, userAgent } = getClientContext(input.headers);
   yield* appendAuditBestEffort({

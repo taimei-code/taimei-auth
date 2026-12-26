@@ -65,7 +65,7 @@ const beforeDeleting = (hold: Hold) =>
     deleteMfaTotpEnrollment: (...args) => live.deleteMfaTotpEnrollment(...args).pipe(hold),
   }));
 
-it("コードを照合してから消費するまでに登録し直すと、前の登録のコードでのログインは InvalidCode になる", function* () {
+it("コードを照合してから消費するまでに登録し直すと、前の登録のコードでのログインは、チャレンジを使い切っているので ChallengeExpired になる", function* () {
   const enabled = yield* seedMfaUser("login");
   const challenge = yield* issueTestChallenge({
     userId: enabled.user.id,
@@ -77,7 +77,7 @@ it("コードを照合してから消費するまでに登録し直すと、前�
     kind: "totp",
   });
 
-  expect((yield* whileReenrolling(enabled, login, beforeConsuming))._tag).toBe("InvalidCode");
+  expect((yield* whileReenrolling(enabled, login, beforeConsuming))._tag).toBe("ChallengeExpired");
   yield* cleanupIssuedChallenges();
 });
 
