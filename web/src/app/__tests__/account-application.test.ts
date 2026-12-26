@@ -6,6 +6,7 @@ import { Locator } from "effect/ui/testing";
 
 import { passkeyBrowser } from "../../shared/__tests__/passkey-browser";
 import {
+  ALERT,
   answer,
   button,
   it,
@@ -209,6 +210,22 @@ describe("URL と画面", () => {
     yield* state.answer(memberships(COMPANY_A.company_id)());
     yield* ui.sees(heading("セッション"));
     yield* ui.misses(heading("プロフィール"));
+  });
+
+  it.each([
+    ["セッション", "/account/sessions", "GET /api/auth/list-sessions"],
+    ["連携アカウント", "/account/connections", "GET /api/auth/list-accounts"],
+  ])("%sの画面を session が切れた状態で開くと、取得の失敗を出さずに、ログイン画面へ 1 回だけ移る", function* ([
+    ,
+    path,
+    request,
+  ]) {
+    const app = yield* openAccountApp(
+      path,
+      accountWire({ [request]: () => Response.json({ message: "Unauthorized" }, { status: 401 }) }),
+    );
+    yield* app.ui.misses(ALERT);
+    expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
   });
 
   it("画面の中の移動は履歴に積み、アカウント管理画面の外の path は document を読み直す", function* () {

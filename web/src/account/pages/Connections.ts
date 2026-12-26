@@ -11,6 +11,7 @@ import {
   listEmptyView,
   listFootnoteView,
 } from "../account-page-header-view";
+import { SessionExpiry } from "../../shared/session-expiry";
 import { listLinkedAccounts } from "../auth-client-read";
 import { ConnectionsPage } from "../page-contracts";
 
@@ -36,19 +37,23 @@ class LoadLinkedAccounts extends Command.Service<LoadLinkedAccounts>()(
   "account/LoadLinkedAccounts",
   { success: ConnectionsMessage },
 ) {
-  static readonly layer = this.toLayer(() =>
-    listLinkedAccounts.pipe(
-      Effect.map((accounts) =>
-        LinkedAccountList.Loaded({
-          accounts: accounts.map(({ id, providerId, accountId }) => ({
-            id,
-            providerId,
-            accountId,
-          })),
-        }),
-      ),
-      Effect.catchTag("AuthClientReadFailed", () => Effect.succeed(LinkedAccountList.Failed())),
-      Effect.map((list) => ConnectionsMessage.CompletedLoadLinkedAccounts({ list })),
+  static readonly layer = this.toLayer(
+    Effect.map(
+      SessionExpiry,
+      (sessionExpiry) => () =>
+        listLinkedAccounts(sessionExpiry).pipe(
+          Effect.map((accounts) =>
+            LinkedAccountList.Loaded({
+              accounts: accounts.map(({ id, providerId, accountId }) => ({
+                id,
+                providerId,
+                accountId,
+              })),
+            }),
+          ),
+          Effect.catchTag("AuthClientFailed", () => Effect.succeed(LinkedAccountList.Failed())),
+          Effect.map((list) => ConnectionsMessage.CompletedLoadLinkedAccounts({ list })),
+        ),
     ),
   );
 }

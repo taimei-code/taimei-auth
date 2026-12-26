@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test";
+import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
@@ -22,7 +23,7 @@ const LOADING = HtmlLocator.role("status");
 const EMPTY = Locator.text("アクティブなセッションはありません。");
 
 const openSessions = (api = wire({ [LIST]: answer([]) })) =>
-  screenOf(HtmlPlay.make(Sessions, {}), api);
+  screenOf(HtmlPlay.make(Sessions.pipe(Component.provide(api.layer)), {}), api);
 
 describe("セッションの画面", () => {
   it("読み込み中は status を出し、届くと各 session の端末と IP と期限を出して token を出さない", function* () {

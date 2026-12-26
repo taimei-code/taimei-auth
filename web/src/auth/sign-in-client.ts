@@ -1,11 +1,12 @@
-import { Unauthorized } from "@core/failures";
 import {
   type AuthClient,
   type BetterAuthClientOptions,
   createAuthClient,
 } from "better-auth/client";
 import { magicLinkClient } from "better-auth/client/plugins";
-import { Data, Effect } from "effect";
+import { Data, Effect, Predicate } from "effect";
+
+import type { SessionExpiry } from "../shared/session-expiry";
 
 type SignInClientOptions = BetterAuthClientOptions & {
   plugins: [ReturnType<typeof magicLinkClient>];
@@ -20,23 +21,30 @@ const betterAuthClient: AuthClient<SignInClientOptions> = createAuthClient<SignI
 
 export const signInClient: Omit<typeof betterAuthClient, "updateUser"> = betterAuthClient;
 
-export const readSession = Effect.tryPromise(() => signInClient.getSession());
+export class AuthClientFailed extends Data.TaggedError("AuthClientFailed") {}
 
-export const checkSession = readSession.pipe(Effect.map(({ data }) => Boolean(data?.session)));
+export type AuthClientAnswer<A> = Readonly<{
+  data: A | null;
+  error: Readonly<{ status: number }> | null;
+}>;
 
-class UserNotUpdated extends Data.TaggedError("UserNotUpdated") {}
+export const askAuthClient =
+  <A>(ask: () => Promise<AuthClientAnswer<A>>) =>
+  ({ leave }: SessionExpiry["Service"]) =>
+    Effect.tryPromise({ try: ask, catch: () => new AuthClientFailed() }).pipe(
+      Effect.flatMap(({ data, error }) => {
+        if (error?.status === 401) {
+          return leave;
+        }
+        return error === null ? Effect.succeed(data) : Effect.fail(new AuthClientFailed());
+      }),
+    );
 
-const updateFailureOf = ({ status }: Readonly<{ status: number }>) =>
-  status === 401 ? new Unauthorized() : new UserNotUpdated();
+export const readSession = (sessionExpiry: SessionExpiry["Service"]) =>
+  askAuthClient(() => signInClient.getSession())(sessionExpiry).pipe(
+    Effect.filterOrElse(Predicate.isNotNull, () => sessionExpiry.leave),
+  );
 
 export const updateSignedInUser = (
   changes: Parameters<(typeof betterAuthClient)["updateUser"]>[0],
-) =>
-  Effect.tryPromise({
-    try: () => betterAuthClient.updateUser(changes),
-    catch: () => new UserNotUpdated(),
-  }).pipe(
-    Effect.flatMap(({ error }) =>
-      error === null ? Effect.void : Effect.fail(updateFailureOf(error)),
-    ),
-  );
+) => askAuthClient(() => betterAuthClient.updateUser(changes));

@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { OrgCodeSchema } from "@core/company/company-contract";
 
 import { authPageCardView } from "../../auth/auth-page-card-view";
-import { checkSession } from "../../auth/sign-in-client";
+import { readSession } from "../../auth/sign-in-client";
 import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
 import { transportOutcomeTexts } from "../../shared/failure-message";
 import { focusField } from "../../shared/focus-field";
@@ -82,13 +82,9 @@ class CheckSession extends Command.Service<CheckSession>()("company/CheckSession
     Effect.gen(function* () {
       const sessionExpiry = yield* SessionExpiry;
       return () =>
-        checkSession.pipe(
-          Effect.flatMap((isSignedIn) =>
-            isSignedIn
-              ? Effect.succeed(SignUpCompanyPageMessage.CompletedCheckSession())
-              : sessionExpiry.leave,
-          ),
-          Effect.catchTag("UnknownError", () =>
+        readSession(sessionExpiry).pipe(
+          Effect.as(SignUpCompanyPageMessage.CompletedCheckSession()),
+          Effect.catchTag("AuthClientFailed", () =>
             Effect.succeed(SignUpCompanyPageMessage.FailedCheckSession()),
           ),
         );

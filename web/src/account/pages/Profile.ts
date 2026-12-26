@@ -94,14 +94,8 @@ class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", 
       const sessionExpiry = yield* SessionExpiry;
       const readSessionAfterUploadState = Effect.gen(function* () {
         const isUploadingAvatar = yield* latestUpload.isRunning;
-        const { data, error } = yield* readSession;
-        if (data === null) {
-          if (error === null) {
-            return yield* sessionExpiry.leave;
-          }
-          return ProfileMessage.FailedLoadSession();
-        }
-        const { name, email, image } = data.user;
+        const { user } = yield* readSession(sessionExpiry);
+        const { name, email, image } = user;
         const maybeImageUrl = Option.fromNullishOr(image).pipe(Option.filter(String.isNonEmpty));
         return ProfileMessage.SucceededLoadSession({
           user: { name, email, maybeImageUrl },
@@ -110,7 +104,9 @@ class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", 
       });
       return () =>
         readSessionAfterUploadState.pipe(
-          Effect.catchTag("UnknownError", () => Effect.succeed(ProfileMessage.FailedLoadSession())),
+          Effect.catchTag("AuthClientFailed", () =>
+            Effect.succeed(ProfileMessage.FailedLoadSession()),
+          ),
         );
     }),
   );
@@ -124,12 +120,11 @@ class SaveProfile extends Command.Service<SaveProfile>()("account/SaveProfile", 
     Effect.gen(function* () {
       const sessionExpiry = yield* SessionExpiry;
       return ({ name }) =>
-        updateSignedInUser({ name }).pipe(
+        updateSignedInUser({ name })(sessionExpiry).pipe(
           Effect.as(ProfileMessage.SucceededSaveProfile()),
-          Effect.catchTags({
-            Unauthorized: () => sessionExpiry.leave,
-            UserNotUpdated: () => Effect.succeed(ProfileMessage.FailedSaveProfile()),
-          }),
+          Effect.catchTag("AuthClientFailed", () =>
+            Effect.succeed(ProfileMessage.FailedSaveProfile()),
+          ),
         );
     }),
   );

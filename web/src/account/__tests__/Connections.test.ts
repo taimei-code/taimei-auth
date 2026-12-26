@@ -1,4 +1,5 @@
 import { describe } from "bun:test";
+import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
@@ -22,7 +23,7 @@ const LOADING = HtmlLocator.role("status");
 const EMPTY = Locator.text("連携アカウントはありません。");
 
 const openConnections = (api = wire({ [LIST]: answer([]) })) =>
-  screenOf(HtmlPlay.make(Connections, {}), api);
+  screenOf(HtmlPlay.make(Connections.pipe(Component.provide(api.layer)), {}), api);
 
 describe("連携アカウントの画面", () => {
   it("読み込み中は status を出し、届くと連携先の名前と account id を出す。GitHub 以外は icon の代わりに頭文字を出す", function* () {

@@ -90,6 +90,14 @@ describe("招待の受諾", () => {
     expect(emitted).toEqual([]);
   });
 
+  it("session の確認が 500 を返すと、session 切れとみなさず、受諾を送らずに失敗を出す", function* () {
+    const api = acceptingApi();
+    api.on(SESSION, () => new Response(null, { status: 500 }));
+    const { ui } = yield* openPage(api, "token");
+    yield* ui.sees(HEADING, wording("招待の受諾に失敗しました。"));
+    expect([api.countOf(ACCEPT), api.signInRequired()]).toEqual([0, false]);
+  });
+
   it("受諾の応答が時間切れになると、済んだか確かめられなかった旨を出す", function* () {
     const api = acceptingApi();
     api.hold(ACCEPT);

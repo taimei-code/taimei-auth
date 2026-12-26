@@ -1,20 +1,18 @@
-import { Data, Effect } from "effect";
+import { Effect } from "effect";
 
-import { signInClient } from "../auth/sign-in-client";
+import {
+  askAuthClient,
+  type AuthClientAnswer,
+  type AuthClientFailed,
+  signInClient,
+} from "../auth/sign-in-client";
+import type { SessionExpiry } from "../shared/session-expiry";
 
-class AuthClientReadFailed extends Data.TaggedError("AuthClientReadFailed") {}
+const listFrom =
+  <A>(list: () => Promise<AuthClientAnswer<ReadonlyArray<A>>>) =>
+  (sessionExpiry: SessionExpiry["Service"]): Effect.Effect<ReadonlyArray<A>, AuthClientFailed> =>
+    askAuthClient(list)(sessionExpiry).pipe(Effect.map((items) => items ?? []));
 
-type AuthClientResponse<A> = Readonly<{ data: A | null; error: unknown }>;
+export const listSessions = listFrom(() => signInClient.listSessions());
 
-const readAuthClient = <A>(read: () => Promise<AuthClientResponse<A>>) =>
-  Effect.tryPromise({ try: read, catch: () => new AuthClientReadFailed() }).pipe(
-    Effect.flatMap(({ data, error }) =>
-      error === null && data !== null
-        ? Effect.succeed(data)
-        : Effect.fail(new AuthClientReadFailed()),
-    ),
-  );
-
-export const listSessions = readAuthClient(() => signInClient.listSessions());
-
-export const listLinkedAccounts = readAuthClient(() => signInClient.listAccounts());
+export const listLinkedAccounts = listFrom(() => signInClient.listAccounts());

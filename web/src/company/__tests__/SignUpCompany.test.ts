@@ -81,7 +81,8 @@ describe("事業所の登録を開く前の確認", () => {
 
   it.each([
     ["所属が 0 件", {}],
-    ["session の確認に失敗した", { [SESSION]: networkDown }],
+    ["session の確認の通信に失敗した", { [SESSION]: networkDown }],
+    ["session の確認が 500 を返した", { [SESSION]: () => new Response(null, { status: 500 }) }],
     ["所属の取得に失敗した", { [MEMBERSHIPS]: () => new Response(null, { status: 500 }) }],
   ])("%s時は、form を出す", function* ([, routes]) {
     const { ui, emitted } = yield* openSignUp(signUpApi(routes));
