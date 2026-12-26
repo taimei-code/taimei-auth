@@ -87,8 +87,8 @@ lock の順番だけで待ち合いを無くそうとすると、操作を足す
 
 ### `invitation_accept_rejected` audit event の運用契約
 
-- **発火経路**: acceptInvitation use-case の reject (double_accept / inviter_not_owner_or_missing)
-- **payload keys** (固定): `invitation_id` / `company_id` / `invited_by_user_id` / `attempted_role` / `inviter` / `reason`。`invited_by_user_id` は、招待者のアカウントが消えていれば `null` になる。`inviter` は再検証で見た招待者の状態 `{ _tag: "Demoted", role }` / `{ _tag: "Missing" }` で、double_accept では `null` になる (2026-09-17 より前の行は旧 key `inviter_current_role` を持つ)。**PII (email など) は含めない**。invitation_id から辿れる
+- **発火経路**: acceptInvitation use-case の reject (double_accept / revoked / expired / inviter_not_owner_or_missing)。受諾の UPDATE が 0 行だった時は、招待を読み直して実際の状態から理由を選ぶ (2026-12-26 変更 (#917)。それより前の行は、取消と期限切れも `double_accept` になっている)
+- **payload keys** (固定): `invitation_id` / `company_id` / `invited_by_user_id` / `attempted_role` / `inviter` / `reason`。`invited_by_user_id` は、招待者のアカウントが消えていれば `null` になる。`inviter` は再検証で見た招待者の状態 `{ _tag: "Demoted", role }` / `{ _tag: "Missing" }` で、それ以外の理由では `null` になる (2026-09-17 より前の行は旧 key `inviter_current_role` を持つ)。**PII (email など) は含めない**。invitation_id から辿れる
 - **at-least-once の近似**: accept tx を rollback した後、console.warn (structured payload の JSON) を先に出力し、その後に別 tx で audit_log に記帳する。INSERT が isolate の crash や DB 断で落ちても、wrangler tail に痕跡が残る。正常な accept 経路では warn / audit を発火しない
 - **監視クエリ**: Datadog logs は `logs("service:taimei-auth invitation_accept_rejected").index("*").rollup("count").last("5m") > 3`。長期の傾向は `SELECT payload FROM audit_log WHERE event_type = 'invitation_accept_rejected' AND created_at > now() - interval '1 day'`
 - **alert 閾値**: 5 分間で 3 件超 (`> 3 / 5m`)。false-positive を抑えるため、散発の 1 件ではページしない。誤検知が続く場合はこの ADR を re-open して調整する
