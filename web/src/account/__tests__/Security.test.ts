@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
@@ -22,6 +22,8 @@ import {
   wire,
 } from "../../shared/__tests__/screen";
 import { passkeyOnWire } from "../../shared/__tests__/wire-rows";
+import { MfaChangesInFlight } from "../../mfa/mfa-changes";
+import { LeftPageSignal } from "../../shared/left-page-signal";
 import { PageEvents } from "../page-contracts";
 import { Security } from "../pages/Security";
 import { failed, SIGN_IN_REQUIRED, succeeded } from "./account-page";
@@ -86,7 +88,17 @@ const stalled: Reply = () => new Promise<Response>(() => {});
 const openSecurity = (api = routes()) =>
   Effect.gen(function* () {
     yield* passkeyBrowser();
-    return yield* screenOf(HtmlPlay.make(Security.pipe(Component.provide(api.layer)), {}), api);
+    return yield* screenOf(
+      HtmlPlay.make(
+        Security.pipe(
+          Component.provide(
+            Layer.mergeAll(api.layer, LeftPageSignal.layer, MfaChangesInFlight.layer),
+          ),
+        ),
+        {},
+      ),
+      api,
+    );
   });
 
 const startEnabling = Effect.fnUntraced(function* ({ ui }: Screen) {
@@ -170,12 +182,15 @@ describe("セキュリティの画面を開く", () => {
     [4, []],
     [3, [FEW_CODES]],
     [0, [NO_CODES]],
-  ] as const)("リカバリーコードの残りが %s 個の時の注意を出し分ける", function* ([
+  ] as const)("リカバリーコードの残りが %s 個の時の注意を出し分け、控えていない時の手順はいつも出す", function* ([
     remaining,
     shown,
   ]) {
     const { ui } = yield* openSecurity(routes(remaining));
-    yield* ui.sees(remainingText(remaining));
+    yield* ui.sees(
+      remainingText(remaining),
+      exact("控えていない時は、いったん無効にして登録し直すと、新しいコードが表示されます。"),
+    );
     for (const warning of [FEW_CODES, NO_CODES]) {
       yield* ui.expect(exact(warning)).toHaveCount(shown.some((each) => each === warning) ? 1 : 0);
     }

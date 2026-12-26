@@ -2,6 +2,7 @@ import { Array, Effect, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { MfaChangesInFlight } from "../../mfa/mfa-changes";
 import { MfaDisabling } from "../../mfa/mfa-disabling";
 import { MfaEnrollment } from "../../mfa/mfa-enrollment";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
@@ -63,6 +64,9 @@ const AFTER_DELETING_PASSKEY = "パスキーを削除しました";
 
 const LOW_RECOVERY_CODE_THRESHOLD = 3;
 
+const HOW_TO_GET_NEW_RECOVERY_CODES =
+  "控えていない時は、いったん無効にして登録し直すと、新しいコードが表示されます。";
+
 class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   "account/LoadSecuritySettings",
   {
@@ -73,10 +77,13 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const inFlight = yield* MfaChangesInFlight;
       return () =>
-        Effect.all(
-          { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
-          { concurrency: "unbounded" },
+        Effect.andThen(inFlight.settled, () =>
+          Effect.all(
+            { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
+            { concurrency: "unbounded" },
+          ),
         ).pipe(
           Effect.map(({ status, passkeyList }) =>
             SecurityMessage.SucceededLoadSecuritySettings({
@@ -137,6 +144,7 @@ const recoveryCodesRemainingView = <M>(
   View.build(h.p.class("mt-2 text-sm text-muted-foreground"), [
     `リカバリーコードの残り: ${remaining} 個`,
   ]),
+  View.build(h.p.class("mt-1 text-sm text-muted-foreground"), [HOW_TO_GET_NEW_RECOVERY_CODES]),
   remaining <= LOW_RECOVERY_CODE_THRESHOLD &&
     View.build(h.p.class("mt-1 text-sm text-destructive"), [
       describeRecoveryCodeShortage(remaining),

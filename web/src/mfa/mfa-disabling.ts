@@ -6,7 +6,6 @@ import { ShieldOff } from "lucide";
 import { focusField } from "../shared/focus-field";
 import { requiredErrorText } from "../shared/required-field";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
-import { SpaHttpClient } from "../shared/spa-http-client";
 import { Submission, submissionOf } from "../shared/submission";
 import { buttonView } from "../shared/ui/button-view";
 import {
@@ -24,6 +23,7 @@ import {
   normalizeMfaCode,
   otherMfaCodeKind,
 } from "./mfa-code";
+import { mfaChanges } from "./mfa-changes";
 import { mfaFailureText } from "./mfa-failure-messages";
 
 const Draft = Schema.Struct({
@@ -60,9 +60,9 @@ class DisableMfa extends Command.Service<DisableMfa>()("mfa/DisableMfa", {
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
+      const changes = yield* mfaChanges;
       return ({ code, kind }) =>
-        client.mfa.disable({ payload: { code, kind } }).pipe(
+        changes.disable({ payload: { code, kind } }).pipe(
           Effect.as(MfaDisablingMessage.SucceededDisableMfa()),
           messageOnFailure({
             failure: DisableFailure,

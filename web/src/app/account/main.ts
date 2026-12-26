@@ -16,7 +16,8 @@ import {
 } from "lucide";
 
 import { LatestAvatarUpload } from "../../account/avatar-upload";
-import { CompanyChangedSignal } from "../../account/company-changed-signal";
+import { type LeftPageOutcome, LeftPageSignal } from "../../shared/left-page-signal";
+import { MfaChangesInFlight } from "../../mfa/mfa-changes";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
   AFTER_SWITCH,
@@ -136,15 +137,23 @@ const accountDeleted = Stream.fromEffect(
   OwnAccountDeletedSignal.use(({ raised }) => Effect.as(raised, AccountMessage.DeletedAccount())),
 );
 
-const companyChangedAfterLeavingPage = Stream.unwrap(
-  CompanyChangedSignal.useSync(({ raised }) =>
-    Stream.map(raised, () => AccountMessage.ChangedCompanyAfterLeavingPage()),
+const MFA_ENABLED_AFTER_LEAVING_PAGE =
+  "多要素認証 (MFA) を有効にしましたが、画面を移ったためリカバリーコードを表示できませんでした。控えるには、セキュリティの画面で無効にしてから、もう一度登録してください。";
+
+const MESSAGE_BY_LEFT_PAGE_OUTCOME = {
+  CompanyChanged: AccountMessage.ChangedCompanyAfterLeavingPage(),
+  MfaEnabled: AccountMessage.NotifiedPage({ tone: "Error", text: MFA_ENABLED_AFTER_LEAVING_PAGE }),
+} as const satisfies Record<LeftPageOutcome, unknown>;
+
+const settledAfterLeavingPage = Stream.unwrap(
+  LeftPageSignal.useSync(({ raised }) =>
+    Stream.map(raised, (outcome) => MESSAGE_BY_LEFT_PAGE_OUTCOME[outcome]),
   ),
 );
 
 const enteredPage = (pageKey: string) =>
   Subscription.make("enteredPage", pageKey, () =>
-    Stream.fromEffectDrain(CompanyChangedSignal.use((signal) => signal.enteredPage)),
+    Stream.fromEffectDrain(LeftPageSignal.use((signal) => signal.enteredPage)),
   );
 
 const pageEventHandlers = {
@@ -372,7 +381,7 @@ const AccountAppNoDeps = Html.component({
       AccountMessage.ChangedRoute({ route }),
     ),
     Subscription.make("accountDeleted", accountDeleted),
-    Subscription.make("companyChangedAfterLeavingPage", companyChangedAfterLeavingPage),
+    Subscription.make("settledAfterLeavingPage", settledAfterLeavingPage),
     ...(Entry.guards.Ready(model.entry)
       ? [enteredPage(pageKeyOf(model.route, model.entry.company.state))]
       : []),
@@ -508,7 +517,8 @@ export const accountAppProviding = <R>(
       Layer.mergeAll(
         Toaster.layer,
         OwnAccountDeletedSignal.layer,
-        CompanyChangedSignal.layer,
+        LeftPageSignal.layer,
+        MfaChangesInFlight.layer,
         LatestAvatarUpload.layer,
       ),
     ),

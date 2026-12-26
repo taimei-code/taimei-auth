@@ -15,6 +15,10 @@ const readAnnouncedRequestsFromScreenClient = (client: SpaHttpClient["Service"])
   void client.membership.remove;
   // @ts-expect-error 退会は、画面の client に無い
   void client.account.deleteAccount;
+  // @ts-expect-error MFA の有効化は、画面の client に無い
+  void client.mfa.activate;
+  // @ts-expect-error MFA の無効化は、画面の client に無い
+  void client.mfa.disable;
 };
 
 const readScreenRequestsFromUnannounced = (requests: UnannouncedSpaRequests["Service"]) => {
@@ -22,9 +26,11 @@ const readScreenRequestsFromUnannounced = (requests: UnannouncedSpaRequests["Ser
   void requests.company.create;
   // @ts-expect-error 読み取りは、知らせを伴う要求の側に無い
   void requests.membership.list;
+  // @ts-expect-error MFA の登録の開始は、知らせを伴う要求の側に無い
+  void requests.mfa.enroll;
 };
 
-test("知らせを伴う 6 つの要求は画面の client の型に無く、ほかの要求は知らせを伴う側の型に無い (typecheck で検査する)", () => {
+test("知らせを伴う 8 つの要求は画面の client の型に無く、ほかの要求は知らせを伴う側の型に無い (typecheck で検査する)", () => {
   expect([readAnnouncedRequestsFromScreenClient, readScreenRequestsFromUnannounced]).toHaveLength(
     2,
   );

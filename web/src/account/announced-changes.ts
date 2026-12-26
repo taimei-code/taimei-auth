@@ -1,9 +1,9 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Component } from "effect/ui";
 
 import { signOut } from "../auth/sign-out";
+import { LeftPageSignal } from "../shared/left-page-signal";
 import { UnannouncedSpaRequests } from "../shared/spa-http-client";
-import { CompanyChangedSignal } from "./company-changed-signal";
 import { OwnAccountDeletedSignal } from "./own-account-deleted-signal";
 
 type Removed = Readonly<{ account_deleted: boolean }>;
@@ -11,17 +11,17 @@ type Removed = Readonly<{ account_deleted: boolean }>;
 export const announcedChanges = Effect.gen(function* () {
   const requests = yield* UnannouncedSpaRequests;
   const accountDeleted = yield* OwnAccountDeletedSignal;
-  const companyChanged = yield* CompanyChangedSignal;
+  const leftPage = yield* LeftPageSignal;
   const changingCompany = <A, E, R>(request: Effect.Effect<A, E, R>) =>
-    companyChanged.raisedIfPageLeft(request, () => true);
+    leftPage.raisedIfPageLeft(request, () => Option.some("CompanyChanged"));
   const removingOwn = <A extends Removed, E, R, M>(
     request: Effect.Effect<A, E, R>,
     whenAccountRemains: M,
   ) =>
     Effect.map(
-      companyChanged.raisedIfPageLeft(
+      leftPage.raisedIfPageLeft(
         accountDeleted.raisedAfter(request, ({ account_deleted }) => account_deleted),
-        ({ account_deleted }) => !account_deleted,
+        ({ account_deleted }) => (account_deleted ? Option.none() : Option.some("CompanyChanged")),
       ),
       ({ account_deleted }) => (account_deleted ? Component.noop : whenAccountRemains),
     );

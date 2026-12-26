@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { holdRequest } from "./contract-mock";
 import {
   agePastReauthenticationWindow,
   decodeTotpSecret,
@@ -107,4 +108,29 @@ test("有効化で再認証が要ると入口へ移り、ログインし直す�
   await expect(dialog.getByText("このダイアログを閉じると再表示できません")).toBeVisible();
   await dialog.getByRole("button", { name: "控えたので閉じる" }).click();
   await expect(mfaRow(page).getByText("有効", { exact: true })).toBeVisible();
+});
+
+test("無効化の途中で「戻る」「進む」をしても、作り直したセキュリティの画面は、無効化が済んだ後の状態を出す", async ({
+  page,
+}) => {
+  await signInWithMagicLink(page, MFA_EMAIL);
+  const { recoveryCodes } = await enableMfaViaApi(page);
+  await page.getByRole("link", { name: "セキュリティ" }).click();
+  const disabling = await holdRequest(page, "mfa.disable");
+  await mfaRow(page).getByRole("button", { name: "無効にする" }).click();
+  const dialog = page.getByRole("dialog", { name: "多要素認証 (MFA) を無効にする" });
+  await dialog.getByRole("button", { name: "リカバリーコードを使う" }).click();
+  await dialog.getByRole("textbox").fill(recoveryCodes[0] ?? "");
+  await dialog.getByRole("button", { name: "無効にする" }).click();
+  await expect.poll(disabling.sentCount).toBe(1);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/account$/);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/account\/security$/);
+  await expect(page.getByText("読み込み中…")).toBeVisible();
+  await expect(mfaRow(page)).toHaveCount(0);
+  disabling.release();
+
+  await expect(mfaRow(page).getByText("無効", { exact: true })).toBeVisible();
 });

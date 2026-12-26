@@ -15,6 +15,7 @@ import { formView } from "../shared/ui/form-view";
 import { dialogLoadingStatusView, spinnerView } from "../shared/ui/icon-view";
 import { CopyResult } from "./copy-result";
 import { MFA_CODE_TEXTS, mfaCodeInputView, normalizeMfaCode } from "./mfa-code";
+import { mfaChanges } from "./mfa-changes";
 import { mfaFailureText } from "./mfa-failure-messages";
 
 const RecoveryCodes = Schema.Redacted(Schema.Array(Schema.String));
@@ -138,9 +139,9 @@ class ActivateMfa extends Command.Service<ActivateMfa>()("mfa/ActivateMfa", {
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* SpaHttpClient;
+      const changes = yield* mfaChanges;
       return ({ code, enrollmentId }) =>
-        client.mfa.activate({ payload: { code, enrollment_id: enrollmentId } }).pipe(
+        changes.activate({ payload: { code, enrollment_id: enrollmentId } }).pipe(
           Effect.as(MfaEnrollmentMessage.SucceededActivateMfa()),
           messageOnFailure({
             failure: ActivateFailure,
