@@ -12,8 +12,14 @@ import {
 } from "../../src/__tests__/consumer-company-view";
 import { getTrustedOrigins } from "../../src/env";
 import { dbSuite } from "../../src/__tests__/scenario";
+import {
+  browserCookieHeaders,
+  PAST_REAUTHENTICATION_WINDOW_MS,
+  sessionUserIdOf,
+} from "../../src/__tests__/session-helpers";
 import { TestDb } from "../../src/__tests__/test-db";
 import { testingApiRoutes } from "../routes";
+import { backdateSignedInSession } from "../session-age";
 
 const decodeCompanyPayload = Schema.decodeUnknownSync(Schema.Struct({ company_id: Schema.String }));
 
@@ -85,6 +91,16 @@ describe("試験 API で作る利用者と事業所", () => {
       companyId: signedIn.companyIds[0],
       role: "OWNER",
     });
+  });
+
+  it("ログインする前からメール確認済みなので、ログイン後に session を古くしても有効である (better-auth は、未確認の利用者が初めてログインすると、それより前の session を失効させる)", function* () {
+    const signedIn = yield* createSignedInUser([]);
+    expect((yield* userOf(signedIn.userId))?.emailVerified).toBe(true);
+
+    const cookie = browserCookieHeaders(yield* openLoginUrl(signedIn.loginUrl));
+    yield* backdateSignedInSession(cookie, PAST_REAUTHENTICATION_WINDOW_MS / 1000);
+
+    expect(yield* sessionUserIdOf(cookie)).toBe(signedIn.userId);
   });
 
   it("ADMIN と MEMBER の所属は、別の利用者 1 人を OWNER にした事業所への招待と受諾で作り、事業所ごとに audit を 1 件ずつ残す", function* () {

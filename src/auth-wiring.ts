@@ -45,7 +45,7 @@ export const authApiLive = AuthApi.of({
     tryAuthApi(async () => {
       const ctx = await auth.$context;
       const user = await ctx.internalAdapter.createUser(
-        { email, name, emailVerified: false },
+        { email, name, emailVerified: true },
         { method: "admin" },
       );
       return { id: user.id, email: user.email };
