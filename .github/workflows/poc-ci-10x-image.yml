@@ -24,15 +24,18 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Start pulling the images
+        run: |
+          nohup docker pull -q postgres:16.8-alpine3.21 >/tmp/pull-postgres.log 2>&1 &
+          nohup docker pull -q oven/bun:1.4-alpine >/tmp/pull-bun.log 2>&1 &
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4"
           no-cache: true
       - name: Pull the images while the server is built, then start the image with the compose fragment
         run: |
-          docker pull -q postgres:16.8-alpine3.21 & docker pull -q oven/bun:1.4 &
           bash .poc/timed.sh "bun install" bun install --frozen-lockfile --ignore-scripts
           bash .poc/timed.sh "build:packages + build:testing-server" bash -c 'bun run build:packages && bun run build:testing-server'
-          s=$(date +%s%N); wait; echo "POC-TIME $(awk "BEGIN{printf \"%.2f\", ($(date +%s%N)-$s)/1e9}")	wait for docker pull"
+          s=$(date +%s%N); while pgrep -x docker >/dev/null; do sleep 0.1; done; cat /tmp/pull-*.log; echo "POC-TIME $(awk "BEGIN{printf \"%.2f\", ($(date +%s%N)-$s)/1e9}")	wait for docker pull"
           bash .poc/timed.sh "docker build" docker build -q -f testing/Dockerfile -t testing-image packages/auth-client-non-production/server
           bash .poc/timed.sh "testing-image-smoke" bash scripts/testing-image-smoke.sh testing-image

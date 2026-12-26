@@ -27,7 +27,10 @@ printf 'include:\n  - path:\n      - "%s"\n      - "%s"\n' "$template" "$overrid
 printf 'include:\n  - path:\n      - "%s"\n      - "%s"\n' "$template" "$relay_override" > "$relay_consumer"
 cat > "$override" <<YAML
 services:
+  taimei-auth-postgres:
+    healthcheck: { interval: 300ms }
   taimei-auth:
+    healthcheck: { interval: 300ms }
     image: "$image"
     platform: "$platform"
     ports: ["127.0.0.1:$port:$port"]
@@ -42,6 +45,7 @@ YAML
 cat > "$relay_override" <<YAML
 services:
   taimei-auth:
+    healthcheck: { interval: 300ms }
     image: "$image"
     platform: "$platform"
     ports: ["127.0.0.1:$relay_port:$relay_port"]
