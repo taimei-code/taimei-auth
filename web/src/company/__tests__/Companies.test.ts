@@ -33,6 +33,7 @@ const COMPANY_A = membershipOf("OWNER");
 const COMPANY_C: Membership = {
   companyId: "company-c",
   companyName: "事業所C",
+  companyLabel: "事業所C",
   orgCode: "CORPORATE",
   role: "MEMBER",
 };
@@ -237,7 +238,10 @@ describe("追加と委譲の dialog からの知らせ", () => {
     yield* ui.expect(HEADING).toBeFocused();
     yield* ui.blocked(SWITCH_OF_B);
     expect(emitted).toEqual([
-      updatedCompanyState("メイト にオーナーを委譲しました。", "オーナーを委譲しました"),
+      updatedCompanyState(
+        "メイト (user-mate@example.com) にオーナーを委譲しました。",
+        "オーナーを委譲しました",
+      ),
     ]);
   });
 

@@ -7,7 +7,7 @@ const companyRow = (page: Page, name: string) =>
 test("唯一のオーナーがキーボードで「抜ける」を押して拒まれると、focus は同じ場所の「オーナーを委譲」にあり、dialog を Esc で閉じるとそこへ戻り、委譲した後は再読み込みなしで抜けられる", async ({
   page,
 }) => {
-  await signInOwnerOfTwoCompanies(page);
+  const { mateA } = await signInOwnerOfTwoCompanies(page);
   await page.goto("/account/companies");
   const rowA = companyRow(page, "e2e-co-switch-a");
   const transfer = rowA.getByRole("button", { name: "オーナーを委譲" });
@@ -31,7 +31,9 @@ test("唯一のオーナーがキーボードで「抜ける」を押して拒�
 
   await page.keyboard.press("Enter");
   await dialog.getByRole("button", { name: "委譲" }).click();
-  await expect(page.getByText("E2E SwitchAMate にオーナーを委譲しました。")).toBeVisible();
+  await expect(
+    page.getByText(`E2E SwitchAMate (${mateA.email}) にオーナーを委譲しました。`),
+  ).toBeVisible();
   await expect(rowA.getByText(/^管理者 ・/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "所属事業所", exact: true })).toBeFocused();
 

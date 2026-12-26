@@ -187,7 +187,7 @@ describe("事業所の削除の部品", () => {
     [
       "削除できたこと",
       answer({ ok: true, account_deleted: false }),
-      CompanySettingsPageEvents.DeletedCompany({ companyName: "事業所A" }),
+      CompanySettingsPageEvents.DeletedCompany({ companyLabel: "事業所A" }),
     ],
     [
       "削除の失敗の通知",

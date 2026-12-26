@@ -13,6 +13,7 @@ import { PageOperations } from "../page-operations";
 export const membershipOf = (role: Role): Membership => ({
   companyId: "company-a",
   companyName: "事業所A",
+  companyLabel: "事業所A",
   orgCode: "CORPORATE",
   role,
 });
@@ -26,6 +27,7 @@ export const currentAs = (role: Role, ...others: ReadonlyArray<Membership>) =>
 export const COMPANY_B: Membership = {
   companyId: "company-b",
   companyName: "事業所B",
+  companyLabel: "事業所B",
   orgCode: "PERSONAL",
   role: "ADMIN",
 };

@@ -112,7 +112,7 @@ const AccountMessage = UiSchema.TaggedEnum({
   ExpiredSession: {},
   RequiredReauthenticationPage: {},
   UpdatedCompanyStatePage: { texts: RefreshTexts },
-  DeletedCompanyPage: { companyName: Schema.String },
+  DeletedCompanyPage: { companyLabel: Schema.String },
   DeletedAccount: {},
   ChangedCompanyAfterLeavingPage: {},
 });
@@ -194,9 +194,9 @@ const companyChangeEventHandlers = {
 const companySettingsPageEventHandlers = {
   ...companyChangeEventHandlers,
   DeletedCompany: ({
-    companyName,
+    companyLabel,
   }: Extract<CompanySettingsPageEvents, { readonly _tag: "DeletedCompany" }>) =>
-    AccountMessage.DeletedCompanyPage({ companyName }),
+    AccountMessage.DeletedCompanyPage({ companyLabel }),
 };
 
 const companiesPageEventHandlers = {
@@ -351,7 +351,8 @@ const AccountAppNoDeps = Html.component({
           pageMembershipKeyOf(next.state) !== pageMembershipKeyOf(company.state);
         return withCompany($, next).run(
           ...doneNotices(maybeDoneText),
-          ...(isMembershipChanged ? [loadReleasedFeatures, RestorePageTitleFocus.make()] : []),
+          ...(isMembershipChanged ? [loadReleasedFeatures] : []),
+          RestorePageTitleFocus.make(),
         );
       }),
     FailedRefreshCompanyState: ($, { refreshNumber, failure, texts }) =>
@@ -374,13 +375,14 @@ const AccountAppNoDeps = Html.component({
         : $.evolve({ signOut: Submission.Idle() }).run(
             ShowNotice.make({ tone: "Error", text: SIGN_OUT_FAILED }),
           ),
-    NotifiedPage: ($, { tone, text }) => $.run(ShowNotice.make({ tone, text })),
+    NotifiedPage: ($, { tone, text }) =>
+      $.run(ShowNotice.make({ tone, text }), RestorePageTitleFocus.make()),
     ExpiredSession: ($) => $.run(LeaveToSignIn.make()),
     RequiredReauthenticationPage: ($) => $.run(LeaveToReauthentication.make()),
     UpdatedCompanyStatePage: ($, { texts }) => refreshing($, texts),
-    DeletedCompanyPage: ($, { companyName }) =>
+    DeletedCompanyPage: ($, { companyLabel }) =>
       refreshing($, {
-        maybeDoneText: Option.some(`「${companyName}」を削除しました。`),
+        maybeDoneText: Option.some(`「${companyLabel}」を削除しました。`),
         actionText: "事業所を削除しました",
       }).run(pushCompanies),
     ClickedSkipToContent: ($) => $.run(FocusPageTitle.make({ keepsScroll: false })),

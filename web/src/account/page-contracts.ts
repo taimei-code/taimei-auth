@@ -44,7 +44,7 @@ export type CompaniesPageEvents = typeof CompaniesPageEvents.Type;
 export const CompanySettingsPageEvents = UiSchema.TaggedEnum({
   ...PAGE_EVENT_FIELDS,
   UpdatedCompanyState: { texts: RefreshTexts },
-  DeletedCompany: { companyName: Schema.String },
+  DeletedCompany: { companyLabel: Schema.String },
 });
 export type CompanySettingsPageEvents = typeof CompanySettingsPageEvents.Type;
 
