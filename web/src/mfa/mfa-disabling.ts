@@ -168,13 +168,15 @@ const MfaDisablingNoDeps = Html.component({
     SucceededDisableMfa: ($) =>
       ConfirmationDialog.closeThen($, MfaDisablingEvents.Disabled(), returnFocusToOpener),
     FailedDisableMfa: ($, { failure }) =>
-      failure === "Unauthorized"
-        ? ConfirmationDialog.closeThen($, MfaDisablingEvents.RequiredSignIn(), returnFocusToOpener)
-        : ConfirmationDialog.returnToConfirming(
+      ConfirmationDialog.whenRefused($, failure, {
+        signIn: MfaDisablingEvents.RequiredSignIn(),
+        otherwise: (refusal) =>
+          ConfirmationDialog.returnToConfirming(
             $,
-            (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(failure)) }),
+            (draft) => ({ ...draft, maybeRejection: Option.some(mfaFailureText(refusal)) }),
             [focusDisablingCode],
           ),
+      }),
   },
   view: (h, { confirmation }) =>
     View.build(h.div.class("contents"), [

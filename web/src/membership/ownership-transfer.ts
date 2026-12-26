@@ -243,14 +243,14 @@ const OwnershipTransferNoDeps = Html.component({
         returnFocusToOpener,
       ),
     FailedTransferOwnership: ($, { failure }) =>
-      ConfirmationDialog.whileSubmitting($, () =>
-        failure === "Unauthorized"
-          ? $.emit(OwnershipTransferEvents.RequiredSignIn())
-          : ConfirmationDialog.returnToConfirming($, (draft) => ({
-              ...draft,
-              maybeTransferFailure: Option.some(failure),
-            })),
-      ),
+      ConfirmationDialog.whenRefused($, failure, {
+        signIn: OwnershipTransferEvents.RequiredSignIn(),
+        otherwise: (refusal) =>
+          ConfirmationDialog.returnToConfirming($, (draft) => ({
+            ...draft,
+            maybeTransferFailure: Option.some(refusal),
+          })),
+      }),
   },
   view: (h, { confirmation }) =>
     View.build(h.div.class("contents"), [

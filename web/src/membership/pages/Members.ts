@@ -236,15 +236,17 @@ const assignableRolesOf = (actorRole: Role): ReadonlyArray<Role> =>
 const isOperating = ({ roleChange, confirmation }: MembersModel) =>
   isChangingRole(roleChange) || ConfirmationDialog.isSubmitting(confirmation);
 
+type Notice = Extract<PageEvents, { _tag: "Notified" }>;
+
 type MembersStep = Component.Step<MembersModel, MembersMessage, PageEvents>;
 
 const closedRemoval = (
   step: MembersStep,
-  notice: PageEvents,
+  notice: Notice,
   focusAfterClose: FocusAfterClose = moveFocusTo(ACCOUNT_PAGE_TITLE_ID),
 ) => ConfirmationDialog.closeThen(step, notice, focusAfterClose);
 
-const settledRoleChange = (step: MembersStep, notice: PageEvents) =>
+const settledRoleChange = (step: MembersStep, notice: Notice) =>
   step.evolve({ roleChange: () => RoleChange.Idle() }).emit(notice);
 
 const isListed = ({ list }: MembersModel, userId: string) =>
@@ -253,7 +255,7 @@ const isListed = ({ list }: MembersModel, userId: string) =>
 const settledReload = (
   step: MembersStep,
   reload: MembersReload,
-  noticeOf: (texts: ReloadTexts) => PageEvents,
+  noticeOf: (texts: ReloadTexts) => Notice,
 ) =>
   MembersReload.match(reload, {
     Opened: () => step,
@@ -503,17 +505,16 @@ const MembersNoDeps = Html.component({
         reloading($, $.props.companyMemberships, MembersReload.Removed({ isAccountDeleted })),
       ),
     FailedRemoveMember: ($, { failure }) =>
-      ConfirmationDialog.whileSubmitting($, () => {
-        if (failure === "NotFound") {
-          return reloading($, $.props.companyMemberships, MembersReload.RemovalTargetGone());
-        }
-        return failure === "Unauthorized"
-          ? $.emit(PageEvents.RequiredSignIn())
-          : closedRemoval(
-              $,
-              PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[failure] }),
-              returnFocusToOpener,
-            );
+      ConfirmationDialog.whenRefused($, failure, {
+        signIn: PageEvents.RequiredSignIn(),
+        otherwise: (refusal) =>
+          refusal === "NotFound"
+            ? reloading($, $.props.companyMemberships, MembersReload.RemovalTargetGone())
+            : closedRemoval(
+                $,
+                PageEvents.Notified({ tone: "Error", text: REMOVAL_FAILURE_MESSAGES[refusal] }),
+                returnFocusToOpener,
+              ),
       }),
     NotifiedInvitations: ($, { tone, text }) => $.emit(PageEvents.Notified({ tone, text })),
     RequiredSignInInvitations: ($) => $.emit(PageEvents.RequiredSignIn()),

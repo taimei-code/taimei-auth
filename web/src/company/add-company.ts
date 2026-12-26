@@ -186,14 +186,14 @@ const CompanyAdditionNoDeps = Html.component({
         returnFocusToOpener,
       ),
     FailedAddCompany: ($, { failure }) =>
-      ConfirmationDialog.whileSubmitting($, () =>
-        failure === "Unauthorized"
-          ? $.emit(CompanyAdditionEvents.RequiredSignIn())
-          : ConfirmationDialog.returnToConfirming($, (draft) => ({
-              ...draft,
-              maybeRejection: Option.some(ADD_FAILURE_TEXTS[failure]),
-            })),
-      ),
+      ConfirmationDialog.whenRefused($, failure, {
+        signIn: CompanyAdditionEvents.RequiredSignIn(),
+        otherwise: (refusal) =>
+          ConfirmationDialog.returnToConfirming($, (draft) => ({
+            ...draft,
+            maybeRejection: Option.some(ADD_FAILURE_TEXTS[refusal]),
+          })),
+      }),
   },
   view: (h, { confirmation }) =>
     View.build(h.div.class("shrink-0"), [
