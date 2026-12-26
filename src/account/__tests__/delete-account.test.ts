@@ -8,8 +8,8 @@ import {
   holdUntilReleased,
   membershipRepoWith,
   meetOrBlock,
+  releaseOnceBlocked,
   signalThenWait,
-  untilBlocked,
   userRepoWith,
   waitBefore,
 } from "../../__tests__/test-layers";
@@ -131,8 +131,7 @@ const deletionDuring = Effect.fnUntraced(function* <A, E, R>(
     Effect.exit,
   );
   const releaseAfterDeletionStarts = Deferred.await(lockRequested).pipe(
-    Effect.andThen(untilBlocked()),
-    Effect.andThen(Deferred.succeed(release, undefined)),
+    Effect.andThen(releaseOnceBlocked(release)),
   );
   const [result, deleted] = yield* Effect.all([writing, deletion, releaseAfterDeletionStarts], {
     concurrency: "unbounded",
