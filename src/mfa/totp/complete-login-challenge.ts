@@ -5,7 +5,8 @@ import type { MfaCodeKind } from "../mfa-contract";
 import {
   consumeLoginChallenge,
   peekLoginChallenge,
-  spendLoginChallengeAttempt,
+  resetLoginAttempts,
+  spendLoginAttempt,
 } from "./login-challenge";
 import { consumeMatchedCode, matchOwnedCode } from "./verify-code";
 
@@ -16,7 +17,7 @@ export const completeLoginChallenge = Effect.fnUntraced(function* (
   const challenge = yield* peekLoginChallenge(headers);
   if (!challenge) return yield* new ChallengeExpired();
 
-  const rejectWrongCode = yield* spendLoginChallengeAttempt(challenge.challengeId);
+  const rejectWrongCode = yield* spendLoginAttempt(challenge);
 
   const matched = yield* matchOwnedCode(challenge.userId, input).pipe(
     Effect.catchTags({
@@ -28,6 +29,7 @@ export const completeLoginChallenge = Effect.fnUntraced(function* (
   yield* consumeMatchedCode(challenge.userId, matched).pipe(
     Effect.catchTag("InvalidCode", () => new ChallengeExpired()),
   );
+  yield* resetLoginAttempts(challenge.userId);
 
   const signedIn = yield* establishSignIn(headers, challenge);
 

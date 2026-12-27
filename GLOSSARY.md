@@ -166,7 +166,7 @@ _Avoid_: enrollment generation (実装方式を表す語), two_factor ID (保存
 _Avoid_: 強制解除 (何を強制するか曖昧), force disable (コードの識別子としてだけ使う), 救済スクリプト (実装形態の名前)
 
 **試行枠**:
-一定の時間内に試せる回数の上限。経路ごと、または **事業所** 単位に持ち、数えられない時に拒否と通過のどちらにするか (**fail-closed / fail-open**) をそれぞれ明示して決める。
+一定の時間内に試せる回数の上限。経路ごと、または **事業所** かアカウントの単位に持ち、数えられない時に拒否と通過のどちらにするか (**fail-closed / fail-open**) をそれぞれ明示して決める。
 _Avoid_: rate limit (以前の code の名前), throttling (より広義)
 
 **fail-closed / fail-open**:

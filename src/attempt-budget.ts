@@ -63,6 +63,14 @@ export const ATTEMPT_BUDGETS = {
     whenUncountable: "deny",
     component: "mfa-disable-attempt-budget",
   },
+  mfaLoginPerUser: {
+    keyPrefix: "mfa:login-attempts-of-user",
+    windowSeconds: 24 * 60 * 60,
+    windowFrom: "firstAttempt",
+    maxAttempts: () => 50,
+    whenUncountable: "deny",
+    component: "mfa-login-attempt-budget",
+  },
   mfaLoginChallenge: {
     keyPrefix: "mfa:login-challenge-attempts",
     windowSeconds: 600,

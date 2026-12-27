@@ -25,7 +25,7 @@ import {
   normalizeMfaCode,
   otherMfaCodeKind,
 } from "../mfa-code";
-import { mfaFailureText } from "../mfa-failure-messages";
+import { mfaChallengeFailureText } from "../mfa-failure-messages";
 
 const VerifyFailure = contractFailure(["ChallengeExpired", "InvalidCode", "Locked", "RateLimited"]);
 
@@ -229,7 +229,7 @@ const MfaChallengePageNoDeps = Html.component({
           ? $.evolve({ phase: Phase.Expired() })
           : $.evolve({
               phase: UiStruct.evolve(entering, {
-                submission: Submission.Rejected({ message: mfaFailureText(failure) }),
+                submission: Submission.Rejected({ message: mfaChallengeFailureText(failure) }),
               }),
             }).run(focusChallengeCode),
       ),
