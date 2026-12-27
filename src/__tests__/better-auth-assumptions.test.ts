@@ -179,17 +179,15 @@ describe("better-auth の既定に頼らず、auth の設定が前提を言い�
     expect((yield* callAuth("list-sessions", headers)).status).toBe(200);
   });
 
-  it("better-auth は session を延長しても createdAt を変えない (再認証の時間窓は createdAt から数える)", function* () {
-    const { token, headers } = yield* signedInUser("extend-created-at");
+  it("session は使っても期限が延びず、ログインした時に決めた期限のまま残る", function* () {
+    const { token, headers } = yield* signedInUser("fixed-lifetime");
     yield* issuedTwoDaysAgo(token);
     const before = yield* storedSession(token);
 
     const response = yield* callAuth("get-session", headers);
-    const after = yield* storedSession(token);
 
     expect(response.status).toBe(200);
-    expect(after.updatedAt).not.toBe(before.updatedAt);
-    expect(after.createdAt).toBe(before.createdAt);
+    expect(yield* storedSession(token)).toEqual(before);
   });
 
   it("better-auth の update-session は、利用者が送った createdAt を更新の対象から外して拒み、session を書き換えない (再認証の時間窓を利用者が延ばせない)", function* () {

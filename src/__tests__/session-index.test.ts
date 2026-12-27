@@ -25,7 +25,7 @@ describe("利用者ごとの session の一覧を、同時に書いても項目�
 
   test.each([
     ["書き込む側が遅い", 60, 300],
-    ["保存済みの側が遅い (期限を延ばした後に、延ばす前の一覧が届いた)", 300, 60],
+    ["保存済みの側が遅い", 300, 60],
   ])("同じ token が両方にあれば、期限の遅いほうを残す: %s", (_, stored, incoming) => {
     const merged = mergeSessionIndex(
       listOf(entry("s0", stored)),

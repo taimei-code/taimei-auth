@@ -228,7 +228,7 @@ describe("MFA の登録と有効化は、発行から 10 分以内の session �
     expect(yield* statusOf(again)).toEqual(ok({ enabled: true, recovery_codes_remaining: 10 }));
   });
 
-  it("session の延長で更新時刻が新しくても、発行から 10 分を過ぎていれば拒む", function* () {
+  it("session の更新時刻が新しくても、発行から 10 分を過ぎていれば拒む", function* () {
     const { session } = yield* signedUp("extended");
     yield* ageStoredSession(session.token, {
       sinceCreatedMs: PAST_REAUTHENTICATION_WINDOW_MS,

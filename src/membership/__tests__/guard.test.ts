@@ -21,7 +21,7 @@ const dbDown = new Error("db down");
 const guardTags = { component: "membership-guard" };
 
 describe("requireActor", () => {
-  test("Actor と、認証が解決した session の id と、延長で動かない createdAt を発行時刻として返す", async () => {
+  test("Actor と、認証が解決した session の id と、更新で動かない createdAt を発行時刻として返す", async () => {
     const createdAt = new Date("2026-11-24T00:00:00.000Z");
     const issued = sessionOf("u1", { id: "s1" });
     const session = { ...issued.session, createdAt, updatedAt: new Date() };
