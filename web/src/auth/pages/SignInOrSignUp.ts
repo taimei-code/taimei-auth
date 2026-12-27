@@ -1,5 +1,5 @@
-import { Effect, Layer, Option, Schema } from "effect";
-import { Command, Component, UiSchema, View } from "effect/ui";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
+import { Command, Component, Subscription, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Github, KeyRound, Mail } from "lucide";
 
@@ -20,6 +20,7 @@ import {
   maybeFirstInvalidField,
   type RequiredField,
 } from "../../shared/required-field";
+import { restoredPages } from "../../shared/restored-page";
 import { RouteHref } from "../../shared/route-href";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission, submissionWhile } from "../../shared/submission";
@@ -85,6 +86,7 @@ const SignInOrSignUpPageMessage = UiSchema.TaggedEnum({
   SettledSignInRequest: { route: RequestRoute, maybeFailure: Schema.Option(Schema.String) },
   CompletedLoadPasskeyEntry: { isShown: Schema.Boolean },
   CompletedSignInWithPasskey: { result: PasskeySignIn },
+  RestoredPage: {},
 });
 
 export const SignInOrSignUpPageEvents = UiSchema.TaggedEnum({
@@ -474,7 +476,15 @@ const SignInOrSignUpPageNoDeps = Html.component({
             }),
           ),
       }),
+    RestoredPage: ($) => $.evolve({ attempt: Attempt.Idle() }),
   },
+  subscriptions: ({ model }) => [
+    Attempt.guards.LeavingForGitHub(model.attempt) &&
+      Subscription.make(
+        "restoredPage",
+        Stream.map(restoredPages, () => SignInOrSignUpPageMessage.RestoredPage()),
+      ),
+  ],
   head: ($) => canaryHeadOf(maybeCanaryTokenIdOf($.props.canaryTokenId)),
   view: (h, model) => {
     const props: PageProps = h.props;
