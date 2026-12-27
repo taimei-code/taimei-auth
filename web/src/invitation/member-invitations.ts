@@ -25,6 +25,7 @@ import {
   messageOnFailure,
   UndistinguishedFailure,
 } from "../shared/spa-contract-failure";
+import { ChangesInFlight } from "../shared/changes-in-flight";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
 import { isSubmitting, Submission } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
@@ -151,8 +152,11 @@ class LoadInvitations extends Command.Service<LoadInvitations>()("invitation/Loa
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const inFlight = yield* ChangesInFlight;
       return ({ companyId, listNumber, reload }) =>
-        client.invitation.pending({ params: { companyId } }).pipe(
+        Effect.andThen(inFlight.settled, () =>
+          client.invitation.pending({ params: { companyId } }),
+        ).pipe(
           Effect.map(({ invitations }) =>
             MemberInvitationsMessage.SucceededLoadInvitations({
               listNumber,
@@ -188,6 +192,7 @@ class CreateInvitation extends Command.Service<CreateInvitation>()("invitation/C
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const inFlight = yield* ChangesInFlight;
       return ({ companyId, email, role, redirectSearch }) => {
         const redirectTarget = parseRedirectTarget(redirectSearch);
         return client.invitation
@@ -200,6 +205,7 @@ class CreateInvitation extends Command.Service<CreateInvitation>()("invitation/C
             },
           })
           .pipe(
+            inFlight.during,
             Effect.map(({ reused }) =>
               MemberInvitationsMessage.SucceededCreateInvitation({ reused }),
             ),
@@ -220,8 +226,10 @@ class RevokeInvitation extends Command.Service<RevokeInvitation>()("invitation/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const inFlight = yield* ChangesInFlight;
       return ({ companyId, invitationId }) =>
         client.invitation.revoke({ params: { companyId, invitationId } }).pipe(
+          inFlight.during,
           Effect.as(MemberInvitationsMessage.SucceededRevokeInvitation()),
           messageOnFailure({
             failure: RevokeInvitationFailure,

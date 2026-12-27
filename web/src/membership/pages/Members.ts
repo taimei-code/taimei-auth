@@ -37,6 +37,7 @@ import {
   messageOnFailure,
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
+import { ChangesInFlight } from "../../shared/changes-in-flight";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission } from "../../shared/submission";
 import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
@@ -155,8 +156,11 @@ class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const inFlight = yield* ChangesInFlight;
       return ({ companyId, reload }) =>
-        client.membership.list({ params: { companyId } }).pipe(
+        Effect.andThen(inFlight.settled, () =>
+          client.membership.list({ params: { companyId } }),
+        ).pipe(
           Effect.map(({ members }) =>
             MembersMessage.SucceededLoadMembers({
               reload,
@@ -185,6 +189,7 @@ class ChangeRole extends Command.Service<ChangeRole>()("membership/ChangeRole", 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
+      const inFlight = yield* ChangesInFlight;
       return ({ companyId, member, role }) =>
         client.membership
           .changeRole({
@@ -192,6 +197,7 @@ class ChangeRole extends Command.Service<ChangeRole>()("membership/ChangeRole", 
             payload: { role },
           })
           .pipe(
+            inFlight.during,
             Effect.as(
               MembersMessage.SucceededChangeRole({ label: distinctMemberLabel(member), role }),
             ),
@@ -211,12 +217,14 @@ class RemoveMember extends Command.Service<RemoveMember>()("membership/RemoveMem
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const changes = yield* announcedChanges;
+      const inFlight = yield* ChangesInFlight;
       return ({ companyId, userId }) =>
         changes.membership
           .removeOther({ params: { companyId, targetUserId: userId } }, (isAccountDeleted) =>
             MembersMessage.SucceededRemoveMember({ isAccountDeleted }),
           )
           .pipe(
+            inFlight.during,
             messageOnFailure({
               failure: MemberChangeFailure,
               toMessage: (failure) => MembersMessage.FailedRemoveMember({ failure }),
