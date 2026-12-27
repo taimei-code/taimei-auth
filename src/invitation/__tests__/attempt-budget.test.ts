@@ -8,27 +8,35 @@ import { RateLimited } from "../../failures";
 import { spendInvitationAttempt } from "../attempt-budget";
 
 const COMPANY = "invitation-rate-limit-test";
+const SENDER = "invitation-rate-limit-sender";
+const ELSEWHERE = "invitation-rate-limit-elsewhere";
 const BUCKETS = `invitation_rate:${COMPANY}:`;
+const SENDER_BUCKETS = "invitation_rate_of_user:";
 
-const spend = (ttlStore = testTtlStoreLayer) =>
-  Effect.runPromise(Effect.provide(spendInvitationAttempt(COMPANY), ttlStore));
-const rejection = () =>
-  Effect.runPromise(
-    Effect.provide(Effect.flip(spendInvitationAttempt(COMPANY)), testTtlStoreLayer),
-  );
+type Sending = { readonly from?: string; readonly to?: string };
+
+const anotherSender = () => `${SENDER}-${crypto.randomUUID()}`;
+const attempt = ({ from = anotherSender(), to = COMPANY }: Sending) =>
+  spendInvitationAttempt({ actor: { id: from }, companyId: to });
+const spend = (sending: Sending = {}, ttlStore = testTtlStoreLayer) =>
+  Effect.runPromise(Effect.provide(attempt(sending), ttlStore));
+const rejection = (sending: Sending = {}) =>
+  Effect.runPromise(Effect.provide(Effect.flip(attempt(sending)), testTtlStoreLayer));
 
 describe("spendInvitationAttempt", () => {
   const { exceptions: captured } = recordSentry();
   const clear = () => {
-    for (const key of testKvStore.keys(BUCKETS)) testKvStore.delete(key);
+    for (const prefix of [BUCKETS, `invitation_rate:${ELSEWHERE}:`, SENDER_BUCKETS])
+      for (const key of testKvStore.keys(prefix)) testKvStore.delete(key);
   };
   beforeEach(clear);
   afterAll(clear);
 
-  test("計数できない時は通し、Sentry に component 付きで 1 回記録する", async () => {
+  test("計数できない時は通し、枠ごとに Sentry に component 付きで 1 回記録する", async () => {
     const before = captured.length;
-    expect(await spend(failingTtlStoreLayer)).toBeUndefined();
+    expect(await spend({}, failingTtlStoreLayer)).toBeUndefined();
     expect(captured.slice(before).map((c) => c[1]?.tags?.component)).toEqual([
+      "invitation-rate-limit-of-user",
       "invitation-rate-limit",
     ]);
   });
@@ -52,5 +60,18 @@ describe("spendInvitationAttempt", () => {
     await spend();
     expect(await spend()).toBeUndefined();
     expectFailure(await rejection(), RateLimited);
+  });
+
+  test("同じ人は、別の事業所からでも 50 回目までで、51 回目は RateLimited になり、事業所の枠を減らさない", async () => {
+    await spend({ from: SENDER, to: ELSEWHERE });
+    const [bucket] = testKvStore.keys(SENDER_BUCKETS);
+    if (!bucket) throw new Error("数える key が無い");
+    testKvStore.set(bucket, "49", 3600);
+
+    expect(await spend({ from: SENDER })).toBeUndefined();
+    expectFailure(await rejection({ from: SENDER }), RateLimited);
+
+    const [companyBucket] = testKvStore.keys(BUCKETS);
+    expect(companyBucket && testKvStore.get(companyBucket)).toBe("1");
   });
 });

@@ -55,6 +55,14 @@ export const ATTEMPT_BUDGETS = {
     whenUncountable: "allow",
     component: "invitation-rate-limit",
   },
+  invitationsPerUserHour: {
+    keyPrefix: "invitation_rate_of_user",
+    windowSeconds: 60 * 60,
+    windowFrom: "firstAttempt",
+    maxAttempts: invitationsPerCompanyHour,
+    whenUncountable: "allow",
+    component: "invitation-rate-limit-of-user",
+  },
   mfaDisablePerUser: {
     keyPrefix: "mfa:disable-attempts",
     windowSeconds: 15 * 60,
