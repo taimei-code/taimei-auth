@@ -1,9 +1,12 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { db } from "../client";
 import {
   findActivePendingInvitation,
   generateInvitationToken,
   listPendingInvitations,
 } from "../repositories/invitation";
+import { invitation } from "../schema";
 import { createSeed } from "../testing/seed";
 
 const seed = createSeed("inv-test-");
@@ -43,5 +46,30 @@ describe("invitation repository", () => {
       await findActivePendingInvitation(companyId, "inv-test-bob@example.com", now),
     ).toBeUndefined();
     expect(await listPendingInvitations(other, now)).toEqual([]);
+  });
+
+  test("未対応の招待の一覧は、DB に置いた順番によらず、招待した順に並ぶ", async () => {
+    const inviter = await seed.seedUser("inviter");
+    const companyId = await seed.seedCompany("main");
+    const daysAgoInInsertOrder = [1, 3, 2];
+    for (const daysAgo of daysAgoInInsertOrder) {
+      const email = `inv-test-${daysAgo}-days-ago@example.com`;
+      const { id } = await seed.seedInvitation({
+        companyId,
+        email,
+        role: "MEMBER",
+        invitedByUserId: inviter.id,
+      });
+      const createdAt = new Date(Date.now() - daysAgo * 86_400_000);
+      await db.update(invitation).set({ createdAt }).where(eq(invitation.id, id));
+    }
+
+    const listed = await listPendingInvitations(companyId, new Date());
+
+    expect(listed.map(({ email }) => email)).toEqual([
+      "inv-test-3-days-ago@example.com",
+      "inv-test-2-days-ago@example.com",
+      "inv-test-1-days-ago@example.com",
+    ]);
   });
 });

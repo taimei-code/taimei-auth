@@ -1,4 +1,4 @@
-import { and, eq, exists, gt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, ne, or, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "../client";
 import { INVITATION_STATUS_TIMESTAMPS } from "../enums";
@@ -67,7 +67,8 @@ export const listPendingInvitations = async (companyId: string, now: Date, txOrD
   txOrDb
     .select()
     .from(invitation)
-    .where(and(eq(invitation.companyId, companyId), acceptableAt(now)));
+    .where(and(eq(invitation.companyId, companyId), acceptableAt(now)))
+    .orderBy(asc(invitation.createdAt), asc(invitation.id));
 
 const revokePendingInvitationsOfOtherRoles = async (
   tx: DbTx,
