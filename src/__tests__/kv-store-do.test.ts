@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { durableObjectBackend } from "../ttl-store";
 import { ownKey } from "../ttl-key";
+import { expectSameAnswersAsInMemory } from "./ttl-store-answers";
 import {
   describeFrozenClockTtlStoreRules,
   elapseFrozenClock,
@@ -54,12 +55,15 @@ const newObject = () => {
 };
 
 const fakeNamespace = () => {
-  const objects = new Map<string, InstanceType<typeof KvStore>>();
+  const objects = new Map<string, ReturnType<typeof newObject>>();
   return {
     getByName: (name: string) => {
-      const object = objects.get(name) ?? newObject().object;
-      objects.set(name, object);
-      return object;
+      const opened = objects.get(name) ?? newObject();
+      objects.set(name, opened);
+      return opened.object;
+    },
+    ringEveryAlarm: async () => {
+      for (const { ringAlarm } of objects.values()) await ringAlarm();
     },
   };
 };
@@ -68,6 +72,19 @@ describeFrozenClockTtlStoreRules(
   "KvStore の Durable Object (偽の storage。input gate の原子性は e2e と QA で観測する)",
   () => durableObjectBackend(fakeNamespace()),
 );
+
+test("Durable Object の TTL store は、どの操作をどの順に重ね、alarm がいつ鳴っても、in-memory と同じ答えを返す", async () => {
+  await expectSameAnswersAsInMemory({
+    runs: 2000,
+    open: () => {
+      const namespace = fakeNamespace();
+      return {
+        backend: durableObjectBackend(namespace),
+        afterElapsing: namespace.ringEveryAlarm,
+      };
+    },
+  });
+});
 
 const namespaceWith = (behaviour: (name: string) => object) => {
   const unused = () => Promise.reject(new Error("この試験では呼ばない"));

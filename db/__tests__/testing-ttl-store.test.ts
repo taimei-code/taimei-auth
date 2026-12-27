@@ -10,6 +10,7 @@ import {
   TTL_RULE_KEY_PREFIX,
   type TtlStoreUnderRule,
 } from "../../src/__tests__/ttl-store-rules";
+import { expectSameAnswersAsInMemory } from "../../src/__tests__/ttl-store-answers";
 import { postgresTtlStore } from "../testing/ttl-store";
 import { requireLocalDatabase } from "../testing/local-database";
 import { prepareNonProductionTables } from "../testing/non-production-tables";
@@ -58,6 +59,12 @@ describeTtlStoreRules(
   "Postgres (試験用の entry。DB の時計は進められないので、期限を手前へずらして時間を進める)",
   openUnderRule,
 );
+
+test("Postgres の TTL store は、どの操作をどの順に重ねても、in-memory と同じ答えを返す", async () => {
+  const backend = await openStore();
+
+  await expectSameAnswersAsInMemory({ runs: 100, open: () => ({ backend }) });
+});
 
 describe("試験用の entry の TTL store は、container を作り直しても値を残すよう auth の DB に置く", () => {
   test("期限なしで置いた値は、作り直した store (再起動の代わり) でも読める", async () => {
