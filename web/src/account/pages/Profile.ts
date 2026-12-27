@@ -7,6 +7,10 @@ import { roleLabelJa } from "@core/membership/role-label";
 
 import { readSession, updateSignedInUser } from "../../auth/sign-in-client";
 import { SessionExpiry } from "../../shared/session-expiry";
+import { ChangesInFlight } from "../../shared/changes-in-flight";
+import { transportOutcomeTexts } from "../../shared/failure-message";
+import { UndistinguishedFailure } from "../../shared/spa-contract-failure";
+import { SPA_RESPONSE_LIMIT } from "../../shared/spa-http-client";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
 import {
@@ -20,6 +24,7 @@ import { buttonView } from "../../shared/ui/button-view";
 import { avatarClassNames } from "../../shared/ui/class-names";
 import { fileInputView } from "../../shared/ui/file-input-view";
 import { formView } from "../../shared/ui/form-view";
+import { listLoadingStatusView } from "../../shared/ui/icon-view";
 import { inputView } from "../../shared/ui/input-view";
 import { AccountDeletion } from "../account-deletion";
 import { accountPageHeaderView, separatorView } from "../account-page-header-view";
@@ -65,7 +70,7 @@ const ProfileMessage = UiSchema.TaggedEnum({
   UpdatedName: { value: Schema.String },
   SubmittedProfileForm: {},
   SucceededSaveProfile: {},
-  FailedSaveProfile: {},
+  FailedSaveProfile: { failure: UndistinguishedFailure },
   SelectedAvatarFiles: { files: Schema.Array(ChosenFile) },
   SettledUploadAvatar: { outcome: AvatarUploadOutcome },
 });
@@ -77,7 +82,7 @@ const PAGE_TITLE = ["プロフィール", "アカウント情報の表示と編�
 
 const PROFILE_UNAVAILABLE = "プロフィールを取得できませんでした。";
 
-const SAVE_FAILED = "保存に失敗しました。";
+const SAVE_FAILURE_TEXTS = transportOutcomeTexts("保存に失敗しました。");
 
 const UPLOAD_FAILED = "アップロードに失敗しました";
 
@@ -92,7 +97,9 @@ class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", 
     Effect.gen(function* () {
       const latestUpload = yield* LatestAvatarUpload;
       const sessionExpiry = yield* SessionExpiry;
+      const inFlight = yield* ChangesInFlight;
       const readSessionAfterUploadState = Effect.gen(function* () {
+        yield* inFlight.settled;
         const isUploadingAvatar = yield* latestUpload.isRunning;
         const { user } = yield* readSession(sessionExpiry);
         const { name, email, image } = user;
@@ -119,12 +126,18 @@ class SaveProfile extends Command.Service<SaveProfile>()("account/SaveProfile", 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const sessionExpiry = yield* SessionExpiry;
+      const inFlight = yield* ChangesInFlight;
       return ({ name }) =>
         updateSignedInUser({ name })(sessionExpiry).pipe(
+          Effect.timeout(SPA_RESPONSE_LIMIT),
+          inFlight.during,
           Effect.as(ProfileMessage.SucceededSaveProfile()),
-          Effect.catchTag("AuthClientFailed", () =>
-            Effect.succeed(ProfileMessage.FailedSaveProfile()),
-          ),
+          Effect.catchTags({
+            AuthClientFailed: () =>
+              Effect.succeed(ProfileMessage.FailedSaveProfile({ failure: "Unexpected" })),
+            TimeoutError: () =>
+              Effect.succeed(ProfileMessage.FailedSaveProfile({ failure: "TimedOut" })),
+          }),
         );
     }),
   );
@@ -306,10 +319,10 @@ const ProfileNoDeps = Html.component({
           PageEvents.Notified({ tone: "Success", text: "保存しました。" }),
         ),
       ),
-    FailedSaveProfile: ($) =>
+    FailedSaveProfile: ($, { failure }) =>
       whileSubmitting($.model, "save", (present) =>
         $.evolve(revised(present, { save: Submission.Idle() })).emit(
-          PageEvents.Notified({ tone: "Error", text: SAVE_FAILED }),
+          PageEvents.Notified({ tone: "Error", text: SAVE_FAILURE_TEXTS[failure] }),
         ),
       ),
     SelectedAvatarFiles: ($, { files }) =>
@@ -343,7 +356,11 @@ const ProfileNoDeps = Html.component({
   },
   view: (h, model) =>
     ProfileState.match(model.profile, {
-      Loading: () => View.build(h.div, [accountPageHeaderView(h, ...PAGE_TITLE)]),
+      Loading: () =>
+        View.build(h.div, [
+          accountPageHeaderView(h, ...PAGE_TITLE),
+          listLoadingStatusView(h, "読み込み中…"),
+        ]),
       Unavailable: () =>
         View.build(h.div, [
           accountPageHeaderView(h, ...PAGE_TITLE),

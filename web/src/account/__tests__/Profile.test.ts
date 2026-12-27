@@ -9,6 +9,7 @@ import {
   it,
   networkDown,
   refused,
+  responseLimitPasses,
   screenOf,
   SELF,
   undeclared,
@@ -38,6 +39,7 @@ const HEADING = HtmlLocator.role("heading", { level: 1, name: "プロフィー�
 const NAME = HtmlLocator.label("名前");
 const SAVE = HtmlLocator.role("button", { name: /^保存/ });
 const FILE = HtmlLocator.label("画像を変更");
+const LOADING = HtmlLocator.role("status");
 const UPLOADING = HtmlLocator.label("アップロード中…");
 const AVATAR = HtmlLocator.role("img");
 
@@ -64,14 +66,16 @@ const openProfile = Effect.fnUntraced(function* ({
 });
 
 describe("プロフィールを開く", () => {
-  it("session を読むまでは focus の移り先になる見出しだけを出し、届くと変えられないメールアドレス・名前・写真・退会を出す", function* () {
+  it("session を読むまでは focus の移り先になる見出しと読み込み中を出し、届くと変えられないメールアドレス・名前・写真・退会を出す", function* () {
     const api = uploadingWire();
     const session = api.hold(SESSION);
     const { ui } = yield* openProfile({ api });
     yield* ui.expect(HEADING).toHaveAttributes({ id: ACCOUNT_PAGE_TITLE_ID, tabindex: "-1" });
+    yield* ui.expect(LOADING).toHaveText("読み込み中…");
     yield* ui.misses(NAME);
     yield* session.answer(Response.json(sessionOf("山田", null)));
     yield* ui.sees(HEADING);
+    yield* ui.misses(LOADING);
     yield* ui.expect(HtmlLocator.label("メールアドレス")).toBeDisabled();
     yield* ui.expect(HtmlLocator.label("メールアドレス")).toHaveValue(SELF.email);
     yield* ui.expect(NAME).toHaveValue("山田");
@@ -167,6 +171,20 @@ describe("名前の保存", () => {
     yield* ui.click(SAVE);
     expect(api.countOf(UPDATE_USER)).toBe(2);
     expect(emitted).toEqual([failed("保存に失敗しました。"), failed("保存に失敗しました。")]);
+  });
+
+  it("保存の応答が時間切れになると、済んだか確かめられない旨を知らせ、送り直せる", function* () {
+    const { ui, api, emitted } = yield* openProfile();
+    api.hold(UPDATE_USER);
+    yield* ui.type(NAME, "佐藤");
+    yield* ui.click(SAVE);
+    yield* responseLimitPasses;
+    yield* ui.enabled(SAVE);
+    expect(emitted).toEqual([
+      failed(
+        "応答が時間切れになったため、操作が済んだか確かめられませんでした。ページを再読み込みして確かめてください。",
+      ),
+    ]);
   });
 
   it("保存で session が切れていたら、文言を出さずにログインを頼む", function* () {
