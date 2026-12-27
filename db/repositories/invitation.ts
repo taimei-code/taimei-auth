@@ -104,7 +104,11 @@ export const findOrInsertPendingInvitation = async (
   if (!(await lockActiveCompanyById(tx, params.companyId))) return undefined;
   const superseded = await revokePendingInvitationsOfOtherRoles(tx, now, params);
   const existing = await findActivePendingInvitation(params.companyId, params.email, now, tx);
-  if (existing) return { invitation: existing, reused: true, superseded };
+  if (existing) {
+    const { expiresAt } = params;
+    await tx.update(invitation).set({ expiresAt }).where(eq(invitation.id, existing.id));
+    return { invitation: { ...existing, expiresAt }, reused: true, superseded };
+  }
   const inserted = await tx
     .insert(invitation)
     .values({ ...params, status: "PENDING" })
