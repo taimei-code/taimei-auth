@@ -28,6 +28,8 @@ const magicLinkSentBy = (runtime: AppRuntime): MagicLinkPlugin =>
     storeToken: "hashed",
   });
 
+const SESSION_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
+
 function buildAuth(runtime: AppRuntime) {
   return betterAuth({
     baseURL: process.env.AUTH_SERVICE_URL,
@@ -91,6 +93,8 @@ function buildAuth(runtime: AppRuntime) {
         enabled: false,
       },
       freshAge: 0,
+      expiresIn: SESSION_EXPIRES_IN_SECONDS,
+      disableSessionRefresh: true,
     },
 
     account: {

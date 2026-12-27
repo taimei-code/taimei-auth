@@ -174,7 +174,7 @@ _Avoid_: rate limit (以前の code の名前), throttling (より広義)
 _Avoid_: fail-safe (拒否と通過のどちらを選ぶかを示さない), graceful degradation (どちらを選ぶかではなく体験の話)
 
 **session**:
-user がログインしている状態。cookie (`taimei-code.com` の各サブドメインで共有) で識別し、実体は **TTL store** だけに置く。user や **事業所** の記録には置かない。
+user がログインしている状態。cookie (`taimei-code.com` の各サブドメインで共有) で識別し、実体は **TTL store** だけに置く。user や **事業所** の記録には置かない。ログインから 7 日で切れ、使っても延びない。
 _Avoid_: 認証状態 (より広義), Cookie (識別子に過ぎない)
 
 **TTL store**:
@@ -182,7 +182,7 @@ _Avoid_: 認証状態 (より広義), Cookie (識別子に過ぎない)
 _Avoid_: Redis (2026-09 に撤去した実装の名前), secondaryStorage (外部ライブラリの API の語), KV (結果整合を含意する別の製品と紛らわしい), cache (失うと session が消えるので cache ではない), 揮発 store (永続の実装もある)
 
 **session cookie**:
-**session** を識別する署名付きの cookie。発行する経路は 3 つあり、通常のログインと、**MFA チャレンジ** を通過した後の発行と、**パスキー** でのログインである。3 つの経路で、値の形式 (署名付きで percent-encoding 済み) と属性 (Max-Age / Path / Domain / HttpOnly / Secure / SameSite) は同じである。auth-client と consumer app は値の中身を解釈せず、decode も encode もしない。
+**session** を識別する署名付きの cookie。発行する経路は 3 つあり、通常のログインと、**MFA チャレンジ** を通過した後の発行と、**パスキー** でのログインである。3 つの経路で、値の形式 (署名付きで percent-encoding 済み) と属性 (Max-Age / Path / Domain / HttpOnly / Secure / SameSite) は同じである。名前か写真を保存すると browser に残る期限は延びるが、**session** が切れる時は変わらない。auth-client と consumer app は値の中身を解釈せず、decode も encode もしない。
 _Avoid_: session token (署名を除いた、**TTL store** の鍵の方), session (識別される状態の方)
 
 **sign-out**:
