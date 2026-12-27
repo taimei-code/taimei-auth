@@ -68,6 +68,14 @@ test("試行枠ごとの上限・窓・窓の起点・key・数えられない�
       whenUncountable: "deny",
       component: "mfa-disable-attempt-budget",
     },
+    mfaLoginPerUser: {
+      limit: 50,
+      windowSeconds: 86_400,
+      windowFrom: "firstAttempt",
+      key: "mfa:login-attempts-of-user:s",
+      whenUncountable: "deny",
+      component: "mfa-login-attempt-budget",
+    },
     mfaLoginChallenge: {
       limit: 5,
       windowSeconds: 600,

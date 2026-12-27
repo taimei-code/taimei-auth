@@ -23,7 +23,7 @@ DO は workerd 専用で Bun プロセスから触れない。local を Redis �
 - **Workers の TTL store は DO `KvStore`** (`src/kv-store.do.ts`) とする。1 key = 1 object (`getByName(key)`)、storage に `{ value, expiresAt }` の 1 entry を置き、TTL は `setAlarm(expiresAt)` からの `alarm()` で `deleteAll` する。`get` は期限切れを null として隠し、削除は alarm だけが行う (read path に write を置かない)。`incrementWindow` は、窓の起点 (`windowFrom`) を受け取る。TTL 0 以下は「既に期限切れ」で、無期限になるのは TTL 未指定だけである (better-auth は全 key に TTL を渡すので実際には無期限の key は無い)
 - **試行枠の窓の起点は、枠ごとに決める** (2026-12-26 追記 (#888)。それまでは、どの枠も数えるたびに期限を延ばしていた): `src/attempt-budget.ts` の表が `windowFrom` を必ず持つ
   - 送信・登録・照会の回数を抑える枠は `firstAttempt`。最初の試行から数え、上限に達した後に試しても待ち時間は延びない。延ばすと、待っている間に押し続けた人がいつまでも送れない
-  - コードの総当たりを止める枠 (`mfaDisablePerUser`、`mfaLoginChallenge`) は `lastAttempt`。試すたびに期限を延ばす
+  - コードの総当たりを止める枠 (`mfaDisablePerUser`、`mfaLoginChallenge`) は `lastAttempt`。試すたびに期限を延ばす。ただし、ログインのアカウント単位の枠 (`mfaLoginPerUser`) は `firstAttempt` にする。延ばすと、一次認証を奪った人が試し続ける間、本人がいつまでもログインできない (2026-12-27 追記 (#1016))
 - **session の写しは、版の新しい user を残す** (2026-12-26 追記 (#901)): 名前と写真の保存が重なると、better-auth が書く写しは入れ替わって届く。`writeSession` は `user.revision` を比べ、届いた user が古ければ、session の項目だけを届いたものに置き換える。古い写しが残ると、アカウント管理画面で保存した時に古い名前が DB へ戻る。版は DB の trigger (`drizzle/manual/0001_user_revision_triggers.sql`) が進める
 - **session の項目と一覧は、期限の新しいほうを残す** (2026-12-26 追記 (#918)): 名前の保存と session の期限の更新が重なると、写しの期限が更新前に戻り、その後しばらく使わないと、cookie より早くログアウトしていた。`writeSession` は `session.updatedAt` も比べ、届いた session が古ければ、置いてある項目と期限を残す。`mergeSessionIndex` は、同じ session が両方にあれば期限の遅いほうを残す
   - ログインと名前の保存が重なった時は、新しい session に比べる写しがまだ無いので、古い名前が残りうる。そのままアカウント管理画面で保存すると、古い名前が DB に戻る。直すにはログインのたびに user の読み直しと写しの書き込みが要り、起きる幅は数ミリ秒なので受け入れる

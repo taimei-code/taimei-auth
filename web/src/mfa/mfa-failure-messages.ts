@@ -28,3 +28,12 @@ const MFA_FAILURE_TEXTS = failureTexts<typeof MFA_FAILURE_MESSAGES>(
 
 export const mfaFailureText = (failure: keyof typeof MFA_FAILURE_TEXTS): string =>
   MFA_FAILURE_TEXTS[failure];
+
+const MFA_CHALLENGE_FAILURE_TEXTS: typeof MFA_FAILURE_TEXTS = {
+  ...MFA_FAILURE_TEXTS,
+  Locked:
+    "試行回数が上限に達したか、確認を一時的に受け付けられません。時間をおいてやり直してください。上限に達した時は、最長で 24 時間かかります。",
+};
+
+export const mfaChallengeFailureText = (failure: keyof typeof MFA_FAILURE_TEXTS): string =>
+  MFA_CHALLENGE_FAILURE_TEXTS[failure];

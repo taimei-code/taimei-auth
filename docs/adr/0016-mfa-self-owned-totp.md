@@ -34,7 +34,10 @@ TOTP 検証、暗号保管、チャレンジ、session 発行の全書き込み�
   勝者はちょうど 1 つになる
 - チャレンジ状態は **TTL store** の 1 key (`mfa:login-challenge:*`、TTL 600 秒) と自前で署名した cookie
   `__Host-mfa_login_challenge` (HMAC 鍵は AUTH_SECRET を共有) で持つ。単回消費は getAndDelete で行う。試行枠は
-  per-challenge 5 回で fail-closed とする。session 発行は `AuthApi` の `issueSession` (`src/auth-wiring.ts`) の 1 窓口で行う
+  per-challenge 5 回で fail-closed とする。
+  (2026-12-27 追記 (#1016)) アカウントごとにも数え、最初の試行から 24 時間に 50 回を超えたコードは照合しない。コードが通るか、
+  MFA を登録し直して有効にすると、0 回に戻す。チャレンジごとの枠だけでは、一次認証を通るたびに新しい枠を得られるためである。上限に達した本人は、最長で 24 時間待つか、
+  登録済みの **パスキー** でログインする。一次認証を奪った人が次の 24 時間も試し続ければ、本人はパスキーでしか入れない。総当たりを止めるほうを優先して受け入れる。上限を超えた送信は Sentry に warning を送る。session 発行は `AuthApi` の `issueSession` (`src/auth-wiring.ts`) の 1 窓口で行う
   (`internalAdapter.createSession` と公開 export の `makeSignature` を使い、Max-Age を明示的に付与する)
 - チャレンジの要否は、一次認証成功後の after-hook が `mfa_totp.verified_at` の最小射影を読んで決める (+1 SELECT、
   PK で引く 1 行、secret 列には触れない)。flag の複製は再導入しない
@@ -76,7 +79,7 @@ TOTP 検証、暗号保管、チャレンジ、session 発行の全書き込み�
 - disable の試行上限は fail-closed にする。disable は session ありの経路なので、session cookie を盗んだ攻撃者による
   6 桁の総当たりを止めるのは、アカウント単位のカウンタ (`src/mfa/disable-attempt-budget.ts`、5 回 / 15 分、TTL は
   試行のたびに引き直すスライディング窓) だけである。session でなくアカウントごとに数えるのは、攻撃者が session を
-  取り直すたびに枠を得るのを防ぐためである。経路ごとの汎用の試行枠は availability を優先して fail-open にするが、
+  取り直すたびに枠を得るのを防ぐためである。ログインの枠をアカウントごとにも数えるのも同じ理由で、そちらも fail-closed にする。経路ごとの汎用の試行枠は availability を優先して fail-open にするが、
   このカウンタは数えられない時に必ず拒否する。このカウンタを fail-open にすると、TTL store を落とすだけで第二要素の総当たり防御が消える。
   代償として、TTL store の障害中は全ユーザーが MFA を無効化できない (救済は `management/disable-user-mfa.ts`)。
   数えられない時に fail-open にするのは、経路ごとの IP や session 単位の上限 (Magic Link、canary token、MFA チャレンジの

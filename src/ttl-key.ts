@@ -20,6 +20,7 @@ export const OWN_KEY_PREFIXES = [
   "mfa:disable-attempts",
   "mfa:login-challenge-attempts",
   "mfa:login-challenge",
+  "mfa:login-attempts-of-user",
   "health",
 ] as const;
 

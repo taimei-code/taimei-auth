@@ -16,12 +16,15 @@ import { ownKey, type TtlKey } from "../../ttl-key";
 const LOGIN_CHALLENGE_COOKIE = "__Host-mfa_login_challenge";
 
 const ATTEMPT_BUDGET = ATTEMPT_BUDGETS.mfaLoginChallenge;
+const USER_ATTEMPT_BUDGET = ATTEMPT_BUDGETS.mfaLoginPerUser;
 const CHALLENGE_TTL_SECONDS = ATTEMPT_BUDGET.windowSeconds;
 
 export const challengeKey = (challengeId: string): TtlKey =>
   ownKey("mfa:login-challenge", challengeId);
 export const attemptsKey = (challengeId: string): TtlKey =>
   attemptBudgetKey(ATTEMPT_BUDGET, challengeId);
+export const userAttemptsKey = (userId: string): TtlKey =>
+  attemptBudgetKey(USER_ATTEMPT_BUDGET, userId);
 
 const CHALLENGE_METHODS = ["magic_link", "github"] as const;
 export type ChallengeMethod = (typeof CHALLENGE_METHODS)[number];
@@ -95,7 +98,7 @@ const expireLoginChallenge = Effect.fnUntraced(function* (challengeId: string) {
   return yield* new ChallengeExpired();
 });
 
-export const spendLoginChallengeAttempt = Effect.fnUntraced(
+const spendChallengeAttempt = Effect.fnUntraced(
   function* (challengeId: string) {
     const { attemptsLeft } = yield* spendAttemptBudgetFailClosed(ATTEMPT_BUDGET, challengeId);
     return Effect.fnUntraced(function* (wrongCode: InvalidCode) {
@@ -109,6 +112,31 @@ export const spendLoginChallengeAttempt = Effect.fnUntraced(
       AttemptBudgetExhausted: () => expireLoginChallenge(challengeId),
     }),
 );
+
+const spendUserAttempt = (userId: string) =>
+  spendAttemptBudgetFailClosed(USER_ATTEMPT_BUDGET, userId).pipe(
+    Effect.catchTags({
+      AttemptBudgetUnavailable: () => new Locked(),
+      AttemptBudgetExhausted: () =>
+        captureMessage("mfa: login attempt budget of the user exhausted", {
+          level: "warning",
+          tags: { component: USER_ATTEMPT_BUDGET.component },
+        }).pipe(Effect.andThen(new Locked())),
+    }),
+  );
+
+export const spendLoginAttempt = Effect.fnUntraced(function* (challenge: OpenedLoginChallenge) {
+  yield* spendUserAttempt(challenge.userId);
+  return yield* spendChallengeAttempt(challenge.challengeId);
+});
+
+export const resetLoginAttempts = (userId: string) =>
+  TtlStore.use((r) => r.delete(userAttemptsKey(userId))).pipe(
+    Effect.catchTag(
+      "TtlStoreError",
+      captureCause({ tags: { component: USER_ATTEMPT_BUDGET.component } }),
+    ),
+  );
 
 const decodeStoredChallenge = Schema.decodeUnknownOption(
   Schema.fromJsonString(

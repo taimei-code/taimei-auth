@@ -15,7 +15,13 @@ import { authApiWith } from "../../../__tests__/test-layers";
 import { testKvStore } from "../../../__tests__/test-ttl-store";
 import { AuthApiError, TtlStoreError } from "../../../errors";
 import { TtlStore } from "../../../ttl-store-service";
-import { issueTestChallenge, seedMfaUser, totpCode, wrongTotpCode } from "../../__tests__/helpers";
+import {
+  enableMfaFor,
+  issueTestChallenge,
+  seedMfaUser,
+  totpCode,
+  wrongTotpCode,
+} from "../../__tests__/helpers";
 import { ChallengeExpired, InvalidCode, Locked } from "../../errors";
 import type { MfaCodeKind } from "../../mfa-contract";
 import { completeLoginChallenge } from "../complete-login-challenge";
@@ -26,6 +32,7 @@ import {
   openLoginChallenge,
   peekLoginChallenge,
   readLoginChallengeState,
+  userAttemptsKey,
 } from "../login-challenge";
 import { disable } from "../disable-mfa";
 import { readOwnedMfaStatus } from "../registration";
@@ -284,6 +291,61 @@ describe("ログインチャレンジ", () => {
 
     expect(yield* c.rejection(yield* totpCode(c.secret))).toBeInstanceOf(Locked);
     expect(yield* c.state).toEqual({ pending: true });
+  });
+
+  it("アカウントの試行枠は 50 回目の正しいコードまで通し、通過すると 0 回に戻す", function* () {
+    const c = yield* challenged("user-budget-inside");
+    testKvStore.set(userAttemptsKey(c.user.id), "49", 60);
+
+    yield* c.send(yield* totpCode(c.secret));
+
+    expect(testKvStore.get(userAttemptsKey(c.user.id))).toBeNull();
+  });
+
+  it("アカウントの試行枠を使い切ると、正しいコードでも Locked でチャレンジは残り、Sentry に利用者を書かずに記録する", function* () {
+    const c = yield* challenged("user-budget-overrun");
+    testKvStore.set(userAttemptsKey(c.user.id), "50", 60);
+
+    expect(yield* c.rejection(yield* totpCode(c.secret))).toBeInstanceOf(Locked);
+    expect(yield* c.state).toEqual({ pending: true });
+    expect(sentry.messages).toEqual([
+      {
+        message: "mfa: login attempt budget of the user exhausted",
+        context: { level: "warning", tags: { component: "mfa-login-attempt-budget" } },
+      },
+    ]);
+  });
+
+  it("アカウントの試行枠を使い切った送信は、チャレンジの枠を減らさない", function* () {
+    const c = yield* challenged("user-budget-first");
+    testKvStore.set(userAttemptsKey(c.user.id), "50", 60);
+    yield* c.sendWrong(6);
+
+    expect(yield* c.rejection(yield* totpCode(c.secret))).toBeInstanceOf(Locked);
+    expect(testKvStore.get(attemptsKey(c.challengeId))).toBeNull();
+  });
+
+  it("試行枠を使い切った後でも、MFA を無効にして登録し直すと、新しい認証アプリのコードで通れる", function* () {
+    const c = yield* challenged("user-budget-reenrolled");
+    testKvStore.set(userAttemptsKey(c.user.id), "50", 60);
+    yield* disable({
+      actor: c.actor,
+      headers: c.session.headers,
+      code: yield* totpCode(c.secret),
+      kind: "totp",
+    });
+    const { secret } = yield* enableMfaFor(c.user);
+
+    yield* c.send(yield* totpCode(secret));
+
+    expect(yield* c.signIns).toHaveLength(1);
+  });
+
+  it("アカウントの試行の回数を数えられない時は、正しいコードでも Locked (fail-closed)", function* () {
+    const c = yield* challenged("user-budget-unavailable");
+    testKvStore.set(userAttemptsKey(c.user.id), "not-a-number", 60);
+
+    expect(yield* c.rejection(yield* totpCode(c.secret))).toBeInstanceOf(Locked);
   });
 
   it("チャレンジの発行後に MFA が無効になると、NotEnabled を明かさず ChallengeExpired", function* () {

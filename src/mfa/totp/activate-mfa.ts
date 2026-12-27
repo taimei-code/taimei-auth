@@ -7,6 +7,7 @@ import { captureCause } from "../../sentry";
 import { AlreadyEnabled, EnrollmentChanged, InvalidCode } from "../errors";
 import { notifyMfaEnabled } from "../notification-adapter";
 import { decryptValue, mfaKeyRing, secretCipher } from "./cipher";
+import { resetLoginAttempts } from "./login-challenge";
 import { revokeOtherSessionsOrUnauthorized } from "./revoke-other-sessions";
 import { matchTotpCode } from "./totp-engine";
 import type { Actor } from "../../account/actor-contract";
@@ -52,6 +53,8 @@ export const activate = Effect.fnUntraced(function* (input: {
       Unverified: () => Effect.fail(new EnrollmentChanged()),
     });
   }
+
+  yield* resetLoginAttempts(input.actor.id);
 
   const { ip, userAgent } = getClientContext(input.headers);
   yield* appendAuditBestEffort({
