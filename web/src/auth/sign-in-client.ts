@@ -19,7 +19,10 @@ const betterAuthClient: AuthClient<SignInClientOptions> = createAuthClient<SignI
   fetchOptions: { customFetchImpl: (input, init) => fetch(input, init) },
 });
 
-export const signInClient: Omit<typeof betterAuthClient, "updateUser"> = betterAuthClient;
+export const signInClient: Pick<
+  typeof betterAuthClient,
+  "signIn" | "signOut" | "listSessions" | "listAccounts"
+> = betterAuthClient;
 
 export class AuthClientFailed extends Data.TaggedError("AuthClientFailed") {}
 
@@ -41,7 +44,7 @@ export const askAuthClient =
     );
 
 export const readSession = (sessionExpiry: SessionExpiry["Service"]) =>
-  askAuthClient(() => signInClient.getSession())(sessionExpiry).pipe(
+  askAuthClient(() => betterAuthClient.getSession())(sessionExpiry).pipe(
     Effect.filterOrElse(Predicate.isNotNull, () => sessionExpiry.leave),
   );
 
