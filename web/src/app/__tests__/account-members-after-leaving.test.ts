@@ -3,15 +3,18 @@ import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, type TestHost } from "effect/ui/testing";
 
-import { answer, button, it, type Reply, SELF } from "../../shared/__tests__/screen";
+import { answer, button, it, refused, type Reply, SELF } from "../../shared/__tests__/screen";
 import { invitationOnWire, memberOnWire } from "../../shared/__tests__/wire-rows";
 import {
   type AccountApp,
   CHANGE_ROLE,
+  COMPANIES,
   CREATED_INVITATION,
   dialog,
   email,
   INVITE,
+  LEAVE_A,
+  leaveOf,
   mateRole,
   MEMBERS,
   MEMBERS_A,
@@ -112,4 +115,21 @@ describe("メンバーの画面で送った変更の応答の前に、page を�
     yield* sent.answer(Response.json(change.done));
     yield* change.shows(app);
   });
+});
+
+it("メンバーを削除した応答の前に、オーナーの委譲を開いても、削除した人を候補に出さない", function* () {
+  const app = yield* openAccountApp(MEMBERS);
+  app.api.on(LEAVE_A, refused("LastOwner"));
+  const removal = app.hold(REMOVE_MATE);
+  yield* app.ui.click(button(/を削除$/));
+  yield* app.ui.click(Locator.inside(dialog("メンバーの削除"), button("削除する")));
+  yield* app.visit(COMPANIES);
+  yield* app.ui.click(leaveOf("事業所A"));
+  yield* app.ui.click(button(/のオーナーを委譲$/));
+
+  app.api.on(MEMBERS_A, answer({ members: [memberOnWire(SELF.id, "自分", "OWNER")] }));
+  yield* removal.answer(Response.json({ ok: true, account_deleted: false }));
+
+  yield* app.ui.sees(Locator.text("委譲できるメンバーがいません"));
+  yield* app.ui.misses(button(/ に委譲$/));
 });
