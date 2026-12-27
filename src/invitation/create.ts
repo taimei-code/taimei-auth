@@ -31,7 +31,7 @@ export const createInvitation = Effect.fnUntraced(function* (grant: InviteGrant)
   const invitations = yield* InvitationRepo;
   const tx = yield* Transaction;
 
-  yield* spendInvitationAttempt(companyId);
+  yield* spendInvitationAttempt(grant);
   const nowMillis = yield* Clock.currentTimeMillis;
   const result = yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {

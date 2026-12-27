@@ -60,6 +60,14 @@ test("試行枠ごとの上限・窓・窓の起点・key・数えられない�
       whenUncountable: "allow",
       component: "invitation-rate-limit",
     },
+    invitationsPerUserHour: {
+      limit: 50,
+      windowSeconds: 3600,
+      windowFrom: "firstAttempt",
+      key: "invitation_rate_of_user:s",
+      whenUncountable: "allow",
+      component: "invitation-rate-limit-of-user",
+    },
     mfaDisablePerUser: {
       limit: 5,
       windowSeconds: 900,

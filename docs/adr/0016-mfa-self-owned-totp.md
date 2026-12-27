@@ -83,7 +83,7 @@ TOTP 検証、暗号保管、チャレンジ、session 発行の全書き込み�
   このカウンタは数えられない時に必ず拒否する。このカウンタを fail-open にすると、TTL store を落とすだけで第二要素の総当たり防御が消える。
   代償として、TTL store の障害中は全ユーザーが MFA を無効化できない (救済は `management/disable-user-mfa.ts`)。
   数えられない時に fail-open にするのは、経路ごとの IP や session 単位の上限 (Magic Link、canary token、MFA チャレンジの
-  API、MFA の状態の変更、パスキーの登録と削除とログイン) と、事業所単位の招待の上限である
+  API、MFA の状態の変更、パスキーの登録と削除とログイン) と、招待の上限 (事業所ごとと、招待する人ごと) である
 
 ### 共通画面 SPA のチャレンジフロー
 

@@ -17,6 +17,7 @@ export const OWN_KEY_PREFIXES = [
   "passkey:registration-challenge",
   "passkey:sign-in-challenge",
   "invitation_rate",
+  "invitation_rate_of_user",
   "mfa:disable-attempts",
   "mfa:login-challenge-attempts",
   "mfa:login-challenge",
