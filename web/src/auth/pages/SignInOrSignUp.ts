@@ -45,13 +45,22 @@ export type OtherPageLink = typeof OtherPageLink.Type;
 const Route = Schema.Literals(["MagicLink", "GitHub", "Passkey"]);
 type Route = typeof Route.Type;
 
+const RequestRoute = Schema.Literals(["MagicLink", "GitHub"]);
+type RequestRoute = typeof RequestRoute.Type;
+
 const Attempt = UiSchema.TaggedEnum({
   Idle: {},
   Submitting: { route: Route },
+  LeavingForGitHub: {},
   Rejected: { message: Schema.String },
   MagicLinkSent: {},
 });
 type Attempt = typeof Attempt.Type;
+
+const ATTEMPT_AFTER_SUCCESS: Readonly<Record<RequestRoute, Attempt>> = {
+  MagicLink: Attempt.MagicLinkSent(),
+  GitHub: Attempt.LeavingForGitHub(),
+};
 
 const PasskeyEntry = UiSchema.TaggedEnum({
   Hidden: {},
@@ -73,7 +82,7 @@ const SignInOrSignUpPageMessage = UiSchema.TaggedEnum({
   SubmittedMagicLinkForm: {},
   ClickedGitHubSignIn: {},
   ClickedPasskeySignIn: {},
-  SettledSignInRequest: { route: Route, maybeFailure: Schema.Option(Schema.String) },
+  SettledSignInRequest: { route: RequestRoute, maybeFailure: Schema.Option(Schema.String) },
   CompletedLoadPasskeyEntry: { isShown: Schema.Boolean },
   CompletedSignInWithPasskey: { result: PasskeySignIn },
 });
@@ -149,19 +158,21 @@ const callbackUrlOf = ({ kind, origin, purpose }: PageProps): string => {
   }
 };
 
-const attemptSubmission = (attempt: Attempt, route: Route): Submission =>
+const maybeRunningRoute = (attempt: Attempt): Option.Option<Route> =>
   Attempt.matchOrElse(
     attempt,
-    { Submitting: ({ route: running }) => submissionWhile(running === route) },
-    () => Submission.Idle(),
+    {
+      Submitting: ({ route }) => Option.some(route),
+      LeavingForGitHub: () => Option.some<Route>("GitHub"),
+    },
+    () => Option.none(),
   );
 
+const attemptSubmission = (attempt: Attempt, route: Route): Submission =>
+  submissionWhile(Option.contains(maybeRunningRoute(attempt), route));
+
 const isBlockedFor = (attempt: Attempt, route: Route): boolean =>
-  Attempt.matchOrElse(
-    attempt,
-    { Submitting: ({ route: running }) => running !== route },
-    () => false,
-  );
+  Option.exists(maybeRunningRoute(attempt), (running) => running !== route);
 
 const maybeAttemptRejection = (attempt: Attempt): Option.Option<string> =>
   Attempt.matchOrElse(attempt, { Rejected: ({ message }) => Option.some(message) }, () =>
@@ -177,7 +188,7 @@ const requiredFieldsOf = (kind: SignKind, model: Model): ReadonlyArray<RequiredF
 ];
 
 const settledSignInRequest = (
-  route: Route,
+  route: RequestRoute,
   request: () => Promise<{ readonly error: Readonly<{ message?: string | undefined }> | null }>,
   failedMessage: string,
 ) =>
@@ -292,7 +303,7 @@ const magicLinkFormView = (
             value: model.name,
           }),
           onInput: (value) => SignInOrSignUpPageMessage.UpdatedName({ value }),
-          submission: submissionWhile(Attempt.guards.Submitting(model.attempt)),
+          submission: submissionWhile(Option.isSome(maybeRunningRoute(model.attempt))),
           placeholder: "山田 太郎",
           autocomplete: "name",
         }),
@@ -307,7 +318,7 @@ const magicLinkFormView = (
           isWellFormed: isEmailShaped,
         }),
         onInput: (value) => SignInOrSignUpPageMessage.UpdatedEmail({ value }),
-        submission: submissionWhile(Attempt.guards.Submitting(model.attempt)),
+        submission: submissionWhile(Option.isSome(maybeRunningRoute(model.attempt))),
         placeholder: "you@example.com",
         autocomplete: "username",
       }),
@@ -445,8 +456,7 @@ const SignInOrSignUpPageNoDeps = Html.component({
       whileSubmitting($.model, route, () =>
         Option.match(maybeFailure, {
           onSome: (message) => $.evolve({ attempt: Attempt.Rejected({ message }) }),
-          onNone: () =>
-            route === "MagicLink" ? $.evolve({ attempt: Attempt.MagicLinkSent() }) : $.model,
+          onNone: () => $.evolve({ attempt: ATTEMPT_AFTER_SUCCESS[route] }),
         }),
       ),
     CompletedLoadPasskeyEntry: ($, { isShown }) =>
