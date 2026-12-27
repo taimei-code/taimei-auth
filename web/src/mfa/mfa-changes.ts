@@ -1,13 +1,13 @@
 import { Effect, Option } from "effect";
 
 import { LeftPageSignal } from "../shared/left-page-signal";
-import { SecurityChangesInFlight } from "../shared/security-changes-in-flight";
+import { ChangesInFlight } from "../shared/changes-in-flight";
 import { UnannouncedSpaRequests } from "../shared/spa-http-client";
 
 export const mfaChanges = Effect.gen(function* () {
   const { mfa } = yield* UnannouncedSpaRequests;
   const leftPage = yield* LeftPageSignal;
-  const inFlight = yield* SecurityChangesInFlight;
+  const inFlight = yield* ChangesInFlight;
   return {
     activate: (args: Parameters<typeof mfa.activate<"decoded-only">>[0]) =>
       inFlight.during(

@@ -7,7 +7,7 @@ import { MfaEnrollment } from "../../mfa/mfa-enrollment";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
 import { staleNoticeOf, textsWhenDone, unavailableText } from "../../shared/failure-message";
 import { LeftPageSignal } from "../../shared/left-page-signal";
-import { SecurityChangesInFlight } from "../../shared/security-changes-in-flight";
+import { ChangesInFlight } from "../../shared/changes-in-flight";
 import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { alertTextView } from "../../shared/ui/alert-text-view";
@@ -72,7 +72,7 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* SecurityChangesInFlight;
+      const inFlight = yield* ChangesInFlight;
       return () =>
         Effect.andThen(inFlight.settled, () =>
           Effect.all(

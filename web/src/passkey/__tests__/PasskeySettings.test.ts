@@ -24,7 +24,7 @@ import {
   type Wire,
   wire,
 } from "../../shared/__tests__/screen";
-import { securityServices } from "../../shared/__tests__/security-services";
+import { pageServices } from "../../shared/__tests__/page-services";
 import { passkeyOnWire } from "../../shared/__tests__/wire-rows";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import {
@@ -101,7 +101,7 @@ const openPasskeys = (opening: Opening = {}) =>
     const api = routes();
     const list = yield* loaded(api, opening);
     return yield* screenOf(
-      HtmlPlay.make(PasskeySettings.pipe(Component.provide(securityServices(api))), { list }),
+      HtmlPlay.make(PasskeySettings.pipe(Component.provide(pageServices(api))), { list }),
       api,
     );
   });
@@ -289,12 +289,9 @@ describe("パスキーの登録", () => {
     const list = yield* loaded(api, { create: () => credential.promise });
     const options = api.hold(OPTIONS);
     const page = yield* Scope.make();
-    const play = yield* HtmlPlay.make(
-      PasskeySettings.pipe(Component.provide(securityServices(api))),
-      {
-        list,
-      },
-    ).pipe(Scope.provide(page));
+    const play = yield* HtmlPlay.make(PasskeySettings.pipe(Component.provide(pageServices(api))), {
+      list,
+    }).pipe(Scope.provide(page));
     yield* play.click(REGISTER_BUTTON);
     yield* passes(0);
     const leaving = yield* Effect.forkChild(Scope.close(page, Exit.void));
