@@ -7,7 +7,7 @@ import {
 import { passkeyChanges } from "../../web/src/passkey/passkey-changes";
 import { SessionExpiryLive } from "../../web/src/shared/session-expiry";
 import { LeftPageSignal } from "../../web/src/shared/left-page-signal";
-import { SecurityChangesInFlight } from "../../web/src/shared/security-changes-in-flight";
+import { ChangesInFlight } from "../../web/src/shared/changes-in-flight";
 import { SpaHttpClient } from "../../web/src/shared/spa-http-client";
 import { restoreKvStoreAfterEach } from "../handlers/__tests__/helpers";
 import {
@@ -94,7 +94,7 @@ const registrationThroughSpa = (me: PasskeyActor) => {
         Effect.provide(
           Layer.mergeAll(
             SpaHttpClient.layer("http://localhost:3100").pipe(Layer.provide(SessionExpiryLive)),
-            SecurityChangesInFlight.layer,
+            ChangesInFlight.layer,
             LeftPageSignal.layer,
           ),
         ),

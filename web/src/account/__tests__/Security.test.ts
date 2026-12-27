@@ -21,7 +21,7 @@ import {
   UNEXPECTED_FAILURE,
   wire,
 } from "../../shared/__tests__/screen";
-import { securityServices } from "../../shared/__tests__/security-services";
+import { pageServices } from "../../shared/__tests__/page-services";
 import { passkeyOnWire } from "../../shared/__tests__/wire-rows";
 import { PageEvents } from "../page-contracts";
 import { Security } from "../pages/Security";
@@ -88,7 +88,7 @@ const openSecurity = (api = routes()) =>
   Effect.gen(function* () {
     yield* passkeyBrowser();
     return yield* screenOf(
-      HtmlPlay.make(Security.pipe(Component.provide(securityServices(api))), {}),
+      HtmlPlay.make(Security.pipe(Component.provide(pageServices(api))), {}),
       api,
     );
   });

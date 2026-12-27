@@ -1,7 +1,7 @@
 import { Effect, Option, Result } from "effect";
 
 import { LeftPageSignal } from "../shared/left-page-signal";
-import { SecurityChangesInFlight } from "../shared/security-changes-in-flight";
+import { ChangesInFlight } from "../shared/changes-in-flight";
 import { SpaHttpClient, UnannouncedSpaRequests } from "../shared/spa-http-client";
 import { PasskeyRegistration, registerPasskey } from "./passkey-registration";
 
@@ -14,7 +14,7 @@ export const passkeyChanges = Effect.gen(function* () {
   const client = yield* SpaHttpClient;
   const { passkey } = yield* UnannouncedSpaRequests;
   const leftPage = yield* LeftPageSignal;
-  const inFlight = yield* SecurityChangesInFlight;
+  const inFlight = yield* ChangesInFlight;
   return {
     register: leftPage
       .raisedIfPageLeft(

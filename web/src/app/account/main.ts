@@ -18,7 +18,7 @@ import {
 import { LatestAvatarUpload } from "../../account/avatar-upload";
 import { type LeftPageOutcome, LeftPageSignal } from "../../shared/left-page-signal";
 import { SessionExpiry } from "../../shared/session-expiry";
-import { SecurityChangesInFlight } from "../../shared/security-changes-in-flight";
+import { ChangesInFlight } from "../../shared/changes-in-flight";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
   AFTER_SWITCH,
@@ -547,7 +547,7 @@ export const accountAppProviding = <R>(
         Toaster.layer,
         OwnAccountDeletedSignal.layer,
         LeftPageSignal.layer,
-        SecurityChangesInFlight.layer,
+        ChangesInFlight.layer,
         LatestAvatarUpload.layer,
       ),
     ),

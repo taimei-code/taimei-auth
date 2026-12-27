@@ -250,15 +250,15 @@ export const webDataRules = {
     reads: [
       "OwnAccountDeletedSignal.layer",
       "LeftPageSignal.layer",
-      "SecurityChangesInFlight.layer",
+      "ChangesInFlight.layer",
       "LatestAvatarUpload.layer",
     ],
     message:
-      "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・LeftPageSignal・SecurityChangesInFlight・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
+      "page を離れた後の結果を持つ service (OwnAccountDeletedSignal・LeftPageSignal・ChangesInFlight・LatestAvatarUpload) の Layer を渡すのは application (web/src/app/**) だけ。page や部品が渡すと、page ごとに別の service になり、型は通るまま、離れた page の結果が application にも戻った page にも届かない",
     bad: [
       "export const provided = OwnAccountDeletedSignal.layer;",
       "export const a = LeftPageSignal.layer;",
-      "export const c = SecurityChangesInFlight.layer;",
+      "export const c = ChangesInFlight.layer;",
       "export const b = LatestAvatarUpload.layer;",
     ],
   },
