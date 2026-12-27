@@ -61,7 +61,11 @@ const CHANGES: ReadonlyArray<readonly [string, Change]> = [
         ),
       done: { ok: true, account_deleted: false },
       committed: [MEMBERS_A, answer({ members: [memberOnWire(SELF.id, "自分", "OWNER")] })],
-      shows: ({ ui }) => ui.misses(HtmlLocator.label("user-mate@example.com の役割")),
+      shows: ({ ui }) =>
+        Effect.andThen(
+          ui.sees(Locator.text("(自分)")),
+          ui.misses(HtmlLocator.label("user-mate@example.com の役割")),
+        ),
     },
   ],
   [
@@ -84,8 +88,15 @@ const CHANGES: ReadonlyArray<readonly [string, Change]> = [
       request: REVOKE,
       send: ({ ui }) => ui.click(button("invited@example.com への招待を取消")),
       done: { ok: true },
-      committed: [INVITATIONS, answer({ invitations: [] })],
-      shows: ({ ui }) => ui.misses(button("invited@example.com への招待を取消")),
+      committed: [
+        INVITATIONS,
+        answer({ invitations: [invitationOnWire("invitation-2", "rest@example.com")] }),
+      ],
+      shows: ({ ui }) =>
+        Effect.andThen(
+          ui.sees(button("rest@example.com への招待を取消")),
+          ui.misses(button("invited@example.com への招待を取消")),
+        ),
     },
   ],
 ];
