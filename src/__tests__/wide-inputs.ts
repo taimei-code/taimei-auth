@@ -11,12 +11,14 @@ export const property = <A>(
 ): void =>
   test(title, async () => {
     let acceptedInputs = 0;
-    const counting = (input: A) => {
-      acceptedInputs += Number(isAccepted(input));
-      return holds(input);
-    };
+    const holdsWithoutThrowing = (input: A) =>
+      Effect.suspend(() => {
+        acceptedInputs += Number(isAccepted(input));
+        const held = holds(input);
+        return Effect.isEffect(held) ? held : Effect.succeed(held);
+      }).pipe(Effect.catchDefect(() => Effect.succeed(false)));
     const result = await Effect.runPromise(
-      Arbitrary.checkEffect(inputs, counting, { runs: RUNS, size: 24, seed: 1 }),
+      Arbitrary.checkEffect(inputs, holdsWithoutThrowing, { runs: RUNS, size: 24, seed: 1 }),
     );
     expect(Arbitrary.formatCheckFailure(result)).toBeUndefined();
     expect(acceptedInputs).toBeGreaterThan(0);
