@@ -35,7 +35,6 @@ const Command = Schema.Struct({
   elapsedSeconds: Schema.Literals(ELAPSED_SECONDS_MOSTLY_WITHIN_A_WINDOW),
   windowFrom: Schema.Literals(["firstAttempt", "lastAttempt"]),
   revision: Schema.Literals([0, 1, 2]),
-  updated: Schema.Literals([0, 1, 2]),
   tokens: Schema.Array(Schema.Literals(["a", "b", "c"])).check(Schema.isMaxLength(3)),
 });
 type Command = typeof Command.Type;
@@ -51,11 +50,8 @@ type Asked = {
   readonly session: ReturnType<typeof sessionTokenKeyOf>;
 };
 
-const copyOf = ({ updated, revision }: Command) =>
-  JSON.stringify({
-    session: { updatedAt: new Date(START + updated * 1000).toISOString() },
-    user: { revision },
-  });
+const copyOf = ({ seconds, revision }: Command) =>
+  JSON.stringify({ session: { writtenWithTtl: seconds }, user: { revision } });
 
 const listOf = ({ tokens, seconds }: Command) =>
   JSON.stringify(tokens.map((token, n) => ({ token, expiresAt: Date.now() + seconds * 1000 + n })));

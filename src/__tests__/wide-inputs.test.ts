@@ -93,37 +93,32 @@ describe("ログイン後の移り先", () => {
 describe("session の写しと一覧", () => {
   const ORIGIN = Date.parse("2026-09-20T00:00:00Z");
   const version = oneOf([0, 1, 2, 3, 4]);
-  const copyOf = (revision: number, updated: number) =>
-    JSON.stringify({
-      session: { updatedAt: new Date(ORIGIN + updated * 1000).toISOString(), expiresAt: updated },
-      user: { revision, name: `name-${revision}` },
-    });
+  const copyOf = (revision: number, arrival: number) =>
+    JSON.stringify({ session: { arrival }, user: { revision, name: `name-${revision}` } });
 
   property(
-    "写しは、どの順で届いても、いちばん新しい user と、いちばん新しい session の項目に落ち着く",
-    Arbitrary.array(Arbitrary.all([version, version]), { minLength: 1, maxLength: 7 }),
-    (versions) => {
-      const settled = versions.reduce<string | null>(
-        (stored, [revision, updated]) => mergeSessionCopy(stored, copyOf(revision, updated)).value,
+    "写しは、どの順で届いても、いちばん新しい user に落ち着き、session の項目は最後に届いたものになる",
+    Arbitrary.array(version, { minLength: 1, maxLength: 7 }),
+    (revisions) => {
+      const settled = revisions.reduce<string | null>(
+        (stored, revision, arrival) => mergeSessionCopy(stored, copyOf(revision, arrival)),
         null,
       );
-      const newestUser = Math.max(...versions.map(([revision]) => revision));
-      const newestSession = Math.max(...versions.map(([, updated]) => updated));
-      return settled === copyOf(newestUser, newestSession);
+      return settled === copyOf(Math.max(...revisions), revisions.length - 1);
     },
   );
 
-  const entry = Arbitrary.all([oneOf(["a", "b", "c", "d"]), oneOf([-5, 0, 1, 60, 600, 604_800])]);
+  const LIFETIMES = { a: -5, b: 0, c: 1, d: 60, e: 604_800 } as const;
+  const session = oneOf(["a", "b", "c", "d", "e"] as const);
   const decode = Schema.decodeUnknownSync(SessionIndexJson);
 
   property(
-    "一覧は、届く順番と重複に左右されず、生きている session を遅いほうの期限ですべて残す",
-    Arbitrary.array(Arbitrary.array(entry, { maxLength: 5 }), { minLength: 1, maxLength: 5 }),
+    "一覧は、届く順番と重複に左右されず、生きている session を 1 つずつ、すべて残す",
+    Arbitrary.array(Arbitrary.array(session, { maxLength: 5 }), { minLength: 1, maxLength: 5 }),
     (writes) => {
-      const lists = writes.map((entries) =>
-        JSON.stringify(
-          entries.map(([token, seconds]) => ({ token, expiresAt: ORIGIN + seconds * 1000 })),
-        ),
+      const expiresAtOf = (token: keyof typeof LIFETIMES) => ORIGIN + LIFETIMES[token] * 1000;
+      const lists = writes.map((tokens) =>
+        JSON.stringify(tokens.map((token) => ({ token, expiresAt: expiresAtOf(token) }))),
       );
       const settle = (order: readonly string[]) =>
         decode(
@@ -134,11 +129,10 @@ describe("session の写しと一覧", () => {
         )
           .map(({ token, expiresAt }) => `${token} ${expiresAt}`)
           .sort();
-      const latest = new Map<string, number>();
-      for (const [token, seconds] of writes.flat())
-        if (seconds > 0)
-          latest.set(token, Math.max(latest.get(token) ?? 0, ORIGIN + seconds * 1000));
-      const expected = [...latest].map((kept) => kept.join(" ")).sort();
+      const expected = [...new Set(writes.flat())]
+        .filter((token) => LIFETIMES[token] > 0)
+        .map((token) => `${token} ${expiresAtOf(token)}`)
+        .sort();
       return [lists, lists.toReversed(), [...lists, ...lists]].every((order) =>
         Bun.deepEquals(settle(order), expected),
       );

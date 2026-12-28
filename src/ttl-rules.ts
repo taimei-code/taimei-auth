@@ -55,13 +55,7 @@ export const ttlRules: TtlRules = {
     const live = liveEntry(stored, now);
     if (live?.value === ENDED_SESSION) return { next: "keep", value: null };
     const merged = mergeSessionCopy(live?.value ?? null, value);
-    return {
-      next:
-        live !== null && merged.isStoredSessionKept
-          ? { value: merged.value, expiresAt: live.expiresAt }
-          : expiring(merged.value, now, ttlSec),
-      value: null,
-    };
+    return { next: expiring(merged, now, ttlSec), value: null };
   },
   endSession: set(ENDED_SESSION, ENDED_SESSION_KEPT_SECONDS),
   mergeSessionIndex: (incoming) => (stored, now) => {
