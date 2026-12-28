@@ -64,7 +64,7 @@ export const subtleLinkButtonClassName =
   "inline-flex min-h-target min-w-target items-center justify-center rounded-sm text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:opacity-50";
 
 export const smallLinkButtonClassName =
-  "inline-flex min-h-target min-w-target items-center justify-center text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground";
+  "inline-flex min-h-target min-w-target items-center justify-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:size-3 [&_svg]:shrink-0";
 
 export const textLinkClassName =
   "rounded-sm font-medium text-foreground underline underline-offset-4 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
