@@ -208,6 +208,14 @@ describe("送るメール", () => {
     expect(payload.text).toStartWith(`事業所への招待\n\n${intro}\n`);
   });
 
+  test("長い名前の絵文字の途中で preview が切れても、surrogate の片割れを送らない", async () => {
+    const name = toDisplayText(`a${"😀".repeat(80)}`);
+
+    const payload = await send({ ...INVITATION, inviter: { ...INVITATION.inviter, name } });
+
+    expect(payload.html.isWellFormed()).toBe(true);
+  });
+
   test("text は、利用者の入力の連続した空白を本文でも見出しでも 1 つにする", async () => {
     const invitation = await send({
       ...INVITATION,
