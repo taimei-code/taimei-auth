@@ -22,14 +22,10 @@ export const mergeSessionIndex = (
   incoming: string,
   now: number,
 ): MergedSessionIndex => {
-  const latestByToken = new Map<string, SessionIndexEntry>();
-  for (const entry of [...entriesOf(stored), ...entriesOf(incoming)]) {
-    const known = latestByToken.get(entry.token);
-    if (known === undefined || known.expiresAt < entry.expiresAt) {
-      latestByToken.set(entry.token, entry);
-    }
-  }
-  const merged = [...latestByToken.values()]
+  const byToken = new Map(
+    [...entriesOf(stored), ...entriesOf(incoming)].map((entry) => [entry.token, entry]),
+  );
+  const merged = [...byToken.values()]
     .filter(({ expiresAt }) => expiresAt > now)
     .sort((a, b) => a.expiresAt - b.expiresAt);
   const latest = merged.at(-1)?.expiresAt ?? now;

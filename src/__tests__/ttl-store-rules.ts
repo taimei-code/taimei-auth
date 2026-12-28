@@ -93,20 +93,15 @@ export const describeTtlStoreRules = (adapter: string, open: () => Promise<TtlSt
     );
 
     rule(
-      "session の写しは、更新の古い session が後から届いても、新しい session の項目と期限を残し、user は新しい版にする",
+      "session の写しは、書き直すと期限も届いたものになり、過ぎると null",
       async ({ backend, elapse }) => {
         const key = newSessionKey();
-        const copy = (updatedAt: string, revision: number) =>
-          JSON.stringify({ session: { updatedAt }, user: { id: "u1", revision } });
-        const before = "2026-09-19T00:00:00.000Z";
-        const refreshed = "2026-09-20T00:00:00.000Z";
-
-        await backend.writeSession(key, copy(refreshed, 1), 600);
-        await backend.writeSession(key, copy(before, 2), 60);
-        expect(await backend.get(key)).toBe(copy(refreshed, 2));
+        await backend.writeSession(key, "{}", 60);
+        await backend.writeSession(key, "{}", 600);
 
         await elapse(590);
-        expect(await backend.get(key)).toBe(copy(refreshed, 2));
+        expect(await backend.get(key)).toBe("{}");
+
         await elapse(20);
         expect(await backend.get(key)).toBeNull();
       },

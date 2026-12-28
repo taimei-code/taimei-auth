@@ -190,19 +190,30 @@ describe("better-auth の既定に頼らず、auth の設定が前提を言い�
     expect(yield* storedSession(token)).toEqual(before);
   });
 
-  it("better-auth の update-session は、利用者が送った createdAt を更新の対象から外して拒み、session を書き換えない (再認証の時間窓を利用者が延ばせない)", function* () {
-    const { token, headers } = yield* signedInUser("update-created-at");
+  test("session に項目を足さないので、better-auth の update-session が書ける項目は無い", () => {
+    expect(auth.options.session).not.toHaveProperty("additionalFields");
+    expect(
+      auth.options.plugins.filter((plugin) => "schema" in plugin).map((plugin) => plugin.id),
+    ).toEqual([]);
+  });
+
+  it("better-auth の update-session は、session のどの項目を送っても拒み、session を書き換えない (再認証の時間窓を利用者が延ばせず、session の写しは期限を比べずに重ねられる)", function* () {
+    const { token, headers } = yield* signedInUser("update-session");
     yield* ageStoredSession(token, { sinceCreatedMs: TWO_DAYS_MS });
     const before = yield* storedSession(token);
+    const later = new Date(Date.now() + TWO_DAYS_MS).toISOString();
 
     const response = yield* callAuth("update-session", headers, {
-      createdAt: new Date().toISOString(),
+      ...before,
+      createdAt: later,
+      updatedAt: later,
+      expiresAt: later,
     });
 
     expect(response.status).toBe(400);
     expect(yield* Effect.promise(() => response.json())).toMatchObject({
       message: "No fields to update",
     });
-    expect((yield* storedSession(token)).createdAt).toBe(before.createdAt);
+    expect(yield* storedSession(token)).toEqual(before);
   });
 });
