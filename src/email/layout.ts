@@ -157,8 +157,10 @@ const blockHtml = (block: Block): string => {
 const PREVIEW_MAX_LENGTH = 150;
 const PREVIEW_PADDING = "\u00A0\u200C\u200B\u200D\u200E\u200F\uFEFF";
 
+const LONE_SURROGATE_AT_CUT = /\p{Surrogate}$/u;
+
 const previewHtml = (preview: string): string => {
-  const text = preview.substring(0, PREVIEW_MAX_LENGTH);
+  const text = preview.substring(0, PREVIEW_MAX_LENGTH).replace(LONE_SURROGATE_AT_CUT, "");
   const padding =
     text.length < PREVIEW_MAX_LENGTH
       ? `<div>${PREVIEW_PADDING.repeat(PREVIEW_MAX_LENGTH - text.length)}</div>`
