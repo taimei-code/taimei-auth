@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 import type { Role } from "@/db/repositories/membership";
 import { Deferred, Effect } from "effect";
-import { auditRowsFor, drained, expectFailure } from "../../__tests__/live-runner";
+import { auditPayloadsOf, auditRowsFor, drained, expectFailure } from "../../__tests__/live-runner";
 import { dbSuite, post, UNREADABLE_BODY, world } from "../../__tests__/scenario";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { authApiWith, signalThenWait } from "../../__tests__/test-layers";
@@ -11,8 +11,13 @@ import { tryAuthApi } from "../../errors";
 import { RateLimited } from "../../failures";
 import { buildAppAs } from "../../handlers/__tests__/helpers";
 import { auditHeldOn } from "../../membership/__tests__/test-layers";
-import { inviteGrantForTest, memberForTest } from "../../membership/__tests__/verified-for-test";
+import {
+  acceptGrantForTest,
+  inviteGrantForTest,
+  memberForTest,
+} from "../../membership/__tests__/verified-for-test";
 import { InvitationRepo, UserRepo } from "../../repositories";
+import { acceptInvitation } from "../accept";
 import { createInvitation } from "../create";
 import { revokeInvitation } from "../revoke";
 
@@ -56,13 +61,14 @@ const scene = Effect.fnUntraced(function* (key: string) {
     });
   const rows = w.db.readInvitationsByEmail(w.co, email);
   const audits = auditRowsFor(w.owner.id, "invitation_sent");
+  const resentAudits = auditPayloadsOf(w.owner.id, "invitation_resent");
   const rateKey = attemptBudgetKey(
     ATTEMPT_BUDGETS.invitationsPerCompanyHour,
     `${w.co}:${new Date().toISOString().slice(0, 13)}`,
   );
   const spent = () => testKvStore.get(rateKey);
   const presetRate = (value: string) => testKvStore.set(rateKey, value, 3600);
-  return { ...w, email, links, create, postInvite, rows, audits, spent, presetRate };
+  return { ...w, email, links, create, postInvite, rows, audits, resentAudits, spent, presetRate };
 });
 
 describe("createInvitation (use-case)", () => {
@@ -116,15 +122,32 @@ describe("createInvitation (use-case)", () => {
     expect(yield* s.rows).toHaveLength(reused ? 1 : 2);
   });
 
-  it("未対応の招待がある email への再送は、同じ招待を返し、試行枠を 1 消費し、audit を残さず、その token の Magic Link を 1 回送る", function* () {
+  it("未対応の招待がある email への再送は、同じ招待を返し、試行枠を 1 消費し、送り直した人と延びた期限を audit に残し、その token の Magic Link を 1 回送る", function* () {
     const s = yield* scene("send-reused");
-    const existing = yield* s.invite({ email: s.email, role: "ADMIN" });
+    const inviter = yield* s.join("first-inviter", "ADMIN");
+    const expiresAt = new Date(Date.now() + 60_000);
+    const existing = yield* s.invite({
+      email: s.email,
+      role: "ADMIN",
+      invitedByUserId: inviter.id,
+      expiresAt,
+    });
     s.presetRate("49");
     const result = yield* s.create();
 
     expect([result.reused, result.invitation.id]).toEqual([true, existing.id]);
     expect(s.spent()).toBe("50");
     expect(yield* s.audits).toEqual([]);
+    const [extended] = yield* s.rows;
+    expect(extended?.expiresAt.getTime()).toBeGreaterThan(expiresAt.getTime());
+    expect(yield* s.resentAudits).toEqual([
+      {
+        invitation_id: existing.id,
+        company_id: s.co,
+        resent_by_user_id: s.owner.id,
+        expires_at: extended?.expiresAt.toISOString(),
+      },
+    ]);
     expect(s.links.sent).toEqual([{ email: s.email, callbackURL: acceptLink(existing.token) }]);
   });
 
@@ -190,6 +213,7 @@ describe("createInvitation (use-case)", () => {
     expect(results.filter(({ reused }) => !reused)).toHaveLength(1);
     expect(new Set(results.map(({ invitation }) => invitation.id))).toEqual(new Set([rows[0]?.id]));
     expect(yield* s.audits).toHaveLength(1);
+    expect(yield* s.resentAudits).toHaveLength(4);
     expect(new Set(s.links.sent.map(({ callbackURL }) => callbackURL)).size).toBe(1);
   });
 
@@ -214,6 +238,41 @@ describe("createInvitation (use-case)", () => {
 
     expect(result.reused).toBe(false);
     expect((yield* s.rows).map(({ status }) => status).sort()).toEqual(["PENDING", "REVOKED"]);
+  });
+
+  it("受諾の commit 前に始めた再送は、受諾済みになった招待を延ばさず、新しい招待を作り、送り直しの audit を残さない", function* () {
+    const s = yield* scene("resend-accepting");
+    const invitee = yield* s.join("accepting-invitee", "NONE");
+    const existing = yield* s.invite({ email: s.email, role: "ADMIN" });
+    const pending = yield* s.db.readInvitationByToken(existing.token);
+    if (!pending) return yield* Effect.die(new Error("招待を作れなかった"));
+    const accepted = yield* Deferred.make<void>();
+    const resent = yield* Deferred.make<void>();
+
+    const [, result] = yield* Effect.all(
+      [
+        acceptInvitation(
+          acceptGrantForTest({ actor: { ...invitee, email: s.email }, invitation: pending }),
+        ).pipe(
+          Effect.provide(auditHeldOn("invitation_accepted", signalThenWait(accepted, resent))),
+        ),
+        Deferred.await(accepted).pipe(
+          Effect.andThen(s.create()),
+          Effect.ensuring(Deferred.succeed(resent, undefined)),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+
+    expect(result.reused).toBe(false);
+    expect((yield* s.rows).map(({ status }) => status).sort()).toEqual(["ACCEPTED", "PENDING"]);
+    expect((yield* s.db.readInvitationByToken(existing.token))?.expiresAt).toEqual(
+      pending.expiresAt,
+    );
+    expect(yield* s.resentAudits).toEqual([]);
+    expect(s.links.sent).toEqual([
+      { email: s.email, callbackURL: acceptLink(result.invitation.token) },
+    ]);
   });
 
   it("Magic Link の送信が失敗しても招待の作成は成功し、Sentry に warning と handler の tag で 1 件残す", function* () {
