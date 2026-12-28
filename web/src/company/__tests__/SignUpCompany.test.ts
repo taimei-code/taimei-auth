@@ -187,6 +187,7 @@ describe("別のアカウントでログインする", () => {
     const signOut = api.hold(SIGN_OUT);
     yield* ui.clickTwiceAtOnce(SWITCH_ACCOUNT);
     expect(api.countOf(SIGN_OUT)).toBe(1);
+    yield* ui.blocked(SWITCH_ACCOUNT);
     yield* signOut.answer(Response.json({ success: true }));
     expect(emitted).toEqual([SignUpCompanyPageEvents.SignedOut()]);
   });
@@ -204,13 +205,13 @@ describe("別のアカウントでログインする", () => {
     yield* ui.misses(ALERT);
   });
 
-  it("ログアウト中に作成を送っても、ログアウトは重ねて送らない", function* () {
+  it("ログアウト中に作成を送っても、ログアウトは押せないまま、重ねて送らない", function* () {
     const { ui, api } = yield* typedForm;
     api.hold(SIGN_OUT);
     api.hold(CREATE);
     yield* ui.click(SWITCH_ACCOUNT);
     yield* ui.click(SUBMIT);
-    yield* ui.click(SWITCH_ACCOUNT);
+    yield* ui.blocked(SWITCH_ACCOUNT);
     expect(api.countOf(SIGN_OUT)).toBe(1);
   });
 });

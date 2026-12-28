@@ -227,7 +227,7 @@ const editingView = (h: Html.H<Message>, editing: Editing): View.Element<Message
         label: "別のアカウントでログインする",
         type: "button",
         look: "smallLink",
-        submission: Submission.Idle(),
+        submission: editing.signOut,
         isBlocked: false,
         onClick: SignUpCompanyPageMessage.ClickedSignOut(),
       }),
