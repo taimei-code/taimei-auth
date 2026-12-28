@@ -5,30 +5,41 @@ import { toDisplayText } from "../sanitize";
 describe("メールに出す文字", () => {
   const PIECES = [
     "😀",
-    "\ud83d",
+    "\u{e0061}",
+    "\udb40",
+    "\udc01",
     "\0",
     "\r\n",
-    "\u001f",
-    "\u007f",
     "\u009f",
+    "\u00ad",
+    "\u061c",
     "\u200b",
-    "\u200d",
-    "\ufeff",
-    "\u202a",
+    "\u200e",
+    "\u2028",
+    "\u2029",
     "\u202e",
-    "\u2066",
+    "\u2060",
     "\u2069",
+    "\u034f",
+    "\u115f",
+    "\u2800",
+    "\u3164",
+    "\uffa0",
+    "\ufe0f",
+    "\u{e0100}",
+    "\ufeff",
     ...Array.from("a名 "),
   ] as const;
 
   property(
-    "メールに出す名前に、改行などの制御文字、幅の無い文字、bidi の上書きと分離の文字は残らず、もう一度通しても変わらない",
+    "メールに出す名前に、制御文字、書式の文字、行と段落の区切り、surrogate の片割れ、見えない文字、文字に付かない異体字セレクタは残らず、もう一度通しても変わらない",
     joined([...PIECES], 8),
     (raw) => {
       const shown = toDisplayText(raw);
       return (
-        !/[\p{Cc}\u200b-\u200d\u202a-\u202e\u2066-\u2069\ufeff]/u.test(shown) &&
-        toDisplayText(shown) === shown
+        !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\u034f\u115f\u2800\u3164\uffa0]|(^|[\s\ufe0f\u{e0100}])[\ufe0f\u{e0100}]/u.test(
+          shown,
+        ) && toDisplayText(shown) === shown
       );
     },
   );
