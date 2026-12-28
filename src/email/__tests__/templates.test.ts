@@ -213,7 +213,7 @@ describe("送るメール", () => {
 
     const payload = await send({ ...INVITATION, inviter: { ...INVITATION.inviter, name } });
 
-    expect(payload.html.isWellFormed()).toBe(true);
+    expect(payload.html).not.toMatch(/\p{Surrogate}/u);
   });
 
   test("text は、利用者の入力の連続した空白を本文でも見出しでも 1 つにする", async () => {
