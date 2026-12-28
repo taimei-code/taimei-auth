@@ -14,12 +14,7 @@ import { MfaChallengePage } from "../../mfa/pages/MfaChallenge";
 import { SessionExpiry } from "../../shared/session-expiry";
 import { routeHref } from "../route-href";
 import { LoadReleasedFeatures } from "../released-features";
-import {
-  DocumentNavigation,
-  LeaveToSignIn,
-  LoadDocument,
-  ReplaceDocument,
-} from "../document-navigation";
+import { DocumentNavigation, LeaveToSignIn, ReplaceDocument } from "../document-navigation";
 import { documentTitleOf, ERROR_PAGE_NAME } from "../document-title";
 import { keyedByProps } from "../keyed-by-props";
 import { AuthRoute } from "./route";
@@ -112,7 +107,7 @@ export const AuthAppNoDeps = Html.component({
     ConfirmedCompanyMembershipSignUpCompanyPage: ($, { redirectUrl }) =>
       $.run(ReplaceDocument.make({ href: redirectUrl })),
     SignedOutSignUpCompanyPage: ($) =>
-      $.run(LoadDocument.make({ href: accountSignInUrlFrom($.props.origin) })),
+      $.run(ReplaceDocument.make({ href: accountSignInUrlFrom($.props.origin) })),
     PassedChallengeMfaChallengePage: ($, { redirectUrl }) =>
       $.run(ReplaceDocument.make({ href: redirectUrl })),
     SignedInWithPasskeySignInOrSignUpPage: ($, { redirectUrl }) =>
