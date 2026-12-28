@@ -78,6 +78,10 @@ const _payloadKeysReadByMonitoringQueries: {
     PayloadKeys<"invitation_sent">,
     "invitation_id" | "company_id" | "invited_email" | "role" | "invited_by_user_id"
   >,
+  invitation_resent: true satisfies Exactly<
+    PayloadKeys<"invitation_resent">,
+    "invitation_id" | "company_id" | "resent_by_user_id" | "expires_at"
+  >,
   invitation_accepted: true satisfies Exactly<
     PayloadKeys<"invitation_accepted">,
     "invitation_id" | "company_id" | "accepted_by_user_id" | "role"

@@ -51,7 +51,19 @@ export const createInvitation = Effect.fnUntraced(function* (grant: InviteGrant)
           invitationRevokedEntry(actorUserId, { invitationId: id, companyId }),
         );
       }
-      if (found.reused) return found;
+      if (found.reused) {
+        yield* appendAuditInTx(t, {
+          eventType: "invitation_resent",
+          userId: actorUserId,
+          payload: {
+            invitation_id: found.invitation.id,
+            company_id: companyId,
+            resent_by_user_id: actorUserId,
+            expires_at: found.invitation.expiresAt.toISOString(),
+          },
+        });
+        return found;
+      }
       yield* appendAuditInTx(t, {
         eventType: "invitation_sent",
         userId: actorUserId,

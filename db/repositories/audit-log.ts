@@ -29,6 +29,7 @@ type AuditPayloads = {
   company_updated: InCompany & { before: CompanyValues; after: CompanyValues };
   company_deleted: InCompany & { name_at_deletion: string; deleted_by_user_id: string };
   invitation_sent: OfInvitation & { invited_email: string; role: Role; invited_by_user_id: string };
+  invitation_resent: OfInvitation & { resent_by_user_id: string; expires_at: string };
   invitation_accepted: OfInvitation & { accepted_by_user_id: string; role: Role };
   invitation_revoked: OfInvitation & { revoked_by_user_id: string };
   invitation_accept_rejected: OfInvitation & {
