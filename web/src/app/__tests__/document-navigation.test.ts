@@ -7,7 +7,6 @@ import {
   LeaveToCompanySignup,
   LeaveToReauthentication,
   LeaveToSignIn,
-  LoadDocument,
   ReplaceDocument,
 } from "../document-navigation";
 
@@ -27,38 +26,28 @@ const run = (command: {
 }) => Effect.runPromise(command.effect.pipe(Effect.provide(DocumentNavigation)));
 
 test.each([
-  ["LoadDocument", LoadDocument.make({ href: APP_URL }), "/auth/error", "assign", APP_URL],
-  ["ReplaceDocument", ReplaceDocument.make({ href: APP_URL }), "/auth/mfa", "replace", APP_URL],
-  [
-    "LeaveToSignIn",
-    LeaveToSignIn.make(),
-    "/auth/mfa",
-    "replace",
-    returningTo("/auth/", "/auth/mfa"),
-  ],
+  ["ReplaceDocument", ReplaceDocument.make({ href: APP_URL }), "/auth/mfa", APP_URL],
+  ["LeaveToSignIn", LeaveToSignIn.make(), "/auth/mfa", returningTo("/auth/", "/auth/mfa")],
   [
     "LeaveToReauthentication",
     LeaveToReauthentication.make(),
     "/account/security",
-    "replace",
     returningTo("/auth/reauthenticate", "/account/security"),
   ],
   [
     "LeaveAfterAccountDeleted",
     LeaveAfterAccountDeleted.make(),
     "/account",
-    "replace",
     returningTo("/auth", "/account"),
   ],
   [
     "LeaveToCompanySignup",
     LeaveToCompanySignup.make(),
     "/account/members",
-    "replace",
     returningTo("/auth/signup/company", "/account/members"),
   ],
-])("%s は決まった URL へ document を移す", async (_name, command, pathname, method, href) => {
-  const leaves: Array<readonly [string, string]> = [];
+])("%s は決まった URL へ document を置き換える", async (_name, command, pathname, href) => {
+  const leaves: string[] = [];
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     writable: true,
@@ -68,11 +57,10 @@ test.each([
         pathname,
         search: "",
         hash: "",
-        assign: (to: string) => leaves.push(["assign", to]),
-        replace: (to: string) => leaves.push(["replace", to]),
+        replace: (to: string) => leaves.push(to),
       },
     },
   });
   await run(command);
-  expect(leaves).toEqual([[method, href]]);
+  expect(leaves).toEqual([href]);
 });

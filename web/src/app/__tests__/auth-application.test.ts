@@ -216,11 +216,11 @@ describe("document を離れる行き先", () => {
     expect([api.countOf(MEMBERSHIPS), api.countOf(ACCEPT)]).toEqual([0, 0]);
   });
 
-  it("事業所の登録でログアウトすると、末尾に / の無いログイン画面を読み直す", function* () {
+  it("事業所の登録でログアウトすると、「戻る」で戻れないように、末尾に / の無いログイン画面へ document を置き換える", function* () {
     const api = wire({ [MEMBERSHIPS]: companiesOf(), [SIGN_OUT]: answer({ success: true }) });
     const { ui, left } = yield* openAuthApp(COMPANY_SIGNUP, api);
     yield* ui.click(HtmlLocator.role("button", { name: "別のアカウントでログインする" }));
-    expect(left).toEqual([{ _tag: "LoadDocument", href: ACCOUNT_SIGN_IN }]);
+    expect(left).toEqual([{ _tag: "ReplaceDocument", href: ACCOUNT_SIGN_IN }]);
   });
 
   it("MFA のチャレンジを通ると、server の返した戻り先へ document を置き換える", function* () {

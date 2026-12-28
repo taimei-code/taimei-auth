@@ -338,7 +338,7 @@ export const webEffectUiRules = {
     in: SCREENS,
     check: inFilesImporting(EFFECT_UI_SOURCE, onCall(navigationsToWrittenRoute)),
     message:
-      "Router の navigate に、/ や http(s):// で始まる文字列を直に渡さない。application の route を作る時は route の値を push・replace に渡し (AuthNavigation.Error.push())、document を読み直す時は shared の LoadDocument か ReplaceDocument を使う",
+      "Router の navigate に、/ や http(s):// で始まる文字列を直に渡さない。application の route を作る時は route の値を push・replace に渡し (AuthNavigation.Error.push())、別の document へ移る時は、page は event で知らせ、application が ReplaceDocument を run する",
     bad: `${UI}export const go = () => router.navigate("/auth/" + id);`,
   },
   "no-constructor-default-in-route-search": {

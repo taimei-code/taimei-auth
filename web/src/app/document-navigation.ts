@@ -7,14 +7,7 @@ import {
   leaveSpaToCompanySignup,
   leaveSpaToReauthentication,
   leaveSpaToSignIn,
-  loadDocument,
 } from "./leave-spa";
-
-export class LoadDocument extends Command.Service<LoadDocument>()("app/LoadDocument", {
-  args: { href: Schema.String },
-}) {
-  static readonly layer = this.toLayer(({ href }) => Effect.sync(() => loadDocument(href)));
-}
 
 export class ReplaceDocument extends Command.Service<ReplaceDocument>()("app/ReplaceDocument", {
   args: { href: Schema.String },
@@ -48,7 +41,6 @@ export class LeaveToCompanySignup extends Command.Service<LeaveToCompanySignup>(
 }
 
 export const DocumentNavigation = Layer.mergeAll(
-  LoadDocument.layer,
   ReplaceDocument.layer,
   LeaveToSignIn.layer,
   LeaveToReauthentication.layer,

@@ -10,8 +10,6 @@ export const leaveSpaTo = (url: string) => {
   window.location.replace(url);
 };
 
-export const loadDocument = (href: string) => window.location.assign(href);
-
 type AccountsServicePath = "/auth/" | "/auth" | "/auth/signup/company" | "/auth/reauthenticate";
 
 const accountsSearchFrom = (
