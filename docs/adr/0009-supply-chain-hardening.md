@@ -30,7 +30,7 @@ Dependabot の bun は security update に対応しない ([GitHub の supported
 
 `uses:` は tag でなく **commit SHA pin と末尾コメントの version 注釈** にする。tag は動く参照であり、付け替えられれば検知できないまま悪性 version を実行してしまう。
 
-更新は `.github/dependabot.yml` の `package-ecosystem: "github-actions"` に任せ、Dependabot が SHA pin を維持したまま update PR を出す。`package-ecosystem: "bun"` も有効にし、依存の更新を Dependabot に集約する。`"npm"` の update は `bun.lock` を変えず、CI の `bun install --frozen-lockfile` を通らないので使わない (#441)。
+更新は `.github/dependabot.yml` の `package-ecosystem: "github-actions"` に任せ、Dependabot が SHA pin を維持したまま update PR を出す。`package-ecosystem: "bun"` も有効にし、依存の更新を Dependabot に集約する。その PR の判定は [ADR-0039](./0039-dependabot-pull-requests-judged-by-claude.md) に従う。`"npm"` の update は `bun.lock` を変えず、CI の `bun install --frozen-lockfile` を通らないので使わない (#441)。
 
 機械検証: `src/__tests__/workflow-action-pin.test.ts` (全 workflow の `uses:` が SHA pin であることを assert する)
 
@@ -50,7 +50,7 @@ Bun の既定では `trustedDependencies` に列挙したパッケージだけ�
 ## Why
 
 - **`minimumReleaseAge = 7d` を最優先で入れる**: 主要なサプライチェーン事件では悪性 version の生存時間が 4〜6 時間だった (axios、Solana web3.js、Ledger Connect Kit、ua-parser-js)。いずれも 7 日以内に yank されている。コストは install が若干遅くなることと、緊急 patch で除外の手動追加が要ることだけである
-- **SHA pin**: tag の付け替え (例: GitHub Action 作者のアカウント乗っ取り) があっても、content hash が違えば実行されない。Dependabot が対応しているので、運用コストは weekly の PR トリアージだけである
+- **SHA pin**: tag の付け替え (例: GitHub Action 作者のアカウント乗っ取り) があっても、content hash が違えば実行されない。Dependabot が対応しているので、運用コストは PR を見て merge することだけである
 - **`bun audit`**: `minimumReleaseAge` は、既知の CVE で yank されていないものに対処できない。別の層を作る
 - **`trustedDependencies: []` + `--ignore-scripts`**: install 時の RCE は TanStack worm の主経路だった (payload は postinstall で起動する)。bun の既定が変わった場合や、誤って追加した場合の保険になる
 

@@ -1,0 +1,57 @@
+name: Dependabot review
+
+on:
+  schedule:
+    - cron: "11 1 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: dependabot-review
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      pulls: ${{ steps.plan.outputs.pulls }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4"
+
+      - name: Choose the pull requests to review in this run
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: bun scripts/dependabot-plan.ts | tee -a "$GITHUB_OUTPUT"
+
+  review:
+    name: "#${{ matrix.pull.number }}"
+    needs: gate
+    if: needs.gate.outputs.pulls != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        pull: ${{ fromJSON(needs.gate.outputs.pulls) }}
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/dependabot-review-pull.yml
+    with:
+      pull: ${{ toJSON(matrix.pull) }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

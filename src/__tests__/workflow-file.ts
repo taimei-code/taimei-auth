@@ -3,6 +3,7 @@ import { decodeYaml, readWorkflow, UnknownRecord } from "./config-invariant-help
 import { readRepoFile } from "./source-scan";
 
 const Step = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
   run: Schema.optionalKey(Schema.String),
   uses: Schema.optionalKey(Schema.String),
