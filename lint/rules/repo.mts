@@ -244,6 +244,23 @@ export const repoRules = {
     ],
     ok: 'import "node:fs";\nimport "./sibling";',
   },
+  "only-listed-scripts-run-processes": {
+    in: ["scripts/**"],
+    by: ["scripts/check.ts", "scripts/check-lockfile-release-age.ts"],
+    anyImport: /^node:(?:child_process|vm|worker_threads)$/,
+    reads: ["Bun.$", "Bun.spawn", "Bun.spawnSync", "process.getBuiltinModule"],
+    invokes: ["Worker"],
+    message:
+      "scripts/ で process を起こすのは、検査を流す check.ts と、git を読む check-lockfile-release-age.ts だけにする。Dependabot の PR の関門とその import 先が PR の code を checkout か実行すると、PR が判定を書き換えられる",
+    bad: [
+      'import { spawnSync } from "node:child_process";',
+      'export const run = () => Bun.spawnSync(["git", "checkout"]);',
+      "export const run = () => Bun.$`git checkout`;",
+      'export const load = () => process.getBuiltinModule("node:child_process");',
+      'export const run = () => new Worker("./head.ts");',
+    ],
+    ok: 'import { argv } from "node:process";',
+  },
   "listed-import-only-in-management": {
     in: ["management/**"],
     allow: {

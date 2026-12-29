@@ -1,10 +1,10 @@
 import { join } from "node:path";
 import { argv, exit } from "node:process";
+import { isDefaultRegistryEntry, nameAndVersionOf } from "./bun-lock";
 import { annotate, fieldOf } from "./ci-script";
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const REGISTRY_TIMEOUT_MS = 30_000;
-const REGISTRY_ENTRY_TYPES = JSON.stringify(["string", "string", "object", "string"]);
 
 type LockEntry = readonly unknown[];
 
@@ -56,16 +56,15 @@ const lockEntries = (text: string, source: string) => {
 
 const idOf = (entry: LockEntry) => {
   const id = String(entry[0]);
-  const at = id.indexOf("@", 1);
-  ensure(at > 0, `bun.lock の entry ${JSON.stringify(entry)} の ${id} を名前と版に分けられない`);
-  return { id, name: id.slice(0, at), version: id.slice(at + 1) };
+  const split = nameAndVersionOf(id);
+  ensure(split, `bun.lock の entry ${JSON.stringify(entry)} の ${id} を名前と版に分けられない`);
+  return { id, ...split };
 };
 
 const registryPackageOf = (entry: LockEntry) => {
   const pkg = idOf(entry);
   const reason = `${JSON.stringify(entry)} は既定の registry の entry でないので、公開日時を調べられない。調べなくてよい package は minimumReleaseAgeExcludes に足す`;
-  ensure(JSON.stringify(entry.map((value) => typeof value)) === REGISTRY_ENTRY_TYPES, reason);
-  ensure(entry[1] === "", reason);
+  ensure(isDefaultRegistryEntry(entry), reason);
   ensure(pkg.name !== "", reason);
   return pkg;
 };
