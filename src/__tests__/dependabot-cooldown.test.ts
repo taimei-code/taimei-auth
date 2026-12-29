@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "effect";
-import { decodeJson, decodeToml, decodeYaml } from "./config-invariant-helpers";
+import { AUTO_MERGE_DEPENDENCIES } from "../../scripts/auto-merge-dependencies";
+import { decodeJson, decodeToml, decodeYaml, UnknownRecord } from "./config-invariant-helpers";
 import { readRepoFile } from "./source-scan";
 
 const SECONDS_PER_DAY = 86_400;
@@ -11,6 +12,7 @@ const Dependabot = Schema.Struct({
       "package-ecosystem": Schema.String,
       directory: Schema.optionalKey(Schema.String),
       cooldown: Schema.optionalKey(Schema.Unknown),
+      groups: Schema.optionalKey(UnknownRecord),
     }),
   ),
 });
@@ -50,6 +52,31 @@ describe("Dependabot の cooldown invariant", () => {
 
   test("npm の update を置かない。Dependabot の npm は package.json だけを変え、bun.lock を変えないので、CI の frozen-lockfile の install を通らない (ADR-0009)", () => {
     expect(updates().map((update) => update["package-ecosystem"])).not.toContain("npm");
+  });
+});
+
+describe("Dependabot の PR の分け方", () => {
+  const groups = updates().find((update) => update["package-ecosystem"] === "bun")?.groups ?? {};
+
+  test("自動で merge する依存は、表と同じ名前の、開発用の minor と patch だけの group に入る", () => {
+    expect(groups["auto-merge"]).toEqual({
+      "dependency-type": "development",
+      patterns: [...AUTO_MERGE_DEPENDENCIES],
+      "update-types": ["minor", "patch"],
+    });
+  });
+
+  test("ほかの開発用の依存の group は、patterns に * だけを書き、最後に置く。Dependabot は、patterns の無い group を @types/* より優先する (dependabot-core#14576)", () => {
+    expect(Object.keys(groups).at(-1)).toBe("dev-dependencies");
+    expect(groups["dev-dependencies"]).toEqual({
+      "dependency-type": "development",
+      patterns: ["*"],
+      "update-types": ["minor", "patch"],
+    });
+  });
+
+  test("互いの版を固定し合う alchemy の 2 つは、update-types の無い group で一緒に上げる。Dependabot は beta だけの更新を major・minor・patch のどれにも数えない", () => {
+    expect(groups.alchemy).toEqual({ patterns: ["alchemy", "@alchemy.run/cloudflare"] });
   });
 });
 
