@@ -224,19 +224,18 @@ describe("役割の変更", () => {
   it.each([
     ["変更できた時", answer({ ok: true }), `役割を変更しましたが、${RELOAD_FAILED}`],
     ["相手が外れていた時", refused("NotFound"), `${GONE}が、${RELOAD_FAILED}`],
-  ])("%sの取り直しに失敗すると、前の行を残し、focus を動かさずに伝える", function* ([
-    ,
-    reply,
-    text,
-  ]) {
-    const { ui, api, emitted } = yield* openMembers();
-    api.on(CHANGE_ROLE, reply);
-    api.on(LIST, networkDown);
-    yield* ui.change(MATE_ROLE, "ADMIN");
-    yield* ui.enabled(MATE_ROLE);
-    yield* ui.expect(HEADING).toBeFocused(false);
-    expect(emitted).toEqual([failed(text)]);
-  });
+  ])(
+    "%sの取り直しに失敗すると、前の行を残し、focus を動かさずに伝える",
+    function* ([, reply, text]) {
+      const { ui, api, emitted } = yield* openMembers();
+      api.on(CHANGE_ROLE, reply);
+      api.on(LIST, networkDown);
+      yield* ui.change(MATE_ROLE, "ADMIN");
+      yield* ui.enabled(MATE_ROLE);
+      yield* ui.expect(HEADING).toBeFocused(false);
+      expect(emitted).toEqual([failed(text)]);
+    },
+  );
 });
 
 describeOperation("役割の変更", {
@@ -276,26 +275,26 @@ describe("メンバーの削除", () => {
   it.each([
     [false, "メンバーを削除しました。"],
     [true, "メンバーを削除しました。他に所属が無いためアカウントも削除されました。"],
-  ])("削除できると (アカウントも消えた: %s)、取り直した一覧から行が消えてから dialog を閉じて知らせ、focus を見出しへ移す", function* ([
-    accountDeleted,
-    text,
-  ]) {
-    const { ui, api, emitted } = yield* confirmingRemoval();
-    const removal = api.hold(REMOVE);
-    const reload = api.hold(LIST);
-    yield* ui.clickTwiceAtOnce(button("削除する"));
-    yield* ui.blocked(button("キャンセル"), button("削除する"), MATE_ROLE);
-    yield* ui.sees(Locator.inside(rowOf("user-mate"), SPINNER));
-    yield* removal.answer(Response.json({ ok: true, account_deleted: accountDeleted }));
-    yield* ui.sees(DIALOG);
-    expect(emitted).toEqual([]);
-    yield* reload.answer(Response.json(members("ADMIN", "GONE")));
-    yield* ui.misses(DIALOG, rowOf("user-mate"));
-    yield* ui.finishClosingDialog;
-    yield* ui.expect(HEADING).toBeFocused();
-    expect(api.countOf(REMOVE)).toBe(1);
-    expect(emitted).toEqual([succeeded(text)]);
-  });
+  ])(
+    "削除できると (アカウントも消えた: %s)、取り直した一覧から行が消えてから dialog を閉じて知らせ、focus を見出しへ移す",
+    function* ([accountDeleted, text]) {
+      const { ui, api, emitted } = yield* confirmingRemoval();
+      const removal = api.hold(REMOVE);
+      const reload = api.hold(LIST);
+      yield* ui.clickTwiceAtOnce(button("削除する"));
+      yield* ui.blocked(button("キャンセル"), button("削除する"), MATE_ROLE);
+      yield* ui.sees(Locator.inside(rowOf("user-mate"), SPINNER));
+      yield* removal.answer(Response.json({ ok: true, account_deleted: accountDeleted }));
+      yield* ui.sees(DIALOG);
+      expect(emitted).toEqual([]);
+      yield* reload.answer(Response.json(members("ADMIN", "GONE")));
+      yield* ui.misses(DIALOG, rowOf("user-mate"));
+      yield* ui.finishClosingDialog;
+      yield* ui.expect(HEADING).toBeFocused();
+      expect(api.countOf(REMOVE)).toBe(1);
+      expect(emitted).toEqual([succeeded(text)]);
+    },
+  );
 
   it("相手が既に外れていたら、一覧を取り直してから伝える", function* () {
     const { ui, api, emitted } = yield* confirmingRemoval(refused("NotFound"));
@@ -319,18 +318,17 @@ describe("メンバーの削除", () => {
       `メンバーとアカウントを削除しましたが、${RELOAD_FAILED}`,
     ],
     ["相手が外れていた時", refused("NotFound"), `${GONE}が、${RELOAD_FAILED}`],
-  ])("%sの取り直しに失敗すると、前の行を残して dialog を閉じ、その旨を伝える", function* ([
-    ,
-    reply,
-    text,
-  ]) {
-    const { ui, api, emitted } = yield* confirmingRemoval(reply);
-    api.on(LIST, networkDown);
-    yield* ui.click(button("削除する"));
-    yield* ui.misses(DIALOG);
-    yield* ui.sees(rowOf("user-mate"));
-    expect(emitted).toEqual([failed(text)]);
-  });
+  ])(
+    "%sの取り直しに失敗すると、前の行を残して dialog を閉じ、その旨を伝える",
+    function* ([, reply, text]) {
+      const { ui, api, emitted } = yield* confirmingRemoval(reply);
+      api.on(LIST, networkDown);
+      yield* ui.click(button("削除する"));
+      yield* ui.misses(DIALOG);
+      yield* ui.sees(rowOf("user-mate"));
+      expect(emitted).toEqual([failed(text)]);
+    },
+  );
 });
 
 describeOperation("メンバーの削除", {
@@ -359,16 +357,15 @@ describe("変更の後の取り直し", () => {
   it.each([
     ["役割の変更", openMembers, ({ ui }: Screen) => ui.change(MATE_ROLE, "ADMIN")],
     ["メンバーの削除", confirmingRemoval, ({ ui }: Screen) => ui.click(button("削除する"))],
-  ] as const)("%sの後の取り直しで session が切れていたら、知らせずにログインを頼む", function* ([
-    ,
-    open,
-    start,
-  ]) {
-    const opened = yield* open();
-    opened.api.on(LIST, refused("Unauthorized"));
-    yield* start(opened);
-    expect([opened.emitted, opened.api.signInRequired()]).toEqual([[], true]);
-  });
+  ] as const)(
+    "%sの後の取り直しで session が切れていたら、知らせずにログインを頼む",
+    function* ([, open, start]) {
+      const opened = yield* open();
+      opened.api.on(LIST, refused("Unauthorized"));
+      yield* start(opened);
+      expect([opened.emitted, opened.api.signInRequired()]).toEqual([[], true]);
+    },
+  );
 });
 
 describe("招待の部品からの知らせ", () => {

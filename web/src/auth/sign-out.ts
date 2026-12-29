@@ -1,6 +1,6 @@
 import { signInClient } from "./sign-in-client";
 
-export type SignOutResult = "signedOut" | "failed";
+type SignOutResult = "signedOut" | "failed";
 
 export const SIGN_OUT_FAILED = "ログアウトに失敗しました。しばらくしてから再度お試しください。";
 

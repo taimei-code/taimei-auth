@@ -131,16 +131,14 @@ describe("MFA の有効化の QR の段階", () => {
     yield* ui.sees(ENTER_SECRET_BY_HAND, Locator.text(SECRET), COPY_SECRET);
   });
 
-  it.each([
-    ["otpauth://totp/taimei:me"],
-    ["not a url"],
-  ])("totp_uri が %s で secret を読めないと、「—」を出してコピーのボタンを出さない", function* ([
-    totpUri,
-  ]) {
-    const { ui } = yield* scanning(answer({ ...ENROLLMENT, totp_uri: totpUri }));
-    yield* ui.sees(Locator.text("—", { exact: true }));
-    yield* ui.misses(COPY_SECRET);
-  });
+  it.each([["otpauth://totp/taimei:me"], ["not a url"]])(
+    "totp_uri が %s で secret を読めないと、「—」を出してコピーのボタンを出さない",
+    function* ([totpUri]) {
+      const { ui } = yield* scanning(answer({ ...ENROLLMENT, totp_uri: totpUri }));
+      yield* ui.sees(Locator.text("—", { exact: true }));
+      yield* ui.misses(COPY_SECRET);
+    },
+  );
 
   it("totp_uri が QR コードに収まらないと、secret を手入力する案内を出し、次へ進める", function* () {
     const totpUri = `otpauth://totp/me?secret=${"A".repeat(10_000)}`;
@@ -321,20 +319,20 @@ describe("MFA を有効にした後のリカバリーコード", () => {
       "「控えたので閉じる」の 2 回の click ",
       ({ ui }: Opened) => ui.clickTwiceAtOnce(CLOSE_AFTER_SAVING),
     ],
-  ] as const)("%sで閉じると有効にしたことを 1 回だけ知らせ、閉じ終わるとコードを手放し、開き直すと新しく登録する", function* ([
-    ,
-    close,
-  ]) {
-    const opened = yield* activated();
-    yield* close(opened);
-    yield* opened.ui.misses(TITLE);
-    expect(opened.emitted).toEqual([MfaEnrollmentEvents.ClosedAfterEnabling()]);
-    expect(opened.heldStep()).toBe("RecoveryCodes");
-    yield* opened.ui.finishClosingDialog;
-    expect(opened.heldStep()).toBe("Starting");
-    yield* opened.ui.click(ENABLE);
-    expect(opened.api.countOf(ENROLL)).toBe(2);
-  });
+  ] as const)(
+    "%sで閉じると有効にしたことを 1 回だけ知らせ、閉じ終わるとコードを手放し、開き直すと新しく登録する",
+    function* ([, close]) {
+      const opened = yield* activated();
+      yield* close(opened);
+      yield* opened.ui.misses(TITLE);
+      expect(opened.emitted).toEqual([MfaEnrollmentEvents.ClosedAfterEnabling()]);
+      expect(opened.heldStep()).toBe("RecoveryCodes");
+      yield* opened.ui.finishClosingDialog;
+      expect(opened.heldStep()).toBe("Starting");
+      yield* opened.ui.click(ENABLE);
+      expect(opened.api.countOf(ENROLL)).toBe(2);
+    },
+  );
 
   it("page が開くボタンを出さなくした後も、開いている dialog とコードとコピーのボタンは残る", function* () {
     const { ui, setProps } = yield* activated();

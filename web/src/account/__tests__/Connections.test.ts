@@ -54,12 +54,12 @@ describe("連携アカウントの画面", () => {
   it.each([
     ["失敗の応答", UNEXPECTED_FAILURE],
     ["通信の失敗", networkDown],
-  ])("一覧の読み出しが%sなら失敗を alert で出し、連携アカウントが無いとは出さない", function* ([
-    ,
-    reply,
-  ]) {
-    const { ui } = yield* openConnections(wire({ [LIST]: reply }));
-    yield* ui.expect(ALERT).toHaveText("連携アカウントの取得に失敗しました");
-    yield* ui.misses(EMPTY, LOADING);
-  });
+  ])(
+    "一覧の読み出しが%sなら失敗を alert で出し、連携アカウントが無いとは出さない",
+    function* ([, reply]) {
+      const { ui } = yield* openConnections(wire({ [LIST]: reply }));
+      yield* ui.expect(ALERT).toHaveText("連携アカウントの取得に失敗しました");
+      yield* ui.misses(EMPTY, LOADING);
+    },
+  );
 });

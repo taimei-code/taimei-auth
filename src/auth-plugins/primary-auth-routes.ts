@@ -12,8 +12,7 @@ export type UnmappedRoute = {
 };
 
 export type PrimaryAuthRoute =
-  | { readonly _tag: "Mapped"; readonly method: ChallengeMethod }
-  | UnmappedRoute;
+  { readonly _tag: "Mapped"; readonly method: ChallengeMethod } | UnmappedRoute;
 
 export function isPrimaryAuthRoute(path: string | undefined): boolean {
   return PRIMARY_AUTH_ROUTES.some((route) => route === path);

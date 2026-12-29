@@ -159,15 +159,15 @@ describe("招待の送信", () => {
     ["taro@example", MALFORMED],
     ["山田@example.co.jp", MALFORMED],
     [`${"a".repeat(309)}@example.com`, MALFORMED],
-  ])("メールアドレスが「%s」のままでは送らず、欄に誤りを出して focus する", function* ([
-    email,
-    shown,
-  ]) {
-    const { ui, api } = yield* submitted(email);
-    yield* ui.sees(wording(shown));
-    yield* ui.expect(EMAIL).toBeFocused();
-    expect(api.countOf(CREATE)).toBe(0);
-  });
+  ])(
+    "メールアドレスが「%s」のままでは送らず、欄に誤りを出して focus する",
+    function* ([email, shown]) {
+      const { ui, api } = yield* submitted(email);
+      yield* ui.sees(wording(shown));
+      yield* ui.expect(EMAIL).toBeFocused();
+      expect(api.countOf(CREATE)).toBe(0);
+    },
+  );
 
   it("前後の空白だけを除いたメールアドレスと、選んだ役割と、戻り先の組を送る", function* () {
     const { ui, api } = yield* openInvitations();
@@ -194,47 +194,47 @@ describe("招待の送信", () => {
   it.each([
     [false, SENT],
     [true, "既存の招待を再送しました。"],
-  ])("送れると (再送: %s)、欄を空にして一覧を取り直し、取り直してから知らせる。それまで入力と「招待する」を止める", function* ([
-    reused,
-    text,
-  ]) {
-    const { ui, api, emitted } = yield* openInvitations();
-    yield* ui.click(INVITE);
-    yield* ui.type(EMAIL, "new@example.com");
-    const create = api.hold(CREATE);
-    const reload = api.hold(LIST);
-    yield* ui.click(INVITE);
-    yield* ui.expect(EMAIL).toBeDisabled();
-    yield* ui.blocked(ROLE, INVITE);
-    yield* ui.enabled(revokeOf(FIRST.email));
-    yield* create.answer(createdAnswer(reused));
-    yield* ui.expect(EMAIL).toHaveValue("");
-    yield* ui.blocked(INVITE);
-    expect(emitted).toEqual([]);
-    yield* reload.answer(listOf(FIRST));
-    yield* ui.misses(rowOf(SECOND.email), wording(REQUIRED));
-    yield* ui.enabled(EMAIL, ROLE, INVITE);
-    expect(emitted).toEqual([succeeded(text)]);
-  });
+  ])(
+    "送れると (再送: %s)、欄を空にして一覧を取り直し、取り直してから知らせる。それまで入力と「招待する」を止める",
+    function* ([reused, text]) {
+      const { ui, api, emitted } = yield* openInvitations();
+      yield* ui.click(INVITE);
+      yield* ui.type(EMAIL, "new@example.com");
+      const create = api.hold(CREATE);
+      const reload = api.hold(LIST);
+      yield* ui.click(INVITE);
+      yield* ui.expect(EMAIL).toBeDisabled();
+      yield* ui.blocked(ROLE, INVITE);
+      yield* ui.enabled(revokeOf(FIRST.email));
+      yield* create.answer(createdAnswer(reused));
+      yield* ui.expect(EMAIL).toHaveValue("");
+      yield* ui.blocked(INVITE);
+      expect(emitted).toEqual([]);
+      yield* reload.answer(listOf(FIRST));
+      yield* ui.misses(rowOf(SECOND.email), wording(REQUIRED));
+      yield* ui.enabled(EMAIL, ROLE, INVITE);
+      expect(emitted).toEqual([succeeded(text)]);
+    },
+  );
 
   it.each([
     [false, `招待を送信しましたが、${RELOAD_FAILED}`],
     [true, `既存の招待を再送しましたが、${RELOAD_FAILED}`],
-  ])("送った後 (再送: %s) の取り直しに失敗すると、前の一覧を残して伝える", function* ([
-    reused,
-    text,
-  ]) {
-    const api = defaultApi();
-    const { ui, emitted } = yield* openInvitations({ api });
-    api.on(CREATE, () => createdAnswer(reused));
-    api.on(LIST, () => new Response(null, { status: 500 }));
-    yield* ui.type(EMAIL, "new@example.com");
-    yield* ui.click(INVITE);
-    yield* ui.sees(rowOf(SECOND.email));
-    yield* ui.misses(ALERT);
-    yield* ui.enabled(INVITE);
-    expect(emitted).toEqual([failed(text)]);
-  });
+  ])(
+    "送った後 (再送: %s) の取り直しに失敗すると、前の一覧を残して伝える",
+    function* ([reused, text]) {
+      const api = defaultApi();
+      const { ui, emitted } = yield* openInvitations({ api });
+      api.on(CREATE, () => createdAnswer(reused));
+      api.on(LIST, () => new Response(null, { status: 500 }));
+      yield* ui.type(EMAIL, "new@example.com");
+      yield* ui.click(INVITE);
+      yield* ui.sees(rowOf(SECOND.email));
+      yield* ui.misses(ALERT);
+      yield* ui.enabled(INVITE);
+      expect(emitted).toEqual([failed(text)]);
+    },
+  );
 });
 
 const typedInvitation = Effect.fnUntraced(function* () {
@@ -347,17 +347,17 @@ describe("送信と取り消しが重なる", () => {
   it.each([
     ["届く", listOf(FIRST, SECOND)],
     ["失敗する", new Response(null, { status: 500 })],
-  ])("古い取り直しが後から%sと、新しい一覧を保ったまま、送れたことを知らせる", function* ([
-    ,
-    reply,
-  ]) {
-    const { ui, emitted, olderReload } = yield* sentThenRevoked();
-    yield* ui.blocked(INVITE);
-    yield* olderReload.answer(reply);
-    yield* ui.misses(rowOf(SECOND.email), ALERT);
-    yield* ui.enabled(INVITE);
-    expect(emitted).toEqual([succeeded("招待を取り消しました。"), succeeded(SENT)]);
-  });
+  ])(
+    "古い取り直しが後から%sと、新しい一覧を保ったまま、送れたことを知らせる",
+    function* ([, reply]) {
+      const { ui, emitted, olderReload } = yield* sentThenRevoked();
+      yield* ui.blocked(INVITE);
+      yield* olderReload.answer(reply);
+      yield* ui.misses(rowOf(SECOND.email), ALERT);
+      yield* ui.enabled(INVITE);
+      expect(emitted).toEqual([succeeded("招待を取り消しました。"), succeeded(SENT)]);
+    },
+  );
 
   it("送った後に届いた初回の一覧も出し、取り直しが失敗してもその一覧を残す", function* () {
     const api = defaultApi();

@@ -27,14 +27,17 @@ describe("CI は、検査の表の job を matrix で全部流す", () => {
     expect(new Set(entries.map(({ job }) => job))).toEqual(new Set(jobsOfTable));
   });
 
-  test.each(
-    jobsOfTable,
-  )("job %s は、shard に分けないなら 1 つ、分けるなら 1 から最後までそろう (抜けると、その分の試験が流れない)", (job) => {
-    const shards = entries.filter((entry) => entry.job === job).map(({ shard }) => shard);
-    expect<unknown[]>(shards).toEqual(
-      shards.length === 1 ? [undefined] : shards.map((_, index) => `${index + 1}/${shards.length}`),
-    );
-  });
+  test.each(jobsOfTable)(
+    "job %s は、shard に分けないなら 1 つ、分けるなら 1 から最後までそろう (抜けると、その分の試験が流れない)",
+    (job) => {
+      const shards = entries.filter((entry) => entry.job === job).map(({ shard }) => shard);
+      expect<unknown[]>(shards).toEqual(
+        shards.length === 1
+          ? [undefined]
+          : shards.map((_, index) => `${index + 1}/${shards.length}`),
+      );
+    },
+  );
 
   test("1 つの run の job は 10 個までである (同時に走らせられるのは 20 個で、超えると、重なった run が runner を待つ)", () => {
     expect(matrixNamesOf(source).reported.length).toBeLessThanOrEqual(

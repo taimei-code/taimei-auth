@@ -24,16 +24,19 @@ describe("公開中の機能の API の応答", () => {
   test.each([
     ["ログインしていない", signedOut()],
     ["ログインした", signedIn()],
-  ])("%s要求には 200 を返し、registry に登録したどの flag の真偽も含み、ほかの値を含まない", async (_, session) => {
-    const res = await buildAppWith(session).request("/api/released-features", {
-      headers: { ...JSON_HEADERS, ...freshSessionCookie() },
-    });
+  ])(
+    "%s要求には 200 を返し、registry に登録したどの flag の真偽も含み、ほかの値を含まない",
+    async (_, session) => {
+      const res = await buildAppWith(session).request("/api/released-features", {
+        headers: { ...JSON_HEADERS, ...freshSessionCookie() },
+      });
 
-    expect(res.status).toBe(200);
-    const flags = Object.entries(await res.json<object>());
-    expect(flags.map(([name]) => name).sort()).toEqual(REGISTERED_FLAGS);
-    expect(flags.filter(([, released]) => typeof released !== "boolean")).toEqual([]);
-  });
+      expect(res.status).toBe(200);
+      const flags = Object.entries(await res.json<object>());
+      expect(flags.map(([name]) => name).sort()).toEqual(REGISTERED_FLAGS);
+      expect(flags.filter(([, released]) => typeof released !== "boolean")).toEqual([]);
+    },
+  );
 });
 
 describe("公開中の機能は、session があればその利用者の現在の事業所で事業所の flag を評価する", () => {

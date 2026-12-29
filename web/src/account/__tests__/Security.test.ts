@@ -154,56 +154,54 @@ describe("セキュリティの画面を開く", () => {
   it.each([
     ["無効", "disabled", /(^| )bg-secondary( |$)/, ENABLE, DISABLE],
     ["有効", 8, /(^| )bg-primary( |$)/, DISABLE, ENABLE],
-  ] as const)("MFA が%sの時は、その badge と切り替えのボタンを 1 つだけ出す", function* ([
-    label,
-    mfa,
-    badge,
-    shown,
-    hidden,
-  ]) {
-    const { ui } = yield* openSecurity(routes(mfa));
-    yield* ui.expect(exact(label)).toHaveAttribute("class", badge);
-    yield* ui.sees(shown);
-    yield* ui.misses(hidden);
-    yield* ui
-      .expect(Locator.text("リカバリーコードの残り"))
-      .toHaveCount(mfa === "disabled" ? 0 : 1);
-  });
+  ] as const)(
+    "MFA が%sの時は、その badge と切り替えのボタンを 1 つだけ出す",
+    function* ([label, mfa, badge, shown, hidden]) {
+      const { ui } = yield* openSecurity(routes(mfa));
+      yield* ui.expect(exact(label)).toHaveAttribute("class", badge);
+      yield* ui.sees(shown);
+      yield* ui.misses(hidden);
+      yield* ui
+        .expect(Locator.text("リカバリーコードの残り"))
+        .toHaveCount(mfa === "disabled" ? 0 : 1);
+    },
+  );
 
   it.each([
     [4, []],
     [3, [FEW_CODES]],
     [0, [NO_CODES]],
-  ] as const)("リカバリーコードの残りが %s 個の時の注意を出し分け、控えていない時の手順はいつも出す", function* ([
-    remaining,
-    shown,
-  ]) {
-    const { ui } = yield* openSecurity(routes(remaining));
-    yield* ui.sees(
-      remainingText(remaining),
-      exact("控えていない時は、いったん無効にして登録し直すと、新しいコードが表示されます。"),
-    );
-    for (const warning of [FEW_CODES, NO_CODES]) {
-      yield* ui.expect(exact(warning)).toHaveCount(shown.some((each) => each === warning) ? 1 : 0);
-    }
-  });
+  ] as const)(
+    "リカバリーコードの残りが %s 個の時の注意を出し分け、控えていない時の手順はいつも出す",
+    function* ([remaining, shown]) {
+      const { ui } = yield* openSecurity(routes(remaining));
+      yield* ui.sees(
+        remainingText(remaining),
+        exact("控えていない時は、いったん無効にして登録し直すと、新しいコードが表示されます。"),
+      );
+      for (const warning of [FEW_CODES, NO_CODES]) {
+        yield* ui
+          .expect(exact(warning))
+          .toHaveCount(shown.some((each) => each === warning) ? 1 : 0);
+      }
+    },
+  );
 
   it.each([
     ["失敗の応答で終わる", UNEXPECTED_FAILURE, STATUS_UNAVAILABLE],
     ["時間切れになる", stalled, `${STATUS_UNAVAILABLE}${TIMED_OUT_NOTE}`],
-  ])("状態の取得が%s時は、行を出さずに取得できなかった旨を alert で出す", function* ([
-    ,
-    reply,
-    text,
-  ]) {
-    const api = routes();
-    api.on(STATUS, reply);
-    const { ui, emitted } = yield* openSecurity(api);
-    yield* responseLimitPasses;
-    yield* ui.expect(ALERT).toHaveText(text);
-    yield* ui.misses(LOADING, MFA_TITLE, REGISTER_PASSKEY);
-    expect(emitted).toEqual([]);
-  });
+  ])(
+    "状態の取得が%s時は、行を出さずに取得できなかった旨を alert で出す",
+    function* ([, reply, text]) {
+      const api = routes();
+      api.on(STATUS, reply);
+      const { ui, emitted } = yield* openSecurity(api);
+      yield* responseLimitPasses;
+      yield* ui.expect(ALERT).toHaveText(text);
+      yield* ui.misses(LOADING, MFA_TITLE, REGISTER_PASSKEY);
+      expect(emitted).toEqual([]);
+    },
+  );
 
   it.each([
     ["失敗の応答で終わる", UNEXPECTED_FAILURE, LIST_UNAVAILABLE],
@@ -218,20 +216,19 @@ describe("セキュリティの画面を開く", () => {
       LIST_UNAVAILABLE,
     ],
     ["時間切れになる", stalled, `${LIST_UNAVAILABLE}${TIMED_OUT_NOTE}`],
-  ])("パスキーの一覧が%s時は、パスキーの行だけに取得できなかった旨を出す", function* ([
-    ,
-    reply,
-    text,
-  ]) {
-    const api = routes();
-    api.on(LIST, reply);
-    const { ui, emitted } = yield* openSecurity(api);
-    yield* responseLimitPasses;
-    yield* ui.expect(ALERT).toHaveText(text);
-    yield* ui.sees(MFA_TITLE, ENABLE);
-    yield* ui.misses(REGISTER_PASSKEY, DELETE_PASSKEY);
-    expect(emitted).toEqual([]);
-  });
+  ])(
+    "パスキーの一覧が%s時は、パスキーの行だけに取得できなかった旨を出す",
+    function* ([, reply, text]) {
+      const api = routes();
+      api.on(LIST, reply);
+      const { ui, emitted } = yield* openSecurity(api);
+      yield* responseLimitPasses;
+      yield* ui.expect(ALERT).toHaveText(text);
+      yield* ui.sees(MFA_TITLE, ENABLE);
+      yield* ui.misses(REGISTER_PASSKEY, DELETE_PASSKEY);
+      expect(emitted).toEqual([]);
+    },
+  );
 });
 
 const CHANGES = [
@@ -242,40 +239,35 @@ const CHANGES = [
 ] as const;
 
 describe("MFA やパスキーを変えた後の読み直し", () => {
-  it.each(CHANGES)("%sの後は状態と一覧を読み直し、届いてから済んだ旨を知らせる", function* ([
-    ,
-    mfa,
-    change,
-    done,
-    focusesMfaTitle,
-  ]) {
-    const screen = yield* openSecurity(routes(mfa));
-    const { ui, api, emitted } = screen;
-    const reload = api.hold(STATUS);
-    yield* change(screen);
-    expect([api.countOf(STATUS), api.countOf(LIST)]).toEqual([2, 2]);
-    yield* ui.expect(MFA_TITLE).toBeFocused(focusesMfaTitle);
-    expect(emitted).toEqual([]);
-    yield* reload.answer(Response.json(statusOf(2)));
-    yield* ui.sees(remainingText(2));
-    expect(emitted).toEqual([succeeded(`${done}。`)]);
-  });
+  it.each(CHANGES)(
+    "%sの後は状態と一覧を読み直し、届いてから済んだ旨を知らせる",
+    function* ([, mfa, change, done, focusesMfaTitle]) {
+      const screen = yield* openSecurity(routes(mfa));
+      const { ui, api, emitted } = screen;
+      const reload = api.hold(STATUS);
+      yield* change(screen);
+      expect([api.countOf(STATUS), api.countOf(LIST)]).toEqual([2, 2]);
+      yield* ui.expect(MFA_TITLE).toBeFocused(focusesMfaTitle);
+      expect(emitted).toEqual([]);
+      yield* reload.answer(Response.json(statusOf(2)));
+      yield* ui.sees(remainingText(2));
+      expect(emitted).toEqual([succeeded(`${done}。`)]);
+    },
+  );
 
-  it.each(CHANGES)("%sの後の読み直しに失敗すると、前の表示を残して伝える", function* ([
-    ,
-    mfa,
-    change,
-    done,
-  ]) {
-    const screen = yield* openSecurity(routes(mfa));
-    screen.api.on(STATUS, UNEXPECTED_FAILURE);
-    yield* change(screen);
-    yield* screen.ui.sees(MFA_TITLE, mfa === "disabled" ? ENABLE : DISABLE);
-    yield* screen.ui.misses(ALERT);
-    expect(screen.emitted).toEqual([
-      failed(`${done}が、表示の更新に失敗しました。ページを再読み込みしてください。`),
-    ]);
-  });
+  it.each(CHANGES)(
+    "%sの後の読み直しに失敗すると、前の表示を残して伝える",
+    function* ([, mfa, change, done]) {
+      const screen = yield* openSecurity(routes(mfa));
+      screen.api.on(STATUS, UNEXPECTED_FAILURE);
+      yield* change(screen);
+      yield* screen.ui.sees(MFA_TITLE, mfa === "disabled" ? ENABLE : DISABLE);
+      yield* screen.ui.misses(ALERT);
+      expect(screen.emitted).toEqual([
+        failed(`${done}が、表示の更新に失敗しました。ページを再読み込みしてください。`),
+      ]);
+    },
+  );
 
   it.each([
     [
@@ -361,16 +353,16 @@ describe("部品から届く依頼と通知", () => {
         event: failed("このパスキーは見つかりませんでした。ページを再読み込みしてください。"),
       },
     ],
-  ] as const)("%sと、読み直さずに application へ伝える", function* ([
-    ,
-    { mfa, request, tag, operate, event },
-  ]) {
-    const screen = yield* openSecurity(routes(mfa));
-    screen.api.on(request, refused(tag));
-    yield* operate(screen);
-    expect(screen.emitted).toEqual([event]);
-    expect(screen.api.countOf(STATUS)).toBe(1);
-  });
+  ] as const)(
+    "%sと、読み直さずに application へ伝える",
+    function* ([, { mfa, request, tag, operate, event }]) {
+      const screen = yield* openSecurity(routes(mfa));
+      screen.api.on(request, refused(tag));
+      yield* operate(screen);
+      expect(screen.emitted).toEqual([event]);
+      expect(screen.api.countOf(STATUS)).toBe(1);
+    },
+  );
 
   it.each([
     [
@@ -393,23 +385,23 @@ describe("部品から届く依頼と通知", () => {
         submit: "無効にする",
       },
     ],
-  ] as const)("MFA の%sの dialog は、別の読み直しで状態が入れ替わっても消えず、session 切れを伝えられる", function* ([
-    ,
-    { before, after, start, request, submit },
-  ]) {
-    const screen = yield* openSecurity(routes(before));
-    const { ui, api, emitted } = screen;
-    const reload = api.hold(STATUS);
-    yield* deletePasskey(screen);
-    yield* start(screen);
-    yield* reload.answer(Response.json(statusOf(after)));
-    api.on(request, refused("Unauthorized"));
-    yield* ui.click(inDialog(submit));
-    expect([emitted, api.signInRequired()]).toEqual([
-      [succeeded("パスキーを削除しました。")],
-      true,
-    ]);
-  });
+  ] as const)(
+    "MFA の%sの dialog は、別の読み直しで状態が入れ替わっても消えず、session 切れを伝えられる",
+    function* ([, { before, after, start, request, submit }]) {
+      const screen = yield* openSecurity(routes(before));
+      const { ui, api, emitted } = screen;
+      const reload = api.hold(STATUS);
+      yield* deletePasskey(screen);
+      yield* start(screen);
+      yield* reload.answer(Response.json(statusOf(after)));
+      api.on(request, refused("Unauthorized"));
+      yield* ui.click(inDialog(submit));
+      expect([emitted, api.signInRequired()]).toEqual([
+        [succeeded("パスキーを削除しました。")],
+        true,
+      ]);
+    },
+  );
 
   it("別の読み直しが「有効」で届いても、リカバリーコードの表示は消えない", function* () {
     const screen = yield* openSecurity();

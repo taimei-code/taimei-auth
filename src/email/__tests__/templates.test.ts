@@ -155,25 +155,21 @@ const EMAILS: {
 ];
 
 describe("送るメール", () => {
-  test.each(
-    EMAILS,
-  )("$name は、差出人・宛先・件名・HTML・text が期待の値で、外部の font を読まない", async ({
-    file,
-    from,
-    subject,
-    mail,
-  }) => {
-    const payload = await send(mail);
+  test.each(EMAILS)(
+    "$name は、差出人・宛先・件名・HTML・text が期待の値で、外部の font を読まない",
+    async ({ file, from, subject, mail }) => {
+      const payload = await send(mail);
 
-    expect(payload.from).toBe(from);
-    expect(payload.to).toEqual(mail.to);
-    expect(payload.subject).toBe(subject);
-    expect(withoutBoundaryComments(payload.html)).toBe(
-      withoutBoundaryComments(expected(`${file}.html`)),
-    );
-    expect(payload.text).toBe(expected(`${file}.txt`));
-    expect(payload.html).not.toMatch(EXTERNAL_FONT_HOSTS);
-  });
+      expect(payload.from).toBe(from);
+      expect(payload.to).toEqual(mail.to);
+      expect(payload.subject).toBe(subject);
+      expect(withoutBoundaryComments(payload.html)).toBe(
+        withoutBoundaryComments(expected(`${file}.html`)),
+      );
+      expect(payload.text).toBe(expected(`${file}.txt`));
+      expect(payload.html).not.toMatch(EXTERNAL_FONT_HOSTS);
+    },
+  );
 
   test("パスキーの通知の提供元の名前の tag は HTML に tag のまま出ず、text には文字として出る", async () => {
     const payload = await send({

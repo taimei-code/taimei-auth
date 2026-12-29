@@ -25,13 +25,16 @@ describe("clientFacingErrorResponse", () => {
       400,
       { _tag: "InvalidArgument", details },
     ],
-  ])("%s は、encode した値を charset の無い application/json で返す", async (_, failure, ...expected) => {
-    const parsed = parseClientFacingError(failure);
-    if (!parsed) throw new Error("client-facing でない");
-    const res = clientFacingErrorResponse(parsed);
-    expect([res.status, await res.json<unknown>()]).toEqual<unknown>(expected);
-    expect(res.headers.get("content-type")).toBe("application/json");
-  });
+  ])(
+    "%s は、encode した値を charset の無い application/json で返す",
+    async (_, failure, ...expected) => {
+      const parsed = parseClientFacingError(failure);
+      if (!parsed) throw new Error("client-facing でない");
+      const res = clientFacingErrorResponse(parsed);
+      expect([res.status, await res.json<unknown>()]).toEqual<unknown>(expected);
+      expect(res.headers.get("content-type")).toBe("application/json");
+    },
+  );
 });
 
 describe("parseClientFacingError", () => {
@@ -137,10 +140,13 @@ describe("captureThrown", () => {
     ["境界の失敗は、grouping を保つ cause を", new DbError({ cause }), cause, "warning"],
     ["境界の失敗でない Error は、そのまま", bug, bug, "error"],
     ["client-facing の失敗も落とさず", forbidden, forbidden, "error"],
-  ] as const)("%s %s で Sentry に送り、console に [component] 付きで 1 回残す", (_, thrown, reported, level) => {
-    using spy = spyOn(console, "error").mockImplementation(() => {});
-    captureThrown(thrown, "better-auth");
-    expect(captured).toEqual([[reported, { level, tags: { component: "better-auth" } }]]);
-    expect(spy.mock.calls).toEqual([["[better-auth]", reported]]);
-  });
+  ] as const)(
+    "%s %s で Sentry に送り、console に [component] 付きで 1 回残す",
+    (_, thrown, reported, level) => {
+      using spy = spyOn(console, "error").mockImplementation(() => {});
+      captureThrown(thrown, "better-auth");
+      expect(captured).toEqual([[reported, { level, tags: { component: "better-auth" } }]]);
+      expect(spy.mock.calls).toEqual([["[better-auth]", reported]]);
+    },
+  );
 });

@@ -1,9 +1,7 @@
 export const MFA_CHALLENGE_SWITCH_ENV = "MFA_CHALLENGE_ENABLED";
 
 export type MfaChallengeSwitch =
-  | { readonly _tag: "Enforced" }
-  | { readonly _tag: "Stopped" }
-  | { readonly _tag: "Unreadable" };
+  { readonly _tag: "Enforced" } | { readonly _tag: "Stopped" } | { readonly _tag: "Unreadable" };
 
 const ENFORCED: MfaChallengeSwitch = { _tag: "Enforced" };
 const STOPPED: MfaChallengeSwitch = { _tag: "Stopped" };

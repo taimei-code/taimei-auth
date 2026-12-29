@@ -22,19 +22,22 @@ describe("canary token endpoint", () => {
       { token_id: "abc", embed_type: "favicon" },
       { userAgent: "unknown", referer: "unknown" },
     ],
-  ])("/auth/canary-token/%s は body の無い 204 を返し、token_id と embed_type を Sentry に送る", async (token, headers, tags, seen) => {
-    const app = new Hono().route("/", canaryToken);
-    const res = await app.request(`/auth/canary-token/${token}`, { headers });
+  ])(
+    "/auth/canary-token/%s は body の無い 204 を返し、token_id と embed_type を Sentry に送る",
+    async (token, headers, tags, seen) => {
+      const app = new Hono().route("/", canaryToken);
+      const res = await app.request(`/auth/canary-token/${token}`, { headers });
 
-    expect([res.status, await res.text()]).toEqual([204, ""]);
-    const url = `http://localhost/auth/canary-token/${token}`;
-    expect(captured).toEqual([
-      {
-        message: "Canary token triggered",
-        context: { level: "warning", tags, extra: { url, ...seen } },
-      },
-    ]);
-  });
+      expect([res.status, await res.text()]).toEqual([204, ""]);
+      const url = `http://localhost/auth/canary-token/${token}`;
+      expect(captured).toEqual([
+        {
+          message: "Canary token triggered",
+          context: { level: "warning", tags, extra: { url, ...seen } },
+        },
+      ]);
+    },
+  );
 
   test("app では同じ IP の 11 回目が 429 になり、Sentry への送信も止まる", async () => {
     const app = buildTestApp();

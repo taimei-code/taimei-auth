@@ -102,15 +102,18 @@ describe("本番以外の package は、試験 API の client と開発者ホー
     "http://auth.example.localhost:3100",
     "http://auth.example.localhost:3100/",
     "https://auth.example/base",
-  ])("開発者ホームの URL は、authBaseUrl が %s の時も、SDK が組むメンバー画面の URL と path だけが違う (auth ホストの URL の組み方が 2 つの package でずれない)", async (authBaseUrl) => {
-    const { buildDevHomeUrl } = await import("@taimei-code/auth-client-non-production");
-    const { buildMembersUrl } = await import("@taimei-code/auth-client");
-    const options = { ...devHomeOptions, authBaseUrl };
+  ])(
+    "開発者ホームの URL は、authBaseUrl が %s の時も、SDK が組むメンバー画面の URL と path だけが違う (auth ホストの URL の組み方が 2 つの package でずれない)",
+    async (authBaseUrl) => {
+      const { buildDevHomeUrl } = await import("@taimei-code/auth-client-non-production");
+      const { buildMembersUrl } = await import("@taimei-code/auth-client");
+      const options = { ...devHomeOptions, authBaseUrl };
 
-    expect(buildDevHomeUrl(options)).toBe(
-      buildMembersUrl(options).replace("/account/members?", "/dev-home?"),
-    );
-  });
+      expect(buildDevHomeUrl(options)).toBe(
+        buildMembersUrl(options).replace("/account/members?", "/dev-home?"),
+      );
+    },
+  );
 });
 
 const newDir = tempDirs();

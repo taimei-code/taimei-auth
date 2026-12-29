@@ -23,28 +23,27 @@ describe("一次認証の後のログインの観測", () => {
   it.each([
     ["作ったばかりの user", 0, 1],
     ["前からいる user", NEW_USER_THRESHOLD_MS * 6, 0],
-  ])("%sの Magic Link のログインは callbackURL へ移って session ができ、sign_in を 1 件記帳し、welcome メールは新規の user にだけ送る", function* ([
-    ,
-    ageMs,
-    welcomes,
-  ]) {
-    const user = yield* seedUser(`login-${ageMs}`);
-    yield* TestDb.use((db) => db.setUserCreatedAt(user.id, new Date(Date.now() - ageMs)));
+  ])(
+    "%sの Magic Link のログインは callbackURL へ移って session ができ、sign_in を 1 件記帳し、welcome メールは新規の user にだけ送る",
+    function* ([, ageMs, welcomes]) {
+      const user = yield* seedUser(`login-${ageMs}`);
+      yield* TestDb.use((db) => db.setUserCreatedAt(user.id, new Date(Date.now() - ageMs)));
 
-    const login = yield* loginWithMagicLink({
-      email: user.email,
-      callbackURL: CONSUMER_CALLBACK,
-    });
+      const login = yield* loginWithMagicLink({
+        email: user.email,
+        callbackURL: CONSUMER_CALLBACK,
+      });
 
-    expect(login.location?.toString()).toBe(CONSUMER_CALLBACK);
-    expect(yield* issuedSessionCookieCount(login.response.headers)).toBe(1);
-    expect((yield* auditRowsFor(user.id, "sign_in")).map(auditPayloadOf)).toEqual([
-      { method: "magic_link", ip: TEST_CLIENT_IP, userAgent: TEST_USER_AGENT },
-    ]);
-    expect(login.logs.filter((line) => line.includes(WELCOME_EMAIL_LOG))).toEqual<unknown>(
-      Array.from({ length: welcomes }, () => expect.stringContaining(user.email)),
-    );
-  });
+      expect(login.location?.toString()).toBe(CONSUMER_CALLBACK);
+      expect(yield* issuedSessionCookieCount(login.response.headers)).toBe(1);
+      expect((yield* auditRowsFor(user.id, "sign_in")).map(auditPayloadOf)).toEqual([
+        { method: "magic_link", ip: TEST_CLIENT_IP, userAgent: TEST_USER_AGENT },
+      ]);
+      expect(login.logs.filter((line) => line.includes(WELCOME_EMAIL_LOG))).toEqual<unknown>(
+        Array.from({ length: welcomes }, () => expect.stringContaining(user.email)),
+      );
+    },
+  );
 });
 
 const observingNewUser = (send: EmailSender["Service"]["send"]) =>

@@ -82,30 +82,30 @@ describe("acceptInvitation", () => {
         inviter: { _tag: "Missing" },
       },
     ],
-  ])("招待者が%s OWNER 招待は ExpiredOrUsed になり、招待も所属も変えず、PII を含まない warning と reject の audit を残す", function* ([
-    ,
-    { leave, inviter },
-  ]) {
-    const s = yield* scene("inviter-gone", { role: "OWNER" });
-    yield* leave(s);
+  ])(
+    "招待者が%s OWNER 招待は ExpiredOrUsed になり、招待も所属も変えず、PII を含まない warning と reject の audit を残す",
+    function* ([, { leave, inviter }]) {
+      const s = yield* scene("inviter-gone", { role: "OWNER" });
+      yield* leave(s);
 
-    const warned = yield* withWarnSpy((warn) =>
-      Effect.gen(function* () {
-        expectFailure(yield* Effect.flip(s.accept), ExpiredOrUsed);
-        return warn.mock.calls.map(([event, detail]): unknown[] => [
-          event,
-          JSON.parse(String(detail)),
-        ]);
-      }),
-    );
+      const warned = yield* withWarnSpy((warn) =>
+        Effect.gen(function* () {
+          expectFailure(yield* Effect.flip(s.accept), ExpiredOrUsed);
+          return warn.mock.calls.map(([event, detail]): unknown[] => [
+            event,
+            JSON.parse(String(detail)),
+          ]);
+        }),
+      );
 
-    const payload = { ...s.rejection("OWNER"), inviter, reason: "inviter_not_owner_or_missing" };
-    expect(yield* s.audits(REJECTED)).toEqual([payload]);
-    expect(warned).toEqual([[REJECTED, { actor_user_id: s.invitee.id, ...payload }]]);
-    expect(yield* s.status).toBe("PENDING");
-    expect(yield* s.roleOf(s.invitee)).toBeUndefined();
-    expect((yield* s.db.readUser(s.invitee.id))?.lastUsedCompanyId).toBeNull();
-  });
+      const payload = { ...s.rejection("OWNER"), inviter, reason: "inviter_not_owner_or_missing" };
+      expect(yield* s.audits(REJECTED)).toEqual([payload]);
+      expect(warned).toEqual([[REJECTED, { actor_user_id: s.invitee.id, ...payload }]]);
+      expect(yield* s.status).toBe("PENDING");
+      expect(yield* s.roleOf(s.invitee)).toBeUndefined();
+      expect((yield* s.db.readUser(s.invitee.id))?.lastUsedCompanyId).toBeNull();
+    },
+  );
 
   const at = Date.now() + 3_600_000;
 
@@ -141,22 +141,22 @@ describe("acceptInvitation", () => {
       "期限がちょうど今の招待",
       { over: { expiresAt: new Date(at) }, now: at, status: "PENDING", reason: "expired" },
     ],
-  ])("%sの受諾は ExpiredOrUsed になり、招待も所属も変えず、実際の状態を理由にした audit を残す", function* ([
-    ,
-    { over, now, status, reason },
-  ]) {
-    const s = yield* scene("unacceptable", over);
-    if (now !== undefined) setSystemTime(now);
+  ])(
+    "%sの受諾は ExpiredOrUsed になり、招待も所属も変えず、実際の状態を理由にした audit を残す",
+    function* ([, { over, now, status, reason }]) {
+      const s = yield* scene("unacceptable", over);
+      if (now !== undefined) setSystemTime(now);
 
-    expectFailure(yield* withWarnSpy(() => Effect.flip(s.accept)), ExpiredOrUsed);
+      expectFailure(yield* withWarnSpy(() => Effect.flip(s.accept)), ExpiredOrUsed);
 
-    expect(yield* s.status).toBe(status);
-    expect(yield* s.roleOf(s.invitee)).toBeUndefined();
-    expect(yield* s.audits(REJECTED)).toEqual([
-      { ...s.rejection("MEMBER"), inviter: null, reason },
-    ]);
-    expect(yield* s.audits("invitation_accepted")).toEqual([]);
-  });
+      expect(yield* s.status).toBe(status);
+      expect(yield* s.roleOf(s.invitee)).toBeUndefined();
+      expect(yield* s.audits(REJECTED)).toEqual([
+        { ...s.rejection("MEMBER"), inviter: null, reason },
+      ]);
+      expect(yield* s.audits("invitation_accepted")).toEqual([]);
+    },
+  );
 
   it.each([
     [
@@ -199,17 +199,15 @@ describe("acceptInvitation", () => {
     };
   });
 
-  it.each([
-    ["MEMBER"],
-    ["ADMIN"],
-  ] as const)("%s の招待は、招待した人のアカウントが消えた後でも、期限内なら受諾できる", function* ([
-    role,
-  ]) {
-    const s = yield* afterInviterLeft(role);
+  it.each([["MEMBER"], ["ADMIN"]] as const)(
+    "%s の招待は、招待した人のアカウントが消えた後でも、期限内なら受諾できる",
+    function* ([role]) {
+      const s = yield* afterInviterLeft(role);
 
-    expect(yield* s.accept).toEqual({ companyId: s.co });
-    expect(yield* s.roleOf(s.invitee)).toBe(role);
-  });
+      expect(yield* s.accept).toEqual({ companyId: s.co });
+      expect(yield* s.roleOf(s.invitee)).toBe(role);
+    },
+  );
 
   it("OWNER の招待は、招待した人のアカウントが消えると受諾できず、未対応の一覧に残って取り消せる", function* () {
     const s = yield* afterInviterLeft("OWNER");

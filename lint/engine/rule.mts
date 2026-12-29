@@ -31,7 +31,7 @@ type Bans = {
 
 type AtLeastOneBan = { [Key in keyof Bans]: Pick<Bans, Key> & Partial<Bans> }[keyof Bans];
 
-export type Example = string | { readonly at: string; readonly code: string };
+type Example = string | { readonly at: string; readonly code: string };
 
 export type Rule = {
   readonly in: readonly string[];

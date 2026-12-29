@@ -32,11 +32,7 @@ const longUrl = (total: number) => `${REDIRECT_URL}?p=`.padEnd(total, "a");
 const TOKEN_256 = "t".repeat(256);
 
 type Visitor =
-  | "未ログイン"
-  | "失効した session"
-  | "user の行が無い session"
-  | "所属あり"
-  | "所属なし";
+  "未ログイン" | "失効した session" | "user の行が無い session" | "所属あり" | "所属なし";
 
 const cookieFor = Effect.fnUntraced(function* (visitor: Visitor) {
   if (visitor === "未ログイン") return undefined;

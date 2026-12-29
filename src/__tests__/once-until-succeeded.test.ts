@@ -15,16 +15,19 @@ describe("onceUntilSucceeded は、run が成功するまでの呼び出しを 1
   test.each([
     ["成功", "succeed", "fulfilled"],
     ["失敗", "fail", "rejected"],
-  ] as const)("同時に呼んだ呼び手は 1 回の run を共有し、その%sをすべて受ける", async (_, outcome, status) => {
-    const { calls, once } = countedOnce([outcome]);
+  ] as const)(
+    "同時に呼んだ呼び手は 1 回の run を共有し、その%sをすべて受ける",
+    async (_, outcome, status) => {
+      const { calls, once } = countedOnce([outcome]);
 
-    const results = await Promise.allSettled(Array.from({ length: 10 }, () => once()));
+      const results = await Promise.allSettled(Array.from({ length: 10 }, () => once()));
 
-    expect(calls.count).toBe(1);
-    expect(results.map((result) => result.status)).toEqual(
-      Array.from({ length: 10 }, () => status),
-    );
-  });
+      expect(calls.count).toBe(1);
+      expect(results.map((result) => result.status)).toEqual(
+        Array.from({ length: 10 }, () => status),
+      );
+    },
+  );
 
   test("成功した後は run を呼び直さない", async () => {
     const { calls, once } = countedOnce(["succeed"]);

@@ -6,14 +6,12 @@ const isCompanyId = Schema.is(CompanyId);
 const BODY = "A".repeat(23);
 
 describe("契約の CompanyId は cmp_ と、英数字・_・- の 24 文字だけを受け付ける", () => {
-  test.each([
-    `cmp_${BODY}a`,
-    `cmp_${BODY}_`,
-    `cmp_${BODY}-`,
-    `cmp_${BODY}9`,
-  ])("%s を受け付ける", (value) => {
-    expect(isCompanyId(value)).toBe(true);
-  });
+  test.each([`cmp_${BODY}a`, `cmp_${BODY}_`, `cmp_${BODY}-`, `cmp_${BODY}9`])(
+    "%s を受け付ける",
+    (value) => {
+      expect(isCompanyId(value)).toBe(true);
+    },
+  );
 
   test.each([
     [`cmp_${BODY}`, "23 文字"],

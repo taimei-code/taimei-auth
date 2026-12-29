@@ -80,20 +80,18 @@ describe("「戻る」「進む」で作り直したセキュリティの page",
   it.each([
     ["無効化の成功", true, answer({ ok: true }), "無効"],
     ["無効化の失敗", false, refused("InvalidCode"), "有効"],
-  ] as const)("前の page で送った%sが届くまで状態を出さず、届いた後の状態だけを出す", function* ([
-    ,
-    isDisabled,
-    reply,
-    shown,
-  ]) {
-    const { app, sent } = yield* returningWhile(DISABLE, true, disabling);
-    yield* app.ui.misses(TITLE);
-    expect(app.api.countOf(MFA_STATUS)).toBe(1);
-    app.api.on(MFA_STATUS, statusOf(!isDisabled));
-    yield* sent.answer(reply);
-    yield* app.ui.sees(TITLE, Locator.text(shown, { exact: true }));
-    yield* app.ui.misses(DIALOG, Locator.text("入力されたコードが正しくありません。"));
-  });
+  ] as const)(
+    "前の page で送った%sが届くまで状態を出さず、届いた後の状態だけを出す",
+    function* ([, isDisabled, reply, shown]) {
+      const { app, sent } = yield* returningWhile(DISABLE, true, disabling);
+      yield* app.ui.misses(TITLE);
+      expect(app.api.countOf(MFA_STATUS)).toBe(1);
+      app.api.on(MFA_STATUS, statusOf(!isDisabled));
+      yield* sent.answer(reply);
+      yield* app.ui.sees(TITLE, Locator.text(shown, { exact: true }));
+      yield* app.ui.misses(DIALOG, Locator.text("入力されたコードが正しくありません。"));
+    },
+  );
 
   it("前の page で送った有効化が成功すると、有効と出し、見せられなかったリカバリーコードの控え方を知らせる", function* () {
     const { app, sent } = yield* returningWhile(ACTIVATE, false, enabling);

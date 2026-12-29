@@ -126,18 +126,16 @@ describe("アカウント管理画面を開く", () => {
       never,
       `${UNAVAILABLE}応答が時間切れになりました。ページを再読み込みしてください。`,
     ],
-  ])("最初の読み込みで%s時は、移らずに枠を出し、事業所の画面に取得できなかった旨を出す", function* ([
-    ,
-    path,
-    reply,
-    text,
-  ]) {
-    const app = yield* openAccountApp(path, accountWire({ [MEMBERSHIPS]: reply }));
-    yield* responseLimitPasses;
-    yield* app.ui.sees(onPage(text), logout);
-    yield* app.ui.misses(switcher, Locator.text("事業所が見つかりません。"), rowOf("事業所A"));
-    expect(app.left).toEqual([]);
-  });
+  ])(
+    "最初の読み込みで%s時は、移らずに枠を出し、事業所の画面に取得できなかった旨を出す",
+    function* ([, path, reply, text]) {
+      const app = yield* openAccountApp(path, accountWire({ [MEMBERSHIPS]: reply }));
+      yield* responseLimitPasses;
+      yield* app.ui.sees(onPage(text), logout);
+      yield* app.ui.misses(switcher, Locator.text("事業所が見つかりません。"), rowOf("事業所A"));
+      expect(app.left).toEqual([]);
+    },
+  );
 
   it("事業所の状態を読めなくても、セッションの画面は開き、取得できなかった旨を出さない", function* () {
     const api = accountWire({ [MEMBERSHIPS]: networkDown });
@@ -150,23 +148,22 @@ describe("アカウント管理画面を開く", () => {
     ["所属の一覧に無い", "company-x", [COMPANY_A, COMPANY_B]],
     ["まだ無い", null, [COMPANY_A, COMPANY_B]],
     ["まだ無く、所属が 1 件の", null, [COMPANY_B]],
-  ])("現在の事業所が%s時は、枠と画面で選択を求め、選ぶと切り替えられる", function* ([
-    ,
-    id,
-    companies,
-  ]) {
-    const api = accountWire({ [MEMBERSHIPS]: memberships(id, companies) });
-    const { ui, visit } = yield* openAccountApp(MEMBERS, api);
-    yield* ui.sees(onPage(UNSELECTED));
-    yield* ui.expect(switcher).toHaveValue("");
-    yield* ui.enabled(switcher);
-    yield* visit(SETTINGS);
-    yield* ui.sees(onPage(UNSELECTED));
-    yield* visit(COMPANIES);
-    yield* ui.sees(...companies.map((company) => switchOf(company.company_name)));
-    yield* ui.change(switcher, COMPANY_B.company_id);
-    expect(api.bodyOf(SWITCH_COMPANY)).toEqual({ company_id: COMPANY_B.company_id });
-  });
+  ])(
+    "現在の事業所が%s時は、枠と画面で選択を求め、選ぶと切り替えられる",
+    function* ([, id, companies]) {
+      const api = accountWire({ [MEMBERSHIPS]: memberships(id, companies) });
+      const { ui, visit } = yield* openAccountApp(MEMBERS, api);
+      yield* ui.sees(onPage(UNSELECTED));
+      yield* ui.expect(switcher).toHaveValue("");
+      yield* ui.enabled(switcher);
+      yield* visit(SETTINGS);
+      yield* ui.sees(onPage(UNSELECTED));
+      yield* visit(COMPANIES);
+      yield* ui.sees(...companies.map((company) => switchOf(company.company_name)));
+      yield* ui.change(switcher, COMPANY_B.company_id);
+      expect(api.bodyOf(SWITCH_COMPANY)).toEqual({ company_id: COMPANY_B.company_id });
+    },
+  );
 
   it.each([
     ["2 件なら欄", [COMPANY_A, COMPANY_B], 1],
@@ -193,14 +190,14 @@ describe("URL と画面", () => {
     expect(app.history.entries()).toEqual([url]);
   });
 
-  it.each([
-    ["/account/no-such-page"],
-    ["/account/members/extra"],
-  ])("知らない path の %s は、枠を出さずに既定のエラーの文言を出す", function* ([path]) {
-    const { ui } = yield* openAccountApp(path);
-    yield* ui.sees(Locator.text("エラーが発生しました"));
-    yield* ui.misses(logout);
-  });
+  it.each([["/account/no-such-page"], ["/account/members/extra"]])(
+    "知らない path の %s は、枠を出さずに既定のエラーの文言を出す",
+    function* ([path]) {
+      const { ui } = yield* openAccountApp(path);
+      yield* ui.sees(Locator.text("エラーが発生しました"));
+      yield* ui.misses(logout);
+    },
+  );
 
   it("読み込み中に URL が替わると、読み込みが済んだ時に新しい URL の画面を開く", function* () {
     const api = accountWire();
@@ -215,18 +212,19 @@ describe("URL と画面", () => {
   it.each([
     ["セッション", "/account/sessions", "GET /api/auth/list-sessions"],
     ["連携アカウント", "/account/connections", "GET /api/auth/list-accounts"],
-  ])("%sの画面を session が切れた状態で開くと、取得の失敗を出さずに、ログイン画面へ 1 回だけ移る", function* ([
-    ,
-    path,
-    request,
-  ]) {
-    const app = yield* openAccountApp(
-      path,
-      accountWire({ [request]: () => Response.json({ message: "Unauthorized" }, { status: 401 }) }),
-    );
-    yield* app.ui.misses(ALERT);
-    expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
-  });
+  ])(
+    "%sの画面を session が切れた状態で開くと、取得の失敗を出さずに、ログイン画面へ 1 回だけ移る",
+    function* ([, path, request]) {
+      const app = yield* openAccountApp(
+        path,
+        accountWire({
+          [request]: () => Response.json({ message: "Unauthorized" }, { status: 401 }),
+        }),
+      );
+      yield* app.ui.misses(ALERT);
+      expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
+    },
+  );
 
   it("画面の中の移動は履歴に積み、アカウント管理画面の外の path は document を読み直す", function* () {
     const app = yield* openAccountApp("/account");
@@ -236,27 +234,24 @@ describe("URL と画面", () => {
     expect(app.history.loaded()).toEqual(["/auth/"]);
   });
 
-  it.each(
-    PAGES,
-  )("%s へ移ると、内容と title を出し、そのリンクだけを表示中にして、本文の見出しへ 1 回だけ focus を移す", function* ([
-    name,
-    path,
-    shown,
-  ]) {
-    const app = yield* openAccountApp(path === SECURITY ? "/account" : SECURITY);
-    expect(app.titleFocuses()).toBe(0);
-    yield* app.visit(path);
-    yield* app.ui.sees(heading(name), Locator.text(shown));
-    expect(app.titleFocuses()).toBe(1);
-    expect(app.head<HtmlHead.HtmlHead>().title).toBe(`${name} | taimei-auth`);
-    for (const [other, href] of PAGES) {
-      const link = app.ui.expect(Locator.inside(NAVIGATION, navLink(other)));
-      yield* link.toHaveAttribute("href", href);
-      yield* link.toHaveAttribute("aria-current", other === name ? "page" : false);
-    }
-    yield* app.ui.expect(navLink(name)).toHaveAttribute("data-active", "");
-    yield* app.ui.expect(navLink(name)).toHaveAttribute("class", /data-\[active\]:font-semibold/);
-  });
+  it.each(PAGES)(
+    "%s へ移ると、内容と title を出し、そのリンクだけを表示中にして、本文の見出しへ 1 回だけ focus を移す",
+    function* ([name, path, shown]) {
+      const app = yield* openAccountApp(path === SECURITY ? "/account" : SECURITY);
+      expect(app.titleFocuses()).toBe(0);
+      yield* app.visit(path);
+      yield* app.ui.sees(heading(name), Locator.text(shown));
+      expect(app.titleFocuses()).toBe(1);
+      expect(app.head<HtmlHead.HtmlHead>().title).toBe(`${name} | taimei-auth`);
+      for (const [other, href] of PAGES) {
+        const link = app.ui.expect(Locator.inside(NAVIGATION, navLink(other)));
+        yield* link.toHaveAttribute("href", href);
+        yield* link.toHaveAttribute("aria-current", other === name ? "page" : false);
+      }
+      yield* app.ui.expect(navLink(name)).toHaveAttribute("data-active", "");
+      yield* app.ui.expect(navLink(name)).toHaveAttribute("class", /data-\[active\]:font-semibold/);
+    },
+  );
 
   it("「本文へ移動」を押すと、画面を移らずに本文の見出しへ focus を移す", function* () {
     const app = yield* openAccountApp(SECURITY);
@@ -453,19 +448,18 @@ describe("事業所の状態の読み直し", () => {
       never,
       "事業所を切り替えましたが、表示の更新が時間切れになりました。ページを再読み込みしてください。",
     ],
-  ])("切り替えの後の読み直しが%sと、前の表示を残して再読み込みを頼み、操作を戻す", function* ([
-    ,
-    reply,
-    text,
-  ]) {
-    const { ui } = yield* switchedToB(COMPANIES, reply);
-    if (reply === never) {
-      yield* responseLimitPasses;
-    }
-    yield* ui.sees(exactly(text));
-    yield* ui.expect(switcher).toHaveValue(COMPANY_A.company_id);
-    yield* ui.enabled(switcher, leaveOf("事業所A"), switchOf("事業所B"));
-  });
+  ])(
+    "切り替えの後の読み直しが%sと、前の表示を残して再読み込みを頼み、操作を戻す",
+    function* ([, reply, text]) {
+      const { ui } = yield* switchedToB(COMPANIES, reply);
+      if (reply === never) {
+        yield* responseLimitPasses;
+      }
+      yield* ui.sees(exactly(text));
+      yield* ui.expect(switcher).toHaveValue(COMPANY_A.company_id);
+      yield* ui.enabled(switcher, leaveOf("事業所A"), switchOf("事業所B"));
+    },
+  );
 
   it("読み直した所属が 1 件も無いと、枠の欄を消して、事業所が見つからないと出す", function* () {
     const app = yield* switchedToB(MEMBERS, memberships(null, []));
@@ -492,22 +486,22 @@ describe("事業所の状態の読み直し", () => {
   it.each([
     ["成功する", memberships(COMPANY_A.company_id)],
     ["失敗する", serverError],
-  ])("読み直しが 2 つ走り、先の読み直しが後から届いて%s時も、後の読み直しの状態を保ち、両方が届くまで操作を止め、両方の操作の完了を知らせる", function* ([
-    ,
-    reply,
-  ]) {
-    const { app, older, newer } = yield* runningTwoReloads();
-    yield* newer.answer(memberships(COMPANY_B.company_id)());
-    yield* app.ui.expect(switcher).toHaveValue(COMPANY_B.company_id);
-    yield* app.ui.blocked(leaveOf("事業所A"));
-    yield* older.answer(reply());
-    yield* app.ui.expect(switcher).toHaveValue(COMPANY_B.company_id);
-    yield* app.ui.enabled(leaveOf("事業所A"));
-    const added = "「新事業所」を作成し、現在の事業所に切り替えました。";
-    const left = "「事業所B」から抜けました。";
-    yield* app.ui.sees(exactly(added), exactly(left));
-    yield* app.ui.misses(exactly(`事業所から抜けましたが、${RELOAD_FAILED}`));
-  });
+  ])(
+    "読み直しが 2 つ走り、先の読み直しが後から届いて%s時も、後の読み直しの状態を保ち、両方が届くまで操作を止め、両方の操作の完了を知らせる",
+    function* ([, reply]) {
+      const { app, older, newer } = yield* runningTwoReloads();
+      yield* newer.answer(memberships(COMPANY_B.company_id)());
+      yield* app.ui.expect(switcher).toHaveValue(COMPANY_B.company_id);
+      yield* app.ui.blocked(leaveOf("事業所A"));
+      yield* older.answer(reply());
+      yield* app.ui.expect(switcher).toHaveValue(COMPANY_B.company_id);
+      yield* app.ui.enabled(leaveOf("事業所A"));
+      const added = "「新事業所」を作成し、現在の事業所に切り替えました。";
+      const left = "「事業所B」から抜けました。";
+      yield* app.ui.sees(exactly(added), exactly(left));
+      yield* app.ui.misses(exactly(`事業所から抜けましたが、${RELOAD_FAILED}`));
+    },
+  );
 
   const LEFT_B = "「事業所B」から抜けました。";
   const LEFT_B_BUT_STALE = `事業所から抜けましたが、${RELOAD_FAILED}`;

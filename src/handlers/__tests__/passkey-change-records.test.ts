@@ -103,23 +103,22 @@ describe("パスキーの登録と削除の audit event", () => {
         Effect.map(other.save(), ({ id }) => ({ send: me.remove(id) })),
       failed(404, "NotFound"),
     ],
-  ])("拒まれた%sは、どちらの user の行も変えず、audit event も通知メールも残さない", function* ([
-    ,
-    prepare,
-    failure,
-  ]) {
-    const me = yield* mailingActor();
-    const other = yield* mailingActor("other");
-    const { send } = yield* prepare(me, other);
-    const before = [yield* me.savedIds, yield* other.savedIds];
+  ])(
+    "拒まれた%sは、どちらの user の行も変えず、audit event も通知メールも残さない",
+    function* ([, prepare, failure]) {
+      const me = yield* mailingActor();
+      const other = yield* mailingActor("other");
+      const { send } = yield* prepare(me, other);
+      const before = [yield* me.savedIds, yield* other.savedIds];
 
-    expect(yield* send).toEqual(failure);
-    expect([yield* me.savedIds, yield* other.savedIds]).toEqual(before);
-    expect(yield* me.audits("passkey_registered")).toEqual([]);
-    expect(yield* me.audits("passkey_deleted")).toEqual([]);
-    expect(yield* other.audits("passkey_deleted")).toEqual([]);
-    expect(resend.delivered).toEqual([]);
-  });
+      expect(yield* send).toEqual(failure);
+      expect([yield* me.savedIds, yield* other.savedIds]).toEqual(before);
+      expect(yield* me.audits("passkey_registered")).toEqual([]);
+      expect(yield* me.audits("passkey_deleted")).toEqual([]);
+      expect(yield* other.audits("passkey_deleted")).toEqual([]);
+      expect(resend.delivered).toEqual([]);
+    },
+  );
 
   it("同じパスキーの id の削除を 2 回送ると、2 回目は失敗し、削除の記録と通知メールは 1 件だけになる", function* () {
     const me = yield* mailingActor();
@@ -132,22 +131,18 @@ describe("パスキーの登録と削除の audit event", () => {
     expect(recipients()).toEqual([me.user.email]);
   });
 
-  it.each(
-    CHANGES,
-  )("audit の記帳が失敗しても%sは成功して通知メールが届き、失敗はその event として Sentry に送られる", function* ([
-    ,
-    change,
-    listedAfter,
-    event,
-  ]) {
-    const me = yield* mailingActor("owner", failingAudit);
+  it.each(CHANGES)(
+    "audit の記帳が失敗しても%sは成功して通知メールが届き、失敗はその event として Sentry に送られる",
+    function* ([, change, listedAfter, event]) {
+      const me = yield* mailingActor("owner", failingAudit);
 
-    expect(yield* change(me, UNKNOWN_AAGUID)).toEqual(ok({ ok: true }));
+      expect(yield* change(me, UNKNOWN_AAGUID)).toEqual(ok({ ok: true }));
 
-    expect(yield* me.listed).toHaveLength(listedAfter);
-    expect(recipients()).toEqual([me.user.email]);
-    expect(sentry.auditFailureEvents()).toEqual([event]);
-  });
+      expect(yield* me.listed).toHaveLength(listedAfter);
+      expect(recipients()).toEqual([me.user.email]);
+      expect(sentry.auditFailureEvents()).toEqual([event]);
+    },
+  );
 });
 
 const MAIL_CONDITIONS = [
@@ -165,31 +160,27 @@ describe("パスキーの登録と削除の通知メール", () => {
           [`${name}で${condition}`, condition, change, listedAfter, aaguid, provider] as const,
       ),
     ),
-  )("%s時も変更は成功し、届くなら本人への 1 通に提供元と削除の手順があり、届かないなら Sentry に warning が 1 件送られる", function* ([
-    ,
-    condition,
-    change,
-    listedAfter,
-    aaguid,
-    provider,
-  ]) {
-    const me = yield* condition === "組み立てが例外で落ちる"
-      ? signedInActor("owner", defectDuringPasskeyMail)
-      : mailingActor();
-    if (condition === "送信が失敗する") resend.failing();
+  )(
+    "%s時も変更は成功し、届くなら本人への 1 通に提供元と削除の手順があり、届かないなら Sentry に warning が 1 件送られる",
+    function* ([, condition, change, listedAfter, aaguid, provider]) {
+      const me = yield* condition === "組み立てが例外で落ちる"
+        ? signedInActor("owner", defectDuringPasskeyMail)
+        : mailingActor();
+      if (condition === "送信が失敗する") resend.failing();
 
-    expect(yield* change(me, aaguid)).toEqual(ok({ ok: true }));
+      expect(yield* change(me, aaguid)).toEqual(ok({ ok: true }));
 
-    expect(yield* me.listed).toHaveLength(listedAfter);
-    expect(recipients()).toEqual(provider === undefined ? [] : [me.user.email]);
-    expect(sentry.warnings()).toHaveLength(provider === undefined ? 1 : 0);
-    for (const { html, text } of resend.delivered) {
-      expect(html).toContain(String(provider));
-      expect(text).toContain(String(provider));
-      expect(text).toContain(SECURITY_PAGE_URL);
-      expect(text).toContain("削除してください");
-    }
-  });
+      expect(yield* me.listed).toHaveLength(listedAfter);
+      expect(recipients()).toEqual(provider === undefined ? [] : [me.user.email]);
+      expect(sentry.warnings()).toHaveLength(provider === undefined ? 1 : 0);
+      for (const { html, text } of resend.delivered) {
+        expect(html).toContain(String(provider));
+        expect(text).toContain(String(provider));
+        expect(text).toContain(SECURITY_PAGE_URL);
+        expect(text).toContain("削除してください");
+      }
+    },
+  );
 
   it("User-Agent に HTML の tag を含む要求で登録しても、通知メールの HTML に tag がそのまま出ない", function* () {
     const me = yield* mailingActor();

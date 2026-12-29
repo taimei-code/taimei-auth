@@ -1,4 +1,4 @@
-export type CrossSubDomainCookies = {
+type CrossSubDomainCookies = {
   enabled: boolean;
   domain: string;
 };

@@ -11,8 +11,7 @@ const OPERATION_HANDLER_TAGS = [
 ] as const;
 
 export type SentryHandlerTag =
-  | (typeof TRANSPORT_HANDLER_TAGS)[number]
-  | (typeof OPERATION_HANDLER_TAGS)[number];
+  (typeof TRANSPORT_HANDLER_TAGS)[number] | (typeof OPERATION_HANDLER_TAGS)[number];
 
 export type CaptureContext = {
   level?: "fatal" | "error" | "warning" | "info" | "debug";
@@ -20,7 +19,7 @@ export type CaptureContext = {
   extra?: Record<string, unknown>;
 };
 
-export interface SentryBackend {
+interface SentryBackend {
   captureException(error: unknown, context?: CaptureContext): void;
   captureMessage(message: string, context?: CaptureContext): void;
 }

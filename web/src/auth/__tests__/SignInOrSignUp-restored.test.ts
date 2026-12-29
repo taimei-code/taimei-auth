@@ -74,26 +74,26 @@ describe("「戻る」で browser が復元した画面", () => {
     ["ログイン", "SignIn"],
     ["新規登録", "SignUp"],
     ["再認証", "Reauthenticate"],
-  ] as const)("GitHub へ移った後に%sの画面が復元されると、入力を残したまま、もう一度手段を選べる", function* ([
-    ,
-    kind,
-  ]) {
-    const { ui, api, showPage } = yield* openTyped(kind);
-    yield* ui.click(GITHUB_SIGN_IN);
-    yield* ui.blocked(GITHUB_SIGN_IN, SEND);
-    yield* ui.expect(EMAIL_FIELD).toBeDisabled();
-    yield* ui.expect(SPINNER).toHaveCount(1);
-    yield* ui.sees(Locator.inside(GITHUB_SIGN_IN, SPINNER));
+  ] as const)(
+    "GitHub へ移った後に%sの画面が復元されると、入力を残したまま、もう一度手段を選べる",
+    function* ([, kind]) {
+      const { ui, api, showPage } = yield* openTyped(kind);
+      yield* ui.click(GITHUB_SIGN_IN);
+      yield* ui.blocked(GITHUB_SIGN_IN, SEND);
+      yield* ui.expect(EMAIL_FIELD).toBeDisabled();
+      yield* ui.expect(SPINNER).toHaveCount(1);
+      yield* ui.sees(Locator.inside(GITHUB_SIGN_IN, SPINNER));
 
-    yield* showPage({ persisted: true });
+      yield* showPage({ persisted: true });
 
-    yield* ui.enabled(GITHUB_SIGN_IN, SEND, EMAIL_FIELD);
-    yield* ui.misses(SPINNER);
-    yield* ui.expect(EMAIL_FIELD).toHaveValue(EMAIL);
-    yield* ui.misses(ALERT);
-    yield* ui.click(GITHUB_SIGN_IN);
-    expect(api.countOf(GITHUB)).toBe(2);
-  });
+      yield* ui.enabled(GITHUB_SIGN_IN, SEND, EMAIL_FIELD);
+      yield* ui.misses(SPINNER);
+      yield* ui.expect(EMAIL_FIELD).toHaveValue(EMAIL);
+      yield* ui.misses(ALERT);
+      yield* ui.click(GITHUB_SIGN_IN);
+      expect(api.countOf(GITHUB)).toBe(2);
+    },
+  );
 
   it("復元でない pageshow が届いても、GitHub へ移るまで送信中のままにする", function* () {
     const { ui, showPage } = yield* openTyped("SignIn");

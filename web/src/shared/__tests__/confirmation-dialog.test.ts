@@ -228,44 +228,44 @@ describe("確認の dialog の取消", () => {
     ["閉じる button", (page: ConfirmationPage) => page.ui.click(CLOSE)],
     ["背景の press", (page: ConfirmationPage) => page.pressOutside],
     ["Escape", (page: ConfirmationPage) => page.pressEscape],
-  ])("%sで取り消すと、閉じる間は内容を残し、終わると消して、何も送らず知らせず、下書きを持ち越さない", function* ([
-    ,
-    cancel,
-  ]) {
-    const page = yield* openPage();
-    const { ui, open, sent, emitted } = page;
-    yield* open();
-    yield* ui.type(NOTE, "理由");
-    yield* cancel(page);
-    yield* ui.misses(DIALOG, DISABLED_ELEMENT);
-    yield* ui.sees(targetText("甲"), submittingIs(false));
-    yield* ui.finishClosingDialog;
-    yield* ui.misses(targetText("甲"), BACKDROP);
-    yield* ui.expect(HEADING).toBeFocused(false);
-    expect([sent, emitted]).toEqual([[], []]);
-    yield* open();
-    yield* ui.expect(NOTE).toHaveValue("");
-  });
+  ])(
+    "%sで取り消すと、閉じる間は内容を残し、終わると消して、何も送らず知らせず、下書きを持ち越さない",
+    function* ([, cancel]) {
+      const page = yield* openPage();
+      const { ui, open, sent, emitted } = page;
+      yield* open();
+      yield* ui.type(NOTE, "理由");
+      yield* cancel(page);
+      yield* ui.misses(DIALOG, DISABLED_ELEMENT);
+      yield* ui.sees(targetText("甲"), submittingIs(false));
+      yield* ui.finishClosingDialog;
+      yield* ui.misses(targetText("甲"), BACKDROP);
+      yield* ui.expect(HEADING).toBeFocused(false);
+      expect([sent, emitted]).toEqual([[], []]);
+      yield* open();
+      yield* ui.expect(NOTE).toHaveValue("");
+    },
+  );
 
   it.each([
     ["取消", CLOSE],
     ["成功", undefined],
-  ])("%sで閉じる途中に開き直すと新しい対象の確認になり、前の閉じ終わりが届いても閉じず、知らせも増やさない", function* ([
-    ,
-    cancel,
-  ]) {
-    const page = yield* submitting();
-    yield* cancel === undefined
-      ? page.answer("done")
-      : Effect.andThen(page.answer("failed"), page.ui.click(cancel));
-    const before = [...page.emitted];
-    yield* page.ui.click(OPEN_SECOND);
-    yield* page.ui.finishClosingDialog;
-    yield* page.ui.sees(DIALOG, targetText("乙"));
-    yield* page.ui.expect(NOTE).toHaveValue("");
-    yield* page.ui.enabled(CLOSE);
-    expect(page.emitted).toEqual(before);
-  });
+  ])(
+    "%sで閉じる途中に開き直すと新しい対象の確認になり、前の閉じ終わりが届いても閉じず、知らせも増やさない",
+    function* ([, cancel]) {
+      const page = yield* submitting();
+      yield* cancel === undefined
+        ? page.answer("done")
+        : Effect.andThen(page.answer("failed"), page.ui.click(cancel));
+      const before = [...page.emitted];
+      yield* page.ui.click(OPEN_SECOND);
+      yield* page.ui.finishClosingDialog;
+      yield* page.ui.sees(DIALOG, targetText("乙"));
+      yield* page.ui.expect(NOTE).toHaveValue("");
+      yield* page.ui.enabled(CLOSE);
+      expect(page.emitted).toEqual(before);
+    },
+  );
 });
 
 describe("確認の dialog の送信中", () => {
@@ -348,26 +348,25 @@ describe("確認の dialog を出したまま page を離れる", () => {
     ["確認中", undefined, []],
     ["送信中", "理由", []],
     ["結果で閉じる途中", "done", [reported("甲:理由")]],
-  ] as const)("%sに離れても、dialog も背景を止める層も残さず、知らせは閉じた分だけになる", function* ([
-    ,
-    stage,
-    reports,
-  ]) {
-    const page = yield* openPage();
-    yield* page.open();
-    if (stage !== undefined) {
-      yield* page.ui.type(NOTE, "理由");
-      yield* page.ui.click(CONFIRM);
-    }
-    if (stage === "done") {
-      yield* page.answer(stage);
-    }
-    yield* page.setProps({ onPage: false });
-    yield* page.ui.misses(
-      HtmlLocator.role("dialog"),
-      Locator.attr("data-dialog-portal"),
-      Locator.attr("data-dialog-blocker"),
-    );
-    expect(page.emitted).toEqual([...reports]);
-  });
+  ] as const)(
+    "%sに離れても、dialog も背景を止める層も残さず、知らせは閉じた分だけになる",
+    function* ([, stage, reports]) {
+      const page = yield* openPage();
+      yield* page.open();
+      if (stage !== undefined) {
+        yield* page.ui.type(NOTE, "理由");
+        yield* page.ui.click(CONFIRM);
+      }
+      if (stage === "done") {
+        yield* page.answer(stage);
+      }
+      yield* page.setProps({ onPage: false });
+      yield* page.ui.misses(
+        HtmlLocator.role("dialog"),
+        Locator.attr("data-dialog-portal"),
+        Locator.attr("data-dialog-blocker"),
+      );
+      expect(page.emitted).toEqual([...reports]);
+    },
+  );
 });

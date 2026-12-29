@@ -21,20 +21,20 @@ const scene = Effect.fnUntraced(function* (key: string, hasCurrent = true) {
 it.each([
   ["現在の事業所がある", true],
   ["現在の事業所が無い", false],
-])("%s利用者の切り替えは、現在の事業所を変え、直前の事業所を from にして company_switched を記帳する", function* ([
-  ,
-  hasCurrent,
-]) {
-  const s = yield* scene(`switch-${Number(hasCurrent)}`, hasCurrent);
-  yield* s.joinTarget;
+])(
+  "%s利用者の切り替えは、現在の事業所を変え、直前の事業所を from にして company_switched を記帳する",
+  function* ([, hasCurrent]) {
+    const s = yield* scene(`switch-${Number(hasCurrent)}`, hasCurrent);
+    yield* s.joinTarget;
 
-  expect(yield* s.switchTo(s.target)).toEqual({ companyId: s.target });
+    expect(yield* s.switchTo(s.target)).toEqual({ companyId: s.target });
 
-  expect(yield* s.current).toBe(s.target);
-  expect(yield* s.audits).toEqual([
-    { from_company_id: hasCurrent ? s.co : null, to_company_id: s.target },
-  ]);
-});
+    expect(yield* s.current).toBe(s.target);
+    expect(yield* s.audits).toEqual([
+      { from_company_id: hasCurrent ? s.co : null, to_company_id: s.target },
+    ]);
+  },
+);
 
 it("現在の事業所への切り替えは成功し、何も記帳しない", function* () {
   const s = yield* scene("same");
@@ -47,21 +47,21 @@ it("現在の事業所への切り替えは成功し、何も記帳しない", f
 it.each([
   ["所属の無い事業所", false],
   ["所属があっても削除済みの事業所", true],
-])("%sへの切り替えは Forbidden で、現在の事業所も audit も変えない", function* ([
-  ,
-  joinedThenDeleted,
-]) {
-  const s = yield* scene(`rejected-${Number(joinedThenDeleted)}`);
-  if (joinedThenDeleted) {
-    yield* s.joinTarget;
-    yield* s.db.markCompanyDeleted(s.target);
-  }
+])(
+  "%sへの切り替えは Forbidden で、現在の事業所も audit も変えない",
+  function* ([, joinedThenDeleted]) {
+    const s = yield* scene(`rejected-${Number(joinedThenDeleted)}`);
+    if (joinedThenDeleted) {
+      yield* s.joinTarget;
+      yield* s.db.markCompanyDeleted(s.target);
+    }
 
-  const failure = yield* Effect.flip(s.switchTo(s.target));
+    const failure = yield* Effect.flip(s.switchTo(s.target));
 
-  expect(failure._tag).toBe("Forbidden");
-  expect([yield* s.current, yield* s.audits]).toEqual([s.co, []]);
-});
+    expect(failure._tag).toBe("Forbidden");
+    expect([yield* s.current, yield* s.audits]).toEqual([s.co, []]);
+  },
+);
 
 it("company_switched の記帳に失敗すると、現在の事業所は変わらない", function* () {
   const s = yield* scene("audit-fail");

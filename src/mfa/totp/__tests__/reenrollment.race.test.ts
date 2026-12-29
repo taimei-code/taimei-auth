@@ -85,20 +85,19 @@ it("コードを照合してから消費するまでに登録し直すと、前�
 it.each([
   ["照合してから消費する", "consume", beforeConsuming],
   ["消費してから登録を消す", "delete", beforeDeleting],
-] as const)("コードを%sまでに登録し直すと、前の登録のコードでの無効化は InvalidCode で、新しい登録は残る", function* ([
-  ,
-  name,
-  heldBy,
-]) {
-  const enabled = yield* seedMfaUser(`disable-${name}`);
-  const disabling = drained(
-    disable({
-      actor: enabled.actor,
-      headers: enabled.session.headers,
-      code: yield* totpCode(enabled.secret),
-      kind: "totp",
-    }),
-  );
+] as const)(
+  "コードを%sまでに登録し直すと、前の登録のコードでの無効化は InvalidCode で、新しい登録は残る",
+  function* ([, name, heldBy]) {
+    const enabled = yield* seedMfaUser(`disable-${name}`);
+    const disabling = drained(
+      disable({
+        actor: enabled.actor,
+        headers: enabled.session.headers,
+        code: yield* totpCode(enabled.secret),
+        kind: "totp",
+      }),
+    );
 
-  expect((yield* whileReenrolling(enabled, disabling, heldBy))._tag).toBe("InvalidCode");
-});
+    expect((yield* whileReenrolling(enabled, disabling, heldBy))._tag).toBe("InvalidCode");
+  },
+);

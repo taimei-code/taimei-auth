@@ -9,10 +9,13 @@ test.each([
     "11111111-2222-3333-4444-555555555555",
     "11111111-2222-3333-4444-555555555555",
   ],
-])("/health の version (deploy の smoke が version override の反映をこの値で照合する) は、%s", async (_, env, version) => {
-  using _env = setEnv({ CF_VERSION_ID: env });
+])(
+  "/health の version (deploy の smoke が version override の反映をこの値で照合する) は、%s",
+  async (_, env, version) => {
+    using _env = setEnv({ CF_VERSION_ID: env });
 
-  const res = await buildTestApp().request("http://localhost/health");
+    const res = await buildTestApp().request("http://localhost/health");
 
-  expect((await res.json<{ version: unknown }>()).version).toBe(version);
-});
+    expect((await res.json<{ version: unknown }>()).version).toBe(version);
+  },
+);

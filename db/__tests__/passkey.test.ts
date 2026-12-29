@@ -109,27 +109,30 @@ describe("パスキーを使った事実の記録", () => {
     ["小さい counter を記録しても counter は下がらない", 5, 3, 5],
     ["大きい counter を記録すると counter が進む", 5, 8, 8],
     ["counter を持たない認証器の 0 を記録する", 0, 0, 0],
-  ])("%s時も最後に使った日時は更新され、同じ user の別のパスキーとほかの user のパスキーは変わらない", async (_, stored, recorded, counter) => {
-    const owner = await seedUser("owner");
-    const other = await seedUser("other");
-    const used = { ...passkeyToSave(), counter: stored };
-    await insert(owner, used);
-    await insert(owner);
-    await insert(other);
-    const rows = async () => [...(await listPasskeys(owner)), ...(await listPasskeys(other))];
-    const isUsed = (row: { credentialId: string }) => row.credentialId === used.credentialId;
-    const before = await rows();
-    const id = (await findPasskeyByCredentialId(used.credentialId))?.id ?? "";
-    const startedAt = Date.now();
+  ])(
+    "%s時も最後に使った日時は更新され、同じ user の別のパスキーとほかの user のパスキーは変わらない",
+    async (_, stored, recorded, counter) => {
+      const owner = await seedUser("owner");
+      const other = await seedUser("other");
+      const used = { ...passkeyToSave(), counter: stored };
+      await insert(owner, used);
+      await insert(owner);
+      await insert(other);
+      const rows = async () => [...(await listPasskeys(owner)), ...(await listPasskeys(other))];
+      const isUsed = (row: { credentialId: string }) => row.credentialId === used.credentialId;
+      const before = await rows();
+      const id = (await findPasskeyByCredentialId(used.credentialId))?.id ?? "";
+      const startedAt = Date.now();
 
-    expect(await recordPasskeyUse(id, recorded)).toEqual({ id });
+      expect(await recordPasskeyUse(id, recorded)).toEqual({ id });
 
-    const after = await rows();
-    expect(after.find(isUsed)?.counter).toBe(counter);
-    expect(after.find(isUsed)?.lastUsedAt?.getTime()).toBeGreaterThanOrEqual(startedAt);
-    expect(after.find(isUsed)?.lastUsedAt?.getTime()).toBeLessThanOrEqual(Date.now());
-    expect(after.filter((row) => !isUsed(row))).toEqual(before.filter((row) => !isUsed(row)));
-  });
+      const after = await rows();
+      expect(after.find(isUsed)?.counter).toBe(counter);
+      expect(after.find(isUsed)?.lastUsedAt?.getTime()).toBeGreaterThanOrEqual(startedAt);
+      expect(after.find(isUsed)?.lastUsedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(after.filter((row) => !isUsed(row))).toEqual(before.filter((row) => !isUsed(row)));
+    },
+  );
 
   test("credential の id で引くと保存した user と値を持つ行が得られ、保存していない id と無い行への記録は何も返さない", async () => {
     const owner = await seedUser("owner");

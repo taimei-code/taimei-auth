@@ -25,14 +25,14 @@ const wranglerVarKeys = (configPath: string): string[] => {
 };
 
 describe("scripts/wrangler-dev.sh の OVERRIDE_ALWAYS (wrangler dev は process の環境変数を binding にしないので、vars を空でも上書きしないと本番の値が local に漏れる)", () => {
-  test.each([
-    "wrangler.jsonc",
-    "testing/wrangler.jsonc",
-  ])("%s の vars の key 集合と一致する", (configPath) => {
-    expect(
-      symmetricDifference(namesInScript("OVERRIDE_ALWAYS"), wranglerVarKeys(configPath)),
-    ).toEqual([]);
-  });
+  test.each(["wrangler.jsonc", "testing/wrangler.jsonc"])(
+    "%s の vars の key 集合と一致する",
+    (configPath) => {
+      expect(
+        symmetricDifference(namesInScript("OVERRIDE_ALWAYS"), wranglerVarKeys(configPath)),
+      ).toEqual([]);
+    },
+  );
 });
 
 const WRITTEN_BY_SCRIPT = ["NON_PRODUCTION_DATABASE_URL"];

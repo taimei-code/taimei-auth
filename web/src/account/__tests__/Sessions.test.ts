@@ -66,13 +66,13 @@ describe("セッションの画面", () => {
   it.each([
     ["失敗の応答", UNEXPECTED_FAILURE],
     ["通信の失敗", networkDown],
-  ])("一覧の読み出しが%sなら失敗を alert で出し、session が無いとは出さない", function* ([
-    ,
-    reply,
-  ]) {
-    const { ui, emitted } = yield* openSessions(wire({ [LIST]: reply }));
-    yield* ui.expect(ALERT).toHaveText("セッションの取得に失敗しました");
-    yield* ui.misses(EMPTY, LOADING);
-    expect(emitted).toEqual([]);
-  });
+  ])(
+    "一覧の読み出しが%sなら失敗を alert で出し、session が無いとは出さない",
+    function* ([, reply]) {
+      const { ui, emitted } = yield* openSessions(wire({ [LIST]: reply }));
+      yield* ui.expect(ALERT).toHaveText("セッションの取得に失敗しました");
+      yield* ui.misses(EMPTY, LOADING);
+      expect(emitted).toEqual([]);
+    },
+  );
 });

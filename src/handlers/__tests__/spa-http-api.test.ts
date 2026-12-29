@@ -73,10 +73,13 @@ describe("Hono に載せた SPA の HttpApi", () => {
     [".a@example.com", 400, ""],
     ["a@-example.com", 400, ""],
     ["ａ@example.com", 400, ""],
-  ])("所属の無い人の %s への招待は、decode で拒めば guard より先に 400、ほかは 403 (%i)", async (email, status, body) => {
-    const res = await invite(email);
-    expect([res.status, await res.text()]).toEqual([status, body]);
-  });
+  ])(
+    "所属の無い人の %s への招待は、decode で拒めば guard より先に 400、ほかは 403 (%i)",
+    async (email, status, body) => {
+      const res = await invite(email);
+      expect([res.status, await res.text()]).toEqual([status, body]);
+    },
+  );
 
   test("avatar の upload token は、Vercel Blob の client が送る body (clientPayload・multipart 省略) を受けて client token を返す", async () => {
     using _env = setEnv({ BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_teststore_secret" });

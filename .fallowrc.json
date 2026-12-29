@@ -54,6 +54,10 @@
       "exports": ["Role"]
     },
     {
+      "file": "src/membership/guard.ts",
+      "exports": ["Verified"]
+    },
+    {
       "file": "src/membership/policy.ts",
       "exports": ["Role"]
     }

@@ -94,16 +94,19 @@ describe("試験用の entry は、起動してはいけない時、理由だけ
     ["APP_ENV が未設定", testingServerCommand, { APP_ENV: undefined }],
     ["APP_ENV=production", testingServerCommand, { APP_ENV: "production" }],
     ["APP_ENV が誤記", testingServerCommand, { APP_ENV: "prodution" }],
-  ])("%s なら、boot の前に本番以外の APP_ENV を求める (worker の入口と同じ文言)", (_, command, env) => {
-    const result = Bun.spawnSync(command, {
-      cwd: tmpdir(),
-      env: testingServerEnv(unusedPort(), env),
-    });
+  ])(
+    "%s なら、boot の前に本番以外の APP_ENV を求める (worker の入口と同じ文言)",
+    (_, command, env) => {
+      const result = Bun.spawnSync(command, {
+        cwd: tmpdir(),
+        env: testingServerEnv(unusedPort(), env),
+      });
 
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr.toString()).toBe(`${OUTSIDE_PRODUCTION_ONLY_MESSAGE}\n`);
-    expect(result.stdout.toString()).toBe("");
-  });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr.toString()).toBe(`${OUTSIDE_PRODUCTION_ONLY_MESSAGE}\n`);
+      expect(result.stdout.toString()).toBe("");
+    },
+  );
 
   test.each([
     [
@@ -243,20 +246,18 @@ describe("本番の worker と同じ app", () => {
     ),
   ];
 
-  test.each([
-    undefined,
-    "production",
-    "prodution",
-    "test",
-  ])("APP_ENV が %p でも、本番以外の route の POST が無い", async (value) => {
-    using _env = setEnv({ APP_ENV: value });
-    const app = buildTestApp();
+  test.each([undefined, "production", "prodution", "test"])(
+    "APP_ENV が %p でも、本番以外の route の POST が無い",
+    async (value) => {
+      using _env = setEnv({ APP_ENV: value });
+      const app = buildTestApp();
 
-    const statuses = await Promise.all(
-      postPaths.map(async (path) => (await app.request(path, jsonPost({}))).status),
-    );
+      const statuses = await Promise.all(
+        postPaths.map(async (path) => (await app.request(path, jsonPost({}))).status),
+      );
 
-    expect(postPaths.length).toBeGreaterThan(3);
-    expect(statuses).toEqual(postPaths.map(() => 404));
-  });
+      expect(postPaths.length).toBeGreaterThan(3);
+      expect(statuses).toEqual(postPaths.map(() => 404));
+    },
+  );
 });

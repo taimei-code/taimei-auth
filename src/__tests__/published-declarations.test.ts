@@ -96,11 +96,12 @@ const declarationsIn = (...path: ReadonlyArray<string>): Record<string, string> 
 };
 
 describe("公開 interface の差分は、commit した api/ の写しに出る", () => {
-  test.each([
-    ...PACKAGE_DIRS,
-  ])("%s の build した .d.ts は api/ の写しと同じ (違えば `bun run --cwd packages/<この名前> api` で写しを更新し、差分を ADR-0028 の 5 層で読む)", (dir) => {
-    expect(declarationsIn(dir, "dist")).toEqual(declarationsIn(dir, "api"));
-  });
+  test.each([...PACKAGE_DIRS])(
+    "%s の build した .d.ts は api/ の写しと同じ (違えば `bun run --cwd packages/<この名前> api` で写しを更新し、差分を ADR-0028 の 5 層で読む)",
+    (dir) => {
+      expect(declarationsIn(dir, "dist")).toEqual(declarationsIn(dir, "api"));
+    },
+  );
 
   test("SDK の公開の型は never を返す関数を持たない (consumer の framework が throw で遷移する前提を持ち込まない)", () => {
     expect(

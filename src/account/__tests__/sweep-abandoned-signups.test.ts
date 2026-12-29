@@ -21,33 +21,33 @@ const seedSignedIn = Effect.fnUntraced(function* (suffix: string, createdAt: Dat
 it.each([
   ["dry-run", false],
   ["実行", true],
-])("%s は、24 時間より古く使える所属の無い user だけを対象にし、実行の時だけ user と session を消す", function* ([
-  ,
-  execute,
-]) {
-  const db = yield* TestDb;
-  const old = new Date(Date.now() - 2 * TTL_MS);
-  const orphan = yield* seedSignedIn("old-orphan", old);
-  const stranded = yield* seedSignedIn("old-deleted-company", old);
-  const recent = yield* seedSignedIn("recent", new Date());
-  const member = yield* seedSignedIn("old-member", old);
-  const deleted = yield* db.seedCompany("deleted");
-  yield* db.seedMembership(stranded.userId, deleted, "OWNER");
-  yield* db.markCompanyDeleted(deleted);
-  yield* db.seedMembership(member.userId, yield* db.seedCompany("active"), "OWNER");
+])(
+  "%s は、24 時間より古く使える所属の無い user だけを対象にし、実行の時だけ user と session を消す",
+  function* ([, execute]) {
+    const db = yield* TestDb;
+    const old = new Date(Date.now() - 2 * TTL_MS);
+    const orphan = yield* seedSignedIn("old-orphan", old);
+    const stranded = yield* seedSignedIn("old-deleted-company", old);
+    const recent = yield* seedSignedIn("recent", new Date());
+    const member = yield* seedSignedIn("old-member", old);
+    const deleted = yield* db.seedCompany("deleted");
+    yield* db.seedMembership(stranded.userId, deleted, "OWNER");
+    yield* db.markCompanyDeleted(deleted);
+    yield* db.seedMembership(member.userId, yield* db.seedCompany("active"), "OWNER");
 
-  const report = yield* sweepAbandonedSignups({ olderThanMs: TTL_MS, execute });
+    const report = yield* sweepAbandonedSignups({ olderThanMs: TTL_MS, execute });
 
-  expect(report.executed).toBe(execute);
-  expect(report.deletedUserIds.filter((id) => id.startsWith(P)).sort()).toEqual(
-    [orphan.userId, stranded.userId].sort(),
-  );
-  const sessions = [orphan, stranded, recent, member];
-  const survives = [!execute, !execute, true, true];
-  const users = yield* Effect.forEach(sessions, ({ userId }) => db.readUser(userId));
-  expect(users.map((row) => row !== undefined)).toEqual(survives);
-  expect(yield* areSessionsStored(sessions)).toEqual(survives);
-});
+    expect(report.executed).toBe(execute);
+    expect(report.deletedUserIds.filter((id) => id.startsWith(P)).sort()).toEqual(
+      [orphan.userId, stranded.userId].sort(),
+    );
+    const sessions = [orphan, stranded, recent, member];
+    const survives = [!execute, !execute, true, true];
+    const users = yield* Effect.forEach(sessions, ({ userId }) => db.readUser(userId));
+    expect(users.map((row) => row !== undefined)).toEqual(survives);
+    expect(yield* areSessionsStored(sessions)).toEqual(survives);
+  },
+);
 
 it("後の候補の tx が失敗しても、先に commit した user の削除と session の削除は残る", function* () {
   const db = yield* TestDb;

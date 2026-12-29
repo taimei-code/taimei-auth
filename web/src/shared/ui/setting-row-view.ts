@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html";
 
 import { asFocusTarget } from "./focus-target";
 
-export type SettingRow<M, R = never> = Readonly<{
+type SettingRow<M, R = never> = Readonly<{
   titleId: string;
   title: string;
   description: string;

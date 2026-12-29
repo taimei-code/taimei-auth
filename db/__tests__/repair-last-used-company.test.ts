@@ -78,33 +78,36 @@ describe("drizzle/manual/0005_repair_last_used_company.sql", () => {
   test.each([
     ["参加の古い所属", NEWER, "1", "2"],
     ["参加の時刻が同じなら membership の id の小さい所属", OLDER, "b", "a"],
-  ])("使える所属が複数ある user は、修復 SQL でも除名後の選び直しでも、%sへ移る", (_, otherJoinedAt, otherId, expectedId) =>
-    inRolledBackTx(async (tx) => {
-      const scenarios = [];
-      for (let n = 0; n < 12; n++) {
-        const other = await seedCompany(tx, `other-${n}`);
-        const expected = await seedCompany(tx, `expected-${n}`);
-        const left = await seedCompany(tx, `left-${n}`);
-        const repaired = await seedUser(tx, `repaired-${n}`, null);
-        const reassigned = await seedUser(tx, `reassigned-${n}`, left);
-        for (const [k, userId] of [repaired, reassigned].entries()) {
-          const idOf = (suffix: string) => `${P}mbr-${n}-${suffix}-${k}`;
-          await join(tx, userId, other, otherJoinedAt, idOf(otherId));
-          await join(tx, userId, expected, OLDER, idOf(expectedId));
+  ])(
+    "使える所属が複数ある user は、修復 SQL でも除名後の選び直しでも、%sへ移る",
+    (_, otherJoinedAt, otherId, expectedId) =>
+      inRolledBackTx(async (tx) => {
+        const scenarios = [];
+        for (let n = 0; n < 12; n++) {
+          const other = await seedCompany(tx, `other-${n}`);
+          const expected = await seedCompany(tx, `expected-${n}`);
+          const left = await seedCompany(tx, `left-${n}`);
+          const repaired = await seedUser(tx, `repaired-${n}`, null);
+          const reassigned = await seedUser(tx, `reassigned-${n}`, left);
+          for (const [k, userId] of [repaired, reassigned].entries()) {
+            const idOf = (suffix: string) => `${P}mbr-${n}-${suffix}-${k}`;
+            await join(tx, userId, other, otherJoinedAt, idOf(otherId));
+            await join(tx, userId, expected, OLDER, idOf(expectedId));
+          }
+          scenarios.push({ expected, left, repaired, reassigned });
         }
-        scenarios.push({ expected, left, repaired, reassigned });
-      }
 
-      for (const { left, reassigned } of scenarios) {
-        await reassignLastUsedCompanyAfterLeaving(left, [reassigned], tx);
-      }
-      await tx.execute(REPAIR);
+        for (const { left, reassigned } of scenarios) {
+          await reassignLastUsedCompanyAfterLeaving(left, [reassigned], tx);
+        }
+        await tx.execute(REPAIR);
 
-      for (const { expected, repaired, reassigned } of scenarios) {
-        expect([await lastUsedOf(tx, repaired), await lastUsedOf(tx, reassigned)]).toEqual([
-          expected,
-          expected,
-        ]);
-      }
-    }));
+        for (const { expected, repaired, reassigned } of scenarios) {
+          expect([await lastUsedOf(tx, repaired), await lastUsedOf(tx, reassigned)]).toEqual([
+            expected,
+            expected,
+          ]);
+        }
+      }),
+  );
 });

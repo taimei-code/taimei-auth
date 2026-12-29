@@ -36,8 +36,7 @@ export const runRoute = (c: RouteContext, program: RouteEffect<Response>) =>
   runAdapted("runRoute", c, program, (response) => response);
 
 export type MiddlewareDecision =
-  | { readonly _tag: "Continue" }
-  | { readonly _tag: "Respond"; readonly response: Response };
+  { readonly _tag: "Continue" } | { readonly _tag: "Respond"; readonly response: Response };
 
 export const CONTINUE: MiddlewareDecision = { _tag: "Continue" };
 

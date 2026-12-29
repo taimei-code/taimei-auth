@@ -304,20 +304,20 @@ describe("POST /api/account/companies/:companyId/invitations (handler)", () => {
     ["戻り先の組を持つ新しい招待", { target: extraKeys, resend: false, search: pair }],
     ["戻り先の組を持つ再送", { target: extraKeys, resend: true, search: pair }],
     ["戻り先の組の無い招待", { target: undefined, resend: false, search: [] }],
-  ])("%s の callbackURL は、招待の token と今回の戻り先の組だけを持つ", function* ([
-    ,
-    { target, resend, search },
-  ]) {
-    const s = yield* scene("target");
-    if (resend) yield* s.invite({ email: s.email, role: "MEMBER" });
+  ])(
+    "%s の callbackURL は、招待の token と今回の戻り先の組だけを持つ",
+    function* ([, { target, resend, search }]) {
+      const s = yield* scene("target");
+      if (resend) yield* s.invite({ email: s.email, role: "MEMBER" });
 
-    expect(yield* s.postInvite(target)).toMatchObject({ status: 200, body: { reused: resend } });
+      expect(yield* s.postInvite(target)).toMatchObject({ status: 200, body: { reused: resend } });
 
-    const [row] = yield* s.rows;
-    expect(s.links.sent.map((link) => [...new URL(link.callbackURL).searchParams])).toEqual([
-      [["invitation_token", row?.token], ...search],
-    ]);
-  });
+      const [row] = yield* s.rows;
+      expect(s.links.sent.map((link) => [...new URL(link.callbackURL).searchParams])).toEqual([
+        [["invitation_token", row?.token], ...search],
+      ]);
+    },
+  );
 
   it.each([
     [

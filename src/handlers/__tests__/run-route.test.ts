@@ -54,17 +54,20 @@ describe("runRoute", () => {
       expect.objectContaining({ message: expect.stringMatching(/[Ii]nterrupt/) }),
       "error",
     ],
-  ])("%s は text の 500 にし、method と path を付けて Sentry に送る", async (_, program, sent, level) => {
-    const res = await routed(program);
-    expect([res.status, res.headers.get("content-type"), await res.text()]).toEqual([
-      500,
-      "text/plain; charset=UTF-8",
-      "Internal Server Error",
-    ]);
-    expect(captured).toEqual<unknown>([
-      [sent, { level, tags: { handler: "runRoute" }, extra: { method: "GET", path: "/x" } }],
-    ]);
-  });
+  ])(
+    "%s は text の 500 にし、method と path を付けて Sentry に送る",
+    async (_, program, sent, level) => {
+      const res = await routed(program);
+      expect([res.status, res.headers.get("content-type"), await res.text()]).toEqual([
+        500,
+        "text/plain; charset=UTF-8",
+        "Internal Server Error",
+      ]);
+      expect(captured).toEqual<unknown>([
+        [sent, { level, tags: { handler: "runRoute" }, extra: { method: "GET", path: "/x" } }],
+      ]);
+    },
+  );
 
   test("effect は Die と同じ Cause にある Fail も defect に変えるので、client-facing の失敗と finalizer の defect が同じ Cause に入ると 500 を返し、2 つとも Sentry に送る", async () => {
     const res = await routed(

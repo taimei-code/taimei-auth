@@ -118,23 +118,21 @@ describe("ログインチャレンジ", () => {
     expect(yield* c.state).toEqual({ pending: true });
   });
 
-  it.each(
-    UNUSABLE_COOKIES,
-  )("%s request は pending でなく、正しいコードでも ChallengeExpired で、ログインを記録しない", function* ([
-    name,
-    headersOf,
-  ]) {
-    const c = yield* challenged(`unusable-${UNUSABLE_COOKIES.findIndex(([n]) => n === name)}`);
-    const headers = headersOf(c);
+  it.each(UNUSABLE_COOKIES)(
+    "%s request は pending でなく、正しいコードでも ChallengeExpired で、ログインを記録しない",
+    function* ([name, headersOf]) {
+      const c = yield* challenged(`unusable-${UNUSABLE_COOKIES.findIndex(([n]) => n === name)}`);
+      const headers = headersOf(c);
 
-    expect(yield* readLoginChallengeState(headers)).toEqual({ pending: false });
-    const verify = completeLoginChallenge(headers, {
-      code: yield* totpCode(c.secret),
-      kind: "totp",
-    });
-    expect(yield* Effect.flip(verify)).toBeInstanceOf(ChallengeExpired);
-    expect(yield* c.signIns).toEqual([]);
-  });
+      expect(yield* readLoginChallengeState(headers)).toEqual({ pending: false });
+      const verify = completeLoginChallenge(headers, {
+        code: yield* totpCode(c.secret),
+        kind: "totp",
+      });
+      expect(yield* Effect.flip(verify)).toBeInstanceOf(ChallengeExpired);
+      expect(yield* c.signIns).toEqual([]);
+    },
+  );
 
   it("保存の形 (userId、redirectUrl、method の JSON) から user と戻り先と方法を読む", function* () {
     const c = yield* challenged("stored", { redirectUrl: "/account" });

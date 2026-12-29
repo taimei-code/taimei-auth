@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-export type MfaKeyRing = { currentVersion: number; keys: ReadonlyMap<number, Uint8Array> };
+type MfaKeyRing = { currentVersion: number; keys: ReadonlyMap<number, Uint8Array> };
 
 const KEY_ENTRY = /^v([1-9][0-9]*):([A-Za-z0-9+/]+={0,2})$/;
 const KEY_BYTES = 32;
@@ -30,7 +30,7 @@ export const mfaKeyRing = Effect.sync(
   () => (cachedKeyRing ??= parseMfaKeyRing(process.env.MFA_TOTP_ENCRYPTION_KEYS)),
 );
 
-export type EncryptedValue = { ciphertext: string; iv: string; keyVersion: number };
+type EncryptedValue = { ciphertext: string; iv: string; keyVersion: number };
 
 const AES_GCM = "AES-GCM";
 

@@ -44,19 +44,19 @@ it("同じ OWNER から別の 2 人への並行の委譲は、1 件だけが成�
 it.each([
   ["OWNER が 2 人", "OWNER"],
   ["OWNER が 1 人", "NONE"],
-] as const)("%sの事業所でも、所属の無い相手への委譲は LastOwner ではなく NotFound で、何も変えない", function* ([
-  ,
-  otherRole,
-]) {
-  const w = yield* world(`gone-${otherRole.toLowerCase()}`);
-  const other = yield* w.join("other", otherRole);
+] as const)(
+  "%sの事業所でも、所属の無い相手への委譲は LastOwner ではなく NotFound で、何も変えない",
+  function* ([, otherRole]) {
+    const w = yield* world(`gone-${otherRole.toLowerCase()}`);
+    const other = yield* w.join("other", otherRole);
 
-  const failure = yield* Effect.flip(transfer(w.owner.id, `${w.owner.id}-nobody`, w.co));
+    const failure = yield* Effect.flip(transfer(w.owner.id, `${w.owner.id}-nobody`, w.co));
 
-  expect(failure._tag).toBe("NotFound");
-  expect([yield* w.roleOf(w.owner), yield* w.roleOf(other)]).toEqual([
-    "OWNER",
-    otherRole === "OWNER" ? "OWNER" : undefined,
-  ]);
-  expect(yield* auditPayloadsOf(w.owner.id, "ownership_transferred")).toEqual([]);
-});
+    expect(failure._tag).toBe("NotFound");
+    expect([yield* w.roleOf(w.owner), yield* w.roleOf(other)]).toEqual([
+      "OWNER",
+      otherRole === "OWNER" ? "OWNER" : undefined,
+    ]);
+    expect(yield* auditPayloadsOf(w.owner.id, "ownership_transferred")).toEqual([]);
+  },
+);

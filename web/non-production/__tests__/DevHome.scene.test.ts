@@ -146,7 +146,8 @@ describe("開発者ホームは、ログイン中の利用者と、選んでロ�
     drawn(overrides, (s) => {
       shown.forEach((locator) => s.expect(locator).toExist());
       absent.forEach((locator) => s.expect(locator).toBeAbsent());
-    }));
+    }),
+  );
 
   test("ログイン中は、名前、メール、事業所と role を出し、現在の事業所に印を付ける", () =>
     drawn({ viewer: signedInAs(OWNER) }, (s) => {
@@ -196,7 +197,8 @@ describe("開発者ホームは、ログイン中の利用者と、選んでロ�
   ] as const)("「%s」の link は %s を指す", (name, href, overrides) =>
     drawn(overrides, (s) => {
       s.expect(link(name)).toHaveAttribute("href", href);
-    }));
+    }),
+  );
 
   test.each([
     [signedInAs(OWNER, "JustSignedIn"), "開発用 OWNER でログインしました"],
@@ -204,7 +206,8 @@ describe("開発者ホームは、ログイン中の利用者と、選んでロ�
   ])("選んだ直後とログアウトした直後は、status の要素でそのことを出す (%#)", (viewer, notice) =>
     drawn({ viewer }, (s) => {
       s.expect(HtmlLocator.role("status")).toHaveText(notice);
-    }));
+    }),
+  );
 
   test("候補が 8 人を超えたら絞り込み欄を出し、入れた文字に前後の空白を除いて一致しない利用者を隠し、一致が無ければそう出す", () =>
     drawn({ browserAccounts: browserAccountsOf(7) }, (s) => {

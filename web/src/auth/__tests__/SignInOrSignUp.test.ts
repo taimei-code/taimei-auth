@@ -154,36 +154,32 @@ describe("画面の種類ごとの表示", () => {
       ["Magic Link を送信", "GitHub でログイン"],
       "元の画面へ戻る",
     ],
-  ] as const)("%sの画面は、見出し、説明、ログインの手段、もう一方への link を出す", function* ([
-    ,
-    kind,
-    title,
-    description,
-    buttons,
-    otherPage,
-  ]) {
-    const { ui } = yield* openPage({ kind });
-    yield* ui.sees(
-      HtmlLocator.role("heading", { level: 1, name: title }),
-      Locator.text(description),
-      Locator.text("URL が auth.taimei-code.com であることを確認してください"),
-      Locator.text("* は必須の項目です。"),
-      EMAIL_FIELD,
-    );
-    yield* ui.expect(Locator.text("*", { exact: true })).toHaveCount(kind === "SignUp" ? 2 : 1);
-    yield* ui.expect(NAME_FIELD).toHaveCount(kind === "SignUp" ? 1 : 0);
-    yield* ui
-      .expect(EMAIL_FIELD)
-      .toHaveAttributes({ name: "email", autocomplete: "username", "aria-invalid": "false" });
-    if (kind === "SignUp") {
+  ] as const)(
+    "%sの画面は、見出し、説明、ログインの手段、もう一方への link を出す",
+    function* ([, kind, title, description, buttons, otherPage]) {
+      const { ui } = yield* openPage({ kind });
+      yield* ui.sees(
+        HtmlLocator.role("heading", { level: 1, name: title }),
+        Locator.text(description),
+        Locator.text("URL が auth.taimei-code.com であることを確認してください"),
+        Locator.text("* は必須の項目です。"),
+        EMAIL_FIELD,
+      );
+      yield* ui.expect(Locator.text("*", { exact: true })).toHaveCount(kind === "SignUp" ? 2 : 1);
+      yield* ui.expect(NAME_FIELD).toHaveCount(kind === "SignUp" ? 1 : 0);
       yield* ui
-        .expect(NAME_FIELD)
-        .toHaveAttributes({ name: "name", autocomplete: "name", "aria-invalid": "false" });
-    }
-    yield* ui.enabled(...buttons.map(button));
-    yield* ui.expect(HtmlLocator.role("link")).toHaveCount(1);
-    yield* ui.expect(link(otherPage)).toHaveAttribute("href", "/other");
-  });
+        .expect(EMAIL_FIELD)
+        .toHaveAttributes({ name: "email", autocomplete: "username", "aria-invalid": "false" });
+      if (kind === "SignUp") {
+        yield* ui
+          .expect(NAME_FIELD)
+          .toHaveAttributes({ name: "name", autocomplete: "name", "aria-invalid": "false" });
+      }
+      yield* ui.enabled(...buttons.map(button));
+      yield* ui.expect(HtmlLocator.role("link")).toHaveCount(1);
+      yield* ui.expect(link(otherPage)).toHaveAttribute("href", "/other");
+    },
+  );
 
   it("別の application への link は、document を読み直す link にする", function* () {
     const { ui } = yield* openPage({
@@ -198,33 +194,33 @@ describe("画面の種類ごとの表示", () => {
   it.each([
     ["ログイン", "SignIn", "Magic Link を送信"],
     ["新規登録", "SignUp", "Magic Link で登録"],
-  ] as const)("招待の token を持つ%sの画面は、GitHub とパスキーを出さず、Magic Link を使うように伝える", function* ([
-    ,
-    kind,
-    submit,
-  ]) {
-    yield* passkeyBrowser();
-    const { ui } = yield* openPage({ kind, purpose: INVITED });
-    yield* ui.sees(
-      button(submit),
-      Locator.text("招待を受諾するには、招待されたメールアドレスで Magic Link をご利用ください。"),
-    );
-    yield* ui.expect(HtmlLocator.role("button")).toHaveCount(1);
-  });
+  ] as const)(
+    "招待の token を持つ%sの画面は、GitHub とパスキーを出さず、Magic Link を使うように伝える",
+    function* ([, kind, submit]) {
+      yield* passkeyBrowser();
+      const { ui } = yield* openPage({ kind, purpose: INVITED });
+      yield* ui.sees(
+        button(submit),
+        Locator.text(
+          "招待を受諾するには、招待されたメールアドレスで Magic Link をご利用ください。",
+        ),
+      );
+      yield* ui.expect(HtmlLocator.role("button")).toHaveCount(1);
+    },
+  );
 
   it.each([
     ["ログインの画面に出す", "SignIn", 1],
     ["再認証の画面に出す", "Reauthenticate", 1],
     ["新規登録の画面に出さない", "SignUp", 0],
-  ] as const)("パスキーに対応した browser では、「パスキーでログイン」を%s", function* ([
-    ,
-    kind,
-    count,
-  ]) {
-    yield* passkeyBrowser();
-    const { ui } = yield* openPage({ kind });
-    yield* ui.expect(PASSKEY).toHaveCount(count);
-  });
+  ] as const)(
+    "パスキーに対応した browser では、「パスキーでログイン」を%s",
+    function* ([, kind, count]) {
+      yield* passkeyBrowser();
+      const { ui } = yield* openPage({ kind });
+      yield* ui.expect(PASSKEY).toHaveCount(count);
+    },
+  );
 
   it("パスキーに対応しない browser では、「パスキーでログイン」を出さない", function* () {
     const { ui } = yield* openPage();
@@ -249,14 +245,15 @@ describe("画面の種類ごとの表示", () => {
     yield* ui.expect(CANARY_INPUT).toHaveValue("token-1");
   });
 
-  it.each([[undefined], [""]])("canary の token が %p なら、何も埋め込まない", function* ([
-    canaryTokenId,
-  ]) {
-    const { ui, head } = yield* openPage({ canaryTokenId });
-    expect(head<HtmlHead.HtmlHead>().links).toEqual([]);
-    yield* ui.misses(CANARY_INPUT);
-    yield* ui.expect(HtmlLocator.role("link")).toHaveCount(1);
-  });
+  it.each([[undefined], [""]])(
+    "canary の token が %p なら、何も埋め込まない",
+    function* ([canaryTokenId]) {
+      const { ui, head } = yield* openPage({ canaryTokenId });
+      expect(head<HtmlHead.HtmlHead>().links).toEqual([]);
+      yield* ui.misses(CANARY_INPUT);
+      yield* ui.expect(HtmlLocator.role("link")).toHaveCount(1);
+    },
+  );
 });
 
 describe("必須の欄", () => {
@@ -264,20 +261,20 @@ describe("必須の欄", () => {
     ["", "メールアドレスを入力してください。"],
     ["   ", "メールアドレスを入力してください。"],
     ["user", "メールアドレスの形式が正しくありません。"],
-  ])("メールアドレス「%s」で送ると、送らずに誤りを出して欄へ focus し、直すと消える", function* ([
-    value,
-    error,
-  ]) {
-    const { ui, api } = yield* openPage();
-    yield* ui.type(EMAIL_FIELD, value);
-    yield* ui.click(SEND);
-    yield* ui.sees(Locator.text(error));
-    yield* ui.expect(EMAIL_FIELD).toHaveAttribute("aria-invalid", "true");
-    yield* ui.expect(EMAIL_FIELD).toBeFocused();
-    expect(api.countOf(MAGIC_LINK)).toBe(0);
-    yield* ui.type(EMAIL_FIELD, EMAIL);
-    yield* ui.misses(Locator.text(error));
-  });
+  ])(
+    "メールアドレス「%s」で送ると、送らずに誤りを出して欄へ focus し、直すと消える",
+    function* ([value, error]) {
+      const { ui, api } = yield* openPage();
+      yield* ui.type(EMAIL_FIELD, value);
+      yield* ui.click(SEND);
+      yield* ui.sees(Locator.text(error));
+      yield* ui.expect(EMAIL_FIELD).toHaveAttribute("aria-invalid", "true");
+      yield* ui.expect(EMAIL_FIELD).toBeFocused();
+      expect(api.countOf(MAGIC_LINK)).toBe(0);
+      yield* ui.type(EMAIL_FIELD, EMAIL);
+      yield* ui.misses(Locator.text(error));
+    },
+  );
 
   it("新規登録を空のまま送ると、送らずに両方の欄に誤りを出し、最初のお名前の欄へ focus する", function* () {
     const { ui, api } = yield* openPage({ kind: "SignUp" });
@@ -309,25 +306,21 @@ describe("Magic Link の送信", () => {
       SIGN_UP_SENT,
     ],
     ["招待からのログイン", "SignIn", INVITED, "Magic Link を送信", ACCEPT_URL, SIGN_IN_SENT],
-  ] as const)("%sの Magic Link は、その入口の戻り先を callback にして送り、送信済みの文だけを残す", function* ([
-    ,
-    kind,
-    purpose,
-    submit,
-    callbackURL,
-    sent,
-  ]) {
-    const { ui, api } = yield* openPage({ kind, purpose });
-    const name = kind === "SignUp" ? { name: NAME } : {};
-    if (kind === "SignUp") {
-      yield* ui.type(NAME_FIELD, NAME);
-    }
-    yield* ui.type(EMAIL_FIELD, EMAIL);
-    yield* ui.click(button(submit));
-    expect(api.bodyOf(MAGIC_LINK)).toEqual({ email: EMAIL, callbackURL, ...name });
-    yield* ui.sees(Locator.text(`${EMAIL} に Magic Link を送信しました。${sent}`));
-    yield* ui.misses(FORM, HtmlLocator.role("button"), HtmlLocator.role("link"));
-  });
+  ] as const)(
+    "%sの Magic Link は、その入口の戻り先を callback にして送り、送信済みの文だけを残す",
+    function* ([, kind, purpose, submit, callbackURL, sent]) {
+      const { ui, api } = yield* openPage({ kind, purpose });
+      const name = kind === "SignUp" ? { name: NAME } : {};
+      if (kind === "SignUp") {
+        yield* ui.type(NAME_FIELD, NAME);
+      }
+      yield* ui.type(EMAIL_FIELD, EMAIL);
+      yield* ui.click(button(submit));
+      expect(api.bodyOf(MAGIC_LINK)).toEqual({ email: EMAIL, callbackURL, ...name });
+      yield* ui.sees(Locator.text(`${EMAIL} に Magic Link を送信しました。${sent}`));
+      yield* ui.misses(FORM, HtmlLocator.role("button"), HtmlLocator.role("link"));
+    },
+  );
 });
 
 describe("GitHub の認証", () => {
@@ -335,18 +328,16 @@ describe("GitHub の認証", () => {
     ["ログイン", "SignIn", GITHUB_SIGN_IN, REDIRECT_URL],
     ["再認証", "Reauthenticate", GITHUB_SIGN_IN, REDIRECT_URL],
     ["新規登録", "SignUp", button("GitHub で登録"), WELCOME_URL],
-  ] as const)("%sの GitHub の認証は、その入口の戻り先を callback にして始め、移るまで送信中のままにする", function* ([
-    ,
-    kind,
-    gitHub,
-    callbackURL,
-  ]) {
-    const { ui, api } = yield* openPage({ kind });
-    yield* ui.click(gitHub);
-    expect(api.bodyOf(GITHUB)).toEqual({ provider: "github", callbackURL });
-    yield* ui.blocked(gitHub);
-    yield* ui.misses(ALERT);
-  });
+  ] as const)(
+    "%sの GitHub の認証は、その入口の戻り先を callback にして始め、移るまで送信中のままにする",
+    function* ([, kind, gitHub, callbackURL]) {
+      const { ui, api } = yield* openPage({ kind });
+      yield* ui.click(gitHub);
+      expect(api.bodyOf(GITHUB)).toEqual({ provider: "github", callbackURL });
+      yield* ui.blocked(gitHub);
+      yield* ui.misses(ALERT);
+    },
+  );
 });
 
 describe("パスキーでのログイン", () => {
@@ -373,26 +364,23 @@ describe("パスキーでのログイン", () => {
 });
 
 describe("送信中と失敗", () => {
-  it.each(
-    ROUTES,
-  )("%s の応答を待つ間は、そのボタンだけが送信中の表示になり、どの経路も始められない", function* ([
-    ,
-    target,
-    request,
-  ]) {
-    const { ui, api } = yield* openReady();
-    api.hold(request);
-    const start = request === MAGIC_LINK ? ui.click : ui.clickTwiceAtOnce;
-    yield* start(target);
-    yield* ui.expect(SPINNER).toHaveCount(1);
-    yield* ui.sees(Locator.inside(target, SPINNER));
-    yield* ui.blocked(...ALL_BUTTONS);
-    yield* ui.expect(EMAIL_FIELD).toBeDisabled();
-    yield* ui.submit(FORM);
-    expect(ROUTES.map(([, , each]) => api.countOf(each))).toEqual(
-      ROUTES.map(([, , each]) => (each === request ? 1 : 0)),
-    );
-  });
+  it.each(ROUTES)(
+    "%s の応答を待つ間は、そのボタンだけが送信中の表示になり、どの経路も始められない",
+    function* ([, target, request]) {
+      const { ui, api } = yield* openReady();
+      api.hold(request);
+      const start = request === MAGIC_LINK ? ui.click : ui.clickTwiceAtOnce;
+      yield* start(target);
+      yield* ui.expect(SPINNER).toHaveCount(1);
+      yield* ui.sees(Locator.inside(target, SPINNER));
+      yield* ui.blocked(...ALL_BUTTONS);
+      yield* ui.expect(EMAIL_FIELD).toBeDisabled();
+      yield* ui.submit(FORM);
+      expect(ROUTES.map(([, , each]) => api.countOf(each))).toEqual(
+        ROUTES.map(([, , each]) => (each === request ? 1 : 0)),
+      );
+    },
+  );
 
   it.each<readonly [string, SignKind, Locator.Locator, string, Reply, string]>([
     [
@@ -425,26 +413,22 @@ describe("送信中と失敗", () => {
     ],
     ["パスキーの拒否", "SignIn", PASSKEY, OPTIONS, refused("PasskeyRejected"), PASSKEY_FAILED],
     ["パスキーの試行枠の超過", "SignIn", PASSKEY, OPTIONS, refused("RateLimited"), PASSKEY_FAILED],
-  ])("%sは、その文言を alert に 1 つ出し、また送れる", function* ([
-    ,
-    kind,
-    target,
-    request,
-    reply,
-    text,
-  ]) {
-    yield* passkeyBrowser();
-    const opened = yield* openPage({ kind });
-    opened.api.on(request, reply);
-    if (kind === "SignUp") {
-      yield* opened.ui.type(NAME_FIELD, NAME);
-    }
-    yield* opened.ui.type(EMAIL_FIELD, EMAIL);
-    yield* opened.ui.click(target);
-    yield* showsFailure(opened, text);
-    yield* opened.ui.click(target);
-    expect(opened.api.countOf(request)).toBe(2);
-  });
+  ])(
+    "%sは、その文言を alert に 1 つ出し、また送れる",
+    function* ([, kind, target, request, reply, text]) {
+      yield* passkeyBrowser();
+      const opened = yield* openPage({ kind });
+      opened.api.on(request, reply);
+      if (kind === "SignUp") {
+        yield* opened.ui.type(NAME_FIELD, NAME);
+      }
+      yield* opened.ui.type(EMAIL_FIELD, EMAIL);
+      yield* opened.ui.click(target);
+      yield* showsFailure(opened, text);
+      yield* opened.ui.click(target);
+      expect(opened.api.countOf(request)).toBe(2);
+    },
+  );
 
   it("次の経路を始めると前の失敗の文言は消え、次の失敗の文言だけが出る", function* () {
     const opened = yield* openReady();

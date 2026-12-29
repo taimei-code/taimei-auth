@@ -27,25 +27,28 @@ describe("/api/auth/* の mount は auth.handler の reject を Sentry に送る
   test.each([
     ["GET", "get-session", undefined],
     ["POST", "sign-in/magic-link", JSON.stringify({ email: "a@example.com" })],
-  ])("%s の reject は component=better-auth の error として 1 件送り、Hono 既定と同じ 500 text を返す。better-auth には body を読める Request を渡す", async (method, path, body) => {
-    const rejection = new Error("upstash down");
-    const handler = spyOn(auth, "handler").mockRejectedValue(rejection);
-    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+  ])(
+    "%s の reject は component=better-auth の error として 1 件送り、Hono 既定と同じ 500 text を返す。better-auth には body を読める Request を渡す",
+    async (method, path, body) => {
+      const rejection = new Error("upstash down");
+      const handler = spyOn(auth, "handler").mockRejectedValue(rejection);
+      const consoleError = spyOn(console, "error").mockImplementation(() => {});
 
-    const res = await app.request(`/api/auth/${path}`, {
-      method,
-      headers: { "content-type": "application/json" },
-      body,
-    });
+      const res = await app.request(`/api/auth/${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body,
+      });
 
-    expect([res.status, await res.text()]).toEqual([500, "Internal Server Error"]);
-    expect(sentry.exceptions).toEqual([
-      [rejection, { level: "error", tags: { component: "better-auth" } }],
-    ]);
-    expect(consoleError).toHaveBeenCalledTimes(1);
-    const [passed] = handler.mock.calls[0] ?? [];
-    expect([passed?.method, await passed?.text()]).toEqual([method, body ?? ""]);
-  });
+      expect([res.status, await res.text()]).toEqual([500, "Internal Server Error"]);
+      expect(sentry.exceptions).toEqual([
+        [rejection, { level: "error", tags: { component: "better-auth" } }],
+      ]);
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      const [passed] = handler.mock.calls[0] ?? [];
+      expect([passed?.method, await passed?.text()]).toEqual([method, body ?? ""]);
+    },
+  );
 
   test("resolve した Response はそのまま返し、Sentry には送らない", async () => {
     spyOn(auth, "handler").mockResolvedValue(new Response("ok", { status: 200 }));

@@ -30,13 +30,12 @@ test.each([
 });
 
 describe("本番以外の DB への書き込みは、local と確かめた値を受け取ってからにする", () => {
-  test.each([
-    "localhost",
-    "auth-postgres",
-    "taimei-auth-postgres",
-  ])("host が %s の URL は受ける", (hostname) => {
-    expect(requireLocalDatabase(at(hostname))).toEqual(local(hostname));
-  });
+  test.each(["localhost", "auth-postgres", "taimei-auth-postgres"])(
+    "host が %s の URL は受ける",
+    (hostname) => {
+      expect(requireLocalDatabase(at(hostname))).toEqual(local(hostname));
+    },
+  );
 
   test("local でない host は host を message に含めて、未設定はそのまま throw する", () => {
     expect(() => requireLocalDatabase(at("db.example.com"))).toThrow("db.example.com");

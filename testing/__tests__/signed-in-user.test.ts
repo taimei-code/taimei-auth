@@ -165,21 +165,21 @@ describe("試験 API で作る利用者と事業所", () => {
   it.each([
     ["path だけ", "/after-sign-in"],
     ["query の値に %26 を含む", "/after-sign-in?next=%2Fx%3Fa%3D1%26b%3D2"],
-  ])("returnTo が %s 時も、ログイン URL を開くと session の cookie が付いて同じ returnTo へ移り、二度は使えない", function* ([
-    ,
-    path,
-  ]) {
-    const returnTo = `${trustedOrigin}${path}`;
-    const signedIn = yield* createSignedInUser([], { returnTo });
+  ])(
+    "returnTo が %s 時も、ログイン URL を開くと session の cookie が付いて同じ returnTo へ移り、二度は使えない",
+    function* ([, path]) {
+      const returnTo = `${trustedOrigin}${path}`;
+      const signedIn = yield* createSignedInUser([], { returnTo });
 
-    const opened = yield* openLoginUrl(signedIn.loginUrl);
-    expect(opened.status).toBe(302);
-    expect(opened.headers.get("location")).toBe(returnTo);
-    expect(opened.headers.get("set-cookie")).toContain("session_token=");
+      const opened = yield* openLoginUrl(signedIn.loginUrl);
+      expect(opened.status).toBe(302);
+      expect(opened.headers.get("location")).toBe(returnTo);
+      expect(opened.headers.get("set-cookie")).toContain("session_token=");
 
-    const reopened = yield* openLoginUrl(signedIn.loginUrl);
-    expect(reopened.headers.get("location")).not.toBe(returnTo);
-  });
+      const reopened = yield* openLoginUrl(signedIn.loginUrl);
+      expect(reopened.headers.get("location")).not.toBe(returnTo);
+    },
+  );
 
   it("returnTo に実在する招待の token があり招待のメールが送られても、利用者を作り、loginUrl の callbackURL は returnTo になる", function* () {
     const db = yield* TestDb;

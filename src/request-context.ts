@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { type AuditedUserAgent, auditedUserAgent } from "@/db/audited-user-agent";
 import { CLIENT_IP_HEADER } from "./client-ip";
 
-export type ClientContext = { ip: string; userAgent: AuditedUserAgent };
+type ClientContext = { ip: string; userAgent: AuditedUserAgent };
 
 const UNKNOWN = "unknown";
 

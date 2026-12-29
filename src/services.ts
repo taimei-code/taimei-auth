@@ -3,7 +3,7 @@ import { ALLOWED_REDIRECT_HOST_PATTERNS } from "@core/redirect-hosts";
 export const SERVICE_NAMES = ["taimei", "accounts"] as const;
 export type ServiceName = (typeof SERVICE_NAMES)[number];
 
-export interface TaimeiServiceConfig {
+interface TaimeiServiceConfig {
   readonly name: string;
   readonly allowedHostPattern: RegExp;
   readonly noindex: boolean;

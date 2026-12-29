@@ -63,26 +63,22 @@ describe("パスキーを変える途中で、「戻る」「進む」で作り�
     ["登録の失敗", REGISTER, 0, registering, refused("PasskeyRejected"), 0],
     ["削除の成功", DELETE, 1, deleting, answer({ ok: true }), 0],
     ["削除の失敗", DELETE, 1, deleting, refused("RateLimited"), 1],
-  ] as const)("前の page で送った%sが届くまで一覧を出さず、届いた後の一覧だけを出す", function* ([
-    ,
-    request,
-    before,
-    operate,
-    reply,
-    after,
-  ]) {
-    yield* passkeyBrowser();
-    const app = yield* openSecurityPage(before);
-    const sent = app.hold(request);
-    yield* operate(app);
-    yield* leaveAndReturn(app);
-    yield* app.ui.misses(TITLE);
-    expect(app.api.countOf(LIST)).toBe(1);
-    app.api.on(LIST, listOf(after));
-    yield* sent.answer(reply);
-    yield* app.ui.sees(TITLE);
-    yield* app.ui.expect(PASSKEY).toHaveCount(after);
-  });
+  ] as const)(
+    "前の page で送った%sが届くまで一覧を出さず、届いた後の一覧だけを出す",
+    function* ([, request, before, operate, reply, after]) {
+      yield* passkeyBrowser();
+      const app = yield* openSecurityPage(before);
+      const sent = app.hold(request);
+      yield* operate(app);
+      yield* leaveAndReturn(app);
+      yield* app.ui.misses(TITLE);
+      expect(app.api.countOf(LIST)).toBe(1);
+      app.api.on(LIST, listOf(after));
+      yield* sent.answer(reply);
+      yield* app.ui.sees(TITLE);
+      yield* app.ui.expect(PASSKEY).toHaveCount(after);
+    },
+  );
 
   it("browser の確認の間は待たせずに一覧を出し、登録が済むと読み直して知らせる", function* () {
     const confirmation = Promise.withResolvers<unknown>();

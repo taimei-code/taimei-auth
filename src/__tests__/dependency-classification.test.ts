@@ -17,12 +17,12 @@ test("root と SDK の package.json は @connectrpc と @bufbuild の package �
   expect(mentions).toEqual([]);
 });
 
-test.each([
-  "@connectrpc/connect",
-  "@bufbuild/protobuf",
-])("%s は、ほかの依存が持ち込んでも、repo から解決できない", (name) => {
-  expect(() => Bun.resolveSync(name, REPO_ROOT)).toThrow();
-});
+test.each(["@connectrpc/connect", "@bufbuild/protobuf"])(
+  "%s は、ほかの依存が持ち込んでも、repo から解決できない",
+  (name) => {
+    expect(() => Bun.resolveSync(name, REPO_ROOT)).toThrow();
+  },
+);
 
 test("oxlint は files の否定の glob を黙って無視するので、override の files に ! で始まる glob を書かない (除外は excludeFiles に書く)", () => {
   const files = (readOxlintConfig().overrides ?? []).flatMap((override) => override.files);

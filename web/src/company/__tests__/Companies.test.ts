@@ -129,16 +129,16 @@ describe("所属事業所の画面を開く", () => {
       "TimedOut",
       "事業所の情報を取得できませんでした。応答が時間切れになりました。ページを再読み込みしてください。",
     ],
-  ] as const)("事業所の状態を %s で取得できなかった時は、行を出さずにその旨を出す", function* ([
-    failure,
-    shown,
-  ]) {
-    const { ui } = yield* openCompanies({
-      companyMemberships: CompanyMemberships.Unavailable({ failure }),
-    });
-    yield* ui.sees(Locator.text(shown, { exact: true }), OPEN_ADDITION);
-    yield* ui.misses(LEAVE);
-  });
+  ] as const)(
+    "事業所の状態を %s で取得できなかった時は、行を出さずにその旨を出す",
+    function* ([failure, shown]) {
+      const { ui } = yield* openCompanies({
+        companyMemberships: CompanyMemberships.Unavailable({ failure }),
+      });
+      yield* ui.sees(Locator.text(shown, { exact: true }), OPEN_ADDITION);
+      yield* ui.misses(LEAVE);
+    },
+  );
 
   it("ログイン中の利用者が分かるまでは、抜けるを受け付けない", function* () {
     const api = companiesApi();
