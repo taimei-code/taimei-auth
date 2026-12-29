@@ -36,21 +36,23 @@ describe("MFA の通知メール", () => {
   const reported = () =>
     sentry.exceptions.map(([cause, context]) => [cause, context?.level, context?.tags?.component]);
 
-  test.each(
-    NOTIFICATIONS,
-  )("%sは、送信の失敗でも型の無い例外でも操作を失敗させず、Sentry に warning で 1 件残す", async (_, notify, notSent, __, dyingComponent) => {
-    expect<unknown>(await sendingWith(notify, Effect.fail(down))).toBe(notSent);
-    expect(reported()).toEqual([[down.cause, "warning", "mfa-notification"]]);
-    sentry.reset();
+  test.each(NOTIFICATIONS)(
+    "%sは、送信の失敗でも型の無い例外でも操作を失敗させず、Sentry に warning で 1 件残す",
+    async (_, notify, notSent, __, dyingComponent) => {
+      expect<unknown>(await sendingWith(notify, Effect.fail(down))).toBe(notSent);
+      expect(reported()).toEqual([[down.cause, "warning", "mfa-notification"]]);
+      sentry.reset();
 
-    expect<unknown>(await sendingWith(notify, Effect.die(defect))).toBe(notSent);
-    expect(reported()).toEqual([[defect, "warning", dyingComponent]]);
-  });
+      expect<unknown>(await sendingWith(notify, Effect.die(defect))).toBe(notSent);
+      expect(reported()).toEqual([[defect, "warning", dyingComponent]]);
+    },
+  );
 
-  test.each(
-    NOTIFICATIONS,
-  )("%sは、送信が成功すると Sentry に何も残さない", async (_, notify, __, sent) => {
-    expect<unknown>(await sendingWith(notify, Effect.void)).toBe(sent);
-    expect([...sentry.exceptions, ...sentry.messages]).toEqual([]);
-  });
+  test.each(NOTIFICATIONS)(
+    "%sは、送信が成功すると Sentry に何も残さない",
+    async (_, notify, __, sent) => {
+      expect<unknown>(await sendingWith(notify, Effect.void)).toBe(sent);
+      expect([...sentry.exceptions, ...sentry.messages]).toEqual([]);
+    },
+  );
 });

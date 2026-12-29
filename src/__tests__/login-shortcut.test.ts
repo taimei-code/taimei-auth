@@ -49,16 +49,19 @@ describe("loginShortcut", () => {
     ["/login?error=signin_failed", `${LOGIN_URL}&error=signin_failed`],
     ["/?error=signin_failed", `${LOGIN_URL}&error=signin_failed`],
     ["/login?evil=injection&service_name=overridden", LOGIN_URL],
-  ])("cookie の無い GET %s は、cache を禁じてログインの画面へ移し、error だけを引き継ぐ", async (path, location) => {
-    expect(redirection(await app.request(`${ORIGIN}${path}`))).toEqual(toLogin(location));
-  });
+  ])(
+    "cookie の無い GET %s は、cache を禁じてログインの画面へ移し、error だけを引き継ぐ",
+    async (path, location) => {
+      expect(redirection(await app.request(`${ORIGIN}${path}`))).toEqual(toLogin(location));
+    },
+  );
 
-  test.each([
-    "/login",
-    "/",
-  ])("session のある GET %s は、cache を禁じて /account へ移す", async (path) => {
-    expect(redirection(await runProgram(path, signedIn()))).toEqual(toLogin(ACCOUNT_URL));
-  });
+  test.each(["/login", "/"])(
+    "session のある GET %s は、cache を禁じて /account へ移す",
+    async (path) => {
+      expect(redirection(await runProgram(path, signedIn()))).toEqual(toLogin(ACCOUNT_URL));
+    },
+  );
 
   test("cookie が無ければ AuthApi に触れない", async () => {
     const auth = Layer.mergeAll(authFailing(down), userRepoLayer([]));

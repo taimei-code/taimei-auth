@@ -70,15 +70,12 @@ describe("resolveBunClientIp (Bun: Direct は接続の相手、BehindProxy は X
     expect(forwarded(value)).toBeNull();
   });
 
-  test.each([
-    "203.0.113.9",
-    "0.0.0.0",
-    "255.255.255.255",
-    "2001:db8::1",
-    "::1",
-  ])("正規の IP literal は保持する: %s", (value) => {
-    expect(forwarded(value)).toBe(value);
-  });
+  test.each(["203.0.113.9", "0.0.0.0", "255.255.255.255", "2001:db8::1", "::1"])(
+    "正規の IP literal は保持する: %s",
+    (value) => {
+      expect(forwarded(value)).toBe(value);
+    },
+  );
 
   test.each([
     ["198.51.100.7", "198.51.100.7"],

@@ -37,32 +37,31 @@ it.each([
   ["OWNER が、ほかに所属の無い member を外す", false, false],
   ["ほかに所属の無い member が自分で抜ける", true, false],
   ["OWNER が、ほかにも所属のある member を外す", false, true],
-])("%sと、所属が消え、所属が残らない時だけ account と session も消えて、membership_removed を記帳する", function* ([
-  ,
-  self,
-  keeps,
-]) {
-  const s = yield* scene(`case-${Number(self)}${Number(keeps)}`);
-  if (keeps) yield* s.elsewhere(s.member.id, "MEMBER");
-  const session = yield* createSessionFor(s.member.id);
-  const actorUserId = self ? s.member.id : s.owner.id;
+])(
+  "%sと、所属が消え、所属が残らない時だけ account と session も消えて、membership_removed を記帳する",
+  function* ([, self, keeps]) {
+    const s = yield* scene(`case-${Number(self)}${Number(keeps)}`);
+    if (keeps) yield* s.elsewhere(s.member.id, "MEMBER");
+    const session = yield* createSessionFor(s.member.id);
+    const actorUserId = self ? s.member.id : s.owner.id;
 
-  expect(yield* s.remove(actorUserId)).toEqual({ accountDeleted: !keeps });
+    expect(yield* s.remove(actorUserId)).toEqual({ accountDeleted: !keeps });
 
-  expect(yield* s.roleOf(s.member)).toBeUndefined();
-  expect(yield* s.db.readMemberships(s.member.id)).toHaveLength(keeps ? 1 : 0);
-  expect((yield* s.db.readUser(s.member.id)) !== undefined).toBe(keeps);
-  expect(yield* isSessionStored(session.token)).toBe(keeps);
-  expect(yield* auditPayloadsOf(actorUserId, "membership_removed")).toEqual([
-    {
-      company_id: s.co,
-      removed_user_id: s.member.id,
-      removed_by_user_id: actorUserId,
-      role_at_removal: "MEMBER",
-      was_self: self,
-    },
-  ]);
-});
+    expect(yield* s.roleOf(s.member)).toBeUndefined();
+    expect(yield* s.db.readMemberships(s.member.id)).toHaveLength(keeps ? 1 : 0);
+    expect((yield* s.db.readUser(s.member.id)) !== undefined).toBe(keeps);
+    expect(yield* isSessionStored(session.token)).toBe(keeps);
+    expect(yield* auditPayloadsOf(actorUserId, "membership_removed")).toEqual([
+      {
+        company_id: s.co,
+        removed_user_id: s.member.id,
+        removed_by_user_id: actorUserId,
+        role_at_removal: "MEMBER",
+        was_self: self,
+      },
+    ]);
+  },
+);
 
 it("最後の OWNER を外すと LastOwner で、所属も account も現在の事業所も変わらない", function* () {
   const s = yield* scene("last");

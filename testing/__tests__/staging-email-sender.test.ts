@@ -54,18 +54,17 @@ const ALL_KINDS = [
 ];
 
 describe("staging のメールは、届かない domain の開発用アカウント宛てだけを記録し、ほかは送る", () => {
-  test.each([
-    "dev-owner@example.com",
-    "Dev-Owner@Example.COM",
-  ])(`%s 宛ての ${ALL_KINDS.length} 種のメールは記録し、送り手に渡さない`, (email) => {
-    expect(sendAllKindsTo(email)).toEqual({ recorded: ALL_KINDS, sent: [] });
-  });
+  test.each(["dev-owner@example.com", "Dev-Owner@Example.COM"])(
+    `%s 宛ての ${ALL_KINDS.length} 種のメールは記録し、送り手に渡さない`,
+    (email) => {
+      expect(sendAllKindsTo(email)).toEqual({ recorded: ALL_KINDS, sent: [] });
+    },
+  );
 
-  test.each([
-    "someone@example.org",
-    "someone@sub.example.com",
-    "example.com@example.org",
-  ])(`%s 宛ての ${ALL_KINDS.length} 種のメールは送り手に渡し、記録しない`, (email) => {
-    expect(sendAllKindsTo(email)).toEqual({ recorded: [], sent: ALL_KINDS });
-  });
+  test.each(["someone@example.org", "someone@sub.example.com", "example.com@example.org"])(
+    `%s 宛ての ${ALL_KINDS.length} 種のメールは送り手に渡し、記録しない`,
+    (email) => {
+      expect(sendAllKindsTo(email)).toEqual({ recorded: [], sent: ALL_KINDS });
+    },
+  );
 });

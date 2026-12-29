@@ -128,23 +128,20 @@ describe("MFA チャレンジのコードの送信", () => {
       [USE_RECOVERY],
       { code: "abcde-12345", kind: "recovery_code" },
     ],
-  ] as const)("%sは整えて送り、成功すると戻り先を親に知らせる", function* ([
-    ,
-    typed,
-    field,
-    toggles,
-    sent,
-  ]) {
-    const { ui, api, emitted } = yield* openChallenge();
-    for (const toggle of toggles) {
-      yield* ui.click(toggle);
-    }
-    yield* ui.type(field, typed);
-    yield* ui.click(CONTINUE);
-    expect(api.bodyOf(VERIFY)).toEqual(sent);
-    yield* ui.expect(LOADING).toHaveText("ログインを完了しています…");
-    expect(emitted).toEqual([PASSED]);
-  });
+  ] as const)(
+    "%sは整えて送り、成功すると戻り先を親に知らせる",
+    function* ([, typed, field, toggles, sent]) {
+      const { ui, api, emitted } = yield* openChallenge();
+      for (const toggle of toggles) {
+        yield* ui.click(toggle);
+      }
+      yield* ui.type(field, typed);
+      yield* ui.click(CONTINUE);
+      expect(api.bodyOf(VERIFY)).toEqual(sent);
+      yield* ui.expect(LOADING).toHaveText("ログインを完了しています…");
+      expect(emitted).toEqual([PASSED]);
+    },
+  );
 
   it("空白だけのコードは送らず、入力を促して欄へ focus し、入力すると文言を消す", function* () {
     const { ui, api } = yield* openChallenge();

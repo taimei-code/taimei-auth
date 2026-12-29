@@ -99,15 +99,14 @@ describe("事業所の設定の画面", () => {
       CompanyMemberships.Unavailable({ failure: "TimedOut" }),
       "事業所の情報を取得できませんでした。応答が時間切れになりました。ページを再読み込みしてください。",
     ],
-  ])("%sには、見出しと理由だけを出して、編集も削除もさせない", function* ([
-    ,
-    companyMemberships,
-    shown,
-  ]) {
-    const { ui } = yield* openSettings({ companyMemberships });
-    yield* ui.sees(HEADING, Locator.text(shown, { exact: true }));
-    yield* ui.misses(SAVE, OPEN_DELETION);
-  });
+  ])(
+    "%sには、見出しと理由だけを出して、編集も削除もさせない",
+    function* ([, companyMemberships, shown]) {
+      const { ui } = yield* openSettings({ companyMemberships });
+      yield* ui.sees(HEADING, Locator.text(shown, { exact: true }));
+      yield* ui.misses(SAVE, OPEN_DELETION);
+    },
+  );
 
   it("変えた名前を前後の空白を除いて選んだ事業形態と一緒に送り、成功で事業所の状態の読み直しを頼む", function* () {
     const { ui, api, emitted } = yield* openSettings();
@@ -171,17 +170,16 @@ describe("事業所の削除の部品", () => {
   it.each([
     ["最後の事業所", currentAs("OWNER"), 1],
     ["ほかにも所属がある事業所", currentAs("OWNER", COMPANY_B), 0],
-  ])("%sの確認には、書きかけでない今の名前を出し、最後の時だけアカウントも閉じる旨を出す", function* ([
-    ,
-    companyMemberships,
-    notices,
-  ]) {
-    const { ui } = yield* openSettings({ companyMemberships });
-    yield* ui.type(NAME, "書きかけの名前");
-    yield* ui.click(OPEN_DELETION);
-    yield* ui.sees(Locator.text("「事業所A」を削除します。この操作は元に戻せません。"));
-    yield* ui.expect(LAST_COMPANY).toHaveCount(notices);
-  });
+  ])(
+    "%sの確認には、書きかけでない今の名前を出し、最後の時だけアカウントも閉じる旨を出す",
+    function* ([, companyMemberships, notices]) {
+      const { ui } = yield* openSettings({ companyMemberships });
+      yield* ui.type(NAME, "書きかけの名前");
+      yield* ui.click(OPEN_DELETION);
+      yield* ui.sees(Locator.text("「事業所A」を削除します。この操作は元に戻せません。"));
+      yield* ui.expect(LAST_COMPANY).toHaveCount(notices);
+    },
+  );
 
   it.each([
     [

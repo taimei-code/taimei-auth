@@ -694,19 +694,20 @@ afterAll(() => {
 });
 
 describe("lint の表の行は、行が持つ例のとおりに止める", () => {
-  test.each([
-    ...EXPECTATIONS.keys(),
-  ])("%s は、違反の例をこの行だけで止め、許す file と許可の例は止めない", (name) => {
-    const only = `taimei(${name})`;
-    expect(
-      (EXPECTATIONS.get(name) ?? []).flatMap((expectation) => {
-        const codes = ruleCodes(codesOf(expectation));
-        const holds =
-          expectation.expects === "onlyThisRule" ? codes.join() === only : !codes.includes(only);
-        return holds ? [] : [{ ...expectation, codes }];
-      }),
-    ).toEqual([]);
-  });
+  test.each([...EXPECTATIONS.keys()])(
+    "%s は、違反の例をこの行だけで止め、許す file と許可の例は止めない",
+    (name) => {
+      const only = `taimei(${name})`;
+      expect(
+        (EXPECTATIONS.get(name) ?? []).flatMap((expectation) => {
+          const codes = ruleCodes(codesOf(expectation));
+          const holds =
+            expectation.expects === "onlyThisRule" ? codes.join() === only : !codes.includes(only);
+          return holds ? [] : [{ ...expectation, codes }];
+        }),
+      ).toEqual([]);
+    },
+  );
 
   test("名指しで許す file は、許さなければ同じ行に止められる (役目の終わった例外を残さない)", () => {
     expect(

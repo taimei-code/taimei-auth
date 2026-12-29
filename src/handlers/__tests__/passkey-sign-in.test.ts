@@ -119,27 +119,25 @@ describe("パスキーのログイン", () => {
       UNTRUSTED,
       DEFAULT,
     ],
-  ])("%sは、保存したパスキーの署名だけで、MFA チャレンジを通らずにその user の session と遷移先を受け取る", function* ([
-    ,
-    arrange,
-    redirectUrl,
-    returned,
-  ]) {
-    const me = yield* signedInActor();
-    const passkey = yield* me.save();
+  ])(
+    "%sは、保存したパスキーの署名だけで、MFA チャレンジを通らずにその user の session と遷移先を受け取る",
+    function* ([, arrange, redirectUrl, returned]) {
+      const me = yield* signedInActor();
+      const passkey = yield* me.save();
 
-    const app = yield* arrange(me);
-    const outcome = yield* anonymous(app).signIn(passkey, {}, redirectUrl);
+      const app = yield* arrange(me);
+      const outcome = yield* anonymous(app).signIn(passkey, {}, redirectUrl);
 
-    expect(outcome).toMatchObject(ok({ redirect_url: returned }));
-    expect(sessionCookiesOf(outcome)).toHaveLength(1);
-    expect(outcome.setCookies.filter((c) => c.startsWith("__Host-mfa_login_challenge="))).toEqual(
-      [],
-    );
-    expect(yield* Effect.promise(() => sessionUserOf(outcome))).toBe(me.user.id);
-    expect(yield* me.audits("sign_in")).toEqual([expect.objectContaining({ method: "passkey" })]);
-    expect((yield* passkeysOf(me.user.id))[0]?.lastUsedAt).toBeInstanceOf(Date);
-  });
+      expect(outcome).toMatchObject(ok({ redirect_url: returned }));
+      expect(sessionCookiesOf(outcome)).toHaveLength(1);
+      expect(outcome.setCookies.filter((c) => c.startsWith("__Host-mfa_login_challenge="))).toEqual(
+        [],
+      );
+      expect(yield* Effect.promise(() => sessionUserOf(outcome))).toBe(me.user.id);
+      expect(yield* me.audits("sign_in")).toEqual([expect.objectContaining({ method: "passkey" })]);
+      expect((yield* passkeysOf(me.user.id))[0]?.lastUsedAt).toBeInstanceOf(Date);
+    },
+  );
 
   it("session cookie は、MFA チャレンジの通過の session cookie と値の形式と属性が同じ", function* () {
     const me = yield* signedInActor();
@@ -176,24 +174,22 @@ describe("パスキーのログイン", () => {
   it.each([
     ["遷移先を付けた", TRUSTED, TRUSTED, TRUSTED],
     ["遷移先を付けない", undefined, "", DEFAULT],
-  ])("%s options は、TTL store に遷移先そのもの (無ければ空文字) を 1 つ預け、その値を読んでログインできる", function* ([
-    ,
-    redirectUrl,
-    held,
-    returned,
-  ]) {
-    const me = yield* signedInActor();
-    const passkey = yield* me.save();
-    const client = anonymous();
-    const heldBefore = ttlValuesHolding(held);
+  ])(
+    "%s options は、TTL store に遷移先そのもの (無ければ空文字) を 1 つ預け、その値を読んでログインできる",
+    function* ([, redirectUrl, held, returned]) {
+      const me = yield* signedInActor();
+      const passkey = yield* me.save();
+      const client = anonymous();
+      const heldBefore = ttlValuesHolding(held);
 
-    const issued = challengeIn(yield* client.options(redirectUrl));
+      const issued = challengeIn(yield* client.options(redirectUrl));
 
-    expect(ttlValuesHolding(held)).toBe(heldBefore + 1);
-    expect(yield* client.verify(assertionBy(passkey, issued))).toMatchObject(
-      ok({ redirect_url: returned }),
-    );
-  });
+      expect(ttlValuesHolding(held)).toBe(heldBefore + 1);
+      expect(yield* client.verify(assertionBy(passkey, issued))).toMatchObject(
+        ok({ redirect_url: returned }),
+      );
+    },
+  );
 
   it("options の発行から 5 分の 1 秒前に送った、保存した counter より大きい counter の応答は通る", function* () {
     const me = yield* signedInActor();

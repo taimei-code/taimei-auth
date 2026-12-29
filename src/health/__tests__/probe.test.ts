@@ -36,13 +36,16 @@ describe("probeHealth", () => {
       "error",
       [reportOf(pgDown, "db"), reportOf(doDown, "ttlStore")],
     ],
-  ] as const)("%sは check ごとの結果にし、失敗した check の cause だけを Sentry に送る", async (_, db, ttl, status, dbResult, ttlStore, reports) => {
-    expect(await run(db, ttl)).toEqual(
-      Exit.succeed({ status, checks: { db: dbResult, ttlStore } }),
-    );
-    expect(captured).toEqual<unknown>(expect.arrayContaining(reports));
-    expect(captured).toHaveLength(reports.length);
-  });
+  ] as const)(
+    "%sは check ごとの結果にし、失敗した check の cause だけを Sentry に送る",
+    async (_, db, ttl, status, dbResult, ttlStore, reports) => {
+      expect(await run(db, ttl)).toEqual(
+        Exit.succeed({ status, checks: { db: dbResult, ttlStore } }),
+      );
+      expect(captured).toEqual<unknown>(expect.arrayContaining(reports));
+      expect(captured).toHaveLength(reports.length);
+    },
+  );
 
   test("defect は畳まず Exit failure のまま、Sentry は probe 内で呼ばれない", async () => {
     const defect = new Error("bug");

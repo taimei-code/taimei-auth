@@ -82,19 +82,17 @@ describe("通知", () => {
   it.each([
     ["成功", SUCCEED, SUCCESS, 4000],
     ["失敗", FAIL, FAILURE, 10_000],
-  ])("%sの通知は、決めた時間が過ぎるまで残り、過ぎると閉じ始める", function* ([
-    ,
-    notify,
-    toast,
-    millis,
-  ]) {
-    const play = yield* open;
-    yield* play.click(notify);
-    yield* passes(millis - 1);
-    yield* closing(play, toast, false);
-    yield* passes(1);
-    yield* closing(play, toast, true);
-  });
+  ])(
+    "%sの通知は、決めた時間が過ぎるまで残り、過ぎると閉じ始める",
+    function* ([, notify, toast, millis]) {
+      const play = yield* open;
+      yield* play.click(notify);
+      yield* passes(millis - 1);
+      yield* closing(play, toast, false);
+      yield* passes(1);
+      yield* closing(play, toast, true);
+    },
+  );
 
   it("閉じる button を押すと、時間を待たずに閉じ始める", function* () {
     const play = yield* open;

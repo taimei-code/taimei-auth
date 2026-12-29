@@ -60,39 +60,44 @@ it("tx の中では TTL store の session に触れず、commit の後に消し�
 it.each([
   ["最後の所属を除名される", true],
   ["どこにも所属していない", false],
-])("%s user が事業所を追加中なら、追加の commit を待って数え、user と追加した事業所が残る", function* ([
-  ,
-  member,
-]) {
-  const w = yield* world(`add-${Number(member)}`);
-  const user = yield* w.join("subject", member ? "MEMBER" : "NONE");
-  const written = yield* Deferred.make<void>();
-  const release = yield* Deferred.make<void>();
-  const adding = addCompany(user.id, {
-    name: w.db.ids.companyName("added"),
-    orgCode: "PERSONAL",
-  }).pipe(Effect.provide(auditHeldOn("company_created", holdUntilReleased(written, release))));
-  const removal = removeMember(
-    removalGrantForTest({
-      actorUserId: w.owner.id,
-      targetUserId: user.id,
-      companyId: w.co,
-      targetRole: "MEMBER",
-    }),
-  ).pipe(Effect.map(({ accountDeleted }) => (accountDeleted ? "deleted" : "kept")));
-  const counting = Deferred.await(written).pipe(Effect.andThen(member ? removal : check(user.id)));
-  const releaseOnceCounterpartIsBlocked = Deferred.await(written).pipe(
-    Effect.andThen(releaseOnceBlocked(release)),
-  );
+])(
+  "%s user が事業所を追加中なら、追加の commit を待って数え、user と追加した事業所が残る",
+  function* ([, member]) {
+    const w = yield* world(`add-${Number(member)}`);
+    const user = yield* w.join("subject", member ? "MEMBER" : "NONE");
+    const written = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const adding = addCompany(user.id, {
+      name: w.db.ids.companyName("added"),
+      orgCode: "PERSONAL",
+    }).pipe(Effect.provide(auditHeldOn("company_created", holdUntilReleased(written, release))));
+    const removal = removeMember(
+      removalGrantForTest({
+        actorUserId: w.owner.id,
+        targetUserId: user.id,
+        companyId: w.co,
+        targetRole: "MEMBER",
+      }),
+    ).pipe(Effect.map(({ accountDeleted }) => (accountDeleted ? "deleted" : "kept")));
+    const counting = Deferred.await(written).pipe(
+      Effect.andThen(member ? removal : check(user.id)),
+    );
+    const releaseOnceCounterpartIsBlocked = Deferred.await(written).pipe(
+      Effect.andThen(releaseOnceBlocked(release)),
+    );
 
-  const [added, counted] = yield* Effect.all([adding, counting, releaseOnceCounterpartIsBlocked], {
-    concurrency: "unbounded",
-  });
+    const [added, counted] = yield* Effect.all(
+      [adding, counting, releaseOnceCounterpartIsBlocked],
+      {
+        concurrency: "unbounded",
+      },
+    );
 
-  expect(counted).toBe("kept");
-  expect(yield* w.db.readUser(user.id)).toBeDefined();
-  expect((yield* w.db.readMembership(user.id, added.company.id))?.role).toBe("OWNER");
-});
+    expect(counted).toBe("kept");
+    expect(yield* w.db.readUser(user.id)).toBeDefined();
+    expect((yield* w.db.readMembership(user.id, added.company.id))?.role).toBe("OWNER");
+  },
+);
 
 it("消された後の user の事業所の追加は失敗し、事業所の行を残さない", function* () {
   const db = yield* TestDb;

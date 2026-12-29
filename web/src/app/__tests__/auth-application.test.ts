@@ -158,17 +158,16 @@ describe("画面の中の link", () => {
   it.each([
     ["/auth", "新規登録", "/auth/signup"],
     ["/auth/signup", "ログイン", "/auth"],
-  ])("%s の「%s」は、宣言した search だけを引き継ぎ、同じ document の中を指す", function* ([
-    from,
-    name,
-    to,
-  ]) {
-    const { ui, go, history } = yield* openAuthApp(`${from}?${carried}&error=signin_failed`);
-    yield* ui.expect(linkNamed(name)).toHaveAttributes({ href: `${to}?${carried}`, rel: false });
-    yield* go(`${to}?${carried}`);
-    expect(history.entries().at(-1)).toBe(`${to}?${carried}`);
-    expect(history.loaded()).toEqual([]);
-  });
+  ])(
+    "%s の「%s」は、宣言した search だけを引き継ぎ、同じ document の中を指す",
+    function* ([from, name, to]) {
+      const { ui, go, history } = yield* openAuthApp(`${from}?${carried}&error=signin_failed`);
+      yield* ui.expect(linkNamed(name)).toHaveAttributes({ href: `${to}?${carried}`, rel: false });
+      yield* go(`${to}?${carried}`);
+      expect(history.entries().at(-1)).toBe(`${to}?${carried}`);
+      expect(history.loaded()).toEqual([]);
+    },
+  );
 
   it("再認証の「元の画面へ戻る」は戻り先を指し、移ると document を読み直す", function* () {
     const { ui, go, history } = yield* openAuthApp(REAUTHENTICATE);
@@ -207,14 +206,14 @@ describe("document を離れる行き先", () => {
     expect(left).toEqual([{ _tag: "ReplaceDocument", href }]);
   });
 
-  it.each([
-    [COMPANY_SIGNUP],
-    [ACCEPT_AND_RETURN],
-  ])("session の無い利用者が %s を開くと、ログインへ離れる", function* ([url]) {
-    const { left, api } = yield* openAuthApp(url, wire({ [SESSION]: answer(null) }));
-    expect(left).toEqual([{ _tag: "LeaveToSignIn" }]);
-    expect([api.countOf(MEMBERSHIPS), api.countOf(ACCEPT)]).toEqual([0, 0]);
-  });
+  it.each([[COMPANY_SIGNUP], [ACCEPT_AND_RETURN]])(
+    "session の無い利用者が %s を開くと、ログインへ離れる",
+    function* ([url]) {
+      const { left, api } = yield* openAuthApp(url, wire({ [SESSION]: answer(null) }));
+      expect(left).toEqual([{ _tag: "LeaveToSignIn" }]);
+      expect([api.countOf(MEMBERSHIPS), api.countOf(ACCEPT)]).toEqual([0, 0]);
+    },
+  );
 
   it("事業所の登録でログアウトすると、「戻る」で戻れないように、末尾に / の無いログイン画面へ document を置き換える", function* () {
     const api = wire({ [MEMBERSHIPS]: companiesOf(), [SIGN_OUT]: answer({ success: true }) });

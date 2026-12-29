@@ -89,20 +89,19 @@ describe("MFA の無効化の dialog", () => {
   it.each([
     ["確認コード", CODE_INPUT, []],
     ["リカバリーコード", RECOVERY_INPUT, [USE_RECOVERY]],
-  ] as const)("%sが空のまま送ると、送らずに入力を促して欄へ focus する", function* ([
-    name,
-    field,
-    toggles,
-  ]) {
-    const { ui, api } = yield* confirming();
-    for (const toggle of toggles) {
-      yield* ui.click(toggle);
-    }
-    yield* ui.click(SUBMIT);
-    yield* ui.expect(CODE_ERROR).toHaveText(`${name}を入力してください。`);
-    yield* ui.expect(field).toBeFocused();
-    expect(api.countOf(DISABLE_MFA)).toBe(0);
-  });
+  ] as const)(
+    "%sが空のまま送ると、送らずに入力を促して欄へ focus する",
+    function* ([name, field, toggles]) {
+      const { ui, api } = yield* confirming();
+      for (const toggle of toggles) {
+        yield* ui.click(toggle);
+      }
+      yield* ui.click(SUBMIT);
+      yield* ui.expect(CODE_ERROR).toHaveText(`${name}を入力してください。`);
+      yield* ui.expect(field).toBeFocused();
+      expect(api.countOf(DISABLE_MFA)).toBe(0);
+    },
+  );
 
   it.each([
     ["確認コード", " １２３-４５６ ", CODE_INPUT, [], { code: "123456", kind: "totp" }],
@@ -113,27 +112,24 @@ describe("MFA の無効化の dialog", () => {
       [USE_RECOVERY],
       { code: "abcde-12345", kind: "recovery_code" },
     ],
-  ] as const)("%sは整えて送り、成功すると閉じて知らせ、開き直すと空で始まる", function* ([
-    ,
-    typed,
-    field,
-    toggles,
-    sent,
-  ]) {
-    const { ui, api, emitted } = yield* confirming();
-    for (const toggle of toggles) {
-      yield* ui.click(toggle);
-    }
-    yield* ui.type(field, typed);
-    yield* ui.click(SUBMIT);
-    expect(api.bodyOf(DISABLE_MFA)).toEqual(sent);
-    yield* ui.misses(DIALOG);
-    expect(emitted).toEqual([MfaDisablingEvents.Disabled()]);
-    yield* ui.finishClosingDialog;
-    yield* ui.click(DISABLE);
-    yield* ui.expect(CODE_INPUT).toHaveValue("");
-    expect(emitted).toEqual([MfaDisablingEvents.Disabled()]);
-  });
+  ] as const)(
+    "%sは整えて送り、成功すると閉じて知らせ、開き直すと空で始まる",
+    function* ([, typed, field, toggles, sent]) {
+      const { ui, api, emitted } = yield* confirming();
+      for (const toggle of toggles) {
+        yield* ui.click(toggle);
+      }
+      yield* ui.type(field, typed);
+      yield* ui.click(SUBMIT);
+      expect(api.bodyOf(DISABLE_MFA)).toEqual(sent);
+      yield* ui.misses(DIALOG);
+      expect(emitted).toEqual([MfaDisablingEvents.Disabled()]);
+      yield* ui.finishClosingDialog;
+      yield* ui.click(DISABLE);
+      yield* ui.expect(CODE_INPUT).toHaveValue("");
+      expect(emitted).toEqual([MfaDisablingEvents.Disabled()]);
+    },
+  );
 
   it("送っている間は入力と切り替えと閉じる操作を受けず、submit を重ねても 1 回だけ送る", function* () {
     const { ui, api } = yield* confirming();
@@ -150,21 +146,21 @@ describe("MFA の無効化の dialog", () => {
   it.each([
     ["キャンセル", CANCEL],
     ["閉じる", CLOSE],
-  ] as const)("「%s」で閉じると何も送らず知らせず、開き直すと空の確認コードから始まる", function* ([
-    ,
-    close,
-  ]) {
-    const { ui, api, emitted } = yield* confirming();
-    yield* ui.click(USE_RECOVERY);
-    yield* ui.type(RECOVERY_INPUT, "abcde-12345");
-    yield* ui.click(close);
-    yield* ui.misses(DIALOG);
-    yield* ui.finishClosingDialog;
-    yield* ui.click(DISABLE);
-    yield* ui.expect(CODE_INPUT).toHaveValue("");
-    expect(api.countOf(DISABLE_MFA)).toBe(0);
-    expect(emitted).toEqual([]);
-  });
+  ] as const)(
+    "「%s」で閉じると何も送らず知らせず、開き直すと空の確認コードから始まる",
+    function* ([, close]) {
+      const { ui, api, emitted } = yield* confirming();
+      yield* ui.click(USE_RECOVERY);
+      yield* ui.type(RECOVERY_INPUT, "abcde-12345");
+      yield* ui.click(close);
+      yield* ui.misses(DIALOG);
+      yield* ui.finishClosingDialog;
+      yield* ui.click(DISABLE);
+      yield* ui.expect(CODE_INPUT).toHaveValue("");
+      expect(api.countOf(DISABLE_MFA)).toBe(0);
+      expect(emitted).toEqual([]);
+    },
+  );
 
   it("page が開くボタンを出さなくした後も、開いている dialog と入力は残り、送れる", function* () {
     const { ui, setProps, emitted } = yield* confirming();

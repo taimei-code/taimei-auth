@@ -159,56 +159,51 @@ const rejectionOf = (operation: string) => ({
 });
 
 describe("MFA の登録と有効化は、発行から 10 分以内の session にだけ許す", () => {
-  it.each(PROTECTED)("発行から 9 分の session の%sは通り、再認証の拒否を記録しない", function* ([
-    name,
-    endpoint,
-  ]) {
-    const { user, session } = yield* signedUp(`within-${name}`);
-    const request = yield* requestFor(endpoint, session);
-    yield* age(session, WITHIN_REAUTHENTICATION_WINDOW_MS);
+  it.each(PROTECTED)(
+    "発行から 9 分の session の%sは通り、再認証の拒否を記録しない",
+    function* ([name, endpoint]) {
+      const { user, session } = yield* signedUp(`within-${name}`);
+      const request = yield* requestFor(endpoint, session);
+      yield* age(session, WITHIN_REAUTHENTICATION_WINDOW_MS);
 
-    expect((yield* send(request.path, session, request.body)).status).toBe(200);
-    expect(yield* rejections(user.id)).toEqual([]);
-  });
+      expect((yield* send(request.path, session, request.body)).status).toBe(200);
+      expect(yield* rejections(user.id)).toEqual([]);
+    },
+  );
 
-  it.each(
-    PROTECTED,
-  )("発行から 10 分を過ぎた session の%sは、画面が判別できる失敗で拒み、何も変えず、拒んだ操作の audit を 1 件残す", function* ([
-    name,
-    endpoint,
-    operation,
-  ]) {
-    const { user, session } = yield* signedUp(`past-${name}`);
-    const request = yield* requestFor(endpoint, session);
-    yield* age(session, PAST_REAUTHENTICATION_WINDOW_MS);
+  it.each(PROTECTED)(
+    "発行から 10 分を過ぎた session の%sは、画面が判別できる失敗で拒み、何も変えず、拒んだ操作の audit を 1 件残す",
+    function* ([name, endpoint, operation]) {
+      const { user, session } = yield* signedUp(`past-${name}`);
+      const request = yield* requestFor(endpoint, session);
+      yield* age(session, PAST_REAUTHENTICATION_WINDOW_MS);
 
-    expectReauthenticationRequired(endpoint, yield* send(request.path, session, request.body));
+      expectReauthenticationRequired(endpoint, yield* send(request.path, session, request.body));
 
-    expect(yield* rejections(user.id)).toEqual([rejectionOf(operation)]);
-    expect(yield* countMfaTotpRows(user.id)).toBe(endpoint === "mfa.enroll" ? 0 : 1);
-    expect(yield* statusOf(session)).toEqual(ok({ enabled: false, recovery_codes_remaining: 0 }));
-  });
+      expect(yield* rejections(user.id)).toEqual([rejectionOf(operation)]);
+      expect(yield* countMfaTotpRows(user.id)).toBe(endpoint === "mfa.enroll" ? 0 : 1);
+      expect(yield* statusOf(session)).toEqual(ok({ enabled: false, recovery_codes_remaining: 0 }));
+    },
+  );
 
-  it.each(
-    PROTECTED,
-  )("試行枠を使い切った古い session の%sは 429 になり、再認証の拒否の audit を増やさない (試行枠を先に数える)", function* ([
-    name,
-    endpoint,
-  ]) {
-    const { user, session } = yield* signedUp(`budget-${name}`);
-    const path = endpoint === "mfa.enroll" ? ENROLL : ACTIVATE;
-    const body =
-      endpoint === "mfa.enroll" ? undefined : { code: "000000", enrollment_id: "enrollment" };
-    yield* age(session, PAST_REAUTHENTICATION_WINDOW_MS);
-    for (let attempt = 0; attempt < 10; attempt++) yield* send(path, session, body);
-    expect(yield* rejections(user.id)).toHaveLength(10);
+  it.each(PROTECTED)(
+    "試行枠を使い切った古い session の%sは 429 になり、再認証の拒否の audit を増やさない (試行枠を先に数える)",
+    function* ([name, endpoint]) {
+      const { user, session } = yield* signedUp(`budget-${name}`);
+      const path = endpoint === "mfa.enroll" ? ENROLL : ACTIVATE;
+      const body =
+        endpoint === "mfa.enroll" ? undefined : { code: "000000", enrollment_id: "enrollment" };
+      yield* age(session, PAST_REAUTHENTICATION_WINDOW_MS);
+      for (let attempt = 0; attempt < 10; attempt++) yield* send(path, session, body);
+      expect(yield* rejections(user.id)).toHaveLength(10);
 
-    expect(yield* send(path, session, body)).toEqual({
-      status: 429,
-      body: { _tag: "RateLimited" },
-    });
-    expect(yield* rejections(user.id)).toHaveLength(10);
-  });
+      expect(yield* send(path, session, body)).toEqual({
+        status: 429,
+        body: { _tag: "RateLimited" },
+      });
+      expect(yield* rejections(user.id)).toHaveLength(10);
+    },
+  );
 
   it("有効化が拒否された後にログインし直すと、登録は同じ内容を返し、認証アプリを登録し直さずに有効化できる", function* () {
     const { user, session } = yield* signedUp("resume");

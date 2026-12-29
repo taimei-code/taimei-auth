@@ -22,14 +22,15 @@ describe("app は、どの入口から request を受けても、入口が決め
     ["app.request", (app: Hono) => app.request(PROBE_URL, forged)],
   ] as const;
 
-  test.each(
-    entries,
-  )("%s に client が書いた IP の header があっても、resolveClientIp の答えで置き直し、決められないと消す", async (_, send) => {
-    const resolved = await send(probingApp(() => RESOLVED_IP));
-    const unresolved = await send(probingApp(() => null));
+  test.each(entries)(
+    "%s に client が書いた IP の header があっても、resolveClientIp の答えで置き直し、決められないと消す",
+    async (_, send) => {
+      const resolved = await send(probingApp(() => RESOLVED_IP));
+      const unresolved = await send(probingApp(() => null));
 
-    expect([await resolved.text(), await unresolved.text()]).toEqual([RESOLVED_IP, "none"]);
-  });
+      expect([await resolved.text(), await unresolved.text()]).toEqual([RESOLVED_IP, "none"]);
+    },
+  );
 
   test("resolveClientIp は request の header を受け取る", async () => {
     const app = probingApp((headers) => headers.get("x-resolver-input"));

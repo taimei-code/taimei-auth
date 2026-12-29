@@ -72,13 +72,14 @@ describe("本番以外の package は、試験用の server を command だけ�
     );
   });
 
-  test.each(
-    TESTING_SERVER_FILES,
-  )("まとめた試験用の server の %s が無いと、publish の前の検査は 0 以外で終わる", (missing) => {
-    const dir = publishTreeWith(TESTING_SERVER_FILES.filter((file) => file !== missing));
+  test.each(TESTING_SERVER_FILES)(
+    "まとめた試験用の server の %s が無いと、publish の前の検査は 0 以外で終わる",
+    (missing) => {
+      const dir = publishTreeWith(TESTING_SERVER_FILES.filter((file) => file !== missing));
 
-    expect(run(["bun", "run", "prepublishOnly"], dir).exitCode).not.toBe(0);
-  });
+      expect(run(["bun", "run", "prepublishOnly"], dir).exitCode).not.toBe(0);
+    },
+  );
 
   test("repo の本番以外の package に、compose の file が無い (consumer に配る起動の方法は command の 1 つ)", () => {
     expect(repoFiles(`${NON_PRODUCTION_PACKAGE}/*.yml`).map((file) => basename(file))).toEqual([]);

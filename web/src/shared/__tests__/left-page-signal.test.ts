@@ -62,15 +62,14 @@ describe("page を離れた後に届いた、事業所を変えた成功の知�
     ["別の page を離れた後に始めて、離れていない成功", 0, [LEFT_REJECTED, STAYED_CHANGED]],
     ["失敗", 0, [STAYED_REJECTED, LEFT_REJECTED]],
     ["離れた後の、事業所を変えていない応答", 0, [LEFT_UNCHANGED]],
-  ])("%sは決まった回数だけ知らせ、要求は中断せず、離れていなければ応答をそのまま返す", function* ([
-    ,
-    times,
-    sent,
-  ]) {
-    const { raised, exits } = yield* sendEach(sent);
-    expect(raised).toBe(times);
-    expect(exits.map(outcomeOf)).toEqual(
-      sent.map(([answer, leftPage]) => (leftPage ? "中断" : outcomeOf(answer))),
-    );
-  });
+  ])(
+    "%sは決まった回数だけ知らせ、要求は中断せず、離れていなければ応答をそのまま返す",
+    function* ([, times, sent]) {
+      const { raised, exits } = yield* sendEach(sent);
+      expect(raised).toBe(times);
+      expect(exits.map(outcomeOf)).toEqual(
+        sent.map(([answer, leftPage]) => (leftPage ? "中断" : outcomeOf(answer))),
+      );
+    },
+  );
 });

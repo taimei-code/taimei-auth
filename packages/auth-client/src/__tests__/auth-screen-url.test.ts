@@ -40,15 +40,16 @@ describe("buildAuthLoginUrl", () => {
 });
 
 describe("buildAuthErrorUrl", () => {
-  test.each([
-    ...AUTH_ERROR_REASONS,
-  ])("エラー画面の URL に理由 %s だけを query で付ける", (reason) => {
-    const url = new URL(buildAuthErrorUrl({ authBaseUrl: "https://auth.example", reason }));
-    expect(url.origin).toBe("https://auth.example");
-    expect(url.pathname).toBe("/auth/error");
-    expect([...url.searchParams.keys()]).toEqual(["reason"]);
-    expect(url.searchParams.get("reason")).toBe(reason);
-  });
+  test.each([...AUTH_ERROR_REASONS])(
+    "エラー画面の URL に理由 %s だけを query で付ける",
+    (reason) => {
+      const url = new URL(buildAuthErrorUrl({ authBaseUrl: "https://auth.example", reason }));
+      expect(url.origin).toBe("https://auth.example");
+      expect(url.pathname).toBe("/auth/error");
+      expect([...url.searchParams.keys()]).toEqual(["reason"]);
+      expect(url.searchParams.get("reason")).toBe(reason);
+    },
+  );
 
   test("consumer は共通画面 SPA の内部の理由をエラー画面へ渡せない (型の probe は typecheck で機能する)", () => {
     const _internalReason = () =>

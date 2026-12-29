@@ -107,19 +107,18 @@ it("事業所の削除は所属と未対応の招待を片付け、ほかに所�
 it.each([
   ["ADMIN に降格された", "ADMIN", 2],
   ["所属を外された", "NONE", 1],
-] as const)("入口を通った後に%s人の削除は Forbidden で、事業所も所属も変えない", function* ([
-  ,
-  role,
-  members,
-]) {
-  const s = yield* scene(`demoted-${role.toLowerCase()}`);
-  const actor = yield* s.join("actor", role);
+] as const)(
+  "入口を通った後に%s人の削除は Forbidden で、事業所も所属も変えない",
+  function* ([, role, members]) {
+    const s = yield* scene(`demoted-${role.toLowerCase()}`);
+    const actor = yield* s.join("actor", role);
 
-  const failure = yield* Effect.flip(remove(actor.id, s.co));
+    const failure = yield* Effect.flip(remove(actor.id, s.co));
 
-  expect(failure._tag).toBe("Forbidden");
-  expect([yield* s.status, yield* s.db.countMemberships(s.co)]).toEqual(["ACTIVE", members]);
-});
+    expect(failure._tag).toBe("Forbidden");
+    expect([yield* s.status, yield* s.db.countMemberships(s.co)]).toEqual(["ACTIVE", members]);
+  },
+);
 
 it("存在しない事業所の削除は、所属の無い事業所と同じ Forbidden になる", function* () {
   const s = yield* scene("absent");
@@ -202,27 +201,22 @@ it("account を消した後で company_deleted の記帳に失敗すると、全
   expect(yield* areSessionsStored(sessions)).toEqual([true, true]);
 });
 
-it.each([
-  [1],
-  [2],
-  [3],
-  [4],
-  [5],
-])("%i 回目: 共通の member を持つ 2 つの事業所の同時の削除はどちらも成功し、所属の残らない 2 人が消える", function* ([
-  round,
-]) {
-  const s = yield* scene(`shared-${round}`);
-  const shared = [yield* s.join("a", "MEMBER"), yield* s.join("b", "MEMBER")];
-  const second = yield* s.db.seedUser(`shared-${round}-second-owner`);
-  yield* s.db.seedMembership(second.id, s.other, "OWNER");
-  for (const { id } of shared) yield* s.db.seedMembership(id, s.other, "MEMBER");
+it.each([[1], [2], [3], [4], [5]])(
+  "%i 回目: 共通の member を持つ 2 つの事業所の同時の削除はどちらも成功し、所属の残らない 2 人が消える",
+  function* ([round]) {
+    const s = yield* scene(`shared-${round}`);
+    const shared = [yield* s.join("a", "MEMBER"), yield* s.join("b", "MEMBER")];
+    const second = yield* s.db.seedUser(`shared-${round}-second-owner`);
+    yield* s.db.seedMembership(second.id, s.other, "OWNER");
+    for (const { id } of shared) yield* s.db.seedMembership(id, s.other, "MEMBER");
 
-  yield* Effect.all([remove(s.owner.id, s.co), remove(second.id, s.other)], {
-    concurrency: "unbounded",
-  });
+    yield* Effect.all([remove(s.owner.id, s.co), remove(second.id, s.other)], {
+      concurrency: "unbounded",
+    });
 
-  for (const { id } of shared) expect(yield* s.exists(id)).toBe(false);
-});
+    for (const { id } of shared) expect(yield* s.exists(id)).toBe(false);
+  },
+);
 
 it("削除が招待を取り消してから commit するまでの招待は Forbidden で、削除済みの事業所に未対応の招待も所属も残らない", function* () {
   const s = yield* scene("invite-race");

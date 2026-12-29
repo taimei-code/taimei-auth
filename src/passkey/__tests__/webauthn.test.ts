@@ -158,24 +158,24 @@ describe("パスキーの登録の応答の検証", () => {
     ["ES256 の", { algorithm: "ES256" as const }],
     ["RS256 の", { algorithm: "RS256" as const }],
     ["credential の id が 1,023 byte の", { credentialIdBytes: 1023 }],
-  ])("正しく署名した %s 応答は検証を通り、作った credential の値が得られ、照合には応答の challenge が渡る", function* ([
-    ,
-    overrides,
-  ]) {
-    const { response, made } = registrationOf(overrides);
-    const seen: string[] = [];
+  ])(
+    "正しく署名した %s 応答は検証を通り、作った credential の値が得られ、照合には応答の challenge が渡る",
+    function* ([, overrides]) {
+      const { response, made } = registrationOf(overrides);
+      const seen: string[] = [];
 
-    const verified = yield* verifyRegistrationWith(response, storeHolding(ENTRUSTED_TO, seen));
+      const verified = yield* verifyRegistrationWith(response, storeHolding(ENTRUSTED_TO, seen));
 
-    expect({ ...verified, publicKey: [...verified.publicKey] }).toEqual({
-      credentialId: made.id,
-      publicKey: [...made.publicKey],
-      counter: made.counter,
-      aaguid: made.aaguid,
-      transports: made.transports,
-    });
-    expect(seen).toEqual([CHALLENGE]);
-  });
+      expect({ ...verified, publicKey: [...verified.publicKey] }).toEqual({
+        credentialId: made.id,
+        publicKey: [...made.publicKey],
+        counter: made.counter,
+        aaguid: made.aaguid,
+        transports: made.transports,
+      });
+      expect(seen).toEqual([CHALLENGE]);
+    },
+  );
 
   it.each([
     ["生体か PIN の確認が無い ES256 の応答", { userVerified: false }],
@@ -236,25 +236,23 @@ describe("パスキーの認証の応答の検証", () => {
     return { userId: owner.id, signer, assertion };
   });
 
-  it.each([
-    ["ES256" as const],
-    ["RS256" as const],
-  ])("保存した %s の credential の鍵で正しく署名した応答は検証を通り、保存した user が返り、行の counter が進み、照合には応答の challenge が渡る", function* ([
-    algorithm,
-  ]) {
-    const { userId, assertion } = yield* savedCredential(algorithm);
-    const response = assertion();
-    const seen: string[] = [];
+  it.each([["ES256" as const], ["RS256" as const]])(
+    "保存した %s の credential の鍵で正しく署名した応答は検証を通り、保存した user が返り、行の counter が進み、照合には応答の challenge が渡る",
+    function* ([algorithm]) {
+      const { userId, assertion } = yield* savedCredential(algorithm);
+      const response = assertion();
+      const seen: string[] = [];
 
-    const verified = yield* verifyAuthentication({ response }).pipe(
-      Effect.provideService(TtlStore, storeHolding("/account", seen)),
-    );
+      const verified = yield* verifyAuthentication({ response }).pipe(
+        Effect.provideService(TtlStore, storeHolding("/account", seen)),
+      );
 
-    expect(verified).toEqual({ userId, redirectUrl: "/account" });
-    const row = yield* PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(response.id));
-    expect(row?.counter).toBe(3);
-    expect(seen).toEqual([CHALLENGE]);
-  });
+      expect(verified).toEqual({ userId, redirectUrl: "/account" });
+      const row = yield* PasskeyRepo.use((repo) => repo.findPasskeyByCredentialId(response.id));
+      expect(row?.counter).toBe(3);
+      expect(seen).toEqual([CHALLENGE]);
+    },
+  );
 
   const rejects = Effect.fnUntraced(function* (
     response: ReturnType<typeof signedAuthentication>,

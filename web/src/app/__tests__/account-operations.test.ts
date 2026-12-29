@@ -201,124 +201,116 @@ const sendThenLeave = Effect.fnUntraced(function* (operation: Operation) {
 });
 
 describe("事業所を変える操作と、枠の事業所の欄", () => {
-  it.each(OPERATIONS)("%sの送信中は欄を止めて切り替えを送らず、失敗して済むと送る", function* ([
-    ,
-    operation,
-  ]) {
-    const app = yield* openReady(operation);
-    const sent = app.hold(operation.request);
-    const chooseB = app.ui.change(switcher, COMPANY_B.company_id);
-    yield* app.ui.enabled(switcher);
-    yield* press(app, operation);
-    yield* app.ui.blocked(switcher);
-    if (operation.path === COMPANIES) {
-      yield* app.ui.blocked(switchOf("事業所B"));
-    }
-    yield* chooseB;
-    yield* sent.answer(new Response(null, { status: 500 }));
-    if (operation.closes === "always") {
-      yield* chooseB;
+  it.each(OPERATIONS)(
+    "%sの送信中は欄を止めて切り替えを送らず、失敗して済むと送る",
+    function* ([, operation]) {
+      const app = yield* openReady(operation);
+      const sent = app.hold(operation.request);
+      const chooseB = app.ui.change(switcher, COMPANY_B.company_id);
+      yield* app.ui.enabled(switcher);
+      yield* press(app, operation);
       yield* app.ui.blocked(switcher);
-      yield* app.ui.finishClosingDialog;
-    }
-    expect(app.api.countOf(SWITCH_COMPANY)).toBe(0);
-    yield* app.ui.enabled(switcher);
-    yield* chooseB;
-    expect(app.api.countOf(SWITCH_COMPANY)).toBe(1);
-  });
+      if (operation.path === COMPANIES) {
+        yield* app.ui.blocked(switchOf("事業所B"));
+      }
+      yield* chooseB;
+      yield* sent.answer(new Response(null, { status: 500 }));
+      if (operation.closes === "always") {
+        yield* chooseB;
+        yield* app.ui.blocked(switcher);
+        yield* app.ui.finishClosingDialog;
+      }
+      expect(app.api.countOf(SWITCH_COMPANY)).toBe(0);
+      yield* app.ui.enabled(switcher);
+      yield* chooseB;
+      expect(app.api.countOf(SWITCH_COMPANY)).toBe(1);
+    },
+  );
 
-  it.each(OPERATIONS)("切り替えと読み直しの途中は%sを始められず、済むと始められる", function* ([
-    ,
-    operation,
-  ]) {
-    const app = yield* openReady(operation);
-    app.hold(operation.request);
-    const switching = app.hold(SWITCH_COMPANY);
-    const reload = app.hold(MEMBERSHIPS);
-    yield* app.ui.change(switcher, COMPANY_B.company_id);
-    yield* app.ui.blocked(operation.control);
-    yield* pressBlocked(app, operation);
-    yield* switching.answer(Response.json({ ok: true, company_id: COMPANY_B.company_id }));
-    yield* app.ui.blocked(operation.control);
-    yield* pressBlocked(app, operation);
-    expect(app.api.countOf(operation.request)).toBe(0);
-    yield* reload.answer(memberships(COMPANY_A.company_id)());
-    yield* app.ui.enabled(operation.control);
-    yield* press(app, operation);
-    expect(app.api.countOf(operation.request)).toBe(1);
-  });
+  it.each(OPERATIONS)(
+    "切り替えと読み直しの途中は%sを始められず、済むと始められる",
+    function* ([, operation]) {
+      const app = yield* openReady(operation);
+      app.hold(operation.request);
+      const switching = app.hold(SWITCH_COMPANY);
+      const reload = app.hold(MEMBERSHIPS);
+      yield* app.ui.change(switcher, COMPANY_B.company_id);
+      yield* app.ui.blocked(operation.control);
+      yield* pressBlocked(app, operation);
+      yield* switching.answer(Response.json({ ok: true, company_id: COMPANY_B.company_id }));
+      yield* app.ui.blocked(operation.control);
+      yield* pressBlocked(app, operation);
+      expect(app.api.countOf(operation.request)).toBe(0);
+      yield* reload.answer(memberships(COMPANY_A.company_id)());
+      yield* app.ui.enabled(operation.control);
+      yield* press(app, operation);
+      expect(app.api.countOf(operation.request)).toBe(1);
+    },
+  );
 });
 
 describe("事業所を変える操作の応答の後", () => {
-  it.each(
-    OPERATIONS,
-  )("%sが成功すると完了を知らせ、事業所が変わる操作は状態を 1 回読み直す", function* ([
-    ,
-    operation,
-  ]) {
-    const app = yield* openReady(operation);
-    const sent = app.hold(operation.request);
-    yield* press(app, operation);
-    yield* app.ui.change(switcher, COMPANY_B.company_id);
-    yield* sent.answer(Response.json(operation.body));
-    yield* app.ui.sees(exactly(operation.done));
-    expect([
-      app.api.countOf(SWITCH_COMPANY),
-      reloadsOf(app),
-      app.left,
-      app.history.loaded(),
-    ]).toEqual([0, operation.reloads ? 1 : 0, [], []]);
-    if (operation.closes === undefined) {
-      yield* app.ui.enabled(switcher);
-    }
-  });
+  it.each(OPERATIONS)(
+    "%sが成功すると完了を知らせ、事業所が変わる操作は状態を 1 回読み直す",
+    function* ([, operation]) {
+      const app = yield* openReady(operation);
+      const sent = app.hold(operation.request);
+      yield* press(app, operation);
+      yield* app.ui.change(switcher, COMPANY_B.company_id);
+      yield* sent.answer(Response.json(operation.body));
+      yield* app.ui.sees(exactly(operation.done));
+      expect([
+        app.api.countOf(SWITCH_COMPANY),
+        reloadsOf(app),
+        app.left,
+        app.history.loaded(),
+      ]).toEqual([0, operation.reloads ? 1 : 0, [], []]);
+      if (operation.closes === undefined) {
+        yield* app.ui.enabled(switcher);
+      }
+    },
+  );
 
-  it.each(
-    OPERATIONS,
-  )("%sの成功が page を離れた後に届くと知らせず、事業所が変わる操作は 1 回だけ読み直す", function* ([
-    ,
-    operation,
-  ]) {
-    const { app, sent } = yield* sendThenLeave(operation);
-    yield* sent.answer(Response.json(operation.body));
-    yield* app.ui.misses(exactly(operation.done));
-    expect(reloadsOf(app)).toBe(operation.reloads ? 1 : 0);
-    expect(app.left).toEqual([]);
-  });
+  it.each(OPERATIONS)(
+    "%sの成功が page を離れた後に届くと知らせず、事業所が変わる操作は 1 回だけ読み直す",
+    function* ([, operation]) {
+      const { app, sent } = yield* sendThenLeave(operation);
+      yield* sent.answer(Response.json(operation.body));
+      yield* app.ui.misses(exactly(operation.done));
+      expect(reloadsOf(app)).toBe(operation.reloads ? 1 : 0);
+      expect(app.left).toEqual([]);
+    },
+  );
 
-  it.each(RELOADING)("%sの失敗が page を離れた後に届いても、読み直さない", function* ([
-    ,
-    operation,
-  ]) {
-    const { app, sent } = yield* sendThenLeave(operation);
-    yield* sent.answer(new Response(null, { status: 500 }));
-    expect(reloadsOf(app)).toBe(0);
-  });
+  it.each(RELOADING)(
+    "%sの失敗が page を離れた後に届いても、読み直さない",
+    function* ([, operation]) {
+      const { app, sent } = yield* sendThenLeave(operation);
+      yield* sent.answer(new Response(null, { status: 500 }));
+      expect(reloadsOf(app)).toBe(0);
+    },
+  );
 
-  it.each(
-    OPERATIONS,
-  )("%sで session が切れていたら、ログイン画面へ移り、操作はもう一度送れる状態に戻らない", function* ([
-    ,
-    operation,
-  ]) {
-    const app = yield* openReady(operation);
-    app.api.on(operation.request, refused("Unauthorized"));
-    yield* press(app, operation);
-    expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
-    yield* pressBlocked(app, operation);
-    expect(app.api.countOf(operation.request)).toBe(1);
-  });
+  it.each(OPERATIONS)(
+    "%sで session が切れていたら、ログイン画面へ移り、操作はもう一度送れる状態に戻らない",
+    function* ([, operation]) {
+      const app = yield* openReady(operation);
+      app.api.on(operation.request, refused("Unauthorized"));
+      yield* press(app, operation);
+      expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
+      yield* pressBlocked(app, operation);
+      expect(app.api.countOf(operation.request)).toBe(1);
+    },
+  );
 
-  it.each(
-    RELOADING,
-  )("%sの session 切れが page を離れた後に届いても、ログイン画面へ 1 回だけ移る (ほかの操作は、page を離れると要求を取りやめるので届かない)", function* ([
-    ,
-    operation,
-  ]) {
-    const { app, sent } = yield* sendThenLeave(operation);
-    yield* sent.answer(refused("Unauthorized"));
-    expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
-  });
+  it.each(RELOADING)(
+    "%sの session 切れが page を離れた後に届いても、ログイン画面へ 1 回だけ移る (ほかの操作は、page を離れると要求を取りやめるので届かない)",
+    function* ([, operation]) {
+      const { app, sent } = yield* sendThenLeave(operation);
+      yield* sent.answer(refused("Unauthorized"));
+      expect(app.left).toEqual([{ _tag: "LeaveToSignIn" }]);
+    },
+  );
 
   it("外した相手のアカウントが残る時も、document を離れず読み直さない", function* () {
     const app = yield* openAccountApp(MEMBERS);

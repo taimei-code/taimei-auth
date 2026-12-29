@@ -77,13 +77,13 @@ describe("Flagship での評価", () => {
     ]);
   });
 
-  test.each([
-    true,
-    false,
-  ])("flag が無い (FLAG_NOT_FOUND) と、返した値 (%p) によらず off にし、warning を出さない", async (value) => {
-    const { env } = bindingAnswering(async () => ({ value, errorCode: "FLAG_NOT_FOUND" }));
-    expect(await evaluate(env)).toEqual({ value: false, warnings: 0 });
-  });
+  test.each([true, false])(
+    "flag が無い (FLAG_NOT_FOUND) と、返した値 (%p) によらず off にし、warning を出さない",
+    async (value) => {
+      const { env } = bindingAnswering(async () => ({ value, errorCode: "FLAG_NOT_FOUND" }));
+      expect(await evaluate(env)).toEqual({ value: false, warnings: 0 });
+    },
+  );
 
   test.each([
     ["binding の呼び出しが失敗する", () => Promise.reject(new Error("flagship is down"))],

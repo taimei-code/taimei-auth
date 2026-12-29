@@ -1,10 +1,7 @@
 import { Context, Effect, Layer, Option, PubSub, Stream } from "effect";
 
 export type LeftPageOutcome =
-  | "CompanyChanged"
-  | "MfaEnabled"
-  | "PasskeyRegistered"
-  | "PasskeyRegistrationFailed";
+  "CompanyChanged" | "MfaEnabled" | "PasskeyRegistered" | "PasskeyRegistrationFailed";
 
 export class LeftPageSignal extends Context.Service<
   LeftPageSignal,

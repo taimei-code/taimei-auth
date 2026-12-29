@@ -79,27 +79,24 @@ describe("e2e は、ログイン中の session を古くして、再認証が要
     ["60 秒経ったことにする", 60, undefined, 204, 200],
     ["auth ホストでない Origin から求める", 601, "https://attacker.example", 403, 200],
     ["1 年を超える秒数を求める", OVER_A_YEAR, undefined, 400, 200],
-  ])("%s と、要求と、同じ session の MFA の登録は、決まった status になる", function* ([
-    ,
-    seconds,
-    origin,
-    aged,
-    enrolled,
-  ]) {
-    const user = yield* (yield* TestDb).seedUser("aged");
-    const cookie = yield* signedInCookie(user.email);
+  ])(
+    "%s と、要求と、同じ session の MFA の登録は、決まった status になる",
+    function* ([, seconds, origin, aged, enrolled]) {
+      const user = yield* (yield* TestDb).seedUser("aged");
+      const cookie = yield* signedInCookie(user.email);
 
-    const response = yield* ageSession(cookie, seconds, origin);
-    const enrollment = yield* startMfaEnrollment(cookie);
+      const response = yield* ageSession(cookie, seconds, origin);
+      const enrollment = yield* startMfaEnrollment(cookie);
 
-    expect([response.status, enrollment.status]).toEqual([aged, enrolled]);
-    if (enrollment.status === 403) {
-      expect(yield* responseJson(enrollment, UnknownRecord)).toEqual({
-        _tag: "ReauthenticationRequired",
-      });
-    }
-    expect(yield* sessionUserIdOf(cookie)).toBe(user.id);
-  });
+      expect([response.status, enrollment.status]).toEqual([aged, enrolled]);
+      if (enrollment.status === 403) {
+        expect(yield* responseJson(enrollment, UnknownRecord)).toEqual({
+          _tag: "ReauthenticationRequired",
+        });
+      }
+      expect(yield* sessionUserIdOf(cookie)).toBe(user.id);
+    },
+  );
 
   it("ログインしていない要求は、session を古くできずに 403 になる", function* () {
     const response = yield* ageSession(new Headers(), 601);

@@ -18,19 +18,22 @@ describe("GET /health", () => {
       () => new DbError({ cause: new Error("pg down") }),
       '{"status":"degraded","checks":{"db":"error","ttlStore":"ok"}',
     ],
-  ])("%i の body は status・checks・version の順 (smoke 互換)", async (status, pingDatabase, head) => {
-    const res = await runProgramInRoute(
-      "/health",
-      "http://localhost/health",
-      healthProgram,
-      Layer.mergeAll(
-        healthRepoLayer(pingDatabase),
-        ttlStorePingLayer(() => Effect.void),
-      ),
-    );
-    expect(res.status).toBe(status);
-    expect(await res.text()).toStartWith(`${head},"version":`);
-  });
+  ])(
+    "%i の body は status・checks・version の順 (smoke 互換)",
+    async (status, pingDatabase, head) => {
+      const res = await runProgramInRoute(
+        "/health",
+        "http://localhost/health",
+        healthProgram,
+        Layer.mergeAll(
+          healthRepoLayer(pingDatabase),
+          ttlStorePingLayer(() => Effect.void),
+        ),
+      );
+      expect(res.status).toBe(status);
+      expect(await res.text()).toStartWith(`${head},"version":`);
+    },
+  );
 
   test("buildApp の catch-all (SPA fallback) より前に登録され JSON を返す", async () => {
     const app = buildTestApp((a) => a.get("*", (c) => c.text("spa")));

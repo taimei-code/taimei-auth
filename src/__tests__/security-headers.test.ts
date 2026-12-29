@@ -54,15 +54,18 @@ describe("SPA の document と API の応答の security の header", () => {
   test.each([
     ["SPA の document", documentResponse],
     ["API", apiResponse],
-  ] as const)("%s の応答は X-Content-Type-Options: nosniff と Referrer-Policy: strict-origin-when-cross-origin と Cross-Origin-Resource-Policy: same-origin を持つ", async (_, respond) => {
-    const { headers } = await respond();
+  ] as const)(
+    "%s の応答は X-Content-Type-Options: nosniff と Referrer-Policy: strict-origin-when-cross-origin と Cross-Origin-Resource-Policy: same-origin を持つ",
+    async (_, respond) => {
+      const { headers } = await respond();
 
-    expect(
-      ["X-Content-Type-Options", "Referrer-Policy", "Cross-Origin-Resource-Policy"].map((name) =>
-        headers.get(name),
-      ),
-    ).toEqual(["nosniff", "strict-origin-when-cross-origin", "same-origin"]);
-  });
+      expect(
+        ["X-Content-Type-Options", "Referrer-Policy", "Cross-Origin-Resource-Policy"].map((name) =>
+          headers.get(name),
+        ),
+      ).toEqual(["nosniff", "strict-origin-when-cross-origin", "same-origin"]);
+    },
+  );
 
   test("app に組んだ sign-out の応答は Clear-Site-Data を持つ", async () => {
     const response = await app().request(
@@ -77,19 +80,19 @@ describe("SPA の document と API の応答の security の header", () => {
 describe("sign-out が HTTP cache を消さないので、session を読む API の私的な応答を browser に cache させない", () => {
   const { it } = dbSuite("cache-control-test-");
 
-  it.each([
-    ["/api/account/memberships"],
-    ["/api/auth/list-sessions"],
-  ])("ログインした利用者への %s の応答は Cache-Control: no-store を持つ", function* ([path]) {
-    const user = yield* seedUser("u1");
-    const { headers } = yield* createSessionFor(user.id);
+  it.each([["/api/account/memberships"], ["/api/auth/list-sessions"]])(
+    "ログインした利用者への %s の応答は Cache-Control: no-store を持つ",
+    function* ([path]) {
+      const user = yield* seedUser("u1");
+      const { headers } = yield* createSessionFor(user.id);
 
-    const response = yield* Effect.promise(async () =>
-      app().request(`${ORIGIN}${path}`, { headers }),
-    );
+      const response = yield* Effect.promise(async () =>
+        app().request(`${ORIGIN}${path}`, { headers }),
+      );
 
-    expect([response.status, response.headers.get("Cache-Control")]).toEqual([200, "no-store"]);
-  });
+      expect([response.status, response.headers.get("Cache-Control")]).toEqual([200, "no-store"]);
+    },
+  );
 
   test("session の無い要求への /api/account/memberships の 401 の応答も Cache-Control: no-store を持つ", async () => {
     const response = await app().request(`${ORIGIN}/api/account/memberships`);

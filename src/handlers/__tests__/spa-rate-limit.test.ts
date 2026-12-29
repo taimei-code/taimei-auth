@@ -37,22 +37,25 @@ describe("MFA チャレンジの IP ごとの試行枠 (別アカウントへの
   test.each([
     ["verify", 10, ATTEMPT_BUDGETS.mfaChallengeVerifyPerIp, verifyFrom],
     ["状態の読み出し", 30, ATTEMPT_BUDGETS.mfaChallengeStatePerIp, stateFrom],
-  ] as const)("%s は 60 秒で %i 回まで通して IP の key に数え、次は Retry-After の無い 429 RateLimited", async (_, limit, budget, send) => {
-    const app = buildTestApp();
-    const ip = uniqueIp();
+  ] as const)(
+    "%s は 60 秒で %i 回まで通して IP の key に数え、次は Retry-After の無い 429 RateLimited",
+    async (_, limit, budget, send) => {
+      const app = buildTestApp();
+      const ip = uniqueIp();
 
-    const passed = await sendTimes(limit, () => send(app, ip));
-    const counted = testKvStore.get(attemptBudgetKey(budget, ip));
-    const over = await send(app, ip);
+      const passed = await sendTimes(limit, () => send(app, ip));
+      const counted = testKvStore.get(attemptBudgetKey(budget, ip));
+      const over = await send(app, ip);
 
-    expect(passed.map((res) => res.status)).not.toContain(429);
-    expect(counted).toBe(String(limit));
-    expect([over.status, await over.json<unknown>(), over.headers.get("retry-after")]).toEqual([
-      429,
-      { _tag: "RateLimited" },
-      null,
-    ]);
-  });
+      expect(passed.map((res) => res.status)).not.toContain(429);
+      expect(counted).toBe(String(limit));
+      expect([over.status, await over.json<unknown>(), over.headers.get("retry-after")]).toEqual([
+        429,
+        { _tag: "RateLimited" },
+        null,
+      ]);
+    },
+  );
 
   test("TTL store で数えられない時は通す (fail-open)", async () => {
     const failing = ttlStoreLayer({
@@ -96,20 +99,20 @@ describe("MFA の状態変更の試行枠 (session ごとに 60 秒で 10 回、
   it.each([
     ["percent-encode した", "percentEncoded"],
     ["前後を引用符で囲んだ", "quoted"],
-  ] as const)("同じ session の cookie を、そのままの値と%s値で交互に送っても、合わせて 11 回目からは表記によらず 429 になる", function* ([
-    ,
-    notation,
-  ]) {
-    const user = yield* seedUser("budget");
-    const app = liveApp();
-    const notations = yield* createSessionCookieNotationsFor(user.id);
-    const cookies = [notations.plain, notations[notation]] as const;
+  ] as const)(
+    "同じ session の cookie を、そのままの値と%s値で交互に送っても、合わせて 11 回目からは表記によらず 429 になる",
+    function* ([, notation]) {
+      const user = yield* seedUser("budget");
+      const app = liveApp();
+      const notations = yield* createSessionCookieNotationsFor(user.id);
+      const cookies = [notations.plain, notations[notation]] as const;
 
-    const statuses = yield* Effect.promise(() =>
-      sendTimes(12, async (i) => (await disable(app, cookies[i % 2]!)).status),
-    );
+      const statuses = yield* Effect.promise(() =>
+        sendTimes(12, async (i) => (await disable(app, cookies[i % 2]!)).status),
+      );
 
-    expect(statuses.slice(0, 10)).not.toContain(429);
-    expect(statuses.slice(10)).toEqual([429, 429]);
-  });
+      expect(statuses.slice(0, 10)).not.toContain(429);
+      expect(statuses.slice(10)).toEqual([429, 429]);
+    },
+  );
 });

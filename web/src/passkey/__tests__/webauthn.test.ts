@@ -139,16 +139,15 @@ describe("browser がパスキーに対応しているかの判定", () => {
     expect(yield* isPasskeySupported).toBe(true);
   });
 
-  it.each(
-    MISSING_PARTS.map((part) => [part] as const),
-  )("%s が無い browser では、対応していないと判定し、作成も認証も dialog を開かずに失敗する", function* ([
-    part,
-  ]) {
-    const browser = installBrowser({ without: part });
-    expect(yield* isPasskeySupported).toBe(false);
-    expect(yield* bothOutcomes()).toEqual(FAILED);
-    expect(browser.createdWith).toEqual([]);
-  });
+  it.each(MISSING_PARTS.map((part) => [part] as const))(
+    "%s が無い browser では、対応していないと判定し、作成も認証も dialog を開かずに失敗する",
+    function* ([part]) {
+      const browser = installBrowser({ without: part });
+      expect(yield* isPasskeySupported).toBe(false);
+      expect(yield* bothOutcomes()).toEqual(FAILED);
+      expect(browser.createdWith).toEqual([]);
+    },
+  );
 });
 
 describe("browser の作成と認証の失敗の分類", () => {
@@ -177,15 +176,13 @@ describe("browser の作成と認証の失敗の分類", () => {
     ["timer が 1 秒早く切れて", { timeout: FIVE_MINUTES_MS }, FIVE_MINUTES_MS - 1_000, TIMED_OUT],
     ["timeout より前に", { timeout: FIVE_MINUTES_MS }, 10_000, CANCELLED],
     ["timeout の無い options で長く経ってから", {}, FIVE_MINUTES_MS * 10, CANCELLED],
-  ])("%s NotAllowedError で閉じた時は、経過時間で時間切れと取り消しを分ける", function* ([
-    ,
-    options,
-    elapsed,
-    outcomes,
-  ]) {
-    installBrowser({ create: rejected("NotAllowedError"), get: rejected("NotAllowedError") });
-    expect(yield* bothOutcomes(elapsed, options)).toEqual(outcomes);
-  });
+  ])(
+    "%s NotAllowedError で閉じた時は、経過時間で時間切れと取り消しを分ける",
+    function* ([, options, elapsed, outcomes]) {
+      installBrowser({ create: rejected("NotAllowedError"), get: rejected("NotAllowedError") });
+      expect(yield* bothOutcomes(elapsed, options)).toEqual(outcomes);
+    },
+  );
 
   it.each([
     ["API の形でない JSON を返す", { id: "only-id" }],
@@ -212,24 +209,22 @@ describe("browser の応答を API に送る形にする", () => {
     ["toJSON が拡張の結果を返さない (1Password)", {}, () => CRED_PROPS, CRED_PROPS],
     ["toJSON が拡張の結果を返す", { clientExtensionResults: CRED_PROPS }, () => ({}), CRED_PROPS],
     ["どちらからも拡張の結果を読めない", {}, unreadable, {}],
-  ])("%s browser でも、拡張の結果を添えて送れる形にする", function* ([
-    ,
-    fromToJSON,
-    extensionResults,
-    sent,
-  ]) {
-    installBrowser({
-      create: () => Promise.resolve({ ...REGISTRATION_JSON, ...fromToJSON }),
-      get: () => Promise.resolve({ ...ASSERTION_JSON, ...fromToJSON }),
-      extensionResults,
-    });
-    expect(yield* createPasskey(REGISTRATION_OPTIONS)).toMatchObject({
-      _tag: "Created",
-      response: { ...REGISTRATION_JSON, clientExtensionResults: sent },
-    });
-    expect(yield* getPasskey(AUTHENTICATION_OPTIONS)).toMatchObject({
-      _tag: "Asserted",
-      response: { ...ASSERTION_JSON, clientExtensionResults: sent },
-    });
-  });
+  ])(
+    "%s browser でも、拡張の結果を添えて送れる形にする",
+    function* ([, fromToJSON, extensionResults, sent]) {
+      installBrowser({
+        create: () => Promise.resolve({ ...REGISTRATION_JSON, ...fromToJSON }),
+        get: () => Promise.resolve({ ...ASSERTION_JSON, ...fromToJSON }),
+        extensionResults,
+      });
+      expect(yield* createPasskey(REGISTRATION_OPTIONS)).toMatchObject({
+        _tag: "Created",
+        response: { ...REGISTRATION_JSON, clientExtensionResults: sent },
+      });
+      expect(yield* getPasskey(AUTHENTICATION_OPTIONS)).toMatchObject({
+        _tag: "Asserted",
+        response: { ...ASSERTION_JSON, clientExtensionResults: sent },
+      });
+    },
+  );
 });

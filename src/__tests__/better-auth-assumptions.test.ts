@@ -98,17 +98,17 @@ describe("better-auth の既定に頼らず、auth の設定が前提を言い�
     ["自前の key", () => "rate-limit:magic-link:ip:203.0.113.9"],
     ["利用者ごとの session の一覧の key", (userId: string) => `active-sessions-${userId}`],
     ["利用者ごとの失効の時刻の key", (userId: string) => `revoked-sessions-before-${userId}`],
-  ])("ログイン中の利用者が session token でない %s の失効を求めても、500 にせず何も消さない", function* ([
-    ,
-    tokenOf,
-  ]) {
-    const { user, headers } = yield* signedInUser("revoke");
+  ])(
+    "ログイン中の利用者が session token でない %s の失効を求めても、500 にせず何も消さない",
+    function* ([, tokenOf]) {
+      const { user, headers } = yield* signedInUser("revoke");
 
-    const response = yield* callAuth("revoke-session", headers, { token: tokenOf(user.id) });
+      const response = yield* callAuth("revoke-session", headers, { token: tokenOf(user.id) });
 
-    expect(response.status).toBe(200);
-    expect(yield* sessionUserIdOf(headers)).toBe(user.id);
-  });
+      expect(response.status).toBe(200);
+      expect(yield* sessionUserIdOf(headers)).toBe(user.id);
+    },
+  );
 
   it("ログイン中の利用者は、自分の別の session を session token で失効できる", function* () {
     const { user, headers } = yield* signedInUser("revoke-own");

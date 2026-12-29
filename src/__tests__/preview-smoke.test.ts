@@ -131,19 +131,22 @@ describe("deploy の後の smoke は、公開の host の契約の path が defa
     expect(smoke).toEqual({ exitCode: 0, stderr: "", contractRequests: [] });
   });
 
-  test.each(
-    Object.values(CONTRACT_ENDPOINTS),
-  )("$method $path に契約が応えると、smoke は契約が受け付ける request を送り、契約に届いたと出して落ちる", async (endpoint) => {
-    const smoke = await runSmokeAgainst({ kind: "contractReached", endpoint });
+  test.each(Object.values(CONTRACT_ENDPOINTS))(
+    "$method $path に契約が応えると、smoke は契約が受け付ける request を送り、契約に届いたと出して落ちる",
+    async (endpoint) => {
+      const smoke = await runSmokeAgainst({ kind: "contractReached", endpoint });
 
-    expect(smoke.exitCode).toBe(1);
-    expect(smoke.contractRequests).toEqual([`${endpoint.identifier} accepted`]);
-    const failures = smoke.stderr
-      .split("\n")
-      .filter((line) => line.startsWith(`FAIL: ${endpoint.method} ${endpoint.path} -> `));
-    expect(failures).toHaveLength(1);
-    expect(failures.join("\n")).toContain("the consumer API contract answered on the public host");
-  });
+      expect(smoke.exitCode).toBe(1);
+      expect(smoke.contractRequests).toEqual([`${endpoint.identifier} accepted`]);
+      const failures = smoke.stderr
+        .split("\n")
+        .filter((line) => line.startsWith(`FAIL: ${endpoint.method} ${endpoint.path} -> `));
+      expect(failures).toHaveLength(1);
+      expect(failures.join("\n")).toContain(
+        "the consumer API contract answered on the public host",
+      );
+    },
+  );
 
   test("Access が契約の path を 302 で止めると、smoke は default export の応答でないと出して落ちる", async () => {
     const smoke = await runSmokeAgainst({ kind: "accessBlocked" });

@@ -54,9 +54,12 @@ describe("community の一覧との差 (scripts/report-passkey-providers.ts)", (
       () => parseTable(JSON.stringify([{ ...provider, aaguid: "x" }])),
       "UUID でない",
     ],
-  ])("%s と落ちる (issue の本文の印に鍵を入れるので、形を崩す値を通さない)", (_, parse, message) => {
-    expect(parse).toThrow(message);
-  });
+  ])(
+    "%s と落ちる (issue の本文の印に鍵を入れるので、形を崩す値を通さない)",
+    (_, parse, message) => {
+      expect(parse).toThrow(message);
+    },
+  );
 
   test("一覧の名前は inline code に入れ、@ を mention にせず、改行と backtick で本文の形を崩さない", () => {
     const [finding] = candidateFindings(

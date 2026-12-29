@@ -173,16 +173,14 @@ describe("パスキーの行", () => {
     yield* ui.expect(Locator.attr("id", "passkey-limit-notice")).toHaveText(LIMIT_NOTICE);
   });
 
-  it.each([
-    [0],
-    [10],
-  ])("WebAuthn の無い browser では、%s 本でも登録の操作も上限の文言も出さない", function* ([
-    count,
-  ]) {
-    const { ui } = yield* openPasskeys({ passkeys: listing(count), browser: false });
-    yield* ui.sees(TITLE);
-    yield* ui.misses(REGISTER_BUTTON, exact(LIMIT_NOTICE));
-  });
+  it.each([[0], [10]])(
+    "WebAuthn の無い browser では、%s 本でも登録の操作も上限の文言も出さない",
+    function* ([count]) {
+      const { ui } = yield* openPasskeys({ passkeys: listing(count), browser: false });
+      yield* ui.sees(TITLE);
+      yield* ui.misses(REGISTER_BUTTON, exact(LIMIT_NOTICE));
+    },
+  );
 });
 
 describe("パスキーの登録", () => {
@@ -243,18 +241,17 @@ describe("パスキーの登録", () => {
     ["すでに登録があると答えた", refused("PasskeyAlreadyRegistered"), []],
     ["保存したか分からない失敗を返した", UNEXPECTED_FAILURE, []],
     ["保存した", answer({ ok: true }), []],
-  ] as const)("server が登録を%s時に、使えないと分かるパスキーだけを password manager に知らせる", function* ([
-    ,
-    reply,
-    expected,
-  ]) {
-    const { signalled, signalUnknown } = signalling();
-    const { ui, api } = yield* openPasskeys({ signalUnknown });
-    api.on(REGISTER, reply);
-    yield* ui.click(REGISTER_BUTTON);
-    yield* ui.enabled(REGISTER_BUTTON);
-    expect(signalled).toEqual([...expected]);
-  });
+  ] as const)(
+    "server が登録を%s時に、使えないと分かるパスキーだけを password manager に知らせる",
+    function* ([, reply, expected]) {
+      const { signalled, signalUnknown } = signalling();
+      const { ui, api } = yield* openPasskeys({ signalUnknown });
+      api.on(REGISTER, reply);
+      yield* ui.click(REGISTER_BUTTON);
+      yield* ui.enabled(REGISTER_BUTTON);
+      expect(signalled).toEqual([...expected]);
+    },
+  );
 
   it("dialog を取り消した時は、password manager に知らせない", function* () {
     const { signalled, signalUnknown } = signalling();
@@ -330,23 +327,21 @@ describeOperation("パスキーの登録", {
 });
 
 describe("パスキーの削除", () => {
-  it.each([
-    ["キャンセル"],
-    ["閉じる"],
-  ])("対象を示す確認の dialog を出し、「%s」で閉じると削除を送らず、開き直せる", function* ([
-    label,
-  ]) {
-    const { ui, api } = yield* confirmingDeletion();
-    yield* ui.sees(DIALOG, exact(CONFIRMATION), CONFIRM);
-    yield* ui.enabled(CANCEL, CONFIRM);
-    yield* ui.misses(spinnerIn("削除する"));
-    yield* ui.click(button(label));
-    yield* ui.misses(DIALOG);
-    yield* ui.finishClosingDialog;
-    yield* ui.click(DELETE_UNNAMED);
-    yield* ui.sees(DIALOG);
-    expect(api.countOf(DELETE_SECOND)).toBe(0);
-  });
+  it.each([["キャンセル"], ["閉じる"]])(
+    "対象を示す確認の dialog を出し、「%s」で閉じると削除を送らず、開き直せる",
+    function* ([label]) {
+      const { ui, api } = yield* confirmingDeletion();
+      yield* ui.sees(DIALOG, exact(CONFIRMATION), CONFIRM);
+      yield* ui.enabled(CANCEL, CONFIRM);
+      yield* ui.misses(spinnerIn("削除する"));
+      yield* ui.click(button(label));
+      yield* ui.misses(DIALOG);
+      yield* ui.finishClosingDialog;
+      yield* ui.click(DELETE_UNNAMED);
+      yield* ui.sees(DIALOG);
+      expect(api.countOf(DELETE_SECOND)).toBe(0);
+    },
+  );
 
   it("確定すると選んだ項目の削除を 1 回だけ送り、応答まで操作を止める。済むと読み直しを頼んで閉じ、focus を見出しへ移す", function* () {
     const { ui, api, emitted } = yield* confirmingDeletion();

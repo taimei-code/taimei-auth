@@ -83,24 +83,20 @@ describe("運用の MFA の無効化 (disable-user-mfa)", () => {
     expect(yield* countRecoveryCodeRows(user.id)).toBe(0);
   });
 
-  it.each(
-    NOT_ENABLED,
-  )("%sの user は changed: false を出力し、残った登録を消して、記帳も通知もしない", function* ([
-    ,
-    tag,
-    name,
-    prepare,
-  ]) {
-    const user = yield* prepare(name);
+  it.each(NOT_ENABLED)(
+    "%sの user は changed: false を出力し、残った登録を消して、記帳も通知もしない",
+    function* ([, tag, name, prepare]) {
+      const user = yield* prepare(name);
 
-    const disabled = yield* forceDisabled(user.id);
+      const disabled = yield* forceDisabled(user.id);
 
-    expect(disabled.result).toEqual({ _tag: tag });
-    expect(disabled.report).toEqual(unchanged(user.id));
-    expect([...disabled.audits, ...disabled.mailed]).toEqual([]);
-    expect(yield* findMfaTotpRow(user.id)).toBeUndefined();
-    expect(yield* countRecoveryCodeRows(user.id)).toBe(0);
-  });
+      expect(disabled.result).toEqual({ _tag: tag });
+      expect(disabled.report).toEqual(unchanged(user.id));
+      expect([...disabled.audits, ...disabled.mailed]).toEqual([]);
+      expect(yield* findMfaTotpRow(user.id)).toBeUndefined();
+      expect(yield* countRecoveryCodeRows(user.id)).toBe(0);
+    },
+  );
 
   it("消す前に別の経路が登録を消した user は、changed: false を出力し、記帳も通知もしない", function* () {
     const user = yield* seedUser("raced");

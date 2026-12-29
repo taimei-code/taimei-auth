@@ -47,26 +47,26 @@ describe("発行した session cookie を request の cookie header に戻すと
   it.each([
     ["AuthApi.issueSession", viaAuthApi],
     ["better-auth 本体 (magic link ログイン)", viaMagicLink],
-  ])("%s は session cookie をちょうど 1 本、__Secure- の付いた名前と Secure 属性と percent-encode した署名付きの値で発行し (本番以外でも)、そのまま戻すと同じ user の session になる", function* ([
-    ,
-    issue,
-  ]) {
-    const user = yield* seedUser("roundtrip");
+  ])(
+    "%s は session cookie をちょうど 1 本、__Secure- の付いた名前と Secure 属性と percent-encode した署名付きの値で発行し (本番以外でも)、そのまま戻すと同じ user の session になる",
+    function* ([, issue]) {
+      const user = yield* seedUser("roundtrip");
 
-    const cookies = yield* issue(user);
+      const cookies = yield* issue(user);
 
-    expect(cookies).toHaveLength(1);
-    const value = setCookieValue(cookies[0]);
-    expect(cookies[0].split("=")[0]).toBe("__Secure-better-auth.session_token");
-    expect(attributeSet(cookies[0]).has("Secure")).toBe(true);
-    expect(value).toBe(encodeURIComponent(decodeURIComponent(value)));
-    expect(decodeURIComponent(value)).toMatch(SIGNED_COOKIE_VALUE);
+      expect(cookies).toHaveLength(1);
+      const value = setCookieValue(cookies[0]);
+      expect(cookies[0].split("=")[0]).toBe("__Secure-better-auth.session_token");
+      expect(attributeSet(cookies[0]).has("Secure")).toBe(true);
+      expect(value).toBe(encodeURIComponent(decodeURIComponent(value)));
+      expect(decodeURIComponent(value)).toMatch(SIGNED_COOKIE_VALUE);
 
-    const headers = new Headers({ cookie: cookies[0].split(";")[0] });
-    expect(sessionCookieOf(headers)).toBe(value);
-    const session = yield* AuthApi.use((authApi) => authApi.getSession(headers));
-    expect(session?.user.id).toBe(user.id);
-  });
+      const headers = new Headers({ cookie: cookies[0].split(";")[0] });
+      expect(sessionCookieOf(headers)).toBe(value);
+      const session = yield* AuthApi.use((authApi) => authApi.getSession(headers));
+      expect(session?.user.id).toBe(user.id);
+    },
+  );
 });
 
 describe("2 つの発行経路の session cookie は、属性が同じ", () => {

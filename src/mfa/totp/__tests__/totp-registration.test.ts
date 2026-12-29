@@ -111,26 +111,25 @@ describe("MFA の登録、有効化、無効化", () => {
   it.each([
     ["未登録", false, EnrollmentChanged],
     ["登録済みで未有効", true, EnrollmentChanged],
-  ] as const)("%sの user は MFA が無効で、チャレンジが要らず、無効化とコードの照合は NotEnabled、覚えの無い識別子の有効化は失敗し、何も残さない", function* ([
-    name,
-    enrolls,
-    activationFailure,
-  ]) {
-    const a = yield* account(`not-enabled-${name}`);
-    if (enrolls) yield* a.enroll;
+  ] as const)(
+    "%sの user は MFA が無効で、チャレンジが要らず、無効化とコードの照合は NotEnabled、覚えの無い識別子の有効化は失敗し、何も残さない",
+    function* ([name, enrolls, activationFailure]) {
+      const a = yield* account(`not-enabled-${name}`);
+      if (enrolls) yield* a.enroll;
 
-    expect(yield* a.status).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
-    expect(yield* mfaChallengeRequired(a.user.id)).toBe(false);
-    expect(yield* Effect.flip(a.disable("123456"))).toBeInstanceOf(NotEnabled);
-    const match = matchOwnedCode(a.user.id, { code: "123456", kind: "totp" });
-    expect(yield* Effect.flip(match)).toBeInstanceOf(NotEnabled);
-    const activation = a.activate("no-enrollment", "123456");
-    expect(yield* Effect.flip(activation)).toBeInstanceOf(activationFailure);
-    expect(yield* countMfaTotpRows(a.user.id)).toBe(enrolls ? 1 : 0);
-    expect(disableAttemptCount(a.user.id)).toBeNull();
-    expect(yield* auditRowsFor(a.user.id, "mfa_disabled")).toEqual([]);
-    expect(a.mailed).toEqual([]);
-  });
+      expect(yield* a.status).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
+      expect(yield* mfaChallengeRequired(a.user.id)).toBe(false);
+      expect(yield* Effect.flip(a.disable("123456"))).toBeInstanceOf(NotEnabled);
+      const match = matchOwnedCode(a.user.id, { code: "123456", kind: "totp" });
+      expect(yield* Effect.flip(match)).toBeInstanceOf(NotEnabled);
+      const activation = a.activate("no-enrollment", "123456");
+      expect(yield* Effect.flip(activation)).toBeInstanceOf(activationFailure);
+      expect(yield* countMfaTotpRows(a.user.id)).toBe(enrolls ? 1 : 0);
+      expect(disableAttemptCount(a.user.id)).toBeNull();
+      expect(yield* auditRowsFor(a.user.id, "mfa_disabled")).toEqual([]);
+      expect(a.mailed).toEqual([]);
+    },
+  );
 
   it("登録の内容は otpauth の URI と重複の無いリカバリーコード 10 個で、有効化するまで何度呼んでも同じ", function* () {
     const a = yield* enrolledAccount("enroll");

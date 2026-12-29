@@ -74,21 +74,20 @@ describe("招待の受諾", () => {
     ["NotFound", refused("NotFound"), "招待が見つかりません。"],
     ["UnknownError", undeclared(500, "UnknownError"), "招待の受諾に失敗しました。"],
     ["Unexpected", UNEXPECTED_FAILURE, "招待の受諾に失敗しました。"],
-  ] as const)("受諾が %s で失敗すると、その文言と /account へ戻る link を出す", function* ([
-    ,
-    reply,
-    text,
-  ]) {
-    const api = acceptingApi();
-    api.on(ACCEPT, reply);
-    const { ui, emitted } = yield* openPage(api, "token");
-    yield* ui.sees(HEADING, wording(text));
-    yield* ui
-      .expect(HtmlLocator.role("link", { name: "アカウントに戻る" }))
-      .toHaveAttributes({ href: "/account" });
-    yield* ui.misses(STATUS);
-    expect(emitted).toEqual([]);
-  });
+  ] as const)(
+    "受諾が %s で失敗すると、その文言と /account へ戻る link を出す",
+    function* ([, reply, text]) {
+      const api = acceptingApi();
+      api.on(ACCEPT, reply);
+      const { ui, emitted } = yield* openPage(api, "token");
+      yield* ui.sees(HEADING, wording(text));
+      yield* ui
+        .expect(HtmlLocator.role("link", { name: "アカウントに戻る" }))
+        .toHaveAttributes({ href: "/account" });
+      yield* ui.misses(STATUS);
+      expect(emitted).toEqual([]);
+    },
+  );
 
   it("session の確認が 500 を返すと、session 切れとみなさず、受諾を送らずに失敗を出す", function* () {
     const api = acceptingApi();

@@ -204,15 +204,18 @@ describe("consumer の API の境界の失敗", () => {
       (app: Hono) => postCheck(app, { companyId: COMPANY, userIds: [] }),
       dbCause,
     ],
-  ])("%sは Cache-Control 付きの 500 で、cause が consumerApi の名前で Sentry に届く", async (_, layer, send, cause) => {
-    using _consoleError = spyOn(console, "error").mockImplementation(() => {});
-    const res = await send(appWith(layer));
+  ])(
+    "%sは Cache-Control 付きの 500 で、cause が consumerApi の名前で Sentry に届く",
+    async (_, layer, send, cause) => {
+      using _consoleError = spyOn(console, "error").mockImplementation(() => {});
+      const res = await send(appWith(layer));
 
-    expect([res.status, res.headers.get("cache-control")]).toEqual([500, NO_STORE]);
-    expect(captured.map(([error, ctx]) => [error, ctx?.level, ctx?.tags?.handler])).toEqual([
-      [cause, "warning", "consumerApi"],
-    ]);
-  });
+      expect([res.status, res.headers.get("cache-control")]).toEqual([500, NO_STORE]);
+      expect(captured.map(([error, ctx]) => [error, ctx?.level, ctx?.tags?.handler])).toEqual([
+        [cause, "warning", "consumerApi"],
+      ]);
+    },
+  );
 });
 
 describe("consumer の API (実 DB)", () => {

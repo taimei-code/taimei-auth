@@ -363,34 +363,34 @@ describe("パスキーの登録は、発行から 10 分以内の session にだ
   it.each([
     ["options の要求", requestingOptions],
     ["署名した応答の登録", registering],
-  ])("発行から 10 分を過ぎた session の%sは再認証が要る失敗になり、パスキーも challenge も増やさず、拒否の audit event を 1 件だけ残す", function* ([
-    ,
-    prepare,
-  ]) {
-    const { me, send } = yield* staleAfter(prepare);
-    const heldBefore = ttlValuesHolding(me.user.id);
+  ])(
+    "発行から 10 分を過ぎた session の%sは再認証が要る失敗になり、パスキーも challenge も増やさず、拒否の audit event を 1 件だけ残す",
+    function* ([, prepare]) {
+      const { me, send } = yield* staleAfter(prepare);
+      const heldBefore = ttlValuesHolding(me.user.id);
 
-    expect(yield* send).toEqual(failed(403, "ReauthenticationRequired"));
-    expect(ttlValuesHolding(me.user.id)).toBe(heldBefore);
-    expect(yield* me.savedIds).toEqual([]);
-    expect(yield* me.audits("reauthentication_rejected")).toEqual([
-      expect.objectContaining({ operation: "passkey_register" }),
-    ]);
-  });
+      expect(yield* send).toEqual(failed(403, "ReauthenticationRequired"));
+      expect(ttlValuesHolding(me.user.id)).toBe(heldBefore);
+      expect(yield* me.savedIds).toEqual([]);
+      expect(yield* me.audits("reauthentication_rejected")).toEqual([
+        expect.objectContaining({ operation: "passkey_register" }),
+      ]);
+    },
+  );
 
   it.each([
     ["options の要求", requestingOptions],
     ["署名した応答の登録", registering],
-  ])("試行枠を使い切った古い session の%sは試行枠の失敗になり、再認証による拒否の audit event を残さない", function* ([
-    ,
-    prepare,
-  ]) {
-    const { me, send } = yield* staleAfter(prepare);
-    yield* me.removeMissing(ATTEMPTS_PER_MINUTE);
+  ])(
+    "試行枠を使い切った古い session の%sは試行枠の失敗になり、再認証による拒否の audit event を残さない",
+    function* ([, prepare]) {
+      const { me, send } = yield* staleAfter(prepare);
+      yield* me.removeMissing(ATTEMPTS_PER_MINUTE);
 
-    expect(yield* send).toEqual(RATE_LIMITED);
-    expect(yield* me.audits("reauthentication_rejected")).toEqual([]);
-  });
+      expect(yield* send).toEqual(RATE_LIMITED);
+      expect(yield* me.audits("reauthentication_rejected")).toEqual([]);
+    },
+  );
 
   it("MFA が有効な user の古い session がコードを載せずに要求した options も、再認証が要る失敗になる", function* () {
     const user = yield* seedUser("owner");

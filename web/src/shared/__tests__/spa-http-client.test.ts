@@ -114,35 +114,34 @@ describe("SPA の API の要求の中断", () => {
   it.each([
     ["応答を待つ", neverAnswers],
     ["応答の body を読んでいる", bodyNeverEnds],
-  ])("GET でない要求は、%s間に中断しても送信を続け、上限の時間で abort して終わる", function* ([
-    ,
-    reply,
-  ]) {
-    const { fiber, isAborted } = yield* sending(startMfaEnrollment, reply);
-    fiber.interruptUnsafe();
-    yield* passes(JUST_BEFORE_THE_LIMIT);
-    expect(isAborted()).toBe(false);
-    expect(fiber.pollUnsafe()).toBeUndefined();
-    yield* passes(1);
-    expect(fiber.pollUnsafe()).toBeDefined();
-  });
+  ])(
+    "GET でない要求は、%s間に中断しても送信を続け、上限の時間で abort して終わる",
+    function* ([, reply]) {
+      const { fiber, isAborted } = yield* sending(startMfaEnrollment, reply);
+      fiber.interruptUnsafe();
+      yield* passes(JUST_BEFORE_THE_LIMIT);
+      expect(isAborted()).toBe(false);
+      expect(fiber.pollUnsafe()).toBeUndefined();
+      yield* passes(1);
+      expect(fiber.pollUnsafe()).toBeDefined();
+    },
+  );
 });
 
 describe("session が切れた応答", () => {
   it.each<[string, string, Effect.Effect<unknown, unknown, SpaHttpClient>]>([
     ["GET", "GET /api/account/memberships", readMemberships],
     ["POST", "POST /api/account/mfa/enroll", startMfaEnrollment],
-  ])("%s の Unauthorized は、呼んだ側に返さずにログインを頼み、待っている側は中断できる", function* ([
-    ,
-    request,
-    call,
-  ]) {
-    const api = wire({ [request]: refused("Unauthorized") });
-    const running = yield* Effect.forkScoped(
-      Effect.provide(Effect.uninterruptible(call), api.layer),
-    );
-    yield* api.requested(request);
-    expect([running.pollUnsafe(), api.signInRequired()]).toEqual([undefined, true]);
-    yield* Fiber.interrupt(running);
-  });
+  ])(
+    "%s の Unauthorized は、呼んだ側に返さずにログインを頼み、待っている側は中断できる",
+    function* ([, request, call]) {
+      const api = wire({ [request]: refused("Unauthorized") });
+      const running = yield* Effect.forkScoped(
+        Effect.provide(Effect.uninterruptible(call), api.layer),
+      );
+      yield* api.requested(request);
+      expect([running.pollUnsafe(), api.signInRequired()]).toEqual([undefined, true]);
+      yield* Fiber.interrupt(running);
+    },
+  );
 });

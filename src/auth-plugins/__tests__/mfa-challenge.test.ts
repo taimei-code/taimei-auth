@@ -144,23 +144,22 @@ describe("一次認証の後の MFA チャレンジ (hook)", () => {
         ),
       true,
     ],
-  ] as const)("%sに失敗しても /auth/mfa へ移り、session の cookie を渡さず、Sentry に 1 件通報する", function* ([
-    ,
-    breaking,
-    pending,
-  ]) {
-    const { user } = yield* seedMfaUser(`broken-${pending}`);
+  ] as const)(
+    "%sに失敗しても /auth/mfa へ移り、session の cookie を渡さず、Sentry に 1 件通報する",
+    function* ([, breaking, pending]) {
+      const { user } = yield* seedMfaUser(`broken-${pending}`);
 
-    const login = yield* withSpy(breaking, () => signIn(user.email));
+      const login = yield* withSpy(breaking, () => signIn(user.email));
 
-    expect(login.location?.pathname).toBe(CHALLENGE_PAGE_PATH);
-    expect(yield* issuedSessionCookieCount(login.response.headers)).toBe(0);
-    expect(yield* readLoginChallengeState(browserCookieHeaders(login.response))).toEqual({
-      pending,
-    });
-    expect(yield* auditRowsFor(user.id, "sign_in")).toEqual([]);
-    expectReportedExceptions(1);
-  });
+      expect(login.location?.pathname).toBe(CHALLENGE_PAGE_PATH);
+      expect(yield* issuedSessionCookieCount(login.response.headers)).toBe(0);
+      expect(yield* readLoginChallengeState(browserCookieHeaders(login.response))).toEqual({
+        pending,
+      });
+      expect(yield* auditRowsFor(user.id, "sign_in")).toEqual([]);
+      expectReportedExceptions(1);
+    },
+  );
 
   it("kill switch で止めている時は、MFA を有効にした user も session が確立し、sign_in を 1 行記帳する", function* () {
     const { user } = yield* seedMfaUser("stopped");
@@ -235,21 +234,23 @@ describe("MFA チャレンジの判定で runtime が使えない時", () => {
     ["強制していて呼び出しが失敗する", "true", rejecting],
     ["強制していて呼び出しがその場で投げる", "true", throwing],
     ["設定値が読めず呼び出しが失敗する", "fasle", rejecting],
-  ] as const)("%s時は /auth/mfa へ移し、cookie も session も残さず、console にだけ残す", function* ([
-    name,
-    value,
-    runtime,
-  ]) {
-    const enabled = yield* seedMfaUser(`down-${name}`);
+  ] as const)(
+    "%s時は /auth/mfa へ移し、cookie も session も残さず、console にだけ残す",
+    function* ([name, value, runtime]) {
+      const enabled = yield* seedMfaUser(`down-${name}`);
 
-    const { outcome, errors } = yield* withKillSwitch(value, hookLoggingConsole(enabled, runtime));
+      const { outcome, errors } = yield* withKillSwitch(
+        value,
+        hookLoggingConsole(enabled, runtime),
+      );
 
-    expectMovedToChallengePage(outcome);
-    expect(yield* readLoginChallengeState(outcome.browserHeaders)).toEqual({ pending: false });
-    expect(yield* auditRowsFor(enabled.user.id, "sign_in")).toEqual([]);
-    expect(errors).toEqual(["[mfa-challenge] runtime unavailable"]);
-    expectReportedExceptions(0);
-  });
+      expectMovedToChallengePage(outcome);
+      expect(yield* readLoginChallengeState(outcome.browserHeaders)).toEqual({ pending: false });
+      expect(yield* auditRowsFor(enabled.user.id, "sign_in")).toEqual([]);
+      expect(errors).toEqual(["[mfa-challenge] runtime unavailable"]);
+      expectReportedExceptions(0);
+    },
+  );
 
   it("kill switch で止めていれば素通しし、判定と sign_in の記帳の失敗を両方 console に残す", function* () {
     const enabled = yield* seedMfaUser("down-stopped");

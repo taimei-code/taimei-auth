@@ -136,18 +136,21 @@ describe("開発者ホームは、開発用アカウントと、この browser �
     ["無い", undefined],
     ["空", ""],
     ["server の発行した形でない", "planted-key"],
-  ])("browser の鍵の cookie が %s なら、全 path に届く HttpOnly の新しい鍵を置く", async (_, value) => {
-    const headers =
-      value === undefined ? {} : withCookies(undefined, { [BROWSER_KEY_COOKIE]: value });
+  ])(
+    "browser の鍵の cookie が %s なら、全 path に届く HttpOnly の新しい鍵を置く",
+    async (_, value) => {
+      const headers =
+        value === undefined ? {} : withCookies(undefined, { [BROWSER_KEY_COOKIE]: value });
 
-    const response = await app.request(DEV_HOME_PATH, { headers });
+      const response = await app.request(DEV_HOME_PATH, { headers });
 
-    const cookie = setCookieOf(response, BROWSER_KEY_COOKIE) ?? "";
-    expect(setCookieValue(cookie)).not.toBe("");
-    expect(setCookieValue(cookie)).not.toBe(value);
-    expect(cookie).toContain("Path=/;");
-    expect(cookie).toContain("HttpOnly");
-  });
+      const cookie = setCookieOf(response, BROWSER_KEY_COOKIE) ?? "";
+      expect(setCookieValue(cookie)).not.toBe("");
+      expect(setCookieValue(cookie)).not.toBe(value);
+      expect(cookie).toContain("Path=/;");
+      expect(cookie).toContain("HttpOnly");
+    },
+  );
 
   test("browser の鍵の cookie があれば、置き直さない", async () => {
     expect(setCookieOf(await request(DEV_HOME_PATH), BROWSER_KEY_COOKIE)).toBeUndefined();
@@ -204,35 +207,36 @@ describe("開発者ホームは、開発用アカウントと、この browser �
 });
 
 describe("開発者ホームで利用者を選ぶと、Magic Link でその利用者にログインし、開発者ホームに戻る", () => {
-  test.each(
-    QUERIES,
-  )("%s 時は、同じ query の開発者ホームへ戻り、ログインしたことと戻り先を出す", async (_, query, destination) => {
-    const home = await propsOf(await request(`${DEV_HOME_PATH}${query}`));
-    const { response: chosen, magicLinksSent } = await Effect.runPromise(
-      magicLinksSentWhile(() => choose(owner.id, undefined, query)),
-    );
+  test.each(QUERIES)(
+    "%s 時は、同じ query の開発者ホームへ戻り、ログインしたことと戻り先を出す",
+    async (_, query, destination) => {
+      const home = await propsOf(await request(`${DEV_HOME_PATH}${query}`));
+      const { response: chosen, magicLinksSent } = await Effect.runPromise(
+        magicLinksSentWhile(() => choose(owner.id, undefined, query)),
+      );
 
-    expect(home.signInAction).toBe(`${DEV_HOME_SIGN_IN_PATH}${query}`);
-    expect(home.signOutAction).toBe(`${DEV_HOME_SIGN_OUT_PATH}${query}`);
-    expect([chosen.status, magicLinksSent]).toEqual([303, 1]);
-    expectNoticeCookie(chosen, "dev_home_chosen_user", owner.id);
-    expect(locationOf(chosen).pathname).toBe("/api/auth/magic-link/verify");
-    expect(locationOf(chosen).searchParams.get("callbackURL")).toBe(`${DEV_HOME_PATH}${query}`);
+      expect(home.signInAction).toBe(`${DEV_HOME_SIGN_IN_PATH}${query}`);
+      expect(home.signOutAction).toBe(`${DEV_HOME_SIGN_OUT_PATH}${query}`);
+      expect([chosen.status, magicLinksSent]).toEqual([303, 1]);
+      expectNoticeCookie(chosen, "dev_home_chosen_user", owner.id);
+      expect(locationOf(chosen).pathname).toBe("/api/auth/magic-link/verify");
+      expect(locationOf(chosen).searchParams.get("callbackURL")).toBe(`${DEV_HOME_PATH}${query}`);
 
-    const opened = await openMagicLink(chosen);
-    const returned = locationOf(opened);
-    expect([opened.status, returned.pathname]).toEqual([302, DEV_HOME_PATH]);
-    expect(returned.searchParams.get("redirect_url")).toBe(query === "" ? null : REDIRECT_URL);
-    const signedIn = browserCookieHeaders(opened);
-    expect(await signedInUserIdOf(signedIn)).toBe(owner.id);
-    const props = await openHome(
-      withCookies(signedIn, { dev_home_chosen_user: owner.id }),
-      returned.search,
-    );
-    expect(signedInAccountOf(props)?.email).toBe(owner.email);
-    expect(props.viewer.notice).toBe("JustSignedIn");
-    expect(props.destination).toEqual(destination);
-  });
+      const opened = await openMagicLink(chosen);
+      const returned = locationOf(opened);
+      expect([opened.status, returned.pathname]).toEqual([302, DEV_HOME_PATH]);
+      expect(returned.searchParams.get("redirect_url")).toBe(query === "" ? null : REDIRECT_URL);
+      const signedIn = browserCookieHeaders(opened);
+      expect(await signedInUserIdOf(signedIn)).toBe(owner.id);
+      const props = await openHome(
+        withCookies(signedIn, { dev_home_chosen_user: owner.id }),
+        returned.search,
+      );
+      expect(signedInAccountOf(props)?.email).toBe(owner.email);
+      expect(props.viewer.notice).toBe("JustSignedIn");
+      expect(props.destination).toEqual(destination);
+    },
+  );
 
   test("ログイン中に別の利用者を選ぶと、その利用者の session に切り替わる", async () => {
     const asOwner = await signInAs(owner.id);
@@ -243,22 +247,20 @@ describe("開発者ホームで利用者を選ぶと、Magic Link でその利�
     expect(signedInAccountOf(await openHome(asAdmin))?.email).toBe(admin.email);
   });
 
-  it.each(
-    QUERIES,
-  )("MFA を有効にした利用者を選ぶと、%s時も session を作らず MFA チャレンジへ移す", function* ([
-    ,
-    query,
-  ]) {
-    const user = yield* seedChoosableUser("mfa");
-    yield* enableMfaFor(user);
+  it.each(QUERIES)(
+    "MFA を有効にした利用者を選ぶと、%s時も session を作らず MFA チャレンジへ移す",
+    function* ([, query]) {
+      const user = yield* seedChoosableUser("mfa");
+      yield* enableMfaFor(user);
 
-    const opened = yield* Effect.promise(async () =>
-      openMagicLink(await choose(user.id, undefined, query)),
-    );
+      const opened = yield* Effect.promise(async () =>
+        openMagicLink(await choose(user.id, undefined, query)),
+      );
 
-    expect([opened.status, locationOf(opened).pathname]).toEqual([302, "/auth/mfa"]);
-    expect(yield* issuedSessionCookieCount(opened.headers)).toBe(0);
-  });
+      expect([opened.status, locationOf(opened).pathname]).toEqual([302, "/auth/mfa"]);
+      expect(yield* issuedSessionCookieCount(opened.headers)).toBe(0);
+    },
+  );
 
   test("同じ利用者を同じ query で 2 回同時に選んでも、どちらも Magic Link へ 303 で移し、どちらの link でもその利用者にログインできる", async () => {
     const chosen = await Promise.all([
@@ -294,23 +296,24 @@ describe("開発者ホームで利用者を選ぶと、Magic Link でその利�
 });
 
 describe("開発者ホームでログアウトすると、session を消して開発者ホームに戻る", () => {
-  test.each(
-    QUERIES,
-  )("%s 時は、同じ query の開発者ホームへ 303 で移し、session と cookie を消して、ログアウトしたことを出す", async (_, query) => {
-    const signedIn = await signInAs(owner.id);
+  test.each(QUERIES)(
+    "%s 時は、同じ query の開発者ホームへ 303 で移し、session と cookie を消して、ログアウトしたことを出す",
+    async (_, query) => {
+      const signedIn = await signInAs(owner.id);
 
-    const signedOut = await signOut(signedIn, query);
+      const signedOut = await signOut(signedIn, query);
 
-    expect(signedOut.status).toBe(303);
-    expect(signedOut.headers.get("location")).toBe(`${DEV_HOME_PATH}${query}`);
-    expect(await signedInUserIdOf(signedIn)).toBeUndefined();
-    expect(
-      signedOut.headers.getSetCookie().some((cookie) => cookie.includes("session_token=;")),
-    ).toBe(true);
-    expectNoticeCookie(signedOut, "dev_home_signed_out", "1");
-    const props = await openHome(browserCookieHeaders(signedOut));
-    expect(props.viewer).toEqual({ _tag: "SignedOut", notice: "JustSignedOut" });
-  });
+      expect(signedOut.status).toBe(303);
+      expect(signedOut.headers.get("location")).toBe(`${DEV_HOME_PATH}${query}`);
+      expect(await signedInUserIdOf(signedIn)).toBeUndefined();
+      expect(
+        signedOut.headers.getSetCookie().some((cookie) => cookie.includes("session_token=;")),
+      ).toBe(true);
+      expectNoticeCookie(signedOut, "dev_home_signed_out", "1");
+      const props = await openHome(browserCookieHeaders(signedOut));
+      expect(props.viewer).toEqual({ _tag: "SignedOut", notice: "JustSignedOut" });
+    },
+  );
 });
 
 describe("開発者ホームは service_name と redirect_url の組が許可されない時、何もしない", () => {
@@ -321,48 +324,54 @@ describe("開発者ホームは service_name と redirect_url の組が許可さ
     ],
     ["service_name だけ", { service_name: "accounts" }],
     ["redirect_url だけ", { redirect_url: REDIRECT_URL }],
-  ])("%s なら、開くとエラー画面へ移し、選ぶのもログアウトも 400 で session は残る", async (_, params) => {
-    const query = `?${new URLSearchParams(params)}`;
-    const signedIn = await signInAs(owner.id);
+  ])(
+    "%s なら、開くとエラー画面へ移し、選ぶのもログアウトも 400 で session は残る",
+    async (_, params) => {
+      const query = `?${new URLSearchParams(params)}`;
+      const signedIn = await signInAs(owner.id);
 
-    const opened = await request(`${DEV_HOME_PATH}${query}`);
-    const chosen = await choose(owner.id, undefined, query);
-    const signedOut = await signOut(signedIn, query);
+      const opened = await request(`${DEV_HOME_PATH}${query}`);
+      const chosen = await choose(owner.id, undefined, query);
+      const signedOut = await signOut(signedIn, query);
 
-    expect([opened.status, opened.headers.get("location")]).toEqual([
-      302,
-      "/auth/error?reason=invalid_redirect_url",
-    ]);
-    expect([chosen.status, signedOut.status]).toEqual([400, 400]);
-    expect(await signedInUserIdOf(signedIn)).toBe(owner.id);
-  });
+      expect([opened.status, opened.headers.get("location")]).toEqual([
+        302,
+        "/auth/error?reason=invalid_redirect_url",
+      ]);
+      expect([chosen.status, signedOut.status]).toEqual([400, 400]);
+      expect(await signedInUserIdOf(signedIn)).toBe(owner.id);
+    },
+  );
 });
 
 describe("開発者ホームの POST は、auth ホスト以外の Origin から送られると 403 を返し、何もしない", () => {
   test.each([
     ...HEADERS_WITHOUT_AUTH_HOST_ORIGIN,
     ["別の origin の JSON", { origin: "https://evil.example", "content-type": "application/json" }],
-  ])("%s から送ると、選ぶのもログアウトも 403 で、Magic Link を送らず、session は残る", async (_, headers) => {
-    const signedIn = await signInAs(owner.id);
+  ])(
+    "%s から送ると、選ぶのもログアウトも 403 で、Magic Link を送らず、session は残る",
+    async (_, headers) => {
+      const signedIn = await signInAs(owner.id);
 
-    const { response: chosen, magicLinksSent } = await Effect.runPromise(
-      magicLinksSentWhile(() =>
-        request(DEV_HOME_SIGN_IN_PATH, {
-          method: "POST",
-          headers: { ...headers },
-          body: new URLSearchParams({ userId: owner.id }),
-        }),
-      ),
-    );
-    const signedOut = await request(DEV_HOME_SIGN_OUT_PATH, {
-      method: "POST",
-      headers: { ...headers, cookie: signedIn.get("cookie") ?? "" },
-    });
+      const { response: chosen, magicLinksSent } = await Effect.runPromise(
+        magicLinksSentWhile(() =>
+          request(DEV_HOME_SIGN_IN_PATH, {
+            method: "POST",
+            headers: { ...headers },
+            body: new URLSearchParams({ userId: owner.id }),
+          }),
+        ),
+      );
+      const signedOut = await request(DEV_HOME_SIGN_OUT_PATH, {
+        method: "POST",
+        headers: { ...headers, cookie: signedIn.get("cookie") ?? "" },
+      });
 
-    expect([chosen.status, signedOut.status, magicLinksSent]).toEqual([403, 403, 0]);
-    expect(await chosen.text()).toBe('{"_tag":"Forbidden"}');
-    expect(await signedInUserIdOf(signedIn)).toBe(owner.id);
-  });
+      expect([chosen.status, signedOut.status, magicLinksSent]).toEqual([403, 403, 0]);
+      expect(await chosen.text()).toBe('{"_tag":"Forbidden"}');
+      expect(await signedInUserIdOf(signedIn)).toBe(owner.id);
+    },
+  );
 });
 
 describe("開発者ホームは、利用者を選んだ直後とログアウトした直後を、一度きりの cookie で次の画面に伝える", () => {
@@ -376,17 +385,20 @@ describe("開発者ホームは、利用者を選んだ直後とログアウト�
     ["ログアウトした印があるがログイン中", owner.id, signedOutMark, "None"],
     ["通知の cookie が無く未ログイン", undefined, {}, "None"],
     ["通知の cookie が無くログイン中", owner.id, {}, "None"],
-  ] as const)("%s なら、通知は決まった値で、通知の cookie を両方消す", async (_, userId, cookies, notice) => {
-    const session = userId === undefined ? undefined : await signInAs(userId);
+  ] as const)(
+    "%s なら、通知は決まった値で、通知の cookie を両方消す",
+    async (_, userId, cookies, notice) => {
+      const session = userId === undefined ? undefined : await signInAs(userId);
 
-    const response = await request(DEV_HOME_PATH, { headers: withCookies(session, cookies) });
+      const response = await request(DEV_HOME_PATH, { headers: withCookies(session, cookies) });
 
-    for (const name of ["dev_home_chosen_user", "dev_home_signed_out"]) {
-      const cookie = setCookieOf(response, name) ?? "";
-      expect(setCookieValue(cookie)).toBe("");
-      expect(cookie).toContain("Max-Age=0");
-      expect(cookie).toContain("Path=/dev-home");
-    }
-    expect((await propsOf(response)).viewer.notice).toBe(notice);
-  });
+      for (const name of ["dev_home_chosen_user", "dev_home_signed_out"]) {
+        const cookie = setCookieOf(response, name) ?? "";
+        expect(setCookieValue(cookie)).toBe("");
+        expect(cookie).toContain("Max-Age=0");
+        expect(cookie).toContain("Path=/dev-home");
+      }
+      expect((await propsOf(response)).viewer.notice).toBe(notice);
+    },
+  );
 });
