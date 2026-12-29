@@ -31,7 +31,7 @@ export type SecurityNotice =
   | { readonly _tag: "MfaDisabled"; readonly to: string }
   | ({ readonly _tag: "PasskeyChanged"; readonly to: string } & PasskeyChangeDetail);
 
-export type InvitationDetail = {
+type InvitationDetail = {
   readonly url: string;
   readonly companyName: DisplayText;
   readonly inviter: Inviter | null;

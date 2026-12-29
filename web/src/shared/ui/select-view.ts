@@ -15,7 +15,7 @@ type ChoiceConfig<M> = Readonly<{
   onChange: (value: string) => M;
 }>;
 
-export type SelectViewConfig<M> = ChoiceConfig<M> & Readonly<{ ariaLabel: string; title: string }>;
+type SelectViewConfig<M> = ChoiceConfig<M> & Readonly<{ ariaLabel: string; title: string }>;
 
 export const SelectLabel = UiSchema.TaggedEnum({
   Visible: { text: Schema.String },
@@ -92,7 +92,7 @@ const FIELD_SELECT_CLASS = {
   ),
 } as const;
 
-export type FieldSelectViewConfig<M> = ChoiceConfig<M> &
+type FieldSelectViewConfig<M> = ChoiceConfig<M> &
   Readonly<{ label: SelectLabel; placement: keyof typeof FIELD_SELECT_CLASS }>;
 
 export const fieldSelectView = <M>(

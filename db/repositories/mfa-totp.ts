@@ -32,7 +32,7 @@ export const readMfaStatusRow = async (userId: string) =>
     .groupBy(mfaTotp.userId, mfaTotp.verifiedAt)
     .then(firstRow);
 
-export type NewMfaTotpEnrollment = Pick<
+type NewMfaTotpEnrollment = Pick<
   typeof mfaTotp.$inferInsert,
   "userId" | "enrollmentId" | "secretCiphertext" | "secretIv" | "keyVersion"
 >;
@@ -98,7 +98,7 @@ export const deleteMfaTotpEnrollment = async (
 ) =>
   deleteMfaTotpWhere(and(eq(mfaTotp.userId, userId), eq(mfaTotp.enrollmentId, enrollmentId)), tx);
 
-export type NewMfaRecoveryCode = Omit<typeof mfaRecoveryCode.$inferInsert, "usedAt">;
+type NewMfaRecoveryCode = Omit<typeof mfaRecoveryCode.$inferInsert, "usedAt">;
 
 export async function insertRecoveryCodes(
   values: NewMfaRecoveryCode[],

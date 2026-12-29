@@ -19,7 +19,7 @@ import { runtimeServices } from "../request-http-api";
 
 export const TEST_PREFIX = "mig-test-";
 
-export type StubActor = { id: string; email: string } | null;
+type StubActor = { id: string; email: string } | null;
 
 export const SESSION_COOKIE_HEADER = { cookie: "__Secure-better-auth.session_token=stub-session" };
 

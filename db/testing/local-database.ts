@@ -6,7 +6,7 @@ const LOCAL_DATABASE_HOSTNAMES: ReadonlySet<string> = new Set([
   "taimei-auth-postgres",
 ]);
 
-export type DatabaseTarget =
+type DatabaseTarget =
   | { readonly _tag: "Unset" }
   | { readonly _tag: "Local"; readonly hostname: string }
   | { readonly _tag: "Remote"; readonly hostname: string | null };

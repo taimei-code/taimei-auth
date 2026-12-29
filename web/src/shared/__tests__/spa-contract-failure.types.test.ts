@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { Data, Effect } from "effect";
+import type { HttpClientError } from "effect/http";
 
 import { contractFailure, messageOnFailure } from "../spa-contract-failure";
 
 class Forbidden extends Data.TaggedError("Forbidden") {}
 class LastOwner extends Data.TaggedError("LastOwner") {}
-class HttpClientError extends Data.TaggedError("HttpClientError") {}
 
-const call: Effect.Effect<"Left", Forbidden | LastOwner | HttpClientError> = Effect.succeed("Left");
+const call: Effect.Effect<"Left", Forbidden | LastOwner | HttpClientError.HttpClientError> =
+  Effect.succeed("Left");
 
 const toMessage = <const Failure extends string>(failure: Failure) => ({
   _tag: "Failed" as const,

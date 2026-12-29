@@ -5,7 +5,7 @@ import { Upload } from "lucide";
 import { isSubmitting, type Submission } from "../submission";
 import { iconView, spinnerView } from "./icon-view";
 
-export type FileInputViewConfig<M> = Readonly<{
+type FileInputViewConfig<M> = Readonly<{
   id: string;
   label: string;
   submittingLabel: string;

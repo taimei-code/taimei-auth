@@ -31,9 +31,8 @@ export function canRemoveTarget(actorRole: Role, isSelf: boolean, targetRole: Ro
   return !(targetRole === "OWNER" && !isSelf && actorRole !== "OWNER");
 }
 
-export type InviterVerdict =
-  | { readonly _tag: "Accept" }
-  | { readonly _tag: "Reject"; readonly seen: InviterSeen };
+type InviterVerdict =
+  { readonly _tag: "Accept" } | { readonly _tag: "Reject"; readonly seen: InviterSeen };
 
 export function verifyInviter(found: { readonly role: Role } | undefined): InviterVerdict {
   if (found === undefined) return { _tag: "Reject", seen: { _tag: "Missing" } };

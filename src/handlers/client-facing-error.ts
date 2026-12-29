@@ -7,10 +7,9 @@ import { type CaptureContext, Sentry } from "../sentry";
 type OnlyWireFailures<E extends WireFailure> = E;
 
 export type RouteError =
-  | BoundaryError
-  | OnlyWireFailures<Forbidden | InvalidArgument | NotFound | RateLimited>;
+  BoundaryError | OnlyWireFailures<Forbidden | InvalidArgument | NotFound | RateLimited>;
 
-export type ClientFacing = {
+type ClientFacing = {
   readonly failure: object;
   readonly tag: string;
   readonly status: WireStatus;

@@ -10,7 +10,7 @@ import { FeatureUnavailable } from "./failures";
 
 export const FEATURE_FLAGS_BINDING = "FLAGS";
 
-export type FlagActor = Pick<Actor, "lastUsedCompanyId">;
+type FlagActor = Pick<Actor, "lastUsedCompanyId">;
 
 export type FlagContext = { readonly companyId?: string };
 

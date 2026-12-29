@@ -13,7 +13,7 @@ export const PasskeySignIn = UiSchema.TaggedEnum({
   Cancelled: {},
   Failed: { failure: UndistinguishedFailure },
 });
-export type PasskeySignIn = typeof PasskeySignIn.Type;
+type PasskeySignIn = typeof PasskeySignIn.Type;
 
 const PASSKEY_SIGN_IN_FAILED_MESSAGE =
   "パスキーでログインできませんでした。もう一度試すか、Magic Link か GitHub でログインしてください。";

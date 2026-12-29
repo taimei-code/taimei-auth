@@ -156,8 +156,10 @@ describe("PR への知らせ", () => {
     expect(await notified(over, APPROVED, { result: "success", refusal: "" })).not.toEqual([]);
   });
 
-  test("assignee を付けられなければ、comment を書かずに落ちる (GitHub は、付けられない名前を黙って捨てる)", () => {
-    expect(notified({ "POST /issues/7/assignees": { assignees: [] } })).rejects.toThrow("owner");
+  test("assignee を付けられなければ、comment を書かずに落ちる (GitHub は、付けられない名前を黙って捨てる)", async () => {
+    await expect(notified({ "POST /issues/7/assignees": { assignees: [] } })).rejects.toThrow(
+      "owner",
+    );
   });
 });
 
@@ -234,9 +236,12 @@ describe("merge してよいかの最後の判断", () => {
     ["dependabot-approve-wrong"],
     ["dependabot-needs-human"],
     ["dependabot-request-changes"],
-  ])("人が見る label %s が付いた PR は、commit が変わって判定が APPROVE になっても、人が外すまで断る", async (name) => {
-    expect(await judge(candidatePull(7, HEAD, [{ name }]))).toContain(name);
-  });
+  ])(
+    "人が見る label %s が付いた PR は、commit が変わって判定が APPROVE になっても、人が外すまで断る",
+    async (name) => {
+      expect(await judge(candidatePull(7, HEAD, [{ name }]))).toContain(name);
+    },
+  );
 
   test.each([["1"], [""]])("判定に渡せなかった file の数が %p なら断る", async (unread) => {
     const { call } = fakeGitHub(candidatePull(7, HEAD));
@@ -324,9 +329,9 @@ describe("今回の run で扱う PR の選び方", () => {
     expect(await planned([1], unreadable)).toEqual([]);
   });
 
-  test("PR の一覧が 1 page に収まらなければ落ちる", () => {
+  test("PR の一覧が 1 page に収まらなければ落ちる", async () => {
     const numbers = Array.from({ length: 100 }, (_, index) => index);
-    expect(planned(numbers, {})).rejects.toThrow("すべては読めない");
+    await expect(planned(numbers, {})).rejects.toThrow("すべては読めない");
   });
 
   test("job の間で渡す JSON は、形が違えば落ちる", () => {
@@ -437,17 +442,16 @@ describe("判定の資料", () => {
     expect([...material.keys()].filter((path) => /same|big|binary/.test(path))).toEqual([]);
   });
 
-  test.each([
-    ["../../gate.md"],
-    ["package/../../other/index.js"],
-    ["/etc/x"],
-  ])("package の中の file が自分の dir の外 %s を指せば落ちる (Bun.Archive は .. を残すので、ほかの資料や .git を書き換えられる)", (path) => {
-    expect(collected(() => ({ [path]: "x" }))).rejects.toThrow("外を指す");
-  });
+  test.each([["../../gate.md"], ["package/../../other/index.js"], ["/etc/x"]])(
+    "package の中の file が自分の dir の外 %s を指せば落ちる (Bun.Archive は .. を残すので、ほかの資料や .git を書き換えられる)",
+    async (path) => {
+      await expect(collected(() => ({ [path]: "x" }))).rejects.toThrow("外を指す");
+    },
+  );
 
-  test("同じ file を指す path が 2 つある package は落ちる (install される方と、判定に見せる方がずれる)", () => {
+  test("同じ file を指す path が 2 つある package は落ちる (install される方と、判定に見せる方がずれる)", async () => {
     const files = () => ({ "package/index.js": "a", "package/./index.js": "b" });
-    expect(collected(files)).rejects.toThrow("2 つある");
+    await expect(collected(files)).rejects.toThrow("2 つある");
   });
 
   test("検索を途中で止める物と、検索から file を隠す物は、検索できる形で残す", async () => {

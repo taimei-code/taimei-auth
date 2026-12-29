@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../client";
 import type { LocalDatabase } from "./local-database";
 
-export type MarkedDatabase = { readonly _tag: "Marked" };
+type MarkedDatabase = { readonly _tag: "Marked" };
 
 export type NonProductionDatabase = LocalDatabase | MarkedDatabase;
 

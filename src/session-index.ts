@@ -10,7 +10,7 @@ const decodeStoredItems = Schema.decodeUnknownOption(
 );
 const decodeEntry = Schema.decodeUnknownOption(SessionIndexEntry);
 
-export type MergedSessionIndex = { readonly value: string; readonly ttlSeconds: number };
+type MergedSessionIndex = { readonly value: string; readonly ttlSeconds: number };
 
 const entriesOf = (raw: string | null): SessionIndexEntry[] =>
   Option.getOrElse(decodeStoredItems(raw ?? "[]"), () => []).flatMap((item) =>

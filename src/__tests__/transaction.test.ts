@@ -86,7 +86,11 @@ describe("Transaction.run", () => {
 
   it("rollback した tx で登録した effect は実行しない", function* () {
     let ran = 0;
-    const count = afterCommit(Effect.sync(() => void ran++));
+    const count = afterCommit(
+      Effect.sync(() => {
+        ran += 1;
+      }),
+    );
 
     const exit = yield* Effect.exit(
       inTransaction(() => Effect.andThen(count, Effect.fail(rejected))),

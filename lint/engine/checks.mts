@@ -9,7 +9,7 @@ import {
 } from "./ast.mts";
 import { refersToGlobal } from "./referent.mts";
 
-export type FoundInCall = (call: AstNode, context: RuleContext) => readonly (AstNode | undefined)[];
+type FoundInCall = (call: AstNode, context: RuleContext) => readonly (AstNode | undefined)[];
 
 export const onCall =
   (find: FoundInCall): Check =>
@@ -23,7 +23,7 @@ export const onCall =
     },
   });
 
-export type WrittenAttribute = {
+type WrittenAttribute = {
   readonly name: string;
   readonly value: AstNode | undefined;
   readonly node: AstNode;

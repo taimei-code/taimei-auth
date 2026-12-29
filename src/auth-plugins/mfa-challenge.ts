@@ -20,7 +20,7 @@ type ChallengeInput = {
   killSwitch: MfaChallengeSwitch;
 };
 
-export type ChallengeRefusal = "UnmappedRoute" | "IssueFailed" | "RuntimeUnavailable";
+type ChallengeRefusal = "UnmappedRoute" | "IssueFailed" | "RuntimeUnavailable";
 
 export type ChallengeDecision =
   | { readonly _tag: "Pass" }
