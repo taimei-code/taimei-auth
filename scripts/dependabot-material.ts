@@ -16,6 +16,9 @@ import {
 const READABLE_FILE_MAX_BYTES = 5_000_000;
 const ARCHIVE_MAX_BYTES = 5_000_000;
 const SEARCH_IGNORE_FILE = /(?:^|\/)\.(?:git|rg|)ignore$/;
+const EXPECTED_BINARY = /\.(?:map|node|wasm|exe|png|jpe?g|gif|ico|webp|woff2?|ttf|otf)$/i;
+const PLATFORM_PACKAGE =
+  /[-/](?:aix|android|darwin|freebsd|linux|netbsd|openbsd|openharmony|sunos|win32)(?:-|$)/;
 const COMPARED_FILES_LIMIT = 300;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const USED_ACTION = /^([-+])\s*(?:-\s*)?uses:\s*([\w.-]+\/[\w.-]+)\S*@([0-9a-f]{40})\b/gm;
@@ -100,29 +103,41 @@ const isReadableText = async (path: string, file: Blob) =>
   !path.endsWith(".map") &&
   !new Uint8Array(await file.arrayBuffer()).includes(0);
 
+export const isExpectedBinary = (name: string, entry: string) =>
+  PLATFORM_PACKAGE.test(name) || EXPECTED_BINARY.test(entry);
+
+const entriesOf = async (id: string, directory: string, archive: Uint8Array) => {
+  const entries = new Map<string, Blob>();
+  for (const [entry, file] of await new Bun.Archive(archive).files()) {
+    const path = normalize(entry);
+    pathInside(directory, path);
+    ensure(!entries.has(path), `${id} に、同じ file を指す path が 2 つある: ${entry}`);
+    entries.set(path, file);
+  }
+  return entries;
+};
+
 const packageMaterial = async (download: Download, base: Lockfile, head: Lockfile) => {
   const files = new Map<string, Blob>();
   const skipped: string[] = [];
+  const unread: string[] = [];
+  const leaveOut = (name: string, entry: string, text: string) =>
+    (isExpectedBinary(name, entry) ? skipped : unread).push(text);
+  const place = async (name: string, directory: string, entries: ReadonlyMap<string, Blob>) => {
+    for (const [path, file] of entries) {
+      const placed = `${directory}/${path}`;
+      if (await isReadableText(path, file)) {
+        files.set(SEARCH_IGNORE_FILE.test(path) ? `${placed}.txt` : placed, file);
+      } else leaveOut(name, path, placed);
+    }
+  };
   for (const { directory, name, version } of changedPackagesOf(base, head)) {
+    const id = `${name}@${version}`;
     const archive = await download(name, version);
-    if (archive === undefined) {
-      skipped.push(`${directory} (${name}@${version})`);
-      continue;
-    }
-    const seen = new Set<string>();
-    for (const [entry, file] of await new Bun.Archive(archive).files()) {
-      const target = pathInside(directory, normalize(entry));
-      ensure(
-        !seen.has(target),
-        `${name}@${version} に、同じ file を指す path が 2 つある: ${entry}`,
-      );
-      seen.add(target);
-      const placed = `${directory}/${normalize(entry)}`;
-      if (!(await isReadableText(entry, file))) skipped.push(placed);
-      else files.set(SEARCH_IGNORE_FILE.test(entry) ? `${placed}.txt` : placed, file);
-    }
+    if (archive === undefined) leaveOut(name, "", `${directory} (${id})`);
+    else await place(name, directory, await entriesOf(id, directory, archive));
   }
-  return { files, skipped };
+  return { files, skipped, unread };
 };
 
 export const materialOf = async (
@@ -158,6 +173,7 @@ export const materialOf = async (
     ["pull.diff", patches],
     ["gate.md", notes.map((note) => `- ${note}`).join("\n")],
     ["skipped.md", packages.skipped.map((path) => `- ${path}`).join("\n")],
+    ["unread.md", packages.unread.map((path) => `- ${path}`).join("\n")],
     ...actions,
     ...packages.files,
   ]);

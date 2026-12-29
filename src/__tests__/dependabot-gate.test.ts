@@ -88,6 +88,7 @@ const PULL_REQUEST = {
     user: { login: "dependabot[bot]" },
     base: { ref: "main" },
     head: { sha: HEAD },
+    labels: [],
   } as object,
   commits: [commit] as readonly object[],
   totalCommits: 1,
@@ -159,6 +160,24 @@ describe("条件を 1 つ破った PR は、その条件の理由で人へ回る
       { pull: { ...PULL_REQUEST.pull, user: { login: "someone" } } },
       "author",
       "PR の作成者",
+    ],
+    [
+      "人が見る label が付いている",
+      { pull: { ...PULL_REQUEST.pull, labels: [{ name: "dependabot-request-changes" }] } },
+      "label",
+      "dependabot-request-changes",
+    ],
+    [
+      "node_modules/.bin の command が増える",
+      upgraded(
+        { oxlint: "^1.91.0" },
+        {
+          oxlint: ["oxlint@1.91.0", { bin: { wrangler: "x.js" } }],
+          "@oxlint/linux": ["@oxlint/linux@1.90.0"],
+        },
+      ),
+      "command",
+      "wrangler (oxlint)",
     ],
     [
       "人が作った commit が混ざる",

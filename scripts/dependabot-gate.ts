@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { AUTO_MERGE_DEPENDENCIES } from "./auto-merge-dependencies";
 import { lockedIn, LOCKFILE, type Lockfile, lockfileOf } from "./bun-lock";
 import { fieldOf } from "./ci-script";
+import { LABELS } from "./dependabot-review";
 import {
   fileAt,
   type GitHubRepository,
@@ -13,7 +14,17 @@ import {
   textOf,
 } from "./github";
 
-type Rule = "author" | "files" | "checks" | "scope" | "bump" | "beyond" | "stale" | "unreadable";
+type Rule =
+  | "author"
+  | "label"
+  | "files"
+  | "checks"
+  | "scope"
+  | "bump"
+  | "beyond"
+  | "command"
+  | "stale"
+  | "unreadable";
 type Reason = Readonly<{ rule: Rule; text: string }>;
 type Checks = "passed" | "failed" | "unfinished" | "unreadable";
 export type Gate =
@@ -26,6 +37,11 @@ const FULL_PAGE = 100;
 const COMPARED_FILES_LIMIT = 300;
 const INTEGRITY = / sha\d+-\S+/g;
 const RELEASED_VERSION = /^[1-9]\d*\.\d+\.\d+$/;
+const HUMAN_LABELS: ReadonlyArray<string> = [
+  LABELS.APPROVE_WRONG,
+  LABELS.NEEDS_HUMAN,
+  LABELS.REQUEST_CHANGES,
+];
 const ABSENT = { name: "", version: "無し", identity: "" };
 
 const reason = (rule: Rule, text: string): Reason => ({ rule, text });
@@ -71,10 +87,18 @@ const isMinorOrPatch = (from: string, to: string) =>
   Bun.semver.order(to, from) === 1 &&
   Bun.semver.satisfies(to, `^${from}`);
 
+const commandsIn = ({ packages }: Lockfile) =>
+  new Set(
+    [...packages.values()].flatMap(({ name, commands }) =>
+      commands.map((command) => `${command} (${name})`),
+    ),
+  );
+
 const lockReasons = (base: Lockfile, head: Lockfile): ReadonlyArray<Reason> => {
   const changed = [...new Map([...base.direct, ...head.direct])]
     .map(([key, { name }]) => ({ name, from: directIn(base, key), to: directIn(head, key) }))
     .filter(({ from, to }) => from.range !== to.range || from.identity !== to.identity);
+  const baseCommands = commandsIn(base);
   const [baseUses, headUses] = [usesBeyondList(base), usesBeyondList(head)];
   const moved = [
     ...[...headUses].filter((use) => !baseUses.has(use)),
@@ -96,6 +120,9 @@ const lockReasons = (base: Lockfile, head: Lockfile): ReadonlyArray<Reason> => {
           `${name} の ${from.name}@${from.version} → ${to.name}@${to.version} は、同じ package の 1.0 以上の minor か patch でない`,
         ),
       ),
+    ...[...commandsIn(head)]
+      .filter((command) => !baseCommands.has(command))
+      .map((command) => reason("command", `node_modules/.bin の command ${command} が増える`)),
     ...(moved.length > 0
       ? [reason("beyond", `許可リストの外の依存からたどれる版が変わる: ${moved.join("、")}`)]
       : []),
@@ -122,6 +149,14 @@ const authorReasons = (pull: unknown, commits: ReadonlyArray<unknown>): Readonly
       ),
   ];
 };
+
+const labelReasons = (pull: unknown): ReadonlyArray<Reason> =>
+  listOf(pull, "labels")
+    .map((label) => textOf(label, "name"))
+    .filter((name) => HUMAN_LABELS.includes(name))
+    .map((name) =>
+      reason("label", `label ${name} が付いている。人が確かめて外すまで、自動では merge しない`),
+    );
 
 const readChecks = async (github: GitHubRepository, head: string) => {
   const [listed, required] = await Promise.all([
@@ -199,6 +234,7 @@ const readChange = async (
   ]);
   return [
     ...authorReasons(pull, commits),
+    ...labelReasons(pull),
     ...changedFiles
       .filter(({ isExpected }) => !isExpected)
       .map(({ path }) => reason("files", `${path} が変わる`)),

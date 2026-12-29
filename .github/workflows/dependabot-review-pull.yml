@@ -9,6 +9,8 @@ on:
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
+      DEPENDABOT_MERGE_APP_PRIVATE_KEY:
+        required: false
 
 jobs:
   judge:
@@ -21,6 +23,7 @@ jobs:
     outputs:
       coverage: ${{ steps.material.outputs.coverage }}
       judgement: ${{ steps.claude.outputs.structured_output }}
+      unread: ${{ steps.material.outputs.unread }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,7 +44,8 @@ jobs:
           cd "$RUNNER_TEMP/dependabot-material"
           mkdir -p old new
           git diff --no-index --no-ext-diff --no-textconv --text old new > packages.diff || [ $? -eq 1 ]
-          echo "coverage=package の差分は $(wc -c < packages.diff) byte で、中身を資料に入れなかった物は $(grep -c . skipped.md || true) 件" >> "$GITHUB_OUTPUT"
+          echo "coverage=package の差分は $(wc -c < packages.diff) byte で、中身を資料に入れなかった物は $(cat skipped.md unread.md | grep -c "^- " || true) 件" >> "$GITHUB_OUTPUT"
+          echo "unread=$(grep -c "^- " unread.md || true)" >> "$GITHUB_OUTPUT"
 
       - name: Judge from the files only
         id: claude
@@ -77,7 +81,8 @@ jobs:
             - `gate.md`: 自動の merge の範囲から外れた理由。空なら範囲の中である
             - `packages.diff`: `bun.lock` で版が変わる package (間接の依存を含む) を、registry の旧い版と新しい版で比べた差分。`old/` と `new/` に中身がある
             - `actions/`: GitHub Actions の、旧い commit と新しい commit の差分。GitHub が返さなかった所が書いてあれば `NEEDS_HUMAN` にする
-            - `skipped.md`: 大きいか、文字でないので資料に入れなかった file と package。platform ごとの binary、画像、font、`.map` だけなら、読めなくても `NEEDS_HUMAN` にしない。ほかの物が入っていれば `NEEDS_HUMAN` にする
+            - `skipped.md`: platform ごとの binary、画像、font、`.map` で、資料に入れなかった物。読めないことだけでは `NEEDS_HUMAN` にしない
+            - `unread.md`: ほかに、大きいか文字でないので資料に入れなかった物。空でなければ `NEEDS_HUMAN` にする
 
             次を確かめる。
 
@@ -95,8 +100,57 @@ jobs:
 
             `reasons` は日本語の平文で、1 件を 1 文か 2 文にし、5 件までにする。確かめた file か release note の項目を名指しする。
 
-  notify:
+  merge:
     needs: judge
+    if: vars.DEPENDABOT_AUTO_MERGE == 'on' && fromJSON(inputs.pull).gate == 'candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      refusal: ${{ steps.decide.outputs.refusal }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4"
+
+      - name: Decide again whether this commit may be merged
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          JUDGEMENT: ${{ needs.judge.outputs.judgement }}
+          PULL: ${{ inputs.pull }}
+          UNREAD: ${{ needs.judge.outputs.unread }}
+        shell: bash
+        run: bun scripts/dependabot-merge.ts | tee -a "$GITHUB_OUTPUT"
+
+      - name: Create the token of the merge app
+        id: app
+        if: steps.decide.outputs.allowed == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.DEPENDABOT_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Merge the judged commit
+        if: steps.decide.outputs.allowed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          HEAD: ${{ fromJSON(inputs.pull).head }}
+          NUMBER: ${{ fromJSON(inputs.pull).number }}
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/merge" -f merge_method=merge -f sha="$HEAD"
+
+  notify:
+    needs: [judge, merge]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -119,6 +173,8 @@ jobs:
           COVERAGE: ${{ needs.judge.outputs.coverage }}
           GITHUB_TOKEN: ${{ github.token }}
           JUDGEMENT: ${{ needs.judge.outputs.judgement }}
+          MERGE_REFUSAL: ${{ needs.merge.outputs.refusal }}
+          MERGE_RESULT: ${{ needs.merge.result }}
           PULL: ${{ inputs.pull }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bun scripts/dependabot-notify.ts
