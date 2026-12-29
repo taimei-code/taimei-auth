@@ -1,0 +1,53 @@
+import { ok as ensure } from "node:assert";
+import { env } from "node:process";
+import { fieldOf } from "./ci-script";
+
+const GITHUB_TIMEOUT_MS = 30_000;
+
+const requiredEnv = (name: string) => {
+  const value = env[name];
+  ensure(value !== undefined && value !== "", `環境変数 ${name} が無い`);
+  return value;
+};
+
+export const listOf = (json: unknown, field: string): ReadonlyArray<unknown> => {
+  const list = fieldOf(json, field);
+  ensure(Array.isArray(list), `GitHub の応答の ${field} が配列でない`);
+  return list;
+};
+
+export const textOf = (json: unknown, field: string) => {
+  const text = fieldOf(json, field);
+  ensure(typeof text === "string", `GitHub の応答の ${field} が文字列でない`);
+  return text;
+};
+
+export const githubRepository = () => {
+  const apiUrl = requiredEnv("GITHUB_API_URL");
+  const repository = requiredEnv("GITHUB_REPOSITORY");
+  const token = requiredEnv("GITHUB_TOKEN");
+  return async (method: string, path: string, body?: unknown): Promise<unknown> => {
+    const response = await fetch(`${apiUrl}/repos/${repository}${path}`, {
+      method,
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+    });
+    ensure(response.ok, `${method} ${path} が ${response.status} で失敗した`);
+    return response.json();
+  };
+};
+
+export type GitHubRepository = ReturnType<typeof githubRepository>;
+
+export const requiredChecks = async (github: GitHubRepository) => {
+  const protection = fieldOf(await github("GET", "/branches/main"), "protection");
+  return listOf(fieldOf(protection, "required_status_checks"), "contexts").map((name) => {
+    ensure(typeof name === "string", "GitHub の必須 check の名前が文字列でない");
+    return name;
+  });
+};
