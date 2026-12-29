@@ -75,6 +75,10 @@ describe("Dependabot の PR の分け方", () => {
     });
   });
 
+  test("typescript と @effect/tsgo は major も一緒に上げる。@effect/tsgo は、対応する typescript の版を狭く決めている", () => {
+    expect(groups.typescript).toEqual({ patterns: ["typescript", "@effect/tsgo"] });
+  });
+
   test("互いの版を固定し合う alchemy の 2 つは、update-types の無い group で一緒に上げる。Dependabot は beta だけの更新を major・minor・patch のどれにも数えない", () => {
     expect(groups.alchemy).toEqual({ patterns: ["alchemy", "@alchemy.run/cloudflare"] });
   });
