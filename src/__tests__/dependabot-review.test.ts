@@ -1,20 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import { lockfileOf } from "../../scripts/bun-lock";
 import {
+  isExpectedBinary,
   changedPackagesOf,
   materialOf,
   movedActionsIn,
   pathInside,
 } from "../../scripts/dependabot-material";
-import { commentOf, judgementOf, notify, VERDICTS } from "../../scripts/dependabot-notify";
+import { refusalOf } from "../../scripts/dependabot-merge";
+import { commentOf, notify } from "../../scripts/dependabot-notify";
 import { planOf } from "../../scripts/dependabot-plan";
-import { noticeMarkOf, type Planned, plannedOf } from "../../scripts/dependabot-review";
+import {
+  judgementOf,
+  noticeMarkOf,
+  type Planned,
+  plannedOf,
+  VERDICTS,
+} from "../../scripts/dependabot-review";
 import { workflowFileNames } from "./config-invariant-helpers";
 import { encodedFile, fakeGitHub, type Responses } from "./fake-github";
 import { stepsOf, workflowFile } from "./workflow-file";
 
 const HEAD = "head-sha";
-const RUN = { coverage: "差分は 10 byte", runUrl: "https://example.com/run" };
+const SKIPPED = { result: "skipped", refusal: "" };
+const RUN = { coverage: "差分は 10 byte", merge: SKIPPED, runUrl: "https://example.com/run" };
 const PLANNED: Planned = {
   number: 7,
   head: HEAD,
@@ -24,7 +33,7 @@ const PLANNED: Planned = {
 const APPROVED = { verdict: "APPROVE", reasons: ["壊れる変更が無い"] } as const;
 const NOTICE = {
   user: { login: "github-actions[bot]" },
-  body: `${noticeMarkOf({ head: HEAD, isJudged: true })}\n判定`,
+  body: `${noticeMarkOf({ head: HEAD, kind: "judged" })}\n判定`,
 };
 
 const commentsAt = (number: number, page = 1) =>
@@ -56,6 +65,7 @@ describe("判定の答えの読み方", () => {
 describe("PR に書く comment", () => {
   test("判定と関門の文は 1 行の inline code に入れ、mention・link・見出しにしない", () => {
     const body = commentOf(
+      "judged",
       { ...PLANNED, notes: ["@team `x`\n# 見出し"] },
       { verdict: "APPROVE", reasons: ["[link](https://x.test) @all\n\n`y`"] },
       RUN,
@@ -75,6 +85,7 @@ const openPull = (over: object = {}) => ({
 const notified = async (
   over: Responses = {},
   judgement: Parameters<typeof notify>[2] = APPROVED,
+  merge = SKIPPED,
 ) => {
   const { call, writes } = fakeGitHub({
     "/pulls/7": openPull(),
@@ -82,7 +93,7 @@ const notified = async (
     "POST /issues/7/assignees": { assignees: [{ login: "owner" }] },
     ...over,
   });
-  await notify(call, PLANNED, judgement, { assignee: "owner", ...RUN });
+  await notify(call, PLANNED, judgement, "owner", { ...RUN, merge });
   return writes;
 };
 
@@ -90,7 +101,6 @@ describe("PR への知らせ", () => {
   test("assignee、label、comment の順に書く (comment が知らせた印なので、途中で落ちた時は次の回にやり直す)", async () => {
     expect((await notified()).map(([call]) => call)).toEqual([
       "POST /issues/7/assignees",
-      "DELETE /issues/7/labels/dependabot-needs-human",
       "POST /issues/7/labels",
       "POST /issues/7/comments",
     ]);
@@ -99,12 +109,6 @@ describe("PR への知らせ", () => {
   test("判定なしは、人が見る label を付ける", async () => {
     const writes = new Map(await notified({}, judgementOf("")));
     expect(writes.get("POST /issues/7/labels")).toEqual({ labels: ["dependabot-needs-human"] });
-  });
-
-  test("1 度でも付いた APPROVE と、人が付けた誤りの label は外さない (件数を label で数える)", async () => {
-    const labels = [{ name: "dependabot-approve" }, { name: "dependabot-approve-wrong" }];
-    const writes = await notified({ "/pulls/7": openPull({ labels }) }, judgementOf(""));
-    expect(writes.filter(([call]) => call.startsWith("DELETE"))).toEqual([]);
   });
 
   test.each([
@@ -121,14 +125,122 @@ describe("PR への知らせ", () => {
 
   test.each([
     ["ほかの人が同じ印を書いた comment", { ...NOTICE, user: { login: "someone" } }],
-    ["前の head への知らせ", { ...NOTICE, body: noticeMarkOf({ head: "older", isJudged: true }) }],
+    ["前の head への知らせ", { ...NOTICE, body: noticeMarkOf({ head: "older", kind: "judged" }) }],
     ["印を引用しただけの知らせ", { ...NOTICE, body: `> ${NOTICE.body}` }],
   ])("%sは、知らせた印と数えない", async (_, comment) => {
     expect(await notified({ [commentsAt(7)]: [comment] })).not.toEqual([]);
   });
 
+  const MERGED = { state: "closed", merged: true, merged_by: { type: "Bot" } };
+  test.each([
+    ["merge した時", { result: "success", refusal: "" }, MERGED, "自動で merge した"],
+    ["merge の応答だけを失った時", { result: "failure", refusal: "" }, MERGED, "自動で merge した"],
+    ["merge に失敗した時", { result: "failure", refusal: "" }, {}, "失敗した"],
+    ["merge を見送った時", { result: "success", refusal: "`理由`" }, {}, "しなかった: `'理由'`"],
+    ["merge の job が動かない時", { result: "skipped", refusal: "" }, {}, "では merge しない"],
+  ])("%sは、結果を comment に書いて人へ知らせる", async (_, merge, pull, text) => {
+    const writes = new Map(await notified({ "/pulls/7": openPull(pull) }, APPROVED, merge));
+    expect(JSON.stringify(writes.get("POST /issues/7/comments"))).toContain(text);
+  });
+
+  test.each([
+    ["merge の job が動かない間に", SKIPPED],
+    ["merge の job が見送った後に", { result: "success", refusal: "閉じている" }],
+  ])("%s人が merge した PR には、何も書かない", async (_, merge) => {
+    const pull = openPull({ ...MERGED, merged_by: { type: "User" } });
+    expect(await notified({ "/pulls/7": pull }, APPROVED, merge)).toEqual([]);
+  });
+
+  test("merge に失敗したと書いた後でも、やり直して merge できたら、そのことを書く", async () => {
+    const over = { "/pulls/7": openPull(MERGED), [commentsAt(7)]: [NOTICE] };
+    expect(await notified(over, APPROVED, { result: "success", refusal: "" })).not.toEqual([]);
+  });
+
   test("assignee を付けられなければ、comment を書かずに落ちる (GitHub は、付けられない名前を黙って捨てる)", () => {
     expect(notified({ "POST /issues/7/assignees": { assignees: [] } })).rejects.toThrow("owner");
+  });
+});
+
+const candidatePull = (number: number, head: string, labels: readonly object[] = []): Responses => {
+  const lockWith = (version: string) =>
+    encodedFile({
+      lockfileVersion: 1,
+      workspaces: { "": { name: "app", devDependencies: { oxlint: "^1.0.0" } } },
+      packages: { oxlint: [`oxlint@${version}`, "", {}, `sha512-${version}`] },
+    });
+  return {
+    [`/pulls/${number}`]: {
+      ...openPull({ head: { sha: head }, base: { ref: "main" }, labels }),
+      user: { login: "dependabot[bot]" },
+    },
+    [commentsAt(number)]: [],
+    "/branches/main": { protection: { required_status_checks: { contexts: ["check"] } } },
+    [`/commits/${head}/check-runs?per_page=100`]: {
+      check_runs: [{ name: "check", conclusion: "success" }],
+      total_count: 1,
+    },
+    [`/compare/main...${head}?per_page=100`]: {
+      base_commit: { sha: "main-sha" },
+      merge_base_commit: { sha: "base-sha" },
+      total_commits: 1,
+      commits: [
+        {
+          sha: head,
+          author: { login: "dependabot[bot]" },
+          committer: { login: "web-flow" },
+          commit: { verification: { verified: true } },
+        },
+      ],
+      files: [{ filename: "bun.lock", status: "modified" }],
+    },
+    "/contents/bun.lock?ref=main-sha": lockWith("1.1.0"),
+    "/contents/bun.lock?ref=base-sha": lockWith("1.1.0"),
+    [`/contents/bun.lock?ref=${head}`]: lockWith("1.2.0"),
+  };
+};
+
+describe("merge してよいかの最後の判断", () => {
+  const CANDIDATE: Planned = { ...PLANNED, gate: "candidate", notes: [] };
+  const judge = (over: Responses = {}, planned = CANDIDATE) =>
+    refusalOf(fakeGitHub({ ...candidatePull(7, HEAD), ...over }).call, planned, APPROVED, "0");
+
+  test("関門の候補で、判定が APPROVE で、commit が判定した時のままなら、断らない", async () => {
+    expect(await judge()).toBe("");
+  });
+
+  test.each([
+    ["範囲の外の PR", PLANNED, APPROVED],
+    ["CI が落ちた PR", { ...PLANNED, gate: "unjudged" as const }, APPROVED],
+    ["NEEDS_HUMAN", CANDIDATE, { ...APPROVED, verdict: "NEEDS_HUMAN" as const }],
+    ["REQUEST_CHANGES", CANDIDATE, { ...APPROVED, verdict: "REQUEST_CHANGES" as const }],
+    ["読めない判定", CANDIDATE, judgementOf("")],
+  ])("%sは断る", async (_, planned, judgement) => {
+    const { call } = fakeGitHub(candidatePull(7, HEAD));
+    expect(await refusalOf(call, planned, judgement, "0")).not.toBe("");
+  });
+
+  test("判定の後に commit が変わった PR は断る", async () => {
+    expect(await judge(candidatePull(7, "newer"))).toContain("commit が変わった");
+  });
+
+  test("判定の後に main の bun.lock が変わった PR は断る", async () => {
+    const lock = encodedFile({ lockfileVersion: 1, workspaces: {}, packages: {} });
+    expect(await judge({ "/contents/bun.lock?ref=main-sha": lock })).toContain(
+      "条件を満たさなくなった",
+    );
+  });
+
+  test.each([
+    ["dependabot-approve-wrong"],
+    ["dependabot-needs-human"],
+    ["dependabot-request-changes"],
+  ])("人が見る label %s が付いた PR は、commit が変わって判定が APPROVE になっても、人が外すまで断る", async (name) => {
+    expect(await judge(candidatePull(7, HEAD, [{ name }]))).toContain(name);
+  });
+
+  test.each([["1"], [""]])("判定に渡せなかった file の数が %p なら断る", async (unread) => {
+    const { call } = fakeGitHub(candidatePull(7, HEAD));
+    expect(await refusalOf(call, CANDIDATE, APPROVED, unread)).toContain("渡せなかった");
   });
 });
 
@@ -163,7 +275,7 @@ describe("今回の run で扱う PR の選び方", () => {
     ).map(({ number, gate }) => [number, gate]);
 
   test("必須 check が落ちた PR は判定なしで知らせ、終わっていない PR は次の回に回し、知らせた PR は飛ばす", async () => {
-    const mark = { ...NOTICE, body: noticeMarkOf({ head: headOf(4), isJudged: true }) };
+    const mark = { ...NOTICE, body: noticeMarkOf({ head: headOf(4), kind: "judged" }) };
     expect(
       await planned([4, 3, 2, 1], {
         ...pullWith(1, "success"),
@@ -187,8 +299,19 @@ describe("今回の run で扱う PR の選び方", () => {
     ]);
   });
 
+  test("自動の merge の候補は 1 回に 1 件だけ判定する (残りも判定すると、知らせた印が付いて merge の機会を失う)", async () => {
+    const responses = { ...candidatePull(1, headOf(1)), ...candidatePull(2, headOf(2)) };
+    expect(await planned([2, 1], responses)).toEqual([[1, "candidate"]]);
+  });
+
+  test("main の bun.lock が変わっただけの PR は、判定せずに rebase を待つ (判定すると、知らせた印が付いて merge の機会を失う)", async () => {
+    const lock = encodedFile({ lockfileVersion: 1, workspaces: {}, packages: {} });
+    const stale = { ...candidatePull(1, headOf(1)), "/contents/bun.lock?ref=main-sha": lock };
+    expect(await planned([1], stale)).toEqual([]);
+  });
+
   test("CI が落ちた知らせは 1 度だけにし、同じ head の check が後から通れば判定する", async () => {
-    const failedMark = { ...NOTICE, body: noticeMarkOf({ head: headOf(1), isJudged: false }) };
+    const failedMark = { ...NOTICE, body: noticeMarkOf({ head: headOf(1), kind: "unjudged" }) };
     expect(await planned([1], pullWith(1, "failure", [failedMark]))).toEqual([]);
     expect(await planned([1], pullWith(1, "success", [failedMark]))).toEqual([[1, "outside"]]);
   });
@@ -213,6 +336,16 @@ describe("今回の run で扱う PR の選び方", () => {
 });
 
 describe("判定の資料", () => {
+  test.each([
+    ["@biomejs/cli-darwin-arm64", "biome", true],
+    ["@fallow-cli/linux-x64-gnu", "fallow", true],
+    ["playwright-core", "lib/ffmpeg.wasm", true],
+    ["oxlint", "dist/lint.js", false],
+    ["linuxify", "index.js", false],
+  ])("%s の %s を読めないことは、見込みどおりか: %p", (name, entry, expected) => {
+    expect(isExpectedBinary(name, entry)).toBe(expected);
+  });
+
   const OLD = "a".repeat(40);
   const NEW = "b".repeat(40);
   const usesPatch = `-      - uses: actions/checkout@${OLD} # v6\n+      - uses: actions/checkout@${NEW} # v7`;
@@ -299,8 +432,8 @@ describe("判定の資料", () => {
     expect(await textAt("old/@s+pg/package/index.js")).toBe("@s/pg 1.0.0");
     expect(await textAt("new/@s+pg/package/index.js")).toBe("@s/pg 1.1.0");
     expect(await textAt("new/@s+pg+inner/package/index.js")).toBe("inner 1.1.0");
-    expect(await textAt("skipped.md")).toContain("new/@s+pg/package/big.js");
-    expect(await textAt("skipped.md")).toContain("new/binary (binary@1.1.0)");
+    expect(await textAt("unread.md")).toContain("new/@s+pg/package/big.js");
+    expect(await textAt("unread.md")).toContain("new/binary (binary@1.1.0)");
     expect([...material.keys()].filter((path) => /same|big|binary/.test(path))).toEqual([]);
   });
 
@@ -325,9 +458,10 @@ describe("判定の資料", () => {
     }));
     const paths = [...material.keys()].filter((path) => path.startsWith("new/@s+pg/"));
     expect(paths).toEqual(["new/@s+pg/package/.ignore.txt"]);
-    expect(await new Response(material.get("skipped.md")).text()).toContain(
-      "new/@s+pg/package/nul.js",
-    );
+    const textAt = (path: string) => new Response(material.get(path)).text();
+    expect(await textAt("unread.md")).toContain("new/@s+pg/package/nul.js");
+    expect(await textAt("unread.md")).not.toContain(".map");
+    expect(await textAt("skipped.md")).toContain("new/@s+pg/package/index.js.map");
   });
 
   test("GitHub の差分が 300 file で切れた時は、続きがあると資料に書く", async () => {
@@ -373,6 +507,31 @@ describe("判定する workflow の権限", () => {
     ).toEqual(["dependabot-review.yml#review", "dependabot-review-pull.yml#judge"]);
   });
 
+  test("merge する App の鍵は、merge の job と、それを呼ぶ所にだけ渡る (Claude の job に渡さない)", () => {
+    expect(
+      jobs
+        .filter(({ job }) => JSON.stringify(job).includes("DEPENDABOT_MERGE_APP"))
+        .map(({ at }) => at),
+    ).toEqual(["dependabot-review.yml#review", "dependabot-review-pull.yml#merge"]);
+  });
+
+  test("merge の job は、変数が on で関門の候補の時だけ動き、断られなければ App の token を作って、判定した commit を merge する", () => {
+    const allowed = "steps.decide.outputs.allowed == 'true'";
+    expect(pullWorkflow.jobs.merge).toMatchObject({
+      needs: "judge",
+      if: "vars.DEPENDABOT_AUTO_MERGE == 'on' && fromJSON(inputs.pull).gate == 'candidate'",
+    });
+    expect(stepsOf(pullWorkflow, "merge").slice(-3)).toMatchObject([
+      { id: "decide", run: expect.stringContaining("bun scripts/dependabot-merge.ts ") },
+      { id: "app", if: allowed },
+      {
+        if: allowed,
+        env: { HEAD: `\${{ fromJSON(inputs.pull).head }}` },
+        run: expect.stringMatching(/ -f sha="\$HEAD"$/),
+      },
+    ]);
+  });
+
   test("Claude は、作業 dir の file を読む道具だけを持つ (公開の PR に答えを書くので、token を読む道と外へ送る道を渡さない)", () => {
     expect(claudeArgs).toContain('--tools "Read,Grep,Glob"\n');
     expect(claudeArgs).toContain('--disallowedTools "mcp__*"\n');
@@ -399,7 +558,7 @@ describe("判定する workflow の権限", () => {
   });
 
   test("判定が落ちた時も通知は走る", () => {
-    expect(pullWorkflow.jobs.notify?.needs).toBe("judge");
+    expect(pullWorkflow.jobs.notify?.needs).toEqual(["judge", "merge"]);
     expect(pullWorkflow.jobs.notify?.if).toBe(`\${{ !cancelled() }}`);
   });
 
@@ -408,7 +567,7 @@ describe("判定する workflow の権限", () => {
       .flatMap((name) => stepsOf(workflowFile(name)))
       .filter(({ uses }) => uses?.startsWith("actions/checkout@"));
     expect(checkouts.map((step) => step.with)).toEqual(
-      Array.from({ length: 3 }, () => ({ "persist-credentials": false })),
+      Array.from({ length: 4 }, () => ({ "persist-credentials": false })),
     );
     expect(workflowFile("dependabot-review.yml").jobs.gate?.if).toBe(
       "github.ref == 'refs/heads/main'",

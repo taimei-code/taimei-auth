@@ -5,6 +5,7 @@ import { isNoticed, type Planned } from "./dependabot-review";
 import { type GitHubRepository, githubRepository, textOf } from "./github";
 
 const JUDGED_PER_RUN = 5;
+const MERGED_PER_RUN = 1;
 const LISTED_PULLS_LIMIT = 100;
 const NOTES_LIMIT = 10;
 const NOTE_MAX_LENGTH = 300;
@@ -19,15 +20,16 @@ const notesOf = (gate: Gate) => {
 
 const planOne = async (github: GitHubRepository, number: number): Promise<Planned | undefined> => {
   const head = textOf(fieldOf(await github("GET", `/pulls/${number}`), "head"), "sha");
-  if (await isNoticed(github, number, { head, isJudged: true })) return undefined;
+  if (await isNoticed(github, number, { head, kind: "judged" })) return undefined;
   const gate = await gateOf(github, String(number));
   const planned = { number, head, notes: notesOf(gate) };
   if (gate.kind === "candidate") {
     return gate.head === head ? { ...planned, gate: "candidate" } : undefined;
   }
+  if (gate.reasons.every(({ rule }) => rule === "stale")) return undefined;
   if (gate.checks === "passed") return { ...planned, gate: "outside" };
   const isWaiting =
-    gate.checks !== "failed" || (await isNoticed(github, number, { head, isJudged: false }));
+    gate.checks !== "failed" || (await isNoticed(github, number, { head, kind: "unjudged" }));
   return isWaiting ? undefined : { ...planned, gate: "unjudged" };
 };
 
@@ -50,7 +52,10 @@ export const planOf = async (github: GitHubRepository): Promise<ReadonlyArray<Pl
   const inGate = (gate: Planned["gate"]) => planned.filter((each) => each.gate === gate);
   return [
     ...inGate("unjudged"),
-    ...[...inGate("candidate"), ...inGate("outside")].slice(0, JUDGED_PER_RUN),
+    ...[...inGate("candidate").slice(0, MERGED_PER_RUN), ...inGate("outside")].slice(
+      0,
+      JUDGED_PER_RUN,
+    ),
   ];
 };
 

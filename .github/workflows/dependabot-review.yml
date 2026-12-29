@@ -48,6 +48,7 @@ jobs:
       matrix:
         pull: ${{ fromJSON(needs.gate.outputs.pulls) }}
     permissions:
+      checks: read
       contents: read
       pull-requests: write
     uses: ./.github/workflows/dependabot-review-pull.yml
@@ -55,3 +56,4 @@ jobs:
       pull: ${{ toJSON(matrix.pull) }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      DEPENDABOT_MERGE_APP_PRIVATE_KEY: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}

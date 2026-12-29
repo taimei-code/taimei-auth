@@ -1,44 +1,19 @@
 import { ok as ensure } from "node:assert";
 import { env } from "node:process";
 import { asInlineCode, fieldOf, runReport } from "./ci-script";
-import { isNoticed, noticeMarkOf, type Planned, plannedOf, textsOf } from "./dependabot-review";
+import {
+  isNoticed,
+  type Judgement,
+  judgementOf,
+  LABELS,
+  noticeMarkOf,
+  type Planned,
+  plannedOf,
+  undecided,
+} from "./dependabot-review";
 import { type GitHubRepository, githubRepository, listOf, requiredEnv, textOf } from "./github";
 
-const REASONS_LIMIT = 10;
 const REASON_MAX_LENGTH = 600;
-const APPROVE_WRONG_LABEL = "dependabot-approve-wrong";
-const NEEDS_HUMAN_LABEL = "dependabot-needs-human";
-const REQUEST_CHANGES_LABEL = "dependabot-request-changes";
-
-export const VERDICTS = ["APPROVE", "NEEDS_HUMAN", "REQUEST_CHANGES"] as const;
-type Verdict = (typeof VERDICTS)[number];
-const LABELS: Readonly<Record<Verdict, string>> = {
-  APPROVE: "dependabot-approve",
-  NEEDS_HUMAN: NEEDS_HUMAN_LABEL,
-  REQUEST_CHANGES: REQUEST_CHANGES_LABEL,
-};
-
-type Judgement = Readonly<{ verdict: Verdict | undefined; reasons: ReadonlyArray<string> }>;
-
-const undecided = (reason: string): Judgement => ({ verdict: undefined, reasons: [reason] });
-
-export const judgementOf = (output: string): Judgement => {
-  if (output === "") {
-    return undecided(
-      "判定の job が答えを返さなかった (error、時間切れ、認証の期限切れ、利用枠の上限のどれか)",
-    );
-  }
-  try {
-    const json: unknown = JSON.parse(output);
-    const verdict = VERDICTS.find((each) => each === fieldOf(json, "verdict"));
-    const reasons = textsOf(fieldOf(json, "reasons"))?.filter((reason) => reason.trim() !== "");
-    return verdict === undefined || reasons === undefined || reasons.length === 0
-      ? undecided("判定の答えが、決めた形でない")
-      : { verdict, reasons: reasons.slice(0, REASONS_LIMIT) };
-  } catch {
-    return undecided("判定の答えが JSON でない");
-  }
-};
 
 const SCOPE = {
   candidate: "自動の merge の範囲の中である。",
@@ -46,16 +21,31 @@ const SCOPE = {
   unjudged: "必須 check が落ちたので、AI の判定はしていない。check が通れば判定する。",
 } as const satisfies Record<Planned["gate"], string>;
 
+type NoticeKind = Parameters<typeof noticeMarkOf>[0]["kind"];
+type Run = Readonly<{ coverage: string; merge: MergeJob; runUrl: string }>;
+type MergeJob = Readonly<{ result: string; refusal: string }>;
+
+const WRONG_GUIDE = `\`APPROVE\` が誤りなら、label \`${LABELS.APPROVE_WRONG}\` を付ける。`;
+const RETRY_GUIDE = "判定をやり直すには、この comment を消して workflow を手で起動する。";
+
+const mergeOutcomeOf = ({ result, refusal }: MergeJob) => {
+  if (result === "skipped") return "この判定では merge しない。";
+  return result === "success" && refusal !== ""
+    ? `自動の merge をしなかった: ${asInlineCode(refusal, REASON_MAX_LENGTH)}。`
+    : "自動の merge に失敗した。人が merge する。";
+};
+
 const listed = (texts: ReadonlyArray<string>) =>
   texts.map((text) => `- ${asInlineCode(text, REASON_MAX_LENGTH)}`);
 
 export const commentOf = (
+  kind: NoticeKind,
   { head, gate, notes }: Planned,
   { verdict, reasons }: Judgement,
-  { coverage, runUrl }: Readonly<{ coverage: string; runUrl: string }>,
+  { coverage, merge, runUrl }: Run,
 ) =>
   [
-    noticeMarkOf({ head, isJudged: gate !== "unjudged" }),
+    noticeMarkOf({ head, kind }),
     `**判定: ${verdict ?? "なし (人が見る)"}** (commit ${head})`,
     "",
     ...listed(reasons),
@@ -65,21 +55,34 @@ export const commentOf = (
     "",
     ...listed(notes),
     "",
-    `この判定では merge しない。\`APPROVE\` が誤りなら、label \`${APPROVE_WRONG_LABEL}\` を付ける。判定をやり直すには、この comment を消して workflow を手で起動する。[今回の run](${runUrl})`,
+    [
+      kind === "merged"
+        ? "自動で merge した。CI を通ると本番に出る。"
+        : `${mergeOutcomeOf(merge)}${RETRY_GUIDE}`,
+      WRONG_GUIDE,
+      `[今回の run](${runUrl})`,
+    ].join(""),
   ].join("\n");
 
 export const notify = async (
   github: GitHubRepository,
   planned: Planned,
   judgement: Judgement,
-  { assignee, ...run }: Readonly<{ assignee: string; coverage: string; runUrl: string }>,
+  assignee: string,
+  run: Run,
 ) => {
   const { number, head } = planned;
   const pull = await github("GET", `/pulls/${number}`);
+  const isMerged =
+    run.merge.result !== "skipped" &&
+    fieldOf(pull, "merged") === true &&
+    fieldOf(fieldOf(pull, "merged_by"), "type") === "Bot";
+  const judgedKind = planned.gate === "unjudged" ? "unjudged" : "judged";
+  const kind = isMerged ? "merged" : judgedKind;
   if (
-    fieldOf(pull, "state") !== "open" ||
+    (fieldOf(pull, "state") !== "open" && !isMerged) ||
     textOf(fieldOf(pull, "head"), "sha") !== head ||
-    (await isNoticed(github, number, { head, isJudged: planned.gate !== "unjudged" }))
+    (await isNoticed(github, number, { head, kind }))
   ) {
     console.log(`#${number} は、閉じたか、head が変わったか、知らせた後なので、何も書かない`);
     return;
@@ -89,14 +92,11 @@ export const notify = async (
     listOf(assigned, "assignees").some((user) => fieldOf(user, "login") === assignee),
     `#${number} に assignee ${assignee} を付けられない`,
   );
-  const label = LABELS[judgement.verdict ?? "NEEDS_HUMAN"];
-  const outdated = listOf(pull, "labels")
-    .map((each) => textOf(each, "name"))
-    .filter((name) => name !== label && [NEEDS_HUMAN_LABEL, REQUEST_CHANGES_LABEL].includes(name));
-  for (const name of outdated) await github("DELETE", `/issues/${number}/labels/${name}`);
-  await github("POST", `/issues/${number}/labels`, { labels: [label] });
+  await github("POST", `/issues/${number}/labels`, {
+    labels: [LABELS[judgement.verdict ?? "NEEDS_HUMAN"]],
+  });
   await github("POST", `/issues/${number}/comments`, {
-    body: commentOf(planned, judgement, run),
+    body: commentOf(kind, planned, judgement, run),
   });
 };
 
@@ -107,8 +107,8 @@ if (import.meta.main) {
       planned.gate === "unjudged"
         ? undecided("必須 check が落ちた")
         : judgementOf(env.JUDGEMENT ?? "");
-    await notify(githubRepository(), planned, judgement, {
-      assignee: requiredEnv("ASSIGNEE"),
+    await notify(githubRepository(), planned, judgement, requiredEnv("ASSIGNEE"), {
+      merge: { result: requiredEnv("MERGE_RESULT"), refusal: env.MERGE_REFUSAL ?? "" },
       coverage: env.COVERAGE ?? "",
       runUrl: requiredEnv("RUN_URL"),
     });

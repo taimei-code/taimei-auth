@@ -2,7 +2,13 @@ import { ok as ensure } from "node:assert";
 import { fieldOf } from "./ci-script";
 
 type Needs = Readonly<{ required: readonly string[]; optional: readonly string[] }>;
-type Locked = Readonly<{ name: string; version: string; identity: string; needs: Needs }>;
+type Locked = Readonly<{
+  name: string;
+  version: string;
+  identity: string;
+  needs: Needs;
+  commands: ReadonlyArray<string>;
+}>;
 type Direct = Readonly<{ name: string; range: string; production: boolean; from: string }>;
 export type Lockfile = Readonly<{
   direct: ReadonlyMap<string, Direct>;
@@ -43,6 +49,11 @@ const needsOf = (json: unknown): Needs => {
   };
 };
 
+const commandsOf = (json: unknown): ReadonlyArray<string> => {
+  const bin = fieldOf(json, "bin") ?? fieldOf(json, "binDir") ?? {};
+  return typeof bin === "object" ? Object.keys(bin) : [JSON.stringify(bin)];
+};
+
 const objectIn = (json: unknown, field: string): object => {
   const value = fieldOf(json, field);
   ensure(typeof value === "object" && value !== null, `bun.lock に ${field} が無い`);
@@ -58,10 +69,15 @@ const lockedOf = (path: string, entry: unknown, workspaces: object): Locked => {
   if (split.version.startsWith("workspace:")) {
     const workspace = fieldOf(workspaces, split.version.slice("workspace:".length));
     ensure(workspace !== undefined, `bun.lock に ${split.version} が無い`);
-    return { ...split, identity: id, needs: needsOf(workspace) };
+    return { ...split, identity: id, needs: needsOf(workspace), commands: [] };
   }
   ensure(isDefaultRegistryEntry(fields), `bun.lock の ${id} は既定の registry の entry でない`);
-  return { ...split, identity: `${id} ${fields[3]}`, needs: needsOf(fields[2]) };
+  return {
+    ...split,
+    identity: `${id} ${fields[3]}`,
+    needs: needsOf(fields[2]),
+    commands: commandsOf(fields[2]),
+  };
 };
 
 export const lockfileOf = (text: string): Lockfile => {
