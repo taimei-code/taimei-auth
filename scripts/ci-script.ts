@@ -5,6 +5,9 @@ export const fieldOf = (value: unknown, field: string): unknown =>
     ? Object.getOwnPropertyDescriptor(value, field)?.value
     : undefined;
 
+export const asInlineCode = (value: string, maxLength: number) =>
+  `\`${value.replaceAll("`", "'").replaceAll(/\s+/g, " ").trim().slice(0, maxLength)}\``;
+
 export const annotate = (message: string) =>
   `::error::${message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`;
 

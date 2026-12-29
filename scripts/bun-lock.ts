@@ -9,6 +9,8 @@ export type Lockfile = Readonly<{
   packages: ReadonlyMap<string, Locked>;
 }>;
 
+export const LOCKFILE = "bun.lock";
+export const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const REGISTRY_ENTRY_TYPES = JSON.stringify(["string", "string", "object", "string"]);
 
 export const nameAndVersionOf = (id: string) => {

@@ -1,7 +1,7 @@
 import { ok as ensure } from "node:assert";
 import { stdin } from "node:process";
 import { text } from "node:stream/consumers";
-import { fieldOf, runReport } from "./ci-script";
+import { asInlineCode, fieldOf, runReport } from "./ci-script";
 import { syncLabeledIssue } from "./github-issue";
 
 const LABEL = "passkey-providers";
@@ -23,8 +23,7 @@ export type SourcePage = Readonly<{ status: number; text: string }>;
 
 export type Finding = Readonly<{ key: string; kind: "source" | "candidate"; line: string }>;
 
-export const asInlineCode = (value: string) =>
-  `\`${value.replaceAll("`", "'").replaceAll(/\s+/g, " ").trim().slice(0, NAME_MAX_LENGTH)}\``;
+const inlineName = (value: string) => asInlineCode(value, NAME_MAX_LENGTH);
 
 export const parseTable = (output: string): ReadonlyArray<Provider> => {
   const parsed: unknown = JSON.parse(output);
@@ -49,7 +48,7 @@ export const parseCommunityList = (json: unknown): ReadonlyMap<string, string> =
   return new Map(
     Object.entries(json).map(([key, entry]: [string, unknown]) => {
       const aaguid = key.toLowerCase();
-      ensure(UUID.test(aaguid), `community の一覧の鍵が UUID でない: ${asInlineCode(key)}`);
+      ensure(UUID.test(aaguid), `community の一覧の鍵が UUID でない: ${inlineName(key)}`);
       const name = fieldOf(entry, "name");
       ensure(typeof name === "string", `community の一覧の ${aaguid} に name が無い`);
       return [aaguid, name];
@@ -76,7 +75,7 @@ export const sourceFindings = (
     .map(({ aaguid, name, source }) => ({
       key: `source:${aaguid}`,
       kind: "source",
-      line: `- \`${aaguid}\` ${asInlineCode(name)}: [出どころ](${source}) に aaguid が見つからない`,
+      line: `- \`${aaguid}\` ${inlineName(name)}: [出どころ](${source}) に aaguid が見つからない`,
     }));
 
 export const candidateFindings = (
@@ -90,7 +89,7 @@ export const candidateFindings = (
     .map(([aaguid, name]) => ({
       key: `candidate:${aaguid}`,
       kind: "candidate",
-      line: `- \`${aaguid}\` ${asInlineCode(name)}`,
+      line: `- \`${aaguid}\` ${inlineName(name)}`,
     }));
 };
 

@@ -2,9 +2,16 @@ import { ok as ensure } from "node:assert";
 import { argv } from "node:process";
 import { isDeepStrictEqual } from "node:util";
 import { AUTO_MERGE_DEPENDENCIES } from "./auto-merge-dependencies";
-import { lockedIn, type Lockfile, lockfileOf } from "./bun-lock";
+import { lockedIn, LOCKFILE, type Lockfile, lockfileOf } from "./bun-lock";
 import { fieldOf } from "./ci-script";
-import { type GitHubRepository, githubRepository, listOf, requiredChecks, textOf } from "./github";
+import {
+  fileAt,
+  type GitHubRepository,
+  githubRepository,
+  listOf,
+  requiredChecks,
+  textOf,
+} from "./github";
 
 type Rule = "author" | "files" | "checks" | "scope" | "bump" | "beyond" | "stale" | "unreadable";
 type Reason = Readonly<{ rule: Rule; text: string }>;
@@ -13,8 +20,7 @@ export type Gate =
   | Readonly<{ kind: "candidate"; head: string }>
   | Readonly<{ kind: "human"; checks: Checks; reasons: readonly [Reason, ...Reason[]] }>;
 
-const DEPENDABOT = "dependabot[bot]";
-const LOCKFILE = "bun.lock";
+export const DEPENDABOT = "dependabot[bot]";
 const EXPECTED_FILE = /^(?:bun\.lock|(?:packages\/[\w.-]+\/)?package\.json)$/;
 const FULL_PAGE = 100;
 const COMPARED_FILES_LIMIT = 300;
@@ -152,13 +158,8 @@ const readChange = async (
   pull: unknown,
   head: string,
 ): Promise<ReadonlyArray<Reason>> => {
-  const fileAt = async (path: string, ref: string) => {
-    const file = await github("GET", `/contents/${path}?ref=${ref}`);
-    ensure(fieldOf(file, "encoding") === "base64", `${path} の中身を読めない`);
-    return Buffer.from(textOf(file, "content"), "base64").toString();
-  };
   const beyondDevDependencies = async (path: string, ref: string) => {
-    const manifest: unknown = JSON.parse(await fileAt(path, ref));
+    const manifest: unknown = JSON.parse(await fileAt(github, path, ref));
     ensure(typeof manifest === "object", `${path} が object でない`);
     return { ...manifest, devDependencies: undefined };
   };
@@ -180,9 +181,9 @@ const readChange = async (
   }));
 
   const [baseLock, headLock, mainLock, manifestReasons] = await Promise.all([
-    fileAt(LOCKFILE, base),
-    fileAt(LOCKFILE, head),
-    fileAt(LOCKFILE, main),
+    fileAt(github, LOCKFILE, base),
+    fileAt(github, LOCKFILE, head),
+    fileAt(github, LOCKFILE, main),
     Promise.all(
       changedFiles
         .filter(({ path, isExpected }) => isExpected && path !== LOCKFILE)

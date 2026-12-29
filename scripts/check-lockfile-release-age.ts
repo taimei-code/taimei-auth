@@ -1,9 +1,8 @@
 import { join } from "node:path";
 import { argv, exit } from "node:process";
-import { isDefaultRegistryEntry, nameAndVersionOf } from "./bun-lock";
+import { DEFAULT_REGISTRY, isDefaultRegistryEntry, nameAndVersionOf } from "./bun-lock";
 import { annotate, fieldOf } from "./ci-script";
 
-const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const REGISTRY_TIMEOUT_MS = 30_000;
 
 type LockEntry = readonly unknown[];

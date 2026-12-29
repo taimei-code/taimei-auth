@@ -4,7 +4,7 @@ import { fieldOf } from "./ci-script";
 
 const GITHUB_TIMEOUT_MS = 30_000;
 
-const requiredEnv = (name: string) => {
+export const requiredEnv = (name: string) => {
   const value = env[name];
   ensure(value !== undefined && value !== "", `環境変数 ${name} が無い`);
   return value;
@@ -22,9 +22,8 @@ export const textOf = (json: unknown, field: string) => {
   return text;
 };
 
-export const githubRepository = () => {
+export const githubRepository = (repository = requiredEnv("GITHUB_REPOSITORY")) => {
   const apiUrl = requiredEnv("GITHUB_API_URL");
-  const repository = requiredEnv("GITHUB_REPOSITORY");
   const token = requiredEnv("GITHUB_TOKEN");
   return async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const response = await fetch(`${apiUrl}/repos/${repository}${path}`, {
@@ -43,6 +42,12 @@ export const githubRepository = () => {
 };
 
 export type GitHubRepository = ReturnType<typeof githubRepository>;
+
+export const fileAt = async (github: GitHubRepository, path: string, ref: string) => {
+  const file = await github("GET", `/contents/${path}?ref=${ref}`);
+  ensure(fieldOf(file, "encoding") === "base64", `${path} の中身を読めない`);
+  return Buffer.from(textOf(file, "content"), "base64").toString();
+};
 
 export const requiredChecks = async (github: GitHubRepository) => {
   const protection = fieldOf(await github("GET", "/branches/main"), "protection");
