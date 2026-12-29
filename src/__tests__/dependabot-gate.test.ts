@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Gate, gateOf } from "../../scripts/dependabot-gate";
 import { decodeJsonc, UnknownRecord } from "./config-invariant-helpers";
+import { encodedFile, fakeGitHub, type Responses } from "./fake-github";
 import { readRepoFile } from "./source-scan";
 
 const HEAD = "head-sha";
@@ -101,15 +102,10 @@ const PULL_REQUEST = {
 };
 type PullRequest = typeof PULL_REQUEST;
 
-const encoded = (value: object) => ({
-  encoding: "base64",
-  content: Buffer.from(JSON.stringify(value)).toString("base64"),
-});
-
 const judge = (over: Partial<PullRequest> = {}): Promise<Gate> => {
   const pr = { ...PULL_REQUEST, ...over };
   const manifest = { name: "app", ...ROOT };
-  const responses: Readonly<Record<string, unknown>> = {
+  const responses: Responses = {
     "/pulls/7": pr.pull,
     [`/compare/main...${HEAD}?per_page=100`]: {
       base_commit: { sha: MAIN },
@@ -123,20 +119,17 @@ const judge = (over: Partial<PullRequest> = {}): Promise<Gate> => {
       total_count: pr.totalRuns ?? pr.runs.length,
     },
     "/branches/main": { protection: { required_status_checks: { contexts: pr.required } } },
-    [`/contents/package.json?ref=${BASE}`]: encoded(manifest),
-    [`/contents/package.json?ref=${HEAD}`]: encoded({
+    [`/contents/package.json?ref=${BASE}`]: encodedFile(manifest),
+    [`/contents/package.json?ref=${HEAD}`]: encodedFile({
       ...manifest,
       devDependencies: LISTED_ROOT.devDependencies,
       ...pr.headManifest,
     }),
-    [`/contents/bun.lock?ref=${BASE}`]: encoded(pr.baseLock),
-    [`/contents/bun.lock?ref=${MAIN}`]: encoded(pr.mainLock ?? pr.baseLock),
-    [`/contents/bun.lock?ref=${HEAD}`]: encoded(pr.headLock),
+    [`/contents/bun.lock?ref=${BASE}`]: encodedFile(pr.baseLock),
+    [`/contents/bun.lock?ref=${MAIN}`]: encodedFile(pr.mainLock ?? pr.baseLock),
+    [`/contents/bun.lock?ref=${HEAD}`]: encodedFile(pr.headLock),
   };
-  return gateOf(async (_, path) => {
-    if (!(path in responses)) throw new Error(`GET ${path} が 404 で失敗した`);
-    return responses[path];
-  }, "7");
+  return gateOf(fakeGitHub(responses).call, "7");
 };
 
 const rulesOf = (gate: Gate) =>
