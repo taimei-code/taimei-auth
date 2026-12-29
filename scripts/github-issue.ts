@@ -1,18 +1,10 @@
 import { ok as ensure } from "node:assert";
-import { env } from "node:process";
 import { fieldOf } from "./ci-script";
-
-const GITHUB_TIMEOUT_MS = 30_000;
+import { githubRepository } from "./github";
 
 type Issue = Readonly<{ number: number; body: string | null; pull_request?: unknown }>;
 
 type LabeledIssue = Readonly<{ label: string; title: string; listedKeys: RegExp }>;
-
-const requiredEnv = (name: string) => {
-  const value = env[name];
-  ensure(value !== undefined && value !== "", `環境変数 ${name} が無い`);
-  return value;
-};
 
 const issuesOf = (json: unknown): ReadonlyArray<Issue> => {
   ensure(Array.isArray(json), "GitHub の issue の一覧が配列でない");
@@ -26,26 +18,6 @@ const issuesOf = (json: unknown): ReadonlyArray<Issue> => {
     );
     return { number, body, pull_request: fieldOf(issue, "pull_request") };
   });
-};
-
-export const githubRepository = () => {
-  const apiUrl = requiredEnv("GITHUB_API_URL");
-  const repository = requiredEnv("GITHUB_REPOSITORY");
-  const token = requiredEnv("GITHUB_TOKEN");
-  return async (method: string, path: string, body?: unknown): Promise<unknown> => {
-    const response = await fetch(`${apiUrl}/repos/${repository}${path}`, {
-      method,
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
-    });
-    ensure(response.ok, `${method} ${path} が ${response.status} で失敗した`);
-    return response.json();
-  };
 };
 
 const github = ({ label, title }: LabeledIssue) => {

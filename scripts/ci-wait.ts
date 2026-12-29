@@ -1,7 +1,8 @@
 import { ok as ensure } from "node:assert";
 import { readFileSync } from "node:fs";
 import { fieldOf, runReport } from "./ci-script";
-import { githubRepository, syncLabeledIssue } from "./github-issue";
+import { type GitHubRepository, githubRepository, listOf, requiredChecks, textOf } from "./github";
+import { syncLabeledIssue } from "./github-issue";
 
 const TARGET_P99_SECONDS = 49.5;
 const COUNTED_RUNS = 100;
@@ -133,18 +134,6 @@ export const reportOf = (runs: ReadonlyArray<Run>, names: CheckNames, now: Date)
   return { bodyKnowing, findings };
 };
 
-const listOf = (json: unknown, field: string): ReadonlyArray<unknown> => {
-  const list = fieldOf(json, field);
-  ensure(Array.isArray(list), `GitHub の応答の ${field} が配列でない`);
-  return list;
-};
-
-const textOf = (json: unknown, field: string) => {
-  const text = fieldOf(json, field);
-  ensure(typeof text === "string", `GitHub の応答の ${field} が文字列でない`);
-  return text;
-};
-
 const namesIn = (strategy: unknown): ReadonlyArray<string> => {
   const matrix = fieldOf(strategy, "matrix");
   ensure(typeof matrix === "object" && matrix !== null, "ci.yml の job に matrix が無い");
@@ -168,10 +157,7 @@ const isFirstAttemptFromThisRepository = (run: unknown) =>
   fieldOf(fieldOf(run, "head_repository"), "full_name") ===
     fieldOf(fieldOf(run, "repository"), "full_name");
 
-const readRuns = async (
-  github: ReturnType<typeof githubRepository>,
-  inMatrix: ReadonlyArray<string>,
-) => {
+const readRuns = async (github: GitHubRepository, inMatrix: ReadonlyArray<string>) => {
   const runs: Run[] = [];
   for (let page = 1; page <= PAGES_TO_LOOK_AT; page += 1) {
     const listed = listOf(
@@ -200,18 +186,11 @@ const readRuns = async (
   return runs;
 };
 
-const readRequired = async (github: ReturnType<typeof githubRepository>) => {
-  const protection = fieldOf(await github("GET", "/branches/main"), "protection");
-  return listOf(fieldOf(protection, "required_status_checks"), "contexts").filter(
-    (name) => typeof name === "string",
-  );
-};
-
 const report = async () => {
   const github = githubRepository();
   const matrix = matrixNamesOf(readFileSync(".github/workflows/ci.yml", "utf8"));
   const runs = await readRuns(github, matrix.inMatrix);
-  const names = { ...matrix, required: await readRequired(github) };
+  const names = { ...matrix, required: await requiredChecks(github) };
   const { bodyKnowing, findings } = reportOf(runs, names, new Date());
   console.log(bodyKnowing(new Set()));
   await syncLabeledIssue(
