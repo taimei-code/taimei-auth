@@ -110,7 +110,7 @@ export const withoutRequestSecrets = <E extends SentryEvent>(event: E): E => {
 };
 
 export const SENTRY_REQUEST_PRIVACY = {
-  sendDefaultPii: false,
+  traceLifecycle: "static",
   beforeSend: withoutRequestSecrets,
   beforeSendTransaction: withoutRequestSecrets,
 } as const;
