@@ -29,9 +29,10 @@ test("oxlint は files の否定の glob を黙って無視するので、overri
   expect(files.filter((pattern) => pattern.startsWith("!"))).toEqual([]);
 });
 
-test("WebAuthn の検証の library @simplewebauthn/server は 14.1.0 に固定して dependencies に置き、bun.lock もその版を解決する", () => {
-  expect(readPackageJson().dependencies?.["@simplewebauthn/server"]).toBe("14.1.0");
-  expect(readRepoFile("bun.lock")).toContain('"@simplewebauthn/server@14.1.0"');
+test("WebAuthn の検証の library @simplewebauthn/server は、範囲でなく 1 つの版に固定して dependencies に置き、bun.lock もその版を解決する (ADR-0029)", () => {
+  const pinned = readPackageJson().dependencies?.["@simplewebauthn/server"];
+  expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
+  expect(readRepoFile("bun.lock")).toContain(`"@simplewebauthn/server@${pinned}"`);
 });
 
 const InstalledPackage = Schema.Struct({ version: Schema.String });
