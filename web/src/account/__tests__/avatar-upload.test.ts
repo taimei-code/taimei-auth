@@ -10,8 +10,8 @@ import {
   UploadAvatar,
 } from "../avatar-upload";
 import {
-  blobStore,
   pngOf,
+  SEND_BLOB,
   UPDATE_USER,
   UPLOADED_IMAGE_URL,
   uploadingWire,
@@ -41,22 +41,20 @@ const afterStalling = Effect.fnUntraced(function* (
 
 describe("プロフィール写真の送信", () => {
   it("写真の送信に失敗したら、user に保存しない", function* () {
-    yield* blobStore(() =>
-      Response.json({ error: { code: "forbidden", message: "Access denied" } }, { status: 403 }),
-    );
-    const api = uploadingWire();
+    const api = uploadingWire({
+      [SEND_BLOB]: () =>
+        Response.json({ error: { code: "forbidden", message: "Access denied" } }, { status: 403 }),
+    });
     expect(yield* uploading(api)).toEqual(NOT_SENT);
     expect(api.countOf(UPDATE_USER)).toBe(0);
   });
 
   it("送った後の保存が通信の失敗なら、送れた写真の URL を返す", function* () {
-    yield* blobStore();
     const api = uploadingWire({ [UPDATE_USER]: networkDown });
     expect(yield* uploading(api)).toEqual(SENT_BUT_NOT_SAVED);
   });
 
   it("送った後の保存で session が切れていたら、結果を返さずにログインを頼む", function* () {
-    yield* blobStore();
     const api = uploadingWire({ [UPDATE_USER]: undeclared(401, "Unauthorized") });
     const running = yield* Effect.forkChild(uploading(api), { startImmediately: true });
     yield* api.requested(UPDATE_USER);
@@ -64,14 +62,13 @@ describe("プロフィール写真の送信", () => {
   });
 
   it("写真の送信が応答しないままなら、上限の時間で打ち切り、送れなかったことにする", function* () {
-    const blob = yield* blobStore(() => new Promise<Response>(() => {}));
-    expect(yield* afterStalling(uploadingWire(), blob.requested, BLOB_SEND_LIMIT)).toEqual(
-      NOT_SENT,
-    );
+    const api = uploadingWire();
+    api.hold(SEND_BLOB);
+    const stalled = api.requested(SEND_BLOB);
+    expect(yield* afterStalling(api, stalled, BLOB_SEND_LIMIT)).toEqual(NOT_SENT);
   });
 
   it("送った後の保存が応答しないままなら、上限の時間で打ち切り、送れた写真の URL を返す", function* () {
-    yield* blobStore();
     const api = uploadingWire();
     api.hold(UPDATE_USER);
     const stalled = api.requested(UPDATE_USER);

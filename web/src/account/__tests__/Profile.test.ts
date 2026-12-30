@@ -23,7 +23,6 @@ import { ProfilePage } from "../page-contracts";
 import { Profile } from "../pages/Profile";
 import { accountPageServices, currentAs, failed, succeeded } from "./account-page";
 import {
-  blobStore,
   pngOf,
   UPDATE_USER,
   UPLOAD_TOKEN,
@@ -211,7 +210,6 @@ describe("名前の保存", () => {
 
 describe("プロフィール写真", () => {
   it("選んだ先頭の 1 枚を送り、送信中は次の選択を受けず、保存すると新しい写真を出す", function* () {
-    yield* blobStore();
     const api = uploadingWire();
     const token = api.hold(UPLOAD_TOKEN);
     const { ui, choose } = yield* openProfile({ api });
@@ -247,7 +245,6 @@ describe("プロフィール写真", () => {
   });
 
   it("送った後の保存に失敗したら、送れた写真を出して失敗を alert で出す", function* () {
-    yield* blobStore();
     const api = uploadingWire();
     const update = api.hold(UPDATE_USER);
     const { ui, choose } = yield* openProfile({ api });
@@ -270,7 +267,6 @@ describe("プロフィール写真", () => {
 
 describe("写真の送信の途中で画面を開き直す", () => {
   const uploadingThenLeft = Effect.fnUntraced(function* () {
-    yield* blobStore();
     const api = uploadingWire();
     const token = api.hold(UPLOAD_TOKEN);
     const opened = yield* openProfile({ api });
