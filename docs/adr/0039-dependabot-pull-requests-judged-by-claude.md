@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-29)。判断主体は maintainer。設計は taimei-code/taimei-auth#1050。判定と通知は動いている。自動の merge は実装したが、止めてある (下の「自動の merge を動かす」)。
+Accepted (2026-12-29)。判断主体は maintainer。設計は taimei-code/taimei-auth#1050。判定、通知、自動の merge が動いている。始める条件は `APPROVE` 10 件としていたが、maintainer の判断で待たずに動かした。最初の自動の merge は #1075 で、main の CI と本番の deploy まで進んだ。
 
 関連: [ADR-0009](./0009-supply-chain-hardening.md) (依存の更新を Dependabot に任せる)。
 
@@ -25,7 +25,7 @@ Dependabot の PR は 53 件のうち 1 件も merge されていなかった (2
 9. **merge する直前に、2 の範囲をもう一度調べる**。判定した commit を指定して merge する。commit が変わった PR、判定に渡せなかった file がある PR、`node_modules/.bin` の command が増える PR は merge しない。`dependabot-needs-human`、`dependabot-request-changes`、`dependabot-approve-wrong` のどれかが付いた PR も、人が label を外すまで merge しない
 10. **1 回に merge するのは 1 件まで**。範囲の中の PR は 1 回に 1 件だけ判定し、残りは次の日に回す
 
-### 自動の merge を動かす
+### 自動の merge を動かす手順と、止め方
 
 1. GitHub App を作り、この repo だけに入れる。権限は `contents: write` と `pull-requests: write` だけにする
 2. App の Client ID を repo の変数 `DEPENDABOT_MERGE_APP_CLIENT_ID` に、秘密鍵を Actions secret `DEPENDABOT_MERGE_APP_PRIVATE_KEY` に入れる
