@@ -8,6 +8,8 @@ export const LABELS = {
   APPROVE: "dependabot-approve",
   APPROVE_WRONG: "dependabot-approve-wrong",
   NEEDS_HUMAN: "dependabot-needs-human",
+  REPAIR_WRONG: "dependabot-repair-wrong",
+  REPAIRED: "dependabot-repaired",
   REQUEST_CHANGES: "dependabot-request-changes",
 } as const;
 const WORKFLOW_USER = "github-actions[bot]";
@@ -38,7 +40,7 @@ export const plannedOf = (text: string): Planned => {
   return { ...selected, gate };
 };
 
-const NOTICE_KINDS = ["judged", "unjudged", "merged"] as const;
+const NOTICE_KINDS = ["judged", "unjudged", "merged", "repaired", "unrepaired"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
 export const noticeMarkOf = ({ head, kind }: Readonly<{ head: string; kind: NoticeKind }>) =>

@@ -79,6 +79,7 @@ jobs:
             - `pull.md`: PR の説明。release note と changelog を含む
             - `pull.diff`: この PR が変える行
             - `gate.md`: 自動の merge の範囲から外れた理由。空なら範囲の中である
+            - `repair.md`: 自動の修復が足した commit。無ければ空である
             - `packages.diff`: `bun.lock` で版が変わる package (間接の依存を含む) を、registry の旧い版と新しい版で比べた差分。`old/` と `new/` に中身がある
             - `actions/`: GitHub Actions の、旧い commit と新しい commit の差分。GitHub が返さなかった所が書いてあれば `NEEDS_HUMAN` にする
             - `skipped.md`: platform ごとの binary、画像、font、`.map` で、資料に入れなかった物。読めないことだけでは `NEEDS_HUMAN` にしない
@@ -89,6 +90,8 @@ jobs:
             1. release note と差分にある、壊れる変更、既定値の変更、動く環境の条件の変更
             2. この repo がその package を import する所、設定する所、呼ぶ command が、1 に当たるか
             3. 差分に、release note に無い通信、install script、難読化した code、権限の追加が無いか
+
+            `repair.md` に commit があれば、`pull.diff` のうち `package.json` と `bun.lock` のほかの変更は、自動の修復が書いた code である。更新に要る変更だけか、試験や検査を緩めていないか、本番の動きを変えていないかも確かめる。緩めていれば `REQUEST_CHANGES` にし、修復が書いた file に「GitHub が差分を返さない」とあれば `NEEDS_HUMAN` にする。
 
             差分が大きくて読み切れない時は、全体を Grep で探す。探した語で確かめ切れないことが残れば `NEEDS_HUMAN` にする。
 

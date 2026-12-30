@@ -3,8 +3,9 @@ import { normalize, resolve, sep } from "node:path";
 import { argv } from "node:process";
 import { DEFAULT_REGISTRY, LOCKFILE, type Lockfile, lockfileOf } from "./bun-lock";
 import { fieldOf, runReport } from "./ci-script";
-import { COMPARED_FILES_LIMIT } from "./dependabot-gate";
-import { type Planned, plannedOf } from "./dependabot-review";
+import { COMPARED_FILES_LIMIT, isCommitBy } from "./dependabot-gate";
+import { REPAIR_APP } from "./dependabot-repair";
+import { plannedOf, type Selected } from "./dependabot-review";
 import {
   fileAt,
   type GitHubRepository,
@@ -143,7 +144,7 @@ const packageMaterial = async (download: Download, base: Lockfile, head: Lockfil
 export const materialOf = async (
   repositoryNamed: (repository?: string) => GitHubRepository,
   download: Download,
-  { number, head, notes }: Planned,
+  { number, head, notes }: Selected,
 ): Promise<Material> => {
   const github = repositoryNamed();
   const [pull, compared] = await Promise.all([
@@ -172,6 +173,13 @@ export const materialOf = async (
     ["pull.md", `# ${textOf(pull, "title")}\n\n${textOf(pull, "body")}`],
     ["pull.diff", patches],
     ["gate.md", notes.map((note) => `- ${note}`).join("\n")],
+    [
+      "repair.md",
+      listOf(compared, "commits")
+        .filter((commit) => isCommitBy(REPAIR_APP, commit))
+        .map((commit) => `- ${textOf(commit, "sha")}`)
+        .join("\n"),
+    ],
     ["skipped.md", packages.skipped.map((path) => `- ${path}`).join("\n")],
     ["unread.md", packages.unread.map((path) => `- ${path}`).join("\n")],
     ...actions,
@@ -179,17 +187,18 @@ export const materialOf = async (
   ]);
 };
 
+export const writeMaterial = async (
+  root: string | undefined,
+  selected: Selected,
+  extra: Material = new Map(),
+) => {
+  ensure(root !== undefined, "資料を置く dir を渡す");
+  const material = await materialOf(githubRepository, downloadFromRegistry, selected);
+  await Promise.all(
+    [...material, ...extra].map(([path, content]) => Bun.write(pathInside(root, path), content)),
+  );
+};
+
 if (import.meta.main) {
-  await runReport(async () => {
-    const root = argv[2];
-    ensure(root !== undefined, "資料を置く dir を渡す");
-    const material = await materialOf(
-      githubRepository,
-      downloadFromRegistry,
-      plannedOf(requiredEnv("PULL")),
-    );
-    await Promise.all(
-      [...material].map(([path, content]) => Bun.write(pathInside(root, path), content)),
-    );
-  });
+  await runReport(async () => writeMaterial(argv[2], plannedOf(requiredEnv("PULL"))));
 }

@@ -21,6 +21,7 @@ jobs:
       pull-requests: read
     outputs:
       pulls: ${{ steps.plan.outputs.pulls }}
+      repairs: ${{ steps.plan.outputs.repairs }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,6 +35,7 @@ jobs:
       - name: Choose the pull requests to review in this run
         id: plan
         env:
+          DEPENDABOT_REPAIR: ${{ vars.DEPENDABOT_REPAIR }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: bun scripts/dependabot-plan.ts | tee -a "$GITHUB_OUTPUT"
@@ -54,6 +56,25 @@ jobs:
     uses: ./.github/workflows/dependabot-review-pull.yml
     with:
       pull: ${{ toJSON(matrix.pull) }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      DEPENDABOT_MERGE_APP_PRIVATE_KEY: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
+
+  repair:
+    name: "repair #${{ matrix.repair.number }}"
+    needs: gate
+    if: vars.DEPENDABOT_REPAIR == 'on' && needs.gate.outputs.repairs != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        repair: ${{ fromJSON(needs.gate.outputs.repairs) }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/dependabot-repair-pull.yml
+    with:
+      repair: ${{ toJSON(matrix.repair) }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       DEPENDABOT_MERGE_APP_PRIVATE_KEY: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}

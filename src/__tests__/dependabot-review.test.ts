@@ -304,8 +304,9 @@ describe("今回の run で扱う PR の選び方", () => {
           "/branches/main": { protection: { required_status_checks: { contexts: ["check"] } } },
           ...responses,
         }).call,
+        false,
       )
-    ).map(({ number, gate }) => [number, gate]);
+    ).pulls.map(({ number, gate }) => [number, gate]);
 
   test("必須 check が落ちた PR は判定なしで知らせ、終わっていない PR は次の回に回し、知らせた PR は飛ばす", async () => {
     const mark = { ...NOTICE, body: noticeMarkOf({ head: headOf(4), kind: "judged" }) };
@@ -456,6 +457,7 @@ describe("判定の資料", () => {
   const collected = (
     filesOf: (name: string, version: string) => Readonly<Record<string, string>>,
     changedFiles: readonly object[] = [{ filename: "bun.lock", status: "modified" }],
+    commits: readonly object[] = [],
   ) =>
     materialOf(
       () =>
@@ -463,6 +465,7 @@ describe("判定の資料", () => {
           "/pulls/7": { title: "bump", body: "release note" },
           "/compare/main...head-sha": {
             merge_base_commit: { sha: "base" },
+            commits,
             files: changedFiles,
           },
           "/contents/bun.lock?ref=base": lockWith("1.0.0"),
@@ -522,18 +525,30 @@ describe("判定の資料", () => {
     );
   });
 
+  test("自動の修復が足した commit だけを、資料に名指しする (GitHub Actions の更新も lockfile の外を変えるので、path では見分けられない)", async () => {
+    const commits = ["dependabot[bot]", "taimei-auth-dependabot-merge[bot]"].map((login) =>
+      commitSignedBy(login),
+    );
+    const repairs = async (all: readonly object[]) =>
+      (await collected(() => ({ "a.js": "x" }), undefined, all)).get("repair.md");
+    expect(await repairs(commits)).toBe("- commit-of-taimei-auth-dependabot-merge[bot]");
+    expect(await repairs(commits.slice(0, 1))).toBe("");
+  });
+
   test("資料の path は、置き場の中に解決する", () => {
     expect(pathInside("/tmp/material", "new/x/a.js")).toBe("/tmp/material/new/x/a.js");
   });
 });
 
 describe("判定する workflow の権限", () => {
-  const jobs = workflowFileNames().flatMap((name) =>
-    Object.entries(workflowFile(name).jobs).map(([jobName, job]) => ({
-      at: `${name}#${jobName}`,
-      job,
-    })),
-  );
+  const jobs = workflowFileNames()
+    .toSorted()
+    .flatMap((name) =>
+      Object.entries(workflowFile(name).jobs).map(([jobName, job]) => ({
+        at: `${name}#${jobName}`,
+        job,
+      })),
+    );
   const claudeJobs = jobs.filter(({ job }) =>
     job.steps?.some(({ uses }) => uses?.startsWith("anthropics/")),
   );
@@ -542,7 +557,10 @@ describe("判定する workflow の権限", () => {
   const claudeArgs = String(claude.claude_args);
 
   test("Claude を動かす job はどれも、権限を名指しし、書き込みの権限を持たない", () => {
-    expect(claudeJobs.map(({ at }) => at)).toEqual(["dependabot-review-pull.yml#judge"]);
+    expect(claudeJobs.map(({ at }) => at)).toEqual([
+      "dependabot-repair-pull.yml#repair",
+      "dependabot-review-pull.yml#judge",
+    ]);
     for (const { job } of claudeJobs) {
       expect(new Set(Object.values(job.permissions ?? { all: "default" }))).toEqual(
         new Set(["read"]),
@@ -550,20 +568,30 @@ describe("判定する workflow の権限", () => {
     }
   });
 
-  test("Claude の token は、判定の job と、それを呼ぶ所にだけ渡る", () => {
+  test("Claude の token は、Claude を動かす job と、それを呼ぶ所にだけ渡る", () => {
     expect(
       jobs
         .filter(({ job }) => JSON.stringify(job).includes("CLAUDE_CODE_OAUTH_TOKEN"))
         .map(({ at }) => at),
-    ).toEqual(["dependabot-review.yml#review", "dependabot-review-pull.yml#judge"]);
+    ).toEqual([
+      "dependabot-repair-pull.yml#repair",
+      "dependabot-review-pull.yml#judge",
+      "dependabot-review.yml#review",
+      "dependabot-review.yml#repair",
+    ]);
   });
 
-  test("merge する App の鍵は、merge の job と、それを呼ぶ所にだけ渡る (Claude の job に渡さない)", () => {
+  test("App の鍵は、merge の job、修復を commit する job と、それらを呼ぶ所にだけ渡る (Claude の job に渡さない)", () => {
     expect(
       jobs
         .filter(({ job }) => JSON.stringify(job).includes("DEPENDABOT_MERGE_APP"))
         .map(({ at }) => at),
-    ).toEqual(["dependabot-review.yml#review", "dependabot-review-pull.yml#merge"]);
+    ).toEqual([
+      "dependabot-repair-pull.yml#publish",
+      "dependabot-review-pull.yml#merge",
+      "dependabot-review.yml#review",
+      "dependabot-review.yml#repair",
+    ]);
   });
 
   test("merge の job は、変数が on で関門の候補の時だけ動き、断られなければ App の token を作って、判定した commit を merge する", () => {
