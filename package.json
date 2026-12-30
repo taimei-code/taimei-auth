@@ -33,7 +33,7 @@
     "@simplewebauthn/server": "14.2.1",
     "@taimei-code/auth-client": "workspace:*",
     "@taimei-code/auth-client-non-production": "workspace:*",
-    "@vercel/blob": "^2.3.3",
+    "@vercel/blob": "^3.0.1",
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.2",
     "effect": "4.2.1",
