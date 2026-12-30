@@ -4,7 +4,7 @@
 
 Accepted (2026-12-29)。判断主体は maintainer。設計は taimei-code/taimei-auth#1050。判定、通知、自動の merge が動いている。始める条件は `APPROVE` 10 件としていたが、maintainer の判断で待たずに動かした。最初の自動の merge は #1075 で、main の CI と本番の deploy まで進んだ。
 
-関連: [ADR-0009](./0009-supply-chain-hardening.md) (依存の更新を Dependabot に任せる)。
+関連: [ADR-0009](./0009-supply-chain-hardening.md) (依存の更新を Dependabot に任せる)、[ADR-0040](./0040-dependabot-pull-requests-repaired-by-claude.md) (CI が落ちた PR の修復)。
 
 ## Context
 
