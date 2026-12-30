@@ -261,6 +261,15 @@ export const repoRules = {
     ],
     ok: 'import { argv } from "node:process";',
   },
+  "commit-signer-judged-only-in-dependabot-gate": {
+    in: ["scripts/**"],
+    by: ["scripts/dependabot-gate.ts"],
+    text: /^web-flow$/,
+    message:
+      "Dependabot の PR の commit を誰が作ったかは、scripts/dependabot-gate.ts の isCommitBy だけで判定する。作者の名前だけを比べると、名前を書き換えた commit が、自動の merge と修復の境界を越える",
+    bad: 'export const isSigned = (login: string) => login === "web-flow";',
+    ok: 'export const label = "web";',
+  },
   "listed-import-only-in-management": {
     in: ["management/**"],
     allow: {

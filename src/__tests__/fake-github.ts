@@ -5,6 +5,16 @@ export const encodedFile = (value: object) => ({
   content: Buffer.from(JSON.stringify(value)).toString("base64"),
 });
 
+export const commentsAt = (number: number, page = 1) =>
+  `/issues/${number}/comments?per_page=100&page=${page}`;
+
+export const commitSignedBy = (login: string, sha = `commit-of-${login}`) => ({
+  sha,
+  author: { login },
+  committer: { login: "web-flow" },
+  commit: { verification: { verified: true } },
+});
+
 export const fakeGitHub = (responses: Responses) => {
   const writes: Array<readonly [string, unknown]> = [];
   const call = (method: string, path: string, body?: unknown): Promise<unknown> => {

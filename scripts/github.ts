@@ -22,23 +22,39 @@ export const textOf = (json: unknown, field: string) => {
   return text;
 };
 
-export const githubRepository = (repository = requiredEnv("GITHUB_REPOSITORY")) => {
-  const apiUrl = requiredEnv("GITHUB_API_URL");
-  const token = requiredEnv("GITHUB_TOKEN");
-  return async (method: string, path: string, body?: unknown): Promise<unknown> => {
-    const response = await fetch(`${apiUrl}/repos/${repository}${path}`, {
-      method,
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${token}`,
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
-    });
-    ensure(response.ok, `${method} ${path} が ${response.status} で失敗した`);
-    return response.json();
-  };
+const send = async (method: string, url: string, body?: unknown) => {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${requiredEnv("GITHUB_TOKEN")}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+  });
+  ensure(response.ok, `${method} ${new URL(url).pathname} が ${response.status} で失敗した`);
+  return response;
+};
+
+const repositoryRoot = (repository = requiredEnv("GITHUB_REPOSITORY")) =>
+  `${requiredEnv("GITHUB_API_URL")}/repos/${repository}`;
+
+export const githubRepository = (repository?: string) => {
+  const root = repositoryRoot(repository);
+  return async (method: string, path: string, body?: unknown): Promise<unknown> =>
+    (await send(method, `${root}${path}`, body)).json();
+};
+
+export const githubJobLog = async (job: number) =>
+  (await send("GET", `${repositoryRoot()}/actions/jobs/${job}/logs`)).text();
+
+export const githubGraphql = async (query: string, variables: object): Promise<unknown> => {
+  const url = requiredEnv("GITHUB_GRAPHQL_URL");
+  const answer: unknown = await (await send("POST", url, { query, variables })).json();
+  const errors = fieldOf(answer, "errors");
+  ensure(errors === undefined, `GitHub の GraphQL が失敗した: ${JSON.stringify(errors)}`);
+  return fieldOf(answer, "data");
 };
 
 export type GitHubRepository = ReturnType<typeof githubRepository>;

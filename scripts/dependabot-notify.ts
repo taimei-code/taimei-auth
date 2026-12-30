@@ -2,13 +2,15 @@ import { ok as ensure } from "node:assert";
 import { env } from "node:process";
 import { asInlineCode, fieldOf, runReport } from "./ci-script";
 import {
-  isNoticed,
   type Judgement,
   judgementOf,
   LABELS,
+  noticedKinds,
+  type NoticeKind,
   noticeMarkOf,
   type Planned,
   plannedOf,
+  type Selected,
   undecided,
 } from "./dependabot-review";
 import { type GitHubRepository, githubRepository, listOf, requiredEnv, textOf } from "./github";
@@ -21,7 +23,6 @@ const SCOPE = {
   unjudged: "必須 check が落ちたので、AI の判定はしていない。check が通れば判定する。",
 } as const satisfies Record<Planned["gate"], string>;
 
-type NoticeKind = Parameters<typeof noticeMarkOf>[0]["kind"];
 type Run = Readonly<{ coverage: string; merge: MergeJob; runUrl: string }>;
 type MergeJob = Readonly<{ result: string; refusal: string }>;
 
@@ -35,7 +36,7 @@ const mergeOutcomeOf = ({ result, refusal }: MergeJob) => {
     : "自動の merge に失敗した。人が merge する。";
 };
 
-const listed = (texts: ReadonlyArray<string>) =>
+export const listed = (texts: ReadonlyArray<string>) =>
   texts.map((text) => `- ${asInlineCode(text, REASON_MAX_LENGTH)}`);
 
 export const commentOf = (
@@ -64,6 +65,40 @@ export const commentOf = (
     ].join(""),
   ].join("\n");
 
+export const assign = async (github: GitHubRepository, number: number, assignee: string) => {
+  const assigned = await github("POST", `/issues/${number}/assignees`, { assignees: [assignee] });
+  ensure(
+    listOf(assigned, "assignees").some((user) => fieldOf(user, "login") === assignee),
+    `#${number} に assignee ${assignee} を付けられない`,
+  );
+};
+
+export const writeNotice = async (
+  github: GitHubRepository,
+  number: number,
+  label: (typeof LABELS)[keyof typeof LABELS],
+  body: string,
+) => {
+  await github("POST", `/issues/${number}/labels`, { labels: [label] });
+  await github("POST", `/issues/${number}/comments`, { body });
+};
+
+export const isOutdated = async (
+  github: GitHubRepository,
+  pull: unknown,
+  { number, head }: Selected,
+  kind: NoticeKind,
+) => {
+  const outdated =
+    (fieldOf(pull, "state") !== "open" && kind !== "merged") ||
+    textOf(fieldOf(pull, "head"), "sha") !== head ||
+    (await noticedKinds(github, number, head)).has(kind);
+  if (outdated) {
+    console.log(`#${number} は、閉じたか、head が変わったか、知らせた後なので、何も書かない`);
+  }
+  return outdated;
+};
+
 export const notify = async (
   github: GitHubRepository,
   planned: Planned,
@@ -71,7 +106,7 @@ export const notify = async (
   assignee: string,
   run: Run,
 ) => {
-  const { number, head } = planned;
+  const { number } = planned;
   const pull = await github("GET", `/pulls/${number}`);
   const isMerged =
     run.merge.result !== "skipped" &&
@@ -79,25 +114,14 @@ export const notify = async (
     fieldOf(fieldOf(pull, "merged_by"), "type") === "Bot";
   const judgedKind = planned.gate === "unjudged" ? "unjudged" : "judged";
   const kind = isMerged ? "merged" : judgedKind;
-  if (
-    (fieldOf(pull, "state") !== "open" && !isMerged) ||
-    textOf(fieldOf(pull, "head"), "sha") !== head ||
-    (await isNoticed(github, number, { head, kind }))
-  ) {
-    console.log(`#${number} は、閉じたか、head が変わったか、知らせた後なので、何も書かない`);
-    return;
-  }
-  const assigned = await github("POST", `/issues/${number}/assignees`, { assignees: [assignee] });
-  ensure(
-    listOf(assigned, "assignees").some((user) => fieldOf(user, "login") === assignee),
-    `#${number} に assignee ${assignee} を付けられない`,
+  if (await isOutdated(github, pull, planned, kind)) return;
+  await assign(github, number, assignee);
+  await writeNotice(
+    github,
+    number,
+    LABELS[judgement.verdict ?? "NEEDS_HUMAN"],
+    commentOf(kind, planned, judgement, run),
   );
-  await github("POST", `/issues/${number}/labels`, {
-    labels: [LABELS[judgement.verdict ?? "NEEDS_HUMAN"]],
-  });
-  await github("POST", `/issues/${number}/comments`, {
-    body: commentOf(kind, planned, judgement, run),
-  });
 };
 
 if (import.meta.main) {
