@@ -3,6 +3,7 @@ import { normalize, resolve, sep } from "node:path";
 import { argv } from "node:process";
 import { DEFAULT_REGISTRY, LOCKFILE, type Lockfile, lockfileOf } from "./bun-lock";
 import { fieldOf, runReport } from "./ci-script";
+import { COMPARED_FILES_LIMIT } from "./dependabot-gate";
 import { type Planned, plannedOf } from "./dependabot-review";
 import {
   fileAt,
@@ -19,7 +20,6 @@ const SEARCH_IGNORE_FILE = /(?:^|\/)\.(?:git|rg|)ignore$/;
 const EXPECTED_BINARY = /\.(?:map|node|wasm|exe|png|jpe?g|gif|ico|webp|woff2?|ttf|otf)$/i;
 const PLATFORM_PACKAGE =
   /[-/](?:aix|android|darwin|freebsd|linux|netbsd|openbsd|openharmony|sunos|win32)(?:-|$)/;
-const COMPARED_FILES_LIMIT = 300;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const USED_ACTION = /^([-+])\s*(?:-\s*)?uses:\s*([\w.-]+\/[\w.-]+)\S*@([0-9a-f]{40})\b/gm;
 

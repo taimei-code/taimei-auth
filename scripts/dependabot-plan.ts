@@ -1,7 +1,7 @@
 import { ok as ensure } from "node:assert";
 import { fieldOf, runReport } from "./ci-script";
 import { DEPENDABOT, type Gate, gateOf } from "./dependabot-gate";
-import { isNoticed, type Planned } from "./dependabot-review";
+import { noticedKinds, type Planned } from "./dependabot-review";
 import { type GitHubRepository, githubRepository, textOf } from "./github";
 
 const JUDGED_PER_RUN = 5;
@@ -20,7 +20,8 @@ const notesOf = (gate: Gate) => {
 
 const planOne = async (github: GitHubRepository, number: number): Promise<Planned | undefined> => {
   const head = textOf(fieldOf(await github("GET", `/pulls/${number}`), "head"), "sha");
-  if (await isNoticed(github, number, { head, kind: "judged" })) return undefined;
+  const noticed = await noticedKinds(github, number, head);
+  if (noticed.has("judged")) return undefined;
   const gate = await gateOf(github, String(number));
   const planned = { number, head, notes: notesOf(gate) };
   if (gate.kind === "candidate") {
@@ -28,8 +29,7 @@ const planOne = async (github: GitHubRepository, number: number): Promise<Planne
   }
   if (gate.reasons.every(({ rule }) => rule === "stale")) return undefined;
   if (gate.checks === "passed") return { ...planned, gate: "outside" };
-  const isWaiting =
-    gate.checks !== "failed" || (await isNoticed(github, number, { head, kind: "unjudged" }));
+  const isWaiting = gate.checks !== "failed" || noticed.has("unjudged");
   return isWaiting ? undefined : { ...planned, gate: "unjudged" };
 };
 

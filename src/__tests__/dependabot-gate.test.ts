@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Gate, gateOf } from "../../scripts/dependabot-gate";
 import { decodeJsonc, UnknownRecord } from "./config-invariant-helpers";
-import { encodedFile, fakeGitHub, type Responses } from "./fake-github";
+import { commitSignedBy, encodedFile, fakeGitHub, type Responses } from "./fake-github";
 import { readRepoFile } from "./source-scan";
 
 const HEAD = "head-sha";
@@ -60,12 +60,7 @@ const lockfileOf = (root: Root, packages: Packages) => ({
   },
 });
 
-const commit = {
-  sha: "commit-sha",
-  author: { login: "dependabot[bot]" },
-  committer: { login: "web-flow" },
-  commit: { verification: { verified: true } },
-};
+const commit = commitSignedBy("dependabot[bot]", "commit-sha");
 const succeeded = (name: string) => ({ name, conclusion: "success" });
 const lintConcluded = (conclusion: string | null) => ({
   runs: [succeeded("check"), { name: "lint", conclusion }],

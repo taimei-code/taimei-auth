@@ -15,10 +15,11 @@ import {
   noticeMarkOf,
   type Planned,
   plannedOf,
+  undecided,
   VERDICTS,
 } from "../../scripts/dependabot-review";
 import { workflowFileNames } from "./config-invariant-helpers";
-import { encodedFile, fakeGitHub, type Responses } from "./fake-github";
+import { commentsAt, commitSignedBy, encodedFile, fakeGitHub, type Responses } from "./fake-github";
 import { stepsOf, workflowFile } from "./workflow-file";
 
 const HEAD = "head-sha";
@@ -35,9 +36,6 @@ const NOTICE = {
   user: { login: "github-actions[bot]" },
   body: `${noticeMarkOf({ head: HEAD, kind: "judged" })}\n判定`,
 };
-
-const commentsAt = (number: number, page = 1) =>
-  `/issues/${number}/comments?per_page=100&page=${page}`;
 
 describe("判定の答えの読み方", () => {
   test.each(VERDICTS.map((verdict) => [verdict]))("%s を、理由と一緒に読む", (verdict) => {
@@ -59,6 +57,12 @@ describe("判定の答えの読み方", () => {
     ["null", "null"],
   ])("%s なら、判定なしとして人へ回す", (_, output) => {
     expect(judgementOf(output).verdict).toBeUndefined();
+  });
+
+  test("判定の job が落ちた時は、考えられる原因を書く", () => {
+    expect(judgementOf("").reasons).toEqual([
+      "判定の job が答えを返さなかった (error、時間切れ、認証の期限切れ、利用枠の上限のどれか)",
+    ]);
   });
 });
 
@@ -109,6 +113,37 @@ describe("PR への知らせ", () => {
   test("判定なしは、人が見る label を付ける", async () => {
     const writes = new Map(await notified({}, judgementOf("")));
     expect(writes.get("POST /issues/7/labels")).toEqual({ labels: ["dependabot-needs-human"] });
+  });
+
+  test("必須 check が落ちた PR への知らせは、人が見る label と、AI が判定していないことを書く", async () => {
+    const { call, writes } = fakeGitHub({
+      "/pulls/7": openPull(),
+      [commentsAt(7)]: [],
+      "POST /issues/7/assignees": { assignees: [{ login: "owner" }] },
+    });
+    const failed: Planned = { ...PLANNED, gate: "unjudged", notes: ["必須 check lint が failure"] };
+    await notify(call, failed, undecided("必須 check が落ちた"), "owner", { ...RUN, coverage: "" });
+    expect(writes).toEqual([
+      ["POST /issues/7/assignees", { assignees: ["owner"] }],
+      ["POST /issues/7/labels", { labels: ["dependabot-needs-human"] }],
+      [
+        "POST /issues/7/comments",
+        {
+          body: [
+            `<!-- dependabot-review: ${HEAD} unjudged -->`,
+            `**判定: なし (人が見る)** (commit ${HEAD})`,
+            "",
+            "- `必須 check が落ちた`",
+            "",
+            "必須 check が落ちたので、AI の判定はしていない。check が通れば判定する。",
+            "",
+            "- `必須 check lint が failure`",
+            "",
+            "この判定では merge しない。判定をやり直すには、この comment を消して workflow を手で起動する。`APPROVE` が誤りなら、label `dependabot-approve-wrong` を付ける。[今回の run](https://example.com/run)",
+          ].join("\n"),
+        },
+      ],
+    ]);
   });
 
   test.each([
@@ -185,14 +220,7 @@ const candidatePull = (number: number, head: string, labels: readonly object[] =
       base_commit: { sha: "main-sha" },
       merge_base_commit: { sha: "base-sha" },
       total_commits: 1,
-      commits: [
-        {
-          sha: head,
-          author: { login: "dependabot[bot]" },
-          committer: { login: "web-flow" },
-          commit: { verification: { verified: true } },
-        },
-      ],
+      commits: [commitSignedBy("dependabot[bot]", head)],
       files: [{ filename: "bun.lock", status: "modified" }],
     },
     "/contents/bun.lock?ref=main-sha": lockWith("1.1.0"),
@@ -292,6 +320,25 @@ describe("今回の run で扱う PR の選び方", () => {
       [2, "unjudged"],
       [1, "outside"],
     ]);
+  });
+
+  test("必須 check の 1 つが落ちれば、残りが終わっていなくても判定なしで知らせる", async () => {
+    const runs = {
+      check_runs: [
+        { name: "check", conclusion: "failure" },
+        { name: "lint", conclusion: null },
+      ],
+      total_count: 2,
+    };
+    expect(
+      await planned([1], {
+        ...pullWith(1, "failure"),
+        "/branches/main": {
+          protection: { required_status_checks: { contexts: ["check", "lint"] } },
+        },
+        [`/commits/${headOf(1)}/check-runs?per_page=100`]: runs,
+      }),
+    ).toEqual([[1, "unjudged"]]);
   });
 
   test("判定は 1 回に 5 件までで、番号の小さい順に選ぶ。判定しない知らせは数えない", async () => {

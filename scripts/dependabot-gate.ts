@@ -32,9 +32,9 @@ export type Gate =
   | Readonly<{ kind: "human"; checks: Checks; reasons: readonly [Reason, ...Reason[]] }>;
 
 export const DEPENDABOT = "dependabot[bot]";
-const EXPECTED_FILE = /^(?:bun\.lock|(?:packages\/[\w.-]+\/)?package\.json)$/;
+const DEPENDENCY_FILE = /^(?:bun\.lock|(?:packages\/[\w.-]+\/)?package\.json)$/;
 const FULL_PAGE = 100;
-const COMPARED_FILES_LIMIT = 300;
+export const COMPARED_FILES_LIMIT = 300;
 const INTEGRITY = / sha\d+-\S+/g;
 const RELEASED_VERSION = /^[1-9]\d*\.\d+\.\d+$/;
 const HUMAN_LABELS: ReadonlyArray<string> = [
@@ -43,6 +43,15 @@ const HUMAN_LABELS: ReadonlyArray<string> = [
   LABELS.REQUEST_CHANGES,
 ];
 const ABSENT = { name: "", version: "無し", identity: "" };
+
+export const isDependencyFile = (path: string) => DEPENDENCY_FILE.test(path);
+
+export const loginOf = (json: unknown, field: string) => fieldOf(fieldOf(json, field), "login");
+
+export const isCommitBy = (author: string, commit: unknown) =>
+  loginOf(commit, "author") === author &&
+  loginOf(commit, "committer") === "web-flow" &&
+  fieldOf(fieldOf(fieldOf(commit, "commit"), "verification"), "verified") === true;
 
 const reason = (rule: Rule, text: string): Reason => ({ rule, text });
 
@@ -129,26 +138,19 @@ const lockReasons = (base: Lockfile, head: Lockfile): ReadonlyArray<Reason> => {
   ];
 };
 
-const authorReasons = (pull: unknown, commits: ReadonlyArray<unknown>): ReadonlyArray<Reason> => {
-  const loginOf = (json: unknown, field: string) => fieldOf(fieldOf(json, field), "login");
-  const isFromDependabot = (commit: unknown) =>
-    loginOf(commit, "author") === DEPENDABOT &&
-    loginOf(commit, "committer") === "web-flow" &&
-    fieldOf(fieldOf(fieldOf(commit, "commit"), "verification"), "verified") === true;
-  return [
-    ...(loginOf(pull, "user") === DEPENDABOT
-      ? []
-      : [reason("author", "PR の作成者が Dependabot でない")]),
-    ...commits
-      .filter((commit) => !isFromDependabot(commit))
-      .map((commit) =>
-        reason(
-          "author",
-          `commit ${textOf(commit, "sha")} は、Dependabot が作り GitHub が署名した物でない`,
-        ),
+const authorReasons = (pull: unknown, commits: ReadonlyArray<unknown>): ReadonlyArray<Reason> => [
+  ...(loginOf(pull, "user") === DEPENDABOT
+    ? []
+    : [reason("author", "PR の作成者が Dependabot でない")]),
+  ...commits
+    .filter((commit) => !isCommitBy(DEPENDABOT, commit))
+    .map((commit) =>
+      reason(
+        "author",
+        `commit ${textOf(commit, "sha")} は、Dependabot が作り GitHub が署名した物でない`,
       ),
-  ];
-};
+    ),
+];
 
 const labelReasons = (pull: unknown): ReadonlyArray<Reason> =>
   listOf(pull, "labels")
@@ -158,7 +160,7 @@ const labelReasons = (pull: unknown): ReadonlyArray<Reason> =>
       reason("label", `label ${name} が付いている。人が確かめて外すまで、自動では merge しない`),
     );
 
-const readChecks = async (github: GitHubRepository, head: string) => {
+export const readRequiredRuns = async (github: GitHubRepository, head: string) => {
   const [listed, required] = await Promise.all([
     github("GET", `/commits/${head}/check-runs?per_page=${FULL_PAGE}`),
     requiredChecks(github),
@@ -166,17 +168,31 @@ const readChecks = async (github: GitHubRepository, head: string) => {
   const runs = listOf(listed, "check_runs");
   ensure(runs.length === fieldOf(listed, "total_count"), "check をすべては読めない");
   ensure(required.length > 0, "main の必須 check が 1 つも読めない");
-  const judged = required.map((name) => {
-    const conclusions = runs
-      .filter((run) => fieldOf(run, "name") === name)
-      .map((run) => (fieldOf(run, "conclusion") === null ? undefined : textOf(run, "conclusion")));
-    const failed = conclusions.filter((each) => each !== undefined && each !== "success");
-    if (failed.length > 0) return { state: "failed", text: `${name} が ${failed.join("、")}` };
-    if (conclusions.length === 0) return { state: "unfinished", text: `${name} が無い` };
-    return conclusions.includes(undefined)
-      ? { state: "unfinished", text: `${name} が終わっていない` }
-      : { state: "passed", text: name };
+  return required.map((name) => {
+    const named = runs.filter((run) => fieldOf(run, "name") === name);
+    const finished = named.filter((run) => fieldOf(run, "conclusion") !== null);
+    return {
+      name,
+      isAbsent: named.length === 0,
+      isUnfinished: finished.length < named.length,
+      failed: finished.filter((run) => fieldOf(run, "conclusion") !== "success"),
+    };
   });
+};
+
+const readChecks = async (github: GitHubRepository, head: string) => {
+  const judged = (await readRequiredRuns(github, head)).map(
+    ({ name, isAbsent, isUnfinished, failed }) => {
+      if (failed.length > 0) {
+        const conclusions = failed.map((run) => textOf(run, "conclusion")).join("、");
+        return { state: "failed", text: `${name} が ${conclusions}` };
+      }
+      if (isAbsent) return { state: "unfinished", text: `${name} が無い` };
+      return isUnfinished
+        ? { state: "unfinished", text: `${name} が終わっていない` }
+        : { state: "passed", text: name };
+    },
+  );
   const state = (["failed", "unfinished"] as const).find((each) =>
     judged.some((check) => check.state === each),
   );
@@ -186,6 +202,17 @@ const readChecks = async (github: GitHubRepository, head: string) => {
       .filter((check) => check.state !== "passed")
       .map(({ text }) => reason("checks", `必須 check ${text}`)),
   };
+};
+
+export const readCompared = async (github: GitHubRepository, head: string) => {
+  const compared = await github("GET", `/compare/main...${head}?per_page=${FULL_PAGE}`);
+  const commits = listOf(compared, "commits");
+  const files = listOf(compared, "files");
+  const unread = [
+    ...(commits.length === fieldOf(compared, "total_commits") ? [] : ["commit"]),
+    ...(files.length < COMPARED_FILES_LIMIT ? [] : ["変わる file"]),
+  ].map((each) => `${each} をすべては読めない`);
+  return { compared, commits, files, unread };
 };
 
 const readChange = async (
@@ -199,20 +226,15 @@ const readChange = async (
     return { ...manifest, devDependencies: undefined };
   };
 
-  const compared = await github("GET", `/compare/main...${head}?per_page=${FULL_PAGE}`);
-  const commits = listOf(compared, "commits");
-  const files = listOf(compared, "files");
-  ensure(
-    commits.length > 0 && commits.length === fieldOf(compared, "total_commits"),
-    "commit をすべては読めない",
-  );
-  ensure(files.length < COMPARED_FILES_LIMIT, "変わる file をすべては読めない");
+  const { compared, commits, files, unread } = await readCompared(github, head);
+  ensure(commits.length > 0, "commit をすべては読めない");
+  ensure(unread.length === 0, unread.join("、"));
   const base = textOf(fieldOf(compared, "merge_base_commit"), "sha");
   const main = textOf(fieldOf(compared, "base_commit"), "sha");
   const changedFiles = files.map((file) => ({
     path: textOf(file, "filename"),
     isExpected:
-      fieldOf(file, "status") === "modified" && EXPECTED_FILE.test(textOf(file, "filename")),
+      fieldOf(file, "status") === "modified" && isDependencyFile(textOf(file, "filename")),
   }));
 
   const [baseLock, headLock, mainLock, manifestReasons] = await Promise.all([
