@@ -60,7 +60,7 @@ const Auth = Cloudflare.Worker(
       env: {
         ...durableObjects,
         CF_VERSION_METADATA: Cloudflare.Workers.VersionMetadata(),
-        HYPERDRIVE: Cloudflare.Hyperdrive.lookup("Hyperdrive", { name: stage.hyperdriveName }),
+        HYPERDRIVE: Cloudflare.Hyperdrive.Connection.lookup({ name: stage.hyperdriveName }),
         [FEATURE_FLAGS_BINDING]: Cloudflare.Flagship.App("FeatureFlags", {
           name: stage.workerName,
         }),
