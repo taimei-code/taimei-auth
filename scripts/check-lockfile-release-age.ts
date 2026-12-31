@@ -69,7 +69,7 @@ const registryPackageOf = (entry: LockEntry) => {
 };
 
 const publishTimes = async (registry: string, name: string) => {
-  const url = `${registry}/${name.replace("/", "%2f")}`;
+  const url = `${registry}/${encodeURIComponent(name)}`;
   const response = await fetch(url, { signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS) }).catch(
     (error: unknown) => {
       throw new Error(`${url} に届かない: ${String(error)}`);

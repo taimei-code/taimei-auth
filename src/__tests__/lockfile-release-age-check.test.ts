@@ -249,6 +249,12 @@ describe("表の版の検査は、bun.lock に入った公開から 7 日未満�
       "既定の registry の entry でない",
     ],
     [
+      "名前の .. が公開から 30 日の別の package を指す entry を足した",
+      { added: [registryEntry("@taimei-auth/x/../../taimei-auth-old")] },
+      FAILS,
+      "404",
+    ],
+    [
       "名前と版に分けられない entry を足した",
       { added: [["x", "", {}, "sha512-x"]] },
       FAILS,
