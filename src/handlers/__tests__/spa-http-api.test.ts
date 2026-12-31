@@ -8,6 +8,7 @@ import { MembershipRepo } from "../../repositories";
 import type { AppServices } from "../../runtime";
 import { runtimeServices } from "../request-http-api";
 import { mountSpaApi } from "../spa-http-api";
+import { spaEndpointTable } from "../../spa-contract-table";
 import { buildAppWith, buildAppAs, SESSION_COOKIE_HEADER } from "./helpers";
 import { jsonPost } from "../../__tests__/scenario";
 
@@ -55,6 +56,31 @@ describe("Hono に載せた SPA の HttpApi", () => {
     ]);
     expect(consoleError.mock.calls).toEqual([[`[spaApi] GET ${MEMBERS}`, dbCause]]);
   });
+
+  test.each(["text/plain", "text/ping"])(
+    "他の origin の画面が preflight 無しで送れる %s の書き込みは、どの endpoint も handler の前に 403 で拒む",
+    async (contentType) => {
+      const app = signedInApp();
+      const writes = spaEndpointTable().filter(({ method }) => method !== "GET");
+      const answers = await Promise.all(
+        writes.map(async ({ name, method, path }) => {
+          const response = await app.request(path, {
+            method,
+            headers: {
+              ...SESSION_COOKIE_HEADER,
+              "Content-Type": contentType,
+              Origin: "https://other.taimei-code.com",
+              "Sec-Fetch-Site": "same-site",
+            },
+            body: "PING",
+          });
+          return [name, response.status, await response.text()];
+        }),
+      );
+      expect(writes).not.toBeEmpty();
+      expect(answers).toEqual(writes.map(({ name }) => [name, 403, "Forbidden"]));
+    },
+  );
 
   test("入力の decode の 400、cookie の無い 401、所属の無い人の 403 は Sentry に送らない", async () => {
     const statuses = [
