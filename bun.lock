@@ -14,7 +14,7 @@
         "better-auth": "^1.7.31",
         "drizzle-orm": "^0.45.2",
         "effect": "4.2.1",
-        "hono": "^4.13.28",
+        "hono": "^5.0.5",
         "nanoid": "^6.0.2",
         "otpauth": "9.6.0",
         "pg": "^8.23.1",
@@ -78,7 +78,6 @@
       },
     },
   },
-  "trustedDependencies": [],
   "patchedDependencies": {
     "drizzle-orm@0.45.2": "patches/drizzle-orm@0.45.2.patch",
     "effect@4.2.1": "patches/effect@4.2.1.patch",
@@ -791,7 +790,7 @@
 
     "hasown": ["hasown@2.0.3", "", { "dependencies": { "function-bind": "^1.1.2" } }, "sha512-ej4AhfhfL2Q2zpMmLo7U1Uv9+PyhIZpgQLGT1F9miIGmiCJIoCgSmczFdrc97mWT4kVY72KA+WnnhJ5pghSvSg=="],
 
-    "hono": ["hono@4.13.28", "", {}, "sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw=="],
+    "hono": ["hono@5.0.5", "", {}, "sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw=="],
 
     "human-signals": ["human-signals@2.1.0", "", {}, "sha512-B4FFZ6q/T2jhhksgkbEW3HBvWIfDW85snkQgawt07S7J5QXTk6BkNV+0yAeZrM5QpMAdYlocGoljn0sJ/WQkFw=="],
 
