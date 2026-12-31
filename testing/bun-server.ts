@@ -1,7 +1,7 @@
 import type { Server } from "bun";
 import { type Layer, Option, Schema } from "effect";
 import type { Hono } from "hono";
-import { serveStatic } from "hono/bun";
+import { serveStatic } from "hono/serve-static";
 import type { EmailSender } from "../src/email/sender";
 import type { FeatureFlags } from "../src/feature-flags";
 import { initBunSentry } from "./sentry-bun";
@@ -43,6 +43,10 @@ export const startBunServer = (options: {
         serveStatic({
           root: WEB_DIST,
           rewriteRequestPath: (path) => path.replace(/^\/auth/, ""),
+          getContent: async (path) => {
+            const file = Bun.file(path);
+            return (await file.exists()) ? file : null;
+          },
         }),
       );
       honoApp.get("*", spaFallback);
