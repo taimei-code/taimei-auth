@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@sentry/bun": "^10.51.0",
-    "@sentry/cloudflare": "^10.57.0",
+    "@sentry/cloudflare": "^11.29.0",
     "@simplewebauthn/server": "14.2.1",
     "@taimei-code/auth-client": "workspace:*",
     "@taimei-code/auth-client-non-production": "workspace:*",
