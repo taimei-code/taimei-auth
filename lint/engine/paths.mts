@@ -30,6 +30,28 @@ export const globPattern = memo(
 export const matchesAny = (path: string, globs: readonly string[]) =>
   globs.some((glob) => globPattern(glob).test(path));
 
+const CODE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+
+export const isCodeFile = (path: string) => CODE_EXTENSION.test(path);
+
+export const moduleIdOf = (path: string) =>
+  path.replace(CODE_EXTENSION, "").replace(/\/index$/, "");
+
+export const matchesModule = (moduleId: string, glob: string) =>
+  globPattern(glob).test(moduleId) || (glob.endsWith("/**") && moduleId === glob.slice(0, -3));
+
+export type RepoPath = `${
+  | "db"
+  | "e2e"
+  | "infra"
+  | "lint"
+  | "management"
+  | "packages"
+  | "scripts"
+  | "src"
+  | "testing"
+  | "web"}/${string}`;
+
 export const TSCONFIG_PATH_ALIASES = [
   { prefix: "@core/", directory: "src" },
   { prefix: "@/", directory: "" },

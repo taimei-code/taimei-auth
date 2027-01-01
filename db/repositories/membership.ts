@@ -4,6 +4,7 @@ import { activeCompanyOfMembership } from "../active-company";
 import { db } from "../client";
 import { company, membership, type Role, user } from "../schema";
 import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
+import type { LockedCompany } from "./company";
 
 export const generateMembershipId = (): string => `mbr_${nanoid(24)}`;
 
@@ -25,8 +26,8 @@ export type InviterSeen =
 
 export type CurrentCompany = { readonly companyId: string; readonly role: Role };
 
-export const findActiveMembershipsByUserId = async (userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const findActiveMembershipsByUserId = async (userId: string) =>
+  db
     .select({
       ...getTableColumns(membership),
       companyName: company.name,
@@ -40,16 +41,22 @@ export const findActiveMembershipsByUserId = async (userId: string, txOrDb: DbOr
 const rowCount = { count: sql<number>`count(*)::int` };
 const countedIn = (rows: { count: number }[]) => rows.at(0)?.count ?? 0;
 
-export const countActiveMembershipsByUserId = async (userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+const activeMembershipCount = async (connection: DbOrTx, userId: string) =>
+  connection
     .select(rowCount)
     .from(membership)
     .innerJoin(company, activeCompanyOfMembership)
     .where(eq(membership.userId, userId))
     .then(countedIn);
 
-export const removeMembershipsOfCompany = async (companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb.delete(membership).where(eq(membership.companyId, companyId)).returning();
+export const countActiveMembershipsByUserId = async (userId: string) =>
+  activeMembershipCount(db, userId);
+
+export const countActiveMembershipsIn = async (tx: DbTx, userId: string) =>
+  activeMembershipCount(tx, userId);
+
+export const removeMembershipsOfCompany = async (locked: LockedCompany) =>
+  locked.tx.delete(membership).where(eq(membership.companyId, locked.row.id)).returning();
 
 const memberColumns = {
   membershipId: membership.id,
@@ -60,8 +67,8 @@ const memberColumns = {
   joinedAt: membership.joinedAt,
 };
 
-export const findMembersByCompanyId = async (companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const findMembersByCompanyId = async (companyId: string) =>
+  db
     .select(memberColumns)
     .from(membership)
     .innerJoin(user, eq(user.id, membership.userId))
@@ -70,16 +77,12 @@ export const findMembersByCompanyId = async (companyId: string, txOrDb: DbOrTx =
 
 export type MemberRow = Awaited<ReturnType<typeof findMembersByCompanyId>>[number];
 
-export const findCurrentCompanyMembers = async (
-  userId: string,
-  companyId: string,
-  txOrDb: DbOrTx = db,
-) => {
-  const callerIsMember = txOrDb
+export const findCurrentCompanyMembers = async (userId: string, companyId: string) => {
+  const callerIsMember = db
     .select({ one: sql`1` })
     .from(membership)
     .where(membershipOf(userId, companyId));
-  return txOrDb
+  return db
     .select(memberColumns)
     .from(membership)
     .innerJoin(company, activeCompanyOfMembership)
@@ -96,9 +99,8 @@ type MembershipsSeenWithCompany = {
 export async function findMembershipsSeenWithCompany(
   companyId: string,
   userIds: readonly string[],
-  txOrDb: DbOrTx = db,
 ): Promise<MembershipsSeenWithCompany | undefined> {
-  const rows = await txOrDb
+  const rows = await db
     .select({ activationStatus: company.activationStatus, memberUserId: membership.userId })
     .from(company)
     .leftJoin(
@@ -116,8 +118,19 @@ export async function findMembershipsSeenWithCompany(
   };
 }
 
-export const findMembership = async (userId: string, companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb.select().from(membership).where(membershipOf(userId, companyId)).limit(1).then(firstRow);
+const membershipRow = async (connection: DbOrTx, userId: string, companyId: string) =>
+  connection
+    .select()
+    .from(membership)
+    .where(membershipOf(userId, companyId))
+    .limit(1)
+    .then(firstRow);
+
+export const findMembership = async (userId: string, companyId: string) =>
+  membershipRow(db, userId, companyId);
+
+export const findMembershipIn = async (locked: LockedCompany, userId: string) =>
+  membershipRow(locked.tx, userId, locked.row.id);
 
 export const lockMembershipForShare = async (tx: DbTx, userId: string, companyId: string) =>
   tx
@@ -130,39 +143,38 @@ export const lockMembershipForShare = async (tx: DbTx, userId: string, companyId
     .then(firstRow);
 
 export const insertMembership = async (
+  tx: DbTx,
   params: { id: string; userId: string; companyId: string; role: Role },
-  txOrDb: DbOrTx = db,
 ) =>
-  txOrDb
+  tx
     .insert(membership)
     .values(params)
     .returning()
     .then((rows) => insertedRow(rows, "membership"));
 
-export const updateMembershipRole = async (
-  userId: string,
-  companyId: string,
-  role: Role,
-  txOrDb: DbOrTx = db,
-) =>
-  txOrDb
+export const updateMembershipRole = async (locked: LockedCompany, userId: string, role: Role) =>
+  locked.tx
     .update(membership)
     .set({ role })
-    .where(membershipOf(userId, companyId))
+    .where(membershipOf(userId, locked.row.id))
     .returning()
     .then(firstRow);
 
-export const deleteMembership = async (userId: string, companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb.delete(membership).where(membershipOf(userId, companyId)).returning().then(firstRow);
+export const deleteMembership = async (locked: LockedCompany, userId: string) =>
+  locked.tx
+    .delete(membership)
+    .where(membershipOf(userId, locked.row.id))
+    .returning()
+    .then(firstRow);
 
-export const countOwnerMemberships = async (tx: DbTx, companyId: string) =>
-  tx
+export const countOwnerMemberships = async (locked: LockedCompany) =>
+  locked.tx
     .select(rowCount)
     .from(membership)
-    .where(and(eq(membership.companyId, companyId), eq(membership.role, "OWNER")))
+    .where(and(eq(membership.companyId, locked.row.id), eq(membership.role, "OWNER")))
     .then(countedIn);
 
-export async function findCompaniesBlockingUserDeletion(userId: string, tx: DbTx) {
+export async function findCompaniesBlockingUserDeletion(tx: DbTx, userId: string) {
   const ownerCountByCompany = tx
     .select({
       companyId: membership.companyId,

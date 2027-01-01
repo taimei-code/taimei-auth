@@ -13,7 +13,7 @@ import {
   user,
 } from "../schema";
 
-const membershipOf = (userId: string, companyId: string) =>
+export const membershipOf = (userId: string, companyId: string) =>
   and(eq(membership.userId, userId), eq(membership.companyId, companyId));
 
 const invitationOf = (companyId: string, email: string) =>

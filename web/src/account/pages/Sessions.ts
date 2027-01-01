@@ -10,8 +10,9 @@ import {
   listEmptyView,
   listFootnoteView,
 } from "../account-page-header-view";
-import { SessionExpiry } from "../../shared/session-expiry";
-import { listSessions } from "../auth-client-read";
+import { AuthClient } from "../../shared/auth-client";
+import { unavailableText } from "../../shared/failure-message";
+import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { SessionsPage } from "../page-contracts";
 
 const SessionRow = Schema.Struct({
@@ -24,7 +25,7 @@ type SessionRow = typeof SessionRow.Type;
 
 const SessionList = UiSchema.TaggedEnum({
   Loading: {},
-  Failed: {},
+  Failed: { failure: UndistinguishedFailure },
   Loaded: { sessions: Schema.Array(SessionRow) },
 });
 type SessionList = typeof SessionList.Type;
@@ -43,9 +44,9 @@ class LoadSessions extends Command.Service<LoadSessions>()("account/LoadSessions
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
-      SessionExpiry,
-      (sessionExpiry) => () =>
-        listSessions(sessionExpiry).pipe(
+      AuthClient,
+      (auth) => () =>
+        auth.sessions.pipe(
           Effect.map((sessions) =>
             SessionList.Loaded({
               sessions: sessions.map((session) => ({
@@ -56,7 +57,10 @@ class LoadSessions extends Command.Service<LoadSessions>()("account/LoadSessions
               })),
             }),
           ),
-          Effect.catchTag("AuthClientFailed", () => Effect.succeed(SessionList.Failed())),
+          messageOnFailure({
+            failure: UndistinguishedFailure,
+            toMessage: (failure) => SessionList.Failed({ failure }),
+          }),
           Effect.map((list) => SessionsMessage.CompletedLoadSessions({ list })),
         ),
     ),
@@ -86,7 +90,8 @@ const sessionRowView = <M>(h: Html.H<M>, session: SessionRow): View.Element<M> =
 const listView = <M>(h: Html.H<M>, list: SessionList): View.Element<M> =>
   SessionList.match(list, {
     Loading: () => listLoadingStatusView(h, "読み込み中…"),
-    Failed: () => alertTextView(h, "セッションの取得に失敗しました"),
+    Failed: ({ failure }) =>
+      alertTextView(h, unavailableText("セッションの取得に失敗しました", failure)),
     Loaded: ({ sessions }) =>
       Array.match(sessions, {
         onEmpty: () => listEmptyView(h, "アクティブなセッションはありません。"),

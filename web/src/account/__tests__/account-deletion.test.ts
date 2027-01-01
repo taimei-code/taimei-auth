@@ -11,6 +11,7 @@ import {
   button,
   it,
   refused,
+  responseLimitPasses,
   screenOf,
   TIMED_OUT,
   wire,
@@ -85,6 +86,15 @@ describe("退会の欄と確認の dialog", () => {
     expect(api.countOf(DELETE)).toBe(1);
     expect(api.countOf(SIGN_OUT)).toBe(1);
     expect(emitted).toEqual([]);
+  });
+
+  it("退会は済んだがログアウトの応答が返らない時も、上限の時間で待つのをやめ、アカウントが消えたことを伝える", function* () {
+    const { ui, api, isAnnounced } = yield* confirming();
+    api.hold(SIGN_OUT);
+    yield* ui.click(CONFIRM);
+    expect(isAnnounced()).toBe(false);
+    yield* responseLimitPasses;
+    expect(isAnnounced()).toBe(true);
   });
 
   it("拒まれると、ログアウトも知らせもせず、dialog が閉じ終わってから欄に理由を出し、開き直すと消す", function* () {

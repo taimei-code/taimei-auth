@@ -14,7 +14,6 @@
     "build:web:non-production": "vite build --configLoader runner --config web/non-production/vite.config.ts",
     "db:generate": "bash scripts/db-generate.sh",
     "db:migrate": "bun run db/migrate.ts",
-    "db:migrate-manual": "bun run db/migrate-manual.ts",
     "sweep:abandoned-signups": "bun run management/sweep-abandoned-signups.ts",
     "test": "bun scripts/check.ts unit",
     "audit": "bun audit --audit-level=high",

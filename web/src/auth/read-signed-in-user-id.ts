@@ -1,8 +1,7 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
-import { SessionExpiry } from "../shared/session-expiry";
-import { readSession } from "./sign-in-client";
+import { AuthClient } from "../shared/auth-client";
 
 export class ReadSignedInUserId extends Command.Service<ReadSignedInUserId>()(
   "auth/ReadSignedInUserId",
@@ -10,11 +9,11 @@ export class ReadSignedInUserId extends Command.Service<ReadSignedInUserId>()(
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
-      SessionExpiry,
-      (sessionExpiry) => () =>
-        readSession(sessionExpiry).pipe(
-          Effect.map(({ user }) => Option.some(user.id)),
-          Effect.catchTag("AuthClientFailed", () => Effect.succeed(Option.none<string>())),
+      AuthClient,
+      (auth) => () =>
+        auth.signedInUser.pipe(
+          Effect.map(({ id }) => id),
+          Effect.option,
         ),
     ),
   );

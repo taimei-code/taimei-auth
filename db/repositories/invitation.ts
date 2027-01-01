@@ -1,10 +1,10 @@
-import { and, asc, eq, exists, gt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, ne, type SQL, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "../client";
 import { INVITATION_STATUS_TIMESTAMPS } from "../enums";
 import { type InvitationStatus, invitation, membership, type Role } from "../schema";
-import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
-import { lockActiveCompanyById } from "./company";
+import { type DbTx, firstRow, insertedRow } from "../transaction";
+import type { LockedActiveCompany, LockedCompany } from "./company";
 
 export const generateInvitationId = (): string => `inv_${nanoid(24)}`;
 
@@ -22,124 +22,112 @@ export const invitationStatusColumns = (status: InvitationStatus, now: Date) => 
 
 const pendingStatus = eq(invitation.status, "PENDING");
 
+const invitedFirst = [asc(invitation.createdAt), asc(invitation.id)] as const;
+
 export const acceptableAt = (now: Date): SQL | undefined =>
   and(pendingStatus, gt(invitation.expiresAt, now));
 
 export type InvitationRow = typeof invitation.$inferSelect;
 export type { Role };
 
-export const findInvitationByToken = async (token: string, txOrDb: DbOrTx = db) =>
-  txOrDb.select().from(invitation).where(eq(invitation.token, token)).limit(1).then(firstRow);
+export const findInvitationByToken = async (token: string) =>
+  db.select().from(invitation).where(eq(invitation.token, token)).limit(1).then(firstRow);
 
-const ownerMembershipOfInviter = (txOrDb: DbOrTx) =>
-  txOrDb
-    .select({ one: sql`1` })
-    .from(membership)
-    .where(
-      and(
-        eq(membership.userId, invitation.invitedByUserId),
-        eq(membership.companyId, invitation.companyId),
-        eq(membership.role, "OWNER"),
-      ),
-    );
+export const findInvitationIn = async (tx: DbTx, id: string) =>
+  tx.select().from(invitation).where(eq(invitation.id, id)).limit(1).then(firstRow);
 
-export const findActivePendingInvitation = async (
-  companyId: string,
-  email: string,
-  now: Date,
-  txOrDb: DbOrTx = db,
-) =>
-  txOrDb
-    .select()
-    .from(invitation)
-    .where(
-      and(
-        eq(invitation.companyId, companyId),
-        sql`lower(${invitation.email}) = lower(${email})`,
-        acceptableAt(now),
-        or(ne(invitation.role, "OWNER"), exists(ownerMembershipOfInviter(txOrDb))),
-      ),
-    )
-    .limit(1)
-    .then(firstRow);
-
-export const listPendingInvitations = async (companyId: string, now: Date, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const listPendingInvitations = async (companyId: string, now: Date) =>
+  db
     .select()
     .from(invitation)
     .where(and(eq(invitation.companyId, companyId), acceptableAt(now)))
-    .orderBy(asc(invitation.createdAt), asc(invitation.id));
+    .orderBy(...invitedFirst);
 
-const revokePendingInvitationsOfOtherRoles = async (
-  tx: DbTx,
+export type Invitee = { readonly email: string; readonly role: Role };
+
+const pendingTo = (locked: LockedCompany, email: string, now: Date) =>
+  and(
+    eq(invitation.companyId, locked.row.id),
+    sql`lower(${invitation.email}) = lower(${email})`,
+    acceptableAt(now),
+  );
+
+export const listPendingInvitationsToInvitee = async (
+  locked: LockedCompany,
+  { email, role }: Invitee,
   now: Date,
-  { companyId, email, role }: { companyId: string; email: string; role: Role },
 ) =>
-  tx
-    .update(invitation)
-    .set(invitationStatusColumns("REVOKED", now))
-    .where(
+  locked.tx
+    .select({ invitation: getTableColumns(invitation), inviterRole: membership.role })
+    .from(invitation)
+    .leftJoin(
+      membership,
       and(
-        eq(invitation.companyId, companyId),
-        sql`lower(${invitation.email}) = lower(${email})`,
-        acceptableAt(now),
-        ne(invitation.role, role),
+        eq(membership.userId, invitation.invitedByUserId),
+        eq(membership.companyId, invitation.companyId),
       ),
     )
+    .where(and(pendingTo(locked, email, now), eq(invitation.role, role)))
+    .orderBy(...invitedFirst);
+
+export const revokePendingInvitationsOfOtherRoles = async (
+  locked: LockedCompany,
+  { email, role }: Invitee,
+  now: Date,
+) =>
+  locked.tx
+    .update(invitation)
+    .set(invitationStatusColumns("REVOKED", now))
+    .where(and(pendingTo(locked, email, now), ne(invitation.role, role)))
     .returning({ id: invitation.id });
 
-export const findOrInsertPendingInvitation = async (
-  tx: DbTx,
+export const extendInvitation = async (
+  locked: LockedCompany,
+  id: string,
+  expiresAt: Date,
   now: Date,
-  params: {
-    id: string;
-    companyId: string;
-    email: string;
-    role: Role;
-    token: string;
-    expiresAt: Date;
-    invitedByUserId: string;
+) =>
+  locked.tx
+    .update(invitation)
+    .set({ expiresAt })
+    .where(and(eq(invitation.id, id), eq(invitation.companyId, locked.row.id), acceptableAt(now)))
+    .returning()
+    .then(firstRow);
+
+export const insertInvitation = async (
+  locked: LockedActiveCompany,
+  params: Invitee & {
+    readonly id: string;
+    readonly token: string;
+    readonly expiresAt: Date;
+    readonly invitedByUserId: string;
   },
-) => {
-  if (!(await lockActiveCompanyById(tx, params.companyId))) return undefined;
-  const superseded = await revokePendingInvitationsOfOtherRoles(tx, now, params);
-  const existing = await findActivePendingInvitation(params.companyId, params.email, now, tx);
-  if (existing) {
-    const extended = await tx
-      .update(invitation)
-      .set({ expiresAt: params.expiresAt })
-      .where(and(eq(invitation.id, existing.id), acceptableAt(now)))
-      .returning()
-      .then(firstRow);
-    if (extended) return { invitation: extended, reused: true, superseded };
-  }
-  const inserted = await tx
+) =>
+  locked.tx
     .insert(invitation)
-    .values({ ...params, status: "PENDING" })
+    .values({ ...params, companyId: locked.row.id, status: "PENDING" })
     .returning()
     .then((rows) => insertedRow(rows, "invitation"));
-  return { invitation: inserted, reused: false, superseded };
-};
 
-export const markInvitationAccepted = async (id: string, now: Date, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const markInvitationAccepted = async (tx: DbTx, id: string, now: Date) =>
+  tx
     .update(invitation)
     .set(invitationStatusColumns("ACCEPTED", now))
     .where(and(eq(invitation.id, id), acceptableAt(now)))
     .returning()
     .then(firstRow);
 
-export const markInvitationRevoked = async (id: string, companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const markInvitationRevoked = async (locked: LockedCompany, id: string) =>
+  locked.tx
     .update(invitation)
     .set(invitationStatusColumns("REVOKED", new Date()))
-    .where(and(eq(invitation.id, id), eq(invitation.companyId, companyId), pendingStatus))
+    .where(and(eq(invitation.id, id), eq(invitation.companyId, locked.row.id), pendingStatus))
     .returning()
     .then(firstRow);
 
-export const revokePendingInvitationsOfCompany = async (companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const revokePendingInvitationsOfCompany = async (locked: LockedCompany) =>
+  locked.tx
     .update(invitation)
     .set(invitationStatusColumns("REVOKED", new Date()))
-    .where(and(eq(invitation.companyId, companyId), pendingStatus))
+    .where(and(eq(invitation.companyId, locked.row.id), pendingStatus))
     .returning();

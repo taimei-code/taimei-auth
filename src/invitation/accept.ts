@@ -35,24 +35,26 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
   const now = new Date(yield* Clock.currentTimeMillis);
 
   const apply = Effect.fnUntraced(function* (t: DbTx) {
-    const accepted = yield* invitations.markInvitationAccepted(invitation.id, now, t);
+    const accepted = yield* invitations.markInvitationAccepted(t, invitation.id, now);
     if (!accepted) {
-      const seen = yield* invitations.findInvitationByToken(invitation.token, t);
+      const seen = yield* invitations.findInvitationIn(t, invitation.id);
       return yield* new Unacceptable({ reason: unacceptableReasonOf(seen) });
     }
 
-    if (invitation.role === "OWNER") {
-      const inviter =
-        invitation.invitedByUserId === null
-          ? undefined
-          : yield* memberships.lockMembershipForShare(
-              t,
-              invitation.invitedByUserId,
-              invitation.companyId,
-            );
-      const verdict = verifyInviter(inviter);
-      if (verdict._tag === "Reject") return yield* new InviterNotOwner({ inviter: verdict.seen });
-    }
+    const check = verifyInviter(invitation.role);
+    const verdict =
+      check._tag === "Accept"
+        ? check
+        : check.judge(
+            invitation.invitedByUserId === null
+              ? undefined
+              : yield* memberships.lockMembershipForShare(
+                  t,
+                  invitation.invitedByUserId,
+                  invitation.companyId,
+                ),
+          );
+    if (verdict._tag === "Reject") return yield* new InviterNotOwner({ inviter: verdict.seen });
 
     yield* applyJoin(t, {
       id: generateMembershipId(),

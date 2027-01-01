@@ -10,6 +10,9 @@ import {
   urlLink,
 } from "./layout";
 import type { DisplayText } from "./sanitize";
+import { INVITATION_EXPIRES_IN_SECONDS } from "../invitation-expiry";
+
+const EXPIRES_IN_HOURS = INVITATION_EXPIRES_IN_SECONDS / 60 / 60;
 
 export type Inviter = { readonly name: DisplayText; readonly email: DisplayText };
 
@@ -47,7 +50,7 @@ export const invitationEmail = (props: {
   ],
   main: [
     button(props.url, "招待を受諾する"),
-    paragraph("expiryNotice", "この招待リンクは24時間有効です"),
+    paragraph("expiryNotice", `この招待リンクは${EXPIRES_IN_HOURS}時間有効です`),
     section(
       "detail",
       paragraph(

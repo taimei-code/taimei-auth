@@ -11,7 +11,7 @@ import {
 
 export type PasskeyApi = SpaHttpClient["Service"]["passkey"];
 
-export type PasskeyFailure = DeclaredFailure<"passkey", keyof PasskeyApi | "register" | "delete">;
+export type PasskeyFailure = DeclaredFailure<"passkey", keyof PasskeyApi | "register">;
 
 type SaveFailure = DeclaredFailure<"passkey", "register"> | TransportFailure | Unauthorized;
 

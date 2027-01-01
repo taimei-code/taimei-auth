@@ -32,7 +32,7 @@ const importableFrom = (project: string) =>
 describe("web の domain の project が import できる file は、references から推移的に届く project の file だけである (ADR-0025)", () => {
   test.each([
     ["web/src/shared/failure-message.ts", "直接参照している shared の file"],
-    ["web/src/auth/sign-in-client.ts", "account を通して届く auth の file"],
+    ["web/src/auth/sign-out.ts", "account を通して届く auth の file"],
   ])("invitation の project からは %s を import できる (%s)", (file) => {
     expect(importableFrom("invitation")).toContain(file);
   });
@@ -40,7 +40,7 @@ describe("web の domain の project が import できる file は、references 
   test.each([
     ["invitation", "web/src/mfa/mfa-code.ts", "invitation から mfa の file"],
     ["company", "web/src/account/pages/Profile.ts", "company の直下から account の page"],
-    ["shared", "web/src/auth/sign-in-client.ts", "shared から auth の file"],
+    ["shared", "web/src/auth/sign-out.ts", "shared から auth の file"],
     ["auth", "web/src/account/current-company.ts", "auth から account の file (domain の循環)"],
     ["app.account", "web/src/app/auth/route.ts", "/account の application から /auth の route"],
     ["app.auth", "web/src/app/account/route.ts", "/auth の application から /account の route"],

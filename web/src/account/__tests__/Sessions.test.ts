@@ -8,6 +8,7 @@ import {
   answer,
   it,
   networkDown,
+  responseLimitPasses,
   rowWith,
   screenOf,
   UNEXPECTED_FAILURE,
@@ -55,6 +56,19 @@ describe("セッションの画面", () => {
     yield* ui.sees(
       Locator.text("セッションの個別ログアウト / 全デバイスからの一括ログアウトは実装予定です。"),
     );
+  });
+
+  it("応答が返らないと、上限の時間で待つのをやめ、時間切れと再読み込みの案内を出す", function* () {
+    const api = wire({});
+    api.hold(LIST);
+    const { ui } = yield* openSessions(api);
+    yield* responseLimitPasses;
+    yield* ui
+      .expect(ALERT)
+      .toHaveText(
+        "セッションの取得に失敗しました。応答が時間切れになりました。ページを再読み込みしてください。",
+      );
+    yield* ui.misses(EMPTY, LOADING);
   });
 
   it("空の一覧なら、session が無いと出す", function* () {

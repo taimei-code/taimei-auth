@@ -8,7 +8,7 @@ export const UPLOADED_IMAGE_URL = "https://blob.example/me.png";
 
 const CLIENT_TOKEN = `vercel_blob_client_store_${btoa(`signature.${btoa(JSON.stringify({ pathname: "me.png" }))}`)}`;
 
-const UPLOADED_BLOB = {
+export const UPLOADED_BLOB = {
   url: UPLOADED_IMAGE_URL,
   downloadUrl: UPLOADED_IMAGE_URL,
   pathname: "me.png",

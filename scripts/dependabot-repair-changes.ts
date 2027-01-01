@@ -3,7 +3,7 @@ import { readdir, readFile, readlink } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { argv } from "node:process";
 import { isDeepStrictEqual } from "node:util";
-import { runReport } from "./ci-script";
+import { ciStep } from "./ci-script";
 import { type Change, encodedChanges, holdsClaudeToken } from "./dependabot-repair";
 
 type Entry = Readonly<{ kind: "file" | "link"; content: Buffer }>;
@@ -49,13 +49,16 @@ export const changesBetween = async (
     });
 };
 
+export const LIST_CHANGES = ciStep({ receives: {}, returns: [] });
+
 if (import.meta.main) {
-  await runReport(async () => {
+  await LIST_CHANGES.run(async () => {
     const [, , original, edited, output] = argv;
     ensure(
       original !== undefined && edited !== undefined && output !== undefined,
       "元の tree、直した tree、書き出す file の path を渡す",
     );
     await Bun.write(output, encodedChanges(await changesBetween(original, edited)));
+    return {};
   });
 }

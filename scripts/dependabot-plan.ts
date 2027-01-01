@@ -1,6 +1,5 @@
 import { ok as ensure } from "node:assert";
-import { env } from "node:process";
-import { annotate, fieldOf, runReport } from "./ci-script";
+import { annotate, ciStep, fieldOf } from "./ci-script";
 import { DEPENDABOT, type Gate, gateOf } from "./dependabot-gate";
 import type { Repair } from "./dependabot-repair";
 import { repairabilityOf } from "./dependabot-repair-plan";
@@ -87,9 +86,14 @@ export const planOf = async (github: GitHubRepository, isRepairing: boolean): Pr
   };
 };
 
+export const PLAN = ciStep({
+  receives: { DEPENDABOT_REPAIR: "mayBeEmpty", GITHUB_TOKEN: "required" },
+  returns: ["pulls", "repairs"],
+});
+
 if (import.meta.main) {
-  await runReport(async () => {
-    const { pulls, repairs } = await planOf(githubRepository(), env.DEPENDABOT_REPAIR === "on");
-    console.log(`pulls=${JSON.stringify(pulls)}\nrepairs=${JSON.stringify(repairs)}`);
+  await PLAN.run(async ({ DEPENDABOT_REPAIR }) => {
+    const { pulls, repairs } = await planOf(githubRepository(), DEPENDABOT_REPAIR === "on");
+    return { pulls: JSON.stringify(pulls), repairs: JSON.stringify(repairs) };
   });
 }

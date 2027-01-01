@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-25)。判断主体は maintainer。行に種類と理由を持たせる実装と、発火の記録は、まだ無い (Consequences)。
+Accepted (2026-12-25)。判断主体は maintainer。行の理由を書く欄 (`guards`) はある。行の種類を書く欄と、発火の記録はまだ無い (Consequences)。
 
 関連: [ADR-0026](./0026-source-scan-checks-as-lint-table.md) (lint の表)、[ADR-0027](./0027-rule-source-is-the-violation-message.md) (規則の正本)、[ADR-0033](./0033-agent-text-kept-only-by-ablation.md) (agent 向けの text を足す条件)、[ADR-0036](./0036-web-effect-ui.md) (effect/ui への移行)。
 
@@ -47,7 +47,8 @@ Accepted (2026-12-25)。判断主体は maintainer。行に種類と理由を持
 
 ## Consequences
 
-- 未実装: lint の表 (`lint/rules/`) に、行の種類と理由を持つ欄は無い。欄を型で必須にするまで、Decision 2 と 3 は review でしか守れない
+- 行の理由は `guards` (`{ boundary }` か `{ defect: issue の番号 }`) に書く。欄を作る前からある行には、推測が混じるので後から書き足さない。`src/__tests__/oxlint-rules.test.ts` が欄の無い行の数を固定しているので、欄の無い行を足すと落ちる (行を 1 つ消して欄の無い行を 1 つ足す変更は通る)
+- 未実装: 行の種類を書く欄は無い。Decision 3 は review でしか守れない
 - 未実装: 行ごとの発火を記録する仕組みは無い。記録を取るまで、Decision 4 の 2 つ目と Decision 5 は判定できない
 - 「発火が 0 回」は「効いていない」とは限らない。agent が行の message を先に読んで違反を書かなかった場合も 0 回になる。消す前に、行を外した状態で同じ課題を流して確かめる余地を残す
 - root の `CLAUDE.md` の「リポジトリ共通規則」にある、判定を 1 本の述語に集めた時に lint の表へ行を足す規則は、Decision 2 の条件と照らして見直す。述語に集めた時点では、不具合はまだ起きていないことがある

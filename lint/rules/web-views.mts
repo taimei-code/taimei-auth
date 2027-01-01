@@ -9,6 +9,8 @@ import {
   isArrowIgnoringArgument,
   isRouteHrefCall,
   isTagRead,
+  KEYED_BY_PROPS_MODULE,
+  PAGE_MODULE,
   pageChildNotKeyedByProps,
   RAW_HTML_PROPERTY,
   ROUTER_KEEPING_TYPED_URL,
@@ -16,7 +18,7 @@ import {
   writesOnEmit,
 } from "./web-view-checks.mts";
 
-export const SHARED_BUTTON_VIEW_MODULE = "web/src/shared/ui/button-view";
+const SHARED_BUTTON_VIEW_MODULE = "web/src/shared/ui/button-view";
 
 const DIALOG_VIEW_MODULE = "web/src/shared/ui/dialog-view";
 
@@ -201,7 +203,7 @@ export const webViewRules = {
   "low-level-dialog-view-only-in-enrollment": {
     in: WEB_SRC,
     by: ["web/src/shared/ui/confirmation-dialog.ts", "web/src/mfa/mfa-enrollment.ts"],
-    check: namedImport(DIALOG_VIEW_MODULE, ["dialogView"]),
+    anyModule: [{ from: DIALOG_VIEW_MODULE, names: ["dialogView"] }],
     message:
       "確認の dialog は shared/ui/confirmation-dialog.ts の ConfirmationDialog で書く。開閉を自分で持つ shared/ui/dialog-view.ts の dialogView は、段階を持つ MFA の有効化 (mfa/mfa-enrollment.ts) だけが使う",
     at: "web/src/passkey/passkey-settings.ts",
@@ -241,10 +243,8 @@ export const webViewRules = {
   "href-only-from-route": {
     in: WEB_SRC,
     by: ["web/src/shared/ui/**", "web/src/auth/canary-tokens.ts"],
-    check: [
-      attributeWritten(({ name, value }) => name === "href" && !isRouteHrefCall(value)),
-      namedImport(SHARED_BUTTON_VIEW_MODULE, ["buttonLinkView"]),
-    ],
+    check: attributeWritten(({ name, value }) => name === "href" && !isRouteHrefCall(value)),
+    anyModule: [{ from: SHARED_BUTTON_VIEW_MODULE, names: ["buttonLinkView"] }],
     message:
       "page が要素の href に渡せるのは route の href(...) の呼び出し (AuthRoute.SignIn.href(...) など) だけ。root が作って props で渡す自分の application の link は shared/ui/route-link-view.ts の routeLinkView に RouteHref で渡す。route で作れない href (もう一方の application・redirect_url・外の site) は shared/ui/external-link-view.ts の externalLinkView で書く。任意の href を受ける buttonLinkView も shared/ui/ の外から import しない",
     at: "web/src/auth/pages/href-probe.ts",
@@ -323,6 +323,7 @@ export const webViewRules = {
   "page-child-keyed-by-props": {
     in: ["web/src/app/auth/*.ts"],
     check: pageChildNotKeyedByProps,
+    checkedModules: [PAGE_MODULE, KEYED_BY_PROPS_MODULE],
     message:
       "application が page の component (<名前>Page) を子に置く時は、app/keyed-by-props の keyedByProps(props) の spread 1 つと onEmit だけを渡し、onEmit に event の tag ごとの handler の object を書く。page の module を namespace で import しない。key を props の全体から作るので、URL の値が変わると page は init から作り直され、前の URL の遅い応答が届かない。onEmit を object で書くと、handler を 1 つ欠いた時に型エラーになる",
     bad: [

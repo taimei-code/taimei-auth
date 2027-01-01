@@ -65,6 +65,7 @@ export const UNSAFE_TYPE_EXCEPTIONS: Readonly<Record<string, readonly string[]>>
     "Pool.query の 7 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
     "Pool.connect の 2 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
   ],
+  "db/repositories/company.ts": ["LockedCompany の印は、事業所の行の lock を取った後にだけ付ける"],
   "src/__tests__/live-runner.ts": [
     "試験の service の偽物は、渡していない method を呼ぶと die する Proxy で、method だけの型に限る",
   ],
@@ -261,6 +262,21 @@ export const repoRules = {
     ],
     ok: 'import { argv } from "node:process";',
   },
+  "dependabot-scripts-receive-env-through-ci-step": {
+    guards: { defect: 1083 },
+    in: ["scripts/dependabot-*.ts"],
+    reads: ["process.env", "Bun.env", "import.meta.env"],
+    check: namedImport("node:process", ["env"]),
+    message:
+      "Dependabot の script は環境変数を直接読まない。scripts/ci-script.ts の ciStep の receives に名前を書き、run の body の引数で受ける。直接読むと、workflow が値を渡し忘れても試験が見つけず、空の値で判定が進む",
+    bad: [
+      'import { env } from "node:process";',
+      'import * as runtime from "node:process";',
+      "export const pull = process.env.PULL;",
+      "export const pull = Bun.env.PULL;",
+    ],
+    ok: 'import { argv } from "node:process";',
+  },
   "commit-signer-judged-only-in-dependabot-gate": {
     in: ["scripts/**"],
     by: ["scripts/dependabot-gate.ts"],
@@ -273,16 +289,14 @@ export const repoRules = {
   "listed-import-only-in-management": {
     in: ["management/**"],
     allow: {
-      "management/disable-user-mfa.ts": ["../src/boot", "../src/mfa/totp/disable-mfa"],
-      "management/sweep-abandoned-signups.ts": [
-        "../src/account/sweep-abandoned-signups",
-        "../src/boot",
-      ],
+      "management/disable-user-mfa.ts": ["src/boot", "src/mfa/totp/disable-mfa"],
+      "management/sweep-abandoned-signups.ts": ["src/account/sweep-abandoned-signups", "src/boot"],
     },
-    valueImport: /^((\.\.\/)+(src|db)\/|@\/|@core\/)/,
+    module: ["src/**", "db/**"],
+    valueImport: /^(@\/|@core\/)/,
     message:
       "management/ が import してよい src と db の module は、決まった file の決まったものだけ",
-    bad: 'import { client } from "../src/email/client";',
+    bad: ['import { client } from "../src/email/client";', 'import "@/testing/serve";'],
   },
   "no-services-or-utils-dir": {
     in: ["src/**/services/**", "src/**/utils/**"],

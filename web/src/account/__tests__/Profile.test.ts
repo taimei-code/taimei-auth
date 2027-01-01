@@ -24,9 +24,11 @@ import { Profile } from "../pages/Profile";
 import { accountPageServices, currentAs, failed, succeeded } from "./account-page";
 import {
   pngOf,
+  SEND_BLOB,
   UPDATE_USER,
   UPLOAD_TOKEN,
   UPLOAD_TOKEN_BODY,
+  UPLOADED_BLOB,
   UPLOADED_IMAGE_URL,
   uploadingWire,
 } from "./avatar-upload-answers";
@@ -255,6 +257,17 @@ describe("プロフィール写真", () => {
     yield* ui.expect(ALERT).toHaveText("画像の保存に失敗しました");
   });
 
+  it("送った後の保存が時間切れなら、送れた写真を出して、保存できたか確かめるよう案内する", function* () {
+    const api = uploadingWire();
+    api.hold(UPDATE_USER);
+    const { ui, choose } = yield* openProfile({ api });
+    yield* choose(pngOf("me.png"));
+    yield* api.requested(UPDATE_USER);
+    yield* responseLimitPasses;
+    yield* ui.expect(AVATAR).toHaveAttribute("src", UPLOADED_IMAGE_URL);
+    yield* ui.sees(Locator.text("操作が済んだか確かめられませんでした"));
+  });
+
   it("送信で session が切れていたら、文言を出さずにログインを頼む", function* () {
     const { ui, api, choose, emitted } = yield* openProfile({
       api: uploadingWire({ [UPLOAD_TOKEN]: refused("Unauthorized") }),
@@ -268,11 +281,12 @@ describe("プロフィール写真", () => {
 describe("写真の送信の途中で画面を開き直す", () => {
   const uploadingThenLeft = Effect.fnUntraced(function* () {
     const api = uploadingWire();
-    const token = api.hold(UPLOAD_TOKEN);
+    const blob = api.hold(SEND_BLOB);
     const opened = yield* openProfile({ api });
     yield* opened.choose(pngOf("me.png"));
-    const release = token
-      .answer(Response.json(UPLOAD_TOKEN_BODY))
+    yield* api.requested(SEND_BLOB);
+    const release = blob
+      .answer(Response.json(UPLOADED_BLOB))
       .pipe(Effect.andThen(api.requested(UPDATE_USER)));
     return { ...opened, release };
   });

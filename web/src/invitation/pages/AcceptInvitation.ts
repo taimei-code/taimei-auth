@@ -2,10 +2,9 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { readSession } from "../../auth/sign-in-client";
+import { AuthClient } from "../../shared/auth-client";
 import { type FailureMessages, failureTexts } from "../../shared/failure-message";
 import { ACCOUNT_HOME_PATH } from "@core/account-paths";
-import { SessionExpiry } from "../../shared/session-expiry";
 import { contractFailure, messageOnFailure } from "../../shared/spa-contract-failure";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { cardClassNames } from "../../shared/ui/class-names";
@@ -50,16 +49,15 @@ class AcceptInvitation extends Command.Service<AcceptInvitation>()("invitation/A
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const sessionExpiry = yield* SessionExpiry;
+      const auth = yield* AuthClient;
       return ({ invitationToken }) =>
         Effect.gen(function* () {
-          yield* readSession(sessionExpiry);
+          yield* auth.signedInUser;
           yield* client.invitation.accept({ payload: { invitationToken } });
           return AcceptInvitationPageMessage.SucceededAcceptInvitation();
         }).pipe(
           messageOnFailure({
             failure: AcceptFailure,
-            asUnexpected: ["AuthClientFailed"],
             toMessage: (failure) => AcceptInvitationPageMessage.FailedAcceptInvitation({ failure }),
           }),
         );

@@ -2,11 +2,10 @@ import { Effect } from "effect";
 import type { DbTx } from "@/db/transaction";
 import { deleteAccountIfOrphaned } from "../account/orphan";
 import { appendAuditInTx, invitationRevokedEntry, membershipRemovedEntry } from "../audit/append";
-import { CompanyRepo, InvitationRepo, MembershipRepo } from "../repositories";
+import { CompanyRepo, InvitationRepo } from "../repositories";
 import { applyCompanyRemoval } from "../membership/apply-change";
 import { Forbidden } from "../failures";
-import type { VerifiedMember } from "../membership/guard";
-import { isAtLeast } from "../membership/policy";
+import { requireMembershipOf, type VerifiedMember } from "../membership/guard";
 import { Transaction } from "../transaction";
 import { isActiveCompany } from "./policy";
 
@@ -14,21 +13,18 @@ export const deleteCompany = Effect.fnUntraced(function* (member: VerifiedMember
   const actorUserId = member.actor.id;
   const { companyId } = member;
   const companies = yield* CompanyRepo;
-  const memberships = yield* MembershipRepo;
   const invitations = yield* InvitationRepo;
   const tx = yield* Transaction;
 
   const deletedUserIds = yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      const target = yield* companies.lockCompanyById(t, companyId);
-      if (!target) return yield* new Forbidden();
-      if (!isActiveCompany(target)) return [];
+      const locked = yield* companies.lockCompanyById(t, companyId);
+      if (!locked) return yield* new Forbidden();
+      if (!isActiveCompany(locked.row)) return [];
 
-      const actorMembership = yield* memberships.findMembership(actorUserId, companyId, t);
-      if (!actorMembership || !isAtLeast(actorMembership.role, "OWNER"))
-        return yield* new Forbidden();
+      yield* requireMembershipOf(member.actor, locked, "OWNER");
 
-      const revokedInvitations = yield* invitations.revokePendingInvitationsOfCompany(companyId, t);
+      const revokedInvitations = yield* invitations.revokePendingInvitationsOfCompany(locked);
       yield* appendAuditInTx(
         t,
         ...revokedInvitations.map((inv) =>
@@ -36,7 +32,7 @@ export const deleteCompany = Effect.fnUntraced(function* (member: VerifiedMember
         ),
       );
 
-      const removed = yield* applyCompanyRemoval(t, companyId);
+      const removed = yield* applyCompanyRemoval(locked);
       yield* appendAuditInTx(
         t,
         ...removed.map((m) =>
@@ -52,13 +48,13 @@ export const deleteCompany = Effect.fnUntraced(function* (member: VerifiedMember
           ),
       );
 
-      yield* companies.softDeleteCompany(companyId, t);
+      yield* companies.softDeleteCompany(locked);
       yield* appendAuditInTx(t, {
         eventType: "company_deleted",
         userId: actorUserId,
         payload: {
           company_id: companyId,
-          name_at_deletion: target.name,
+          name_at_deletion: locked.row.name,
           deleted_by_user_id: actorUserId,
         },
       });

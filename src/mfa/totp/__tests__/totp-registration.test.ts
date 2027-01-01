@@ -11,12 +11,12 @@ import { dbSuite } from "../../../__tests__/scenario";
 import { recordSentry } from "../../../__tests__/sentry-recorder";
 import { actorOf } from "../../../__tests__/session-helpers";
 import { seedUser, TestDb } from "../../../__tests__/test-db";
-import { auditFailingLayer, authApiWith } from "../../../__tests__/test-layers";
+import { auditFailingLayer, authApiWith, mfaTotpRepoWith } from "../../../__tests__/test-layers";
 import { testKvStore } from "../../../__tests__/test-ttl-store";
 import { SessionRejected } from "../../../auth-service";
 import { CLIENT_IP_HEADER } from "../../../client-ip";
 import { EmailSender } from "../../../email/sender";
-import { AuthApiError, TtlStoreError } from "../../../errors";
+import { AuthApiError, DbError, TtlStoreError } from "../../../errors";
 import { Unauthorized } from "../../../failures";
 import { TtlStore } from "../../../ttl-store-service";
 import {
@@ -357,6 +357,21 @@ describe("MFA の登録、有効化、無効化", () => {
     expect(yield* Effect.flip(raced)).toBeInstanceOf(InvalidCode);
     expect(yield* auditRowsFor(userId, "mfa_disabled")).toEqual([]);
     expect(a.mailed).toEqual([]);
+  });
+
+  it("リカバリーコードを保存した後で失敗すると、登録の行もコードも残らない", function* () {
+    const a = yield* account("enroll-rollback");
+    const down = new DbError({ cause: "recovery code store down" });
+    const failingAfterSaving = mfaTotpRepoWith((live) => ({
+      insertRecoveryCodes: (...args) =>
+        live.insertRecoveryCodes(...args).pipe(Effect.andThen(Effect.fail(down))),
+    }));
+
+    const failed = a.run(enroll({ actor: a.actor }).pipe(Effect.provide(failingAfterSaving)));
+
+    expect(yield* Effect.flip(failed)).toBe(down);
+    expect(yield* countMfaTotpRows(a.user.id)).toBe(0);
+    expect(yield* countRecoveryCodeRows(a.user.id)).toBe(0);
   });
 
   it("登録を同時に 2 回呼ぶと、両方の応答が先に書いた方の内容になり、行は 1 つ", function* () {

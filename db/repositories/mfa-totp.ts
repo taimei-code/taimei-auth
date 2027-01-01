@@ -1,7 +1,7 @@
 import { and, asc, count, eq, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { db } from "../client";
 import { mfaRecoveryCode, mfaTotp } from "../schema";
-import { type DbOrTx, type DbTx, firstRow } from "../transaction";
+import { type DbTx, firstRow } from "../transaction";
 
 export type MfaTotpRow = typeof mfaTotp.$inferSelect;
 
@@ -9,8 +9,8 @@ export const generateEnrollmentId = (): string => crypto.randomUUID();
 export const generateRecoveryCodeId = (index: number): string =>
   `${String(index).padStart(2, "0")}-${crypto.randomUUID()}`;
 
-export const findMfaTotp = async (userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb.select().from(mfaTotp).where(eq(mfaTotp.userId, userId)).limit(1).then(firstRow);
+export const findMfaTotp = async (userId: string) =>
+  db.select().from(mfaTotp).where(eq(mfaTotp.userId, userId)).limit(1).then(firstRow);
 
 export const readMfaVerification = async (userId: string) =>
   db
@@ -37,8 +37,8 @@ type NewMfaTotpEnrollment = Pick<
   "userId" | "enrollmentId" | "secretCiphertext" | "secretIv" | "keyVersion"
 >;
 
-export const insertMfaTotpEnrollment = async (values: NewMfaTotpEnrollment, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const insertMfaTotpEnrollment = async (tx: DbTx, values: NewMfaTotpEnrollment) =>
+  tx
     .insert(mfaTotp)
     .values(values)
     .onConflictDoNothing()
@@ -82,34 +82,33 @@ export const consumeTotpTimestep = async ({
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length === 1);
 
-const deleteMfaTotpWhere = async (condition: SQL | undefined, txOrDb: DbOrTx) =>
-  txOrDb
+const deleteMfaTotpWhere = async (condition: SQL | undefined) =>
+  db
     .delete(mfaTotp)
     .where(condition)
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length);
 
-export const deleteMfaTotp = async (userId: string, txOrDb: DbOrTx = db) =>
-  deleteMfaTotpWhere(eq(mfaTotp.userId, userId), txOrDb);
+export const deleteMfaTotp = async (userId: string) =>
+  deleteMfaTotpWhere(eq(mfaTotp.userId, userId));
 
-export const deleteMfaTotpEnrollment = async (
-  { userId, enrollmentId }: { userId: string; enrollmentId: string },
-  tx: DbTx,
-) =>
-  deleteMfaTotpWhere(and(eq(mfaTotp.userId, userId), eq(mfaTotp.enrollmentId, enrollmentId)), tx);
+export const deleteMfaTotpEnrollment = async ({
+  userId,
+  enrollmentId,
+}: {
+  userId: string;
+  enrollmentId: string;
+}) => deleteMfaTotpWhere(and(eq(mfaTotp.userId, userId), eq(mfaTotp.enrollmentId, enrollmentId)));
 
 type NewMfaRecoveryCode = Omit<typeof mfaRecoveryCode.$inferInsert, "usedAt">;
 
-export async function insertRecoveryCodes(
-  values: NewMfaRecoveryCode[],
-  txOrDb: DbOrTx = db,
-): Promise<void> {
+export async function insertRecoveryCodes(tx: DbTx, values: NewMfaRecoveryCode[]): Promise<void> {
   if (values.length === 0) return;
-  await txOrDb.insert(mfaRecoveryCode).values(values);
+  await tx.insert(mfaRecoveryCode).values(values);
 }
 
-export const listUnusedRecoveryCodes = async (userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const listUnusedRecoveryCodes = async (userId: string) =>
+  db
     .select({
       id: mfaRecoveryCode.id,
       codeCiphertext: mfaRecoveryCode.codeCiphertext,
@@ -133,10 +132,3 @@ export const consumeRecoveryCode = async (userId: string, id: string) =>
     )
     .returning({ id: mfaRecoveryCode.id })
     .then((rows) => rows.length === 1);
-
-export const deleteRecoveryCodesByUserId = async (userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
-    .delete(mfaRecoveryCode)
-    .where(eq(mfaRecoveryCode.userId, userId))
-    .returning({ id: mfaRecoveryCode.id })
-    .then((rows) => rows.length);

@@ -111,7 +111,7 @@ export const testingRules = {
   },
   "local-flag-store-entry-only-from-compose": {
     in: REPO,
-    target: /^testing\/dev-worker(\.ts)?$/,
+    module: ["testing/dev-worker"],
     message:
       "フィーチャーフラグを wrangler の手元の置き場で評価する入口 testing/dev-worker.ts は、開発環境の compose だけが起動する。ほかの file はこの入口を import しない (ADR-0030 の Decision 6)",
     at: "testing/worker.ts",
@@ -120,14 +120,14 @@ export const testingRules = {
   "consumer-api-over-http-only-in-consumer-entries": {
     in: TESTING,
     by: ["testing/server.ts", "testing/dev-worker.ts", "testing/consumer-api-over-http.ts"],
-    target: /^(testing\/consumer-api-over-http|src\/handlers\/consumer-http-api)(\.ts)?$/,
+    module: ["testing/consumer-api-over-http", "src/handlers/consumer-http-api"],
     message:
       "consumer の API を HTTP に載せるのは、consumer app が URL で呼ぶ 2 つの入口 (Bun の試験の環境 server.ts、開発環境 dev-worker.ts) だけ。staging に載せると、公開の host から届かないことを staging で確かめられなくなる (ADR-0035)",
     bad: 'import "./consumer-api-over-http";',
   },
   "entry-passes-no-fake-flagship": {
     in: ["testing/dev-worker.ts", "testing/server.ts"],
-    target: /^testing\/feature-flags(\.ts)?$/,
+    module: ["testing/feature-flags"],
     message:
       "開発環境の入口 testing/dev-worker.ts と試験の環境の入口 testing/server.ts は Flagship の偽物を渡さない。開発環境は本番と同じ評価の実装で wrangler の手元の置き場を読み、試験の環境は featureFlagsAllOff ですべての flag を未公開にする (ADR-0030 の Decision 6)",
     at: ["testing/server.ts", "testing/dev-worker.ts"],
@@ -180,15 +180,15 @@ export const testingRules = {
       "web の試験が globalThis.fetch を差し替えるのは、web/src/shared/__tests__/screen.ts の wire だけ。Scope が閉じる時に元へ戻すので、戻し忘れて次の試験に漏れない",
     bad: "globalThis.fetch = fetch;",
   },
-  "spa-http-client-layer-only-in-screen-in-tests": {
+  "request-layer-only-in-screen-in-tests": {
     in: ["web/**/__tests__/**"],
     by: ["web/src/shared/__tests__/screen.ts"],
     tests: true,
-    reads: ["SpaHttpClient.layer"],
+    module: ["web/src/shared/requests"],
     message:
-      "web の試験の偽の HTTP は web/src/shared/__tests__/screen.ts の wire 1 つにする。要求を返す・止める・数える・body を読む操作が要る時は wire に足し、試験ごとに SpaHttpClient の Layer を組まない (偽物が増えると、契約の decode と送る header を通らない試験ができる)",
+      "web の試験の偽の HTTP は web/src/shared/__tests__/screen.ts の wire 1 つにする。要求を返す・止める・数える・body を読む操作が要る時は wire に足し、試験ごとに requests の Layer を組まない (偽物が増えると、契約の decode と送る header を通らない試験ができる)",
     at: "web/src/probe/__tests__/probe.ts",
-    bad: 'export const layer = SpaHttpClient.layer("http://localhost");',
+    bad: 'import { requests } from "../../shared/requests";',
   },
   "page-tests-only-through-screen": {
     in: ["web/**/__tests__/**"],

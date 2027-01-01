@@ -1,6 +1,7 @@
 import { Cause, Effect, Schema } from "effect";
 import { HttpClientError } from "effect/http";
 
+import { AuthClientFailed } from "./auth-client";
 import type { TransportFailure } from "./spa-http-client";
 
 const TIMED_OUT = "TimedOut";
@@ -12,6 +13,7 @@ const isTransportOutcome = (failure: string): boolean =>
   TRANSPORT_OUTCOMES.some((outcome) => outcome === failure);
 
 const TRANSPORT_FAILURES = {
+  AuthClientFailed: UNEXPECTED,
   HttpClientError: UNEXPECTED,
   SchemaError: UNEXPECTED,
 } as const satisfies Record<TransportFailure["_tag"], Unexpected>;
@@ -30,7 +32,9 @@ type LeftByClientTag = keyof typeof LEFT_BY_CLIENT;
 type DeclaredBy<E extends Tagged> = Exclude<E["_tag"], TransportFailureTag | LeftByClientTag>;
 
 const isResponseTimeout = (error: unknown): boolean =>
-  HttpClientError.isHttpClientError(error) && Cause.isTimeoutError(error.cause);
+  error instanceof AuthClientFailed
+    ? error.outcome === TIMED_OUT
+    : HttpClientError.isHttpClientError(error) && Cause.isTimeoutError(error.cause);
 
 export const contractFailure = <const Distinguished extends ReadonlyArray<string>>(
   distinguished: Distinguished,

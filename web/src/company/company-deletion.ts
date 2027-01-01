@@ -3,7 +3,7 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { announcedChanges } from "../account/announced-changes";
-import { PageOperations } from "../account/page-operations";
+import { reportingOperations } from "../account/page-operations";
 import { type FailureMessages, failureTexts } from "../shared/failure-message";
 import { contractFailure, messageOnFailure } from "../shared/spa-contract-failure";
 import type { DeclaredFailure } from "../shared/spa-http-client";
@@ -83,11 +83,9 @@ const CompanyDeletionNoDeps = Html.component({
   message: CompanyDeletionMessage,
   events: CompanyDeletionEvents,
   reads: {
-    operations: {
-      provider: PageOperations,
-      report: ({ confirmation }: CompanyDeletionModel) =>
-        ConfirmationDialog.isSubmitting(confirmation),
-    },
+    operations: reportingOperations<CompanyDeletionModel>({
+      confirmation: ConfirmationDialog.isSubmitting,
+    }),
   },
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),

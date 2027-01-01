@@ -47,13 +47,6 @@ const enrollOnly = Effect.fnUntraced(function* (name: string) {
   return user;
 });
 
-const rowLeftNowhere = Effect.fnUntraced(function* (name: string) {
-  const user = yield* enrollOnly(name);
-  yield* MfaTotpRepo.use((repo) => repo.deleteMfaTotp(user.id));
-  expect(yield* countRecoveryCodeRows(user.id)).toBeGreaterThan(0);
-  return user;
-});
-
 type Prepare = (name: string) => ReturnType<typeof enrollOnly>;
 
 const NOT_ENABLED: ReadonlyArray<
@@ -61,7 +54,6 @@ const NOT_ENABLED: ReadonlyArray<
 > = [
   ["未登録", "NotRegistered", "unregistered", seedUser],
   ["登録済み未有効", "UnverifiedCleared", "pending", enrollOnly],
-  ["行が無くリカバリーコードだけが残った", "NotRegistered", "orphan", rowLeftNowhere],
 ];
 
 describe("運用の MFA の無効化 (disable-user-mfa)", () => {

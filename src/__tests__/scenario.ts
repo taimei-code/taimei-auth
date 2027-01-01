@@ -14,7 +14,7 @@ type TestServices = AppServices | TestDb;
 
 const testAppLayer = appLayer(testTtlStore, fakeFlagship().layer, recordingEmailSender);
 
-const MIGRATE_COMMANDS = "bun run db:migrate && bun run db:migrate-manual";
+const MIGRATE_COMMAND = "bun run db:migrate";
 
 let reachabilityCheck: Promise<void> | undefined;
 
@@ -24,7 +24,7 @@ const requireReachableDatabase = (): Promise<void> =>
       Effect.catchTag("DbError", ({ cause }) =>
         Effect.die(
           new Error(
-            `DB に接続できない (${unreachableReason(cause)})。.env の DATABASE_URL を確かめ、docker compose up auth-postgres -d && ${MIGRATE_COMMANDS} を実行する`,
+            `DB に接続できない (${unreachableReason(cause)})。.env の DATABASE_URL を確かめ、docker compose up auth-postgres -d && ${MIGRATE_COMMAND} を実行する`,
           ),
         ),
       ),
@@ -32,7 +32,7 @@ const requireReachableDatabase = (): Promise<void> =>
         unapplied > 0
           ? Effect.die(
               new Error(
-                `DB に当たっていない migration が ${unapplied} 件ある。${MIGRATE_COMMANDS} を実行する`,
+                `DB に当たっていない migration が ${unapplied} 件ある。${MIGRATE_COMMAND} を実行する`,
               ),
             )
           : Effect.void,

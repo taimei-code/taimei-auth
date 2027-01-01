@@ -1,5 +1,10 @@
 import { Schema } from "effect";
-import { decodeYaml, readWorkflow, UnknownRecord } from "./config-invariant-helpers";
+import {
+  decodeYaml,
+  readWorkflow,
+  UnknownRecord,
+  workflowFileNames,
+} from "./config-invariant-helpers";
 import { readRepoFile } from "./source-scan";
 
 const Step = Schema.Struct({
@@ -10,6 +15,7 @@ const Step = Schema.Struct({
   if: Schema.optionalKey(Schema.String),
   with: Schema.optionalKey(UnknownRecord),
   env: Schema.optionalKey(UnknownRecord),
+  shell: Schema.optionalKey(Schema.String),
   "continue-on-error": Schema.optionalKey(Schema.Unknown),
   "working-directory": Schema.optionalKey(Schema.String),
 });
@@ -39,10 +45,26 @@ export type WorkflowFile = typeof WorkflowFile.Type;
 
 export const workflowFile = (name: string): WorkflowFile => readWorkflow(name, WorkflowFile);
 
+export type NamedWorkflow = readonly [string, WorkflowFile];
+
+export const workflows = (): NamedWorkflow[] =>
+  workflowFileNames().map((name) => [name, workflowFile(name)]);
+
+export const jobsIn = (entries: readonly NamedWorkflow[]) =>
+  entries.flatMap(([name, workflow]) =>
+    Object.entries(workflow.jobs).map(([jobName, job]) => ({
+      at: `${name}#${jobName}`,
+      workflow,
+      job,
+    })),
+  );
+
 export const stepsOf = (workflow: WorkflowFile, job?: string) =>
   Object.entries(workflow.jobs)
     .filter(([name]) => job === undefined || name === job)
     .flatMap(([, { steps = [] }]) => steps);
+
+export type WorkflowStep = typeof Step.Type;
 
 const CompositeAction = Schema.Struct({
   inputs: Schema.Record(Schema.String, UnknownRecord),

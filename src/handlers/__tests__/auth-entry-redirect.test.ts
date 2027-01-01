@@ -7,7 +7,6 @@ import { dbSuite, respond, world } from "../../__tests__/scenario";
 import { recordSentry } from "../../__tests__/sentry-recorder";
 import { createSessionFor } from "../../__tests__/session-helpers";
 import { auth } from "../../auth";
-import { UserRepo } from "../../repositories";
 import { validateRedirectUrl } from "../../url-allowlist";
 import { authEntryRedirect } from "../auth-entry-redirect";
 import { SESSION_COOKIE_HEADER } from "./helpers";
@@ -41,7 +40,7 @@ const cookieFor = Effect.fnUntraced(function* (visitor: Visitor) {
   const user = visitor === "所属あり" ? w.owner : yield* w.join("none", "NONE");
   const { headers } = yield* createSessionFor(user.id);
   if (visitor === "user の行が無い session") {
-    yield* UserRepo.use((users) => users.deleteUser(user.id));
+    yield* w.db.removeUser(user.id);
   }
   return headers.get("cookie") ?? undefined;
 });

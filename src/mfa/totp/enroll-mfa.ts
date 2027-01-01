@@ -75,18 +75,16 @@ const createEnrollment = Effect.fnUntraced(function* (input: {
 
   const won = yield* tx.run(
     Effect.fnUntraced(function* (t) {
-      const inserted = yield* mfa.insertMfaTotpEnrollment(
-        {
-          userId: input.actor.id,
-          enrollmentId,
-          secretCiphertext: encryptedSecret.ciphertext,
-          secretIv: encryptedSecret.iv,
-          keyVersion: encryptedSecret.keyVersion,
-        },
-        t,
-      );
+      const inserted = yield* mfa.insertMfaTotpEnrollment(t, {
+        userId: input.actor.id,
+        enrollmentId,
+        secretCiphertext: encryptedSecret.ciphertext,
+        secretIv: encryptedSecret.iv,
+        keyVersion: encryptedSecret.keyVersion,
+      });
       if (!inserted) return false;
       yield* mfa.insertRecoveryCodes(
+        t,
         encryptedCodes.map((code, i) => ({
           id: generateRecoveryCodeId(i),
           userId: input.actor.id,
@@ -94,7 +92,6 @@ const createEnrollment = Effect.fnUntraced(function* (input: {
           codeIv: code.iv,
           keyVersion: code.keyVersion,
         })),
-        t,
       );
       return true;
     }),

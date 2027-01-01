@@ -81,7 +81,7 @@ describe("本番は本番以外の code が無い tree からだけ build する
 
     expect(treeBuilds(deploy)).toBe(1);
     expect(gates.map((step) => step.with)).toMatchObject([
-      { stage: "production", directory: PRODUCTION_TREE_DIR, smoke: "public" },
+      { stage: "production", directory: PRODUCTION_TREE_DIR },
     ]);
     expect(stepsRunning(deploy, "bun run build:web")).toEqual([]);
   });

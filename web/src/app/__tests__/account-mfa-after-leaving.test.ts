@@ -65,12 +65,14 @@ const returningWhile = Effect.fnUntraced(function* (
 });
 
 describe("「戻る」「進む」で作り直したセキュリティの page", () => {
-  it("前の page で始めた登録の応答は dialog に出ず、この page の要求の応答は出る", function* () {
+  it("前の page で始めた登録の応答が届くまで状態を出さず、届いても dialog に出さず、この page の要求の応答は出す", function* () {
     const { app, sent } = yield* returningWhile(ENROLL, false, enrolling);
     const scanning = Locator.text("認証アプリで QR コードを読み取ってください。");
-    yield* enrolling(app);
-    expect(app.api.countOf(ENROLL)).toBe(2);
+    yield* app.ui.misses(TITLE);
     yield* sent.answer(Response.json(ENROLLMENT));
+    yield* app.ui.sees(TITLE);
+    yield* app.ui.misses(DIALOG);
+    yield* enrolling(app);
     yield* app.ui.sees(DIALOG);
     yield* app.ui.misses(scanning);
     yield* sent.answer(Response.json(ENROLLMENT));

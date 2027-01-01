@@ -95,7 +95,7 @@ IaC の道具は alchemy v2 と OpenTofu を比べ、alchemy v2 を選んだ。�
 ### deploy の流れ
 
 16. **staging と本番は同じ gate の手順で出す**。
-    - gate の手順は composite action (`.github/actions/gate-deploy`) にまとめる。手順は次の順。
+    - gate の手順は composite action (`.github/actions/gate-deploy`) にまとめる。action に渡すのは stage の名前だけにし、Worker の名前、URL、smoke の方式は、最初の step で `infra/stage-facts.ts` が Decision 2 の表から読む (custom domain で配る stage は `public`、workers.dev を Access の後ろで配る stage は `access`)。100% で出す 2 つの workflow も同じ script を使う。手順は次の順。
       1. alchemy で `traffic: 0` の version を upload する。
       2. wrangler で 0% の deployment に加える。
       3. override header と Access の service token で smoke する。`scripts/preview-smoke.sh` は Worker の名前を引数で受け取り、Access の service token の header をすべての request に付ける。
@@ -104,7 +104,7 @@ IaC の道具は alchemy v2 と OpenTofu を比べ、alchemy v2 を選んだ。�
       1. checkout と install
       2. staging の bundle の build (Decision 7)
       3. 本番以外の DB の印の表の確認 (Decision 9)。印の無い DB には migrate も流さない
-      4. migrate (`db:migrate` と `db:migrate-manual`)
+      4. migrate (`db:migrate`)
       5. 本番以外の表の準備 (Decision 15)
       6. gate-deploy
     - DO の追加・改名・削除と最初の作成は 0% では出せない (`WorkerVersionConfigError`。0% の upload には 100% の version が先に要る)。staging でも手動の dispatch で 100% に出す workflow を別に置く。この workflow も、最後に token の無い request が Access に止められることを確かめる。

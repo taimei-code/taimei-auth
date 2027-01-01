@@ -332,7 +332,7 @@ describeOperation("招待の取り消し", {
 });
 
 describe("送信と取り消しが重なる", () => {
-  const sentThenRevoked = Effect.fnUntraced(function* () {
+  const revokedDuringReload = Effect.fnUntraced(function* () {
     const api = defaultApi();
     const screen = yield* openInvitations({ api });
     const olderReload = api.hold(LIST);
@@ -340,47 +340,60 @@ describe("送信と取り消しが重なる", () => {
     yield* screen.ui.click(INVITE);
     const newerReload = api.hold(LIST);
     yield* screen.ui.click(revokeOf(SECOND.email));
+    return { ...screen, olderReload, newerReload };
+  });
+
+  it("後の取り直しを待つ間に先の取り直しが失敗しても、何も知らせず、後の一覧が届くと、両方の完了を起きた順に知らせる", function* () {
+    const { ui, emitted, olderReload, newerReload } = yield* revokedDuringReload();
+    yield* olderReload.answer(new Response(null, { status: 500 }));
+    yield* ui.blocked(INVITE, revokeOf(FIRST.email));
+    expect(emitted).toEqual([]);
     yield* newerReload.answer(listOf(FIRST));
-    return { ...screen, olderReload };
+    yield* ui.misses(rowOf(SECOND.email), ALERT);
+    yield* ui.enabled(INVITE, revokeOf(FIRST.email));
+    expect(emitted).toEqual([succeeded(SENT), succeeded("招待を取り消しました。")]);
   });
 
-  it.each([
-    ["届く", listOf(FIRST, SECOND)],
-    ["失敗する", new Response(null, { status: 500 })],
-  ])(
-    "古い取り直しが後から%sと、新しい一覧を保ったまま、送れたことを知らせる",
-    function* ([, reply]) {
-      const { ui, emitted, olderReload } = yield* sentThenRevoked();
-      yield* ui.blocked(INVITE);
-      yield* olderReload.answer(reply);
-      yield* ui.misses(rowOf(SECOND.email), ALERT);
-      yield* ui.enabled(INVITE);
-      expect(emitted).toEqual([succeeded("招待を取り消しました。"), succeeded(SENT)]);
-    },
-  );
+  it("先の取り直しの一覧が後から届いても、後の一覧を保つ", function* () {
+    const { ui, olderReload, newerReload } = yield* revokedDuringReload();
+    yield* newerReload.answer(listOf(FIRST));
+    yield* olderReload.answer(listOf(FIRST, SECOND));
+    yield* ui.sees(rowOf(FIRST.email));
+    yield* ui.misses(rowOf(SECOND.email));
+  });
 
-  it("送った後に届いた初回の一覧も出し、取り直しが失敗してもその一覧を残す", function* () {
+  it("後の取り直しが失敗すると、前の一覧を残し、どちらの操作も、済んだが表示を更新できなかった旨を知らせる", function* () {
+    const { ui, emitted, newerReload } = yield* revokedDuringReload();
+    yield* newerReload.answer(new Response(null, { status: 500 }));
+    yield* ui.sees(rowOf(FIRST.email), rowOf(SECOND.email));
+    yield* ui.enabled(INVITE, revokeOf(FIRST.email));
+    expect(emitted).toEqual([
+      failed(`招待を送信しましたが、${RELOAD_FAILED}`),
+      failed(`招待を取り消しましたが、${RELOAD_FAILED}`),
+    ]);
+  });
+
+  const sentBeforeFirstList = Effect.fnUntraced(function* () {
     const api = defaultApi();
     const initial = api.hold(LIST);
-    const { ui, emitted } = yield* openInvitations({ api });
+    const screen = yield* openInvitations({ api });
     const reload = api.hold(LIST);
-    yield* ui.type(EMAIL, "new@example.com");
-    yield* ui.click(INVITE);
+    yield* screen.ui.type(EMAIL, "new@example.com");
+    yield* screen.ui.click(INVITE);
+    return { ...screen, initial, reload };
+  });
+
+  it("初回の一覧を待つ間に送ると、送った後に取り直した一覧だけを出す", function* () {
+    const { ui, emitted, initial, reload } = yield* sentBeforeFirstList();
     yield* initial.answer(listOf(FIRST));
-    yield* ui.sees(rowOf(FIRST.email));
-    yield* reload.answer(new Response(null, { status: 500 }));
-    yield* ui.sees(rowOf(FIRST.email));
-    yield* ui.misses(ALERT);
-    expect(emitted).toEqual([failed(`招待を送信しましたが、${RELOAD_FAILED}`)]);
+    yield* ui.misses(rowOf(FIRST.email), ALERT);
+    yield* reload.answer(listOf(FIRST, SECOND));
+    yield* ui.sees(rowOf(FIRST.email), rowOf(SECOND.email));
+    expect(emitted).toEqual([succeeded(SENT)]);
   });
 
-  it("一覧がまだ無いまま取り直しが失敗すると、取得できなかった旨を出し、古い初回の失敗は重ねて知らせない", function* () {
-    const api = defaultApi();
-    const initial = api.hold(LIST);
-    const { ui, emitted } = yield* openInvitations({ api });
-    const reload = api.hold(LIST);
-    yield* ui.type(EMAIL, "new@example.com");
-    yield* ui.click(INVITE);
+  it("一覧がまだ無いまま取り直しが失敗すると、取得できなかった旨を出し、送れたことと再読み込みの案内を 1 回だけ知らせる", function* () {
+    const { ui, emitted, initial, reload } = yield* sentBeforeFirstList();
     yield* initial.answer(new Response(null, { status: 500 }));
     yield* ui.misses(ALERT);
     yield* reload.answer(new Response(null, { status: 500 }));

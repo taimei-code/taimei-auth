@@ -7,7 +7,6 @@ import {
   spelledPathOf,
   stringOf,
 } from "../engine/ast.mts";
-import { namedImport } from "../engine/imports.mts";
 import { pathsOf } from "../engine/referent.mts";
 import type { Rules } from "../engine/rule.mts";
 import { SRC } from "./scopes.mts";
@@ -108,21 +107,21 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
   "repository-service-only-in-reading-transport": {
     in: ["src/handlers/**"],
     by: ["src/handlers/auth-entry-redirect.ts"],
-    valueImport: /(^|\/)repositories$/,
+    module: ["src/repositories"],
     message:
       "Transport は repository の service (src/repositories.ts) を値で import せず、guard の値を use-case か読み出しの関数に渡す (repository へ直接 write しない)。許した file は service を読み出しにだけ使う",
     bad: 'import { UserRepo } from "../repositories";',
   },
   "no-policy-or-transaction-in-transport": {
     in: ["src/handlers/**"],
-    valueImport: /(^|\/)(policy|transaction)$/,
+    module: ["src/**/policy", "src/transaction", "db/transaction"],
     message:
       "Transport (handlers/) は policy 述語と transaction を持たない。認可は Guard、transaction は Use-case が受け持つ (ADR-0012)",
     bad: 'import * as policy from "../membership/policy";',
   },
   "no-audit-in-transport": {
     in: ["src/handlers/**"],
-    valueImport: /(^|\/)audit\/append$/,
+    module: ["src/audit/append"],
     message:
       "Transport (handlers/) は audit event を記帳しない。記帳は操作の成立を知る use-case が受け持ち、handler は要求の header を渡すだけ (ADR-0012)",
     bad: 'import * as audit from "../audit/append";',
@@ -156,7 +155,7 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
   "repository-import-only-in-repositories": {
     in: SRC,
     by: ["src/repositories.ts", "src/id-generator.ts", "src/transaction.ts"],
-    target: /^db\/(repositories|transaction)(\/|\.|$)/,
+    module: ["db/repositories/**", "db/transaction"],
     message:
       "Use-case は repository を src/repositories.ts の service で使う。db/repositories と db/transaction を値で import するのは repositories.ts・id-generator.ts・transaction.ts だけ",
     bad: 'import * as repo from "@/db/repositories/membership";',
@@ -251,7 +250,7 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
   "mail-link-only-through-account-page-url": {
     in: ["src/email/**"],
     by: ["src/email/__tests__/**"],
-    check: namedImport("src/email/settings", ["getAppUrl"]),
+    anyModule: [{ from: "src/email/settings", names: ["getAppUrl"] }],
     message:
       "メールの本文に載せる auth ホストの URL は、email/settings.ts の accountPageUrl に src/account-paths.ts の定数を渡して作る。getAppUrl に path の文字列を継ぐと、route に無い行き先を書いても型が通る (#857)",
     bad: 'import { getAppUrl } from "./settings";',
@@ -412,9 +411,10 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
   "ttl-store-driver-import-only-in-entry-files": {
     in: SRC,
     by: ["src/worker.ts", "src/boot.ts"],
-    valueImport: /(^|\/)(ttl-store|kv-store\.(do|memory))$/,
+    module: ["src/ttl-store", "src/kv-store.do", "src/kv-store.memory", "db/testing/ttl-store"],
     message:
       "TTL store は TtlStore の service で使う。driver (ttl-store・kv-store.*) を値で import して結線するのは entry (worker.ts・boot.ts) だけ",
+    at: "src/account/probe.ts",
     bad: 'import * as driver from "../kv-store.memory";',
   },
   "membership-write-only-in-apply-change": {
@@ -528,7 +528,7 @@ export const r = HttpServerResponse.jsonUnsafe({});`,
   },
   "health-route-only-in-health-handler": {
     in: ["src/app.ts"],
-    text: /^\.\/(repositories|ttl-store-service)$/,
+    anyModule: ["src/repositories", "src/ttl-store-service"],
     check: (report, context) => ({
       CallExpression: (node) => {
         if (

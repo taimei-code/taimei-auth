@@ -1,4 +1,4 @@
-import { globPattern } from "./engine/paths.mts";
+import { globPattern, isCodeFile, matchesModule, moduleIdOf } from "./engine/paths.mts";
 import { type Rule, ruleOf, type Rules } from "./engine/rule.mts";
 import { adrRules } from "./rules/adr.mts";
 import { dbRules } from "./rules/db.mts";
@@ -18,7 +18,6 @@ export {
   parseDisableNextLine,
   UNSAFE_TYPE_EXCEPTIONS,
 } from "./rules/repo.mts";
-export { SHARED_BUTTON_VIEW_MODULE } from "./rules/web-views.mts";
 
 const TABLES: readonly Rules[] = [
   adrRules,
@@ -37,12 +36,28 @@ export const RULES: readonly (readonly [string, Rule])[] = TABLES.flatMap((table
   Object.entries(table),
 );
 
-export const allowedGlobsMatchingNoFile = (files: readonly string[]) =>
-  RULES.flatMap(([name, rule]) =>
-    [...(rule.by ?? []), ...Object.keys(rule.allow ?? {})]
-      .filter((glob) => !files.some((file) => globPattern(glob).test(file)))
-      .map((glob) => `${name}: ${glob}`),
+const startsInRepo = (files: readonly string[], glob: string) => {
+  const literalStart = glob.slice(0, glob.indexOf("*"));
+  return files.some((file) => file.startsWith(literalStart));
+};
+
+export const rulePathsMatchingNoFile = (files: readonly string[]) => {
+  const moduleIds = files.filter(isCodeFile).map(moduleIdOf);
+  return RULES.flatMap(([name, rule]) =>
+    [
+      ...[
+        ...(rule.by ?? []),
+        ...Object.keys(rule.allow ?? {}),
+        ...rule.in.filter((glob) => !glob.includes("*")),
+      ].filter((glob) => !files.some((file) => globPattern(glob).test(file))),
+      ...rule.in.filter((glob) => glob.includes("*") && !startsInRepo(files, glob)),
+      ...[...(rule.module ?? []), ...(rule.anyModule ?? [])]
+        .map((each) => (typeof each === "string" ? each : each.from))
+        .concat(rule.checkedModules ?? [])
+        .filter((glob) => !moduleIds.some((moduleId) => matchesModule(moduleId, glob))),
+    ].map((path) => `${name}: ${path}`),
   );
+};
 
 const REPO_FILE_PATH_IN_TEXT =
   /(?<![\w./*@-])(?:[\w.*-]+\/)+[\w.*-]+\.(?:ts|mts|tsx|json|md)(?![\w/])/g;

@@ -20,14 +20,16 @@ import {
   unselectedView,
 } from "../../account/current-company";
 import { MembersPage, PageEvents } from "../../account/page-contracts";
-import { PageOperations } from "../../account/page-operations";
+import { notAnOperation, reportingOperations } from "../../account/page-operations";
 import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { MemberInvitations } from "../../invitation/member-invitations";
 import {
   type FailureMessages,
   failureTexts,
+  noticeAfterFailedReload,
+  noticeAfterReload,
+  type NoticeOfReload,
   type ReloadTexts,
-  staleNoticeOf,
   textsWhenAlreadyGone,
   textsWhenDone,
   unavailableText,
@@ -37,7 +39,6 @@ import {
   messageOnFailure,
   UndistinguishedFailure,
 } from "../../shared/spa-contract-failure";
-import { ChangesInFlight } from "../../shared/changes-in-flight";
 import { type DeclaredFailure, SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission } from "../../shared/submission";
 import { ACCOUNT_PAGE_TITLE_ID } from "../../shared/ui/account-page-title-id";
@@ -52,6 +53,7 @@ import {
 import { listLoadingStatusView, spinnerView } from "../../shared/ui/icon-view";
 import { fieldSelectView, SelectLabel } from "../../shared/ui/select-view";
 import { NoticeTone } from "../../shared/notice-tone";
+import { Reload } from "../../shared/reload";
 import { distinctMemberLabel, memberLabel } from "../member-label";
 
 const Member = Schema.Struct({
@@ -76,7 +78,6 @@ const RoleChange = UiSchema.TaggedEnum({
 const isChangingRole = RoleChange.is("Changing");
 
 const MembersReload = UiSchema.TaggedEnum({
-  Opened: {},
   ChangedRole: { label: Schema.String, role: RoleSchema },
   Removed: { isAccountDeleted: Schema.Boolean },
   RoleChangeTargetGone: { userId: Schema.String },
@@ -89,6 +90,7 @@ const Nothing = Schema.Null;
 const MembersModel = Schema.Struct({
   maybeSelfUserId: Schema.Option(Schema.String),
   list: MemberList,
+  awaitingReload: Schema.Array(MembersReload),
   roleChange: RoleChange,
   confirmation: ConfirmationDialog.Model({ target: Member, draft: Nothing, submitted: Nothing }),
 });
@@ -99,8 +101,8 @@ const MemberChangeFailure = contractFailure(["Forbidden", "NotFound", "LastOwner
 const MembersMessage = UiSchema.TaggedEnum({
   ...ConfirmationDialog.closeMessages,
   CompletedReadSelfUserId: { maybeUserId: Schema.Option(Schema.String) },
-  SucceededLoadMembers: { reload: MembersReload, members: Schema.Array(Member) },
-  FailedLoadMembers: { reload: MembersReload, failure: UndistinguishedFailure },
+  SucceededLoadMembers: { members: Schema.Array(Member) },
+  FailedLoadMembers: { failure: UndistinguishedFailure },
   SelectedRole: { member: Member, value: Schema.String },
   SucceededChangeRole: { label: Schema.String, role: RoleSchema },
   FailedChangeRole: { failure: MemberChangeFailure },
@@ -150,20 +152,17 @@ const readSelfUserId = ReadSignedInUserId.make().pipe(
 );
 
 class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers", {
-  args: { companyId: Schema.String, reload: MembersReload },
+  args: { companyId: Schema.String },
   success: MembersMessage,
+  mode: "switch",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* ChangesInFlight;
-      return ({ companyId, reload }) =>
-        Effect.andThen(inFlight.settled, () =>
-          client.membership.list({ params: { companyId } }),
-        ).pipe(
+      return ({ companyId }) =>
+        client.membership.list({ params: { companyId } }).pipe(
           Effect.map(({ members }) =>
             MembersMessage.SucceededLoadMembers({
-              reload,
               members: members.map((member) => ({
                 userId: member.userId,
                 label: memberLabel(member),
@@ -175,7 +174,7 @@ class LoadMembers extends Command.Service<LoadMembers>()("membership/LoadMembers
           messageOnFailure({
             failure: UndistinguishedFailure,
             asUnexpected: ["Forbidden"],
-            toMessage: (failure) => MembersMessage.FailedLoadMembers({ reload, failure }),
+            toMessage: (failure) => MembersMessage.FailedLoadMembers({ failure }),
           }),
         );
     }),
@@ -189,7 +188,6 @@ class ChangeRole extends Command.Service<ChangeRole>()("membership/ChangeRole", 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* ChangesInFlight;
       return ({ companyId, member, role }) =>
         client.membership
           .changeRole({
@@ -197,7 +195,6 @@ class ChangeRole extends Command.Service<ChangeRole>()("membership/ChangeRole", 
             payload: { role },
           })
           .pipe(
-            inFlight.during,
             Effect.as(
               MembersMessage.SucceededChangeRole({ label: distinctMemberLabel(member), role }),
             ),
@@ -217,14 +214,12 @@ class RemoveMember extends Command.Service<RemoveMember>()("membership/RemoveMem
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const changes = yield* announcedChanges;
-      const inFlight = yield* ChangesInFlight;
       return ({ companyId, userId }) =>
         changes.membership
           .removeOther({ params: { companyId, targetUserId: userId } }, (isAccountDeleted) =>
             MembersMessage.SucceededRemoveMember({ isAccountDeleted }),
           )
           .pipe(
-            inFlight.during,
             messageOnFailure({
               failure: MemberChangeFailure,
               toMessage: (failure) => MembersMessage.FailedRemoveMember({ failure }),
@@ -241,8 +236,15 @@ const canManage = (role: Role) => isAtLeast(role, "ADMIN");
 const assignableRolesOf = (actorRole: Role): ReadonlyArray<Role> =>
   ROLES_IN_SELECT_ORDER.filter((role) => canInviteRole(actorRole, role));
 
-const isOperating = ({ roleChange, confirmation }: MembersModel) =>
-  isChangingRole(roleChange) || ConfirmationDialog.isSubmitting(confirmation);
+const operations = reportingOperations<MembersModel>({
+  maybeSelfUserId: notAnOperation,
+  list: notAnOperation,
+  awaitingReload: notAnOperation,
+  roleChange: isChangingRole,
+  confirmation: ConfirmationDialog.isSubmitting,
+});
+
+const isOperating = operations.report;
 
 type Notice = Extract<PageEvents, { _tag: "Notified" }>;
 
@@ -260,28 +262,25 @@ const settledRoleChange = (step: MembersStep, notice: Notice) =>
 const isListed = ({ list }: MembersModel, userId: string) =>
   MemberList.guards.Loaded(list) && list.members.some((member) => member.userId === userId);
 
-const settledReload = (
-  step: MembersStep,
-  reload: MembersReload,
-  noticeOf: (texts: ReloadTexts) => Notice,
-) =>
-  MembersReload.match(reload, {
-    Opened: () => step,
+const settledReload = (noticeOf: NoticeOfReload) => (step: MembersStep, reload: MembersReload) => {
+  const notified = (texts: ReloadTexts) => PageEvents.Notified(noticeOf(texts));
+  return MembersReload.match(reload, {
     ChangedRole: ({ label, role }) =>
-      settledRoleChange(step, noticeOf(textsAfterRoleChange(label, role))),
+      settledRoleChange(step, notified(textsAfterRoleChange(label, role))),
     Removed: ({ isAccountDeleted }) =>
-      closedRemoval(step, noticeOf(textsAfterRemoval(isAccountDeleted))),
+      closedRemoval(step, notified(textsAfterRemoval(isAccountDeleted))),
     RoleChangeTargetGone: ({ userId }) => {
-      const settled = settledRoleChange(step, noticeOf(AFTER_MEMBER_GONE));
+      const settled = settledRoleChange(step, notified(AFTER_MEMBER_GONE));
       return isListed(step.model, userId) ? settled : settled.run(focusPageTitle);
     },
-    RemovalTargetGone: () => closedRemoval(step, noticeOf(AFTER_MEMBER_GONE)),
+    RemovalTargetGone: () => closedRemoval(step, notified(AFTER_MEMBER_GONE)),
   });
+};
 
 const reloading = ($: MembersStep, companyMemberships: CompanyMemberships, reload: MembersReload) =>
   Option.match(maybeCurrentMembership(companyMemberships), {
     onNone: () => $,
-    onSome: ({ companyId }) => $.run(LoadMembers.make({ companyId, reload })),
+    onSome: ({ companyId }) => Reload.after($, reload, LoadMembers.make({ companyId })),
   });
 
 type ListState = Readonly<{ actorRole: Role; model: MembersModel; isCompanyChanging: boolean }>;
@@ -417,19 +416,19 @@ const MembersNoDeps = Html.component({
   model: MembersModel,
   message: MembersMessage,
   events: MembersPage.events,
-  reads: { operations: { provider: PageOperations, report: isOperating } },
+  reads: { operations },
 }).make({
   init: ($) => {
     const opened = $.set({
       maybeSelfUserId: Option.none(),
       list: MemberList.Loading(),
+      awaitingReload: [],
       roleChange: RoleChange.Idle(),
       confirmation: ConfirmationDialog.init,
     });
     return Option.match(maybeCurrentMembership($.props.companyMemberships), {
       onNone: () => opened,
-      onSome: ({ companyId }) =>
-        opened.run(readSelfUserId, LoadMembers.make({ companyId, reload: MembersReload.Opened() })),
+      onSome: ({ companyId }) => opened.run(readSelfUserId, LoadMembers.make({ companyId })),
     });
   },
   update: {
@@ -437,20 +436,17 @@ const MembersNoDeps = Html.component({
     SettledConfirmationClose: ConfirmationDialog.closeHandlers.SettledConfirmationClose,
     CompletedReadSelfUserId: ($, { maybeUserId }) =>
       $.evolve({ maybeSelfUserId: () => maybeUserId }),
-    SucceededLoadMembers: ($, { reload, members }) =>
-      settledReload(
+    SucceededLoadMembers: ($, { members }) =>
+      Reload.settled(
         $.evolve({ list: () => MemberList.Loaded({ members }) }),
-        reload,
-        ({ tone, doneText }) => PageEvents.Notified({ tone, text: doneText }),
+        settledReload(noticeAfterReload),
       ),
-    FailedLoadMembers: ($, { reload, failure }) =>
-      settledReload(
+    FailedLoadMembers: ($, { failure }) =>
+      Reload.settled(
         $.evolve({
           list: (list) => (MemberList.guards.Loaded(list) ? list : MemberList.Failed({ failure })),
         }),
-        reload,
-        ({ actionText }) =>
-          PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+        settledReload(noticeAfterFailedReload(failure)),
       ),
     SelectedRole: ($, { member, value }) =>
       Option.match(maybeCurrentMembership($.props.companyMemberships), {

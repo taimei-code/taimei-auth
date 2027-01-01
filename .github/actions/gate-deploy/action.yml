@@ -5,12 +5,6 @@ inputs:
   stage:
     description: alchemy stage (a key of infra/stages.ts)
     required: true
-  worker-name:
-    description: Worker script name of the stage
-    required: true
-  base-url:
-    description: URL the smoke calls
-    required: true
   cloudflare-api-token:
     required: true
   cloudflare-account-id:
@@ -19,9 +13,6 @@ inputs:
     description: Directory to run alchemy in (production runs it in the tree without non-production code)
     required: false
     default: "."
-  smoke:
-    description: public, or access to send the Access service token with every smoke request
-    required: true
   access-client-id:
     required: false
   access-client-secret:
@@ -30,6 +21,14 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Read the Worker name, the URL, and the smoke mode of the stage
+      id: facts
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        STAGE: ${{ inputs.stage }}
+      run: bun infra/stage-facts.ts "$STAGE" | tee -a "$GITHUB_OUTPUT"
+
     - name: Upload a version at 0% traffic with alchemy
       shell: bash
       working-directory: ${{ inputs.directory }}
@@ -48,7 +47,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
-        WORKER: ${{ inputs.worker-name }}
+        WORKER: ${{ steps.facts.outputs.worker_name }}
       run: |
         set -euo pipefail
         uploaded=$("$GITHUB_WORKSPACE/node_modules/.bin/wrangler" versions list --name "$WORKER" --json | jq -r '.[-1].id')
@@ -65,7 +64,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
-        WORKER: ${{ inputs.worker-name }}
+        WORKER: ${{ steps.facts.outputs.worker_name }}
         UPLOADED_ID: ${{ steps.versions.outputs.uploaded_id }}
         CURRENT_ID: ${{ steps.versions.outputs.current_id }}
       run: |
@@ -77,10 +76,10 @@ runs:
       env:
         ACCESS_CLIENT_ID: ${{ inputs.access-client-id }}
         ACCESS_CLIENT_SECRET: ${{ inputs.access-client-secret }}
-        BASE_URL: ${{ inputs.base-url }}
-        WORKER: ${{ inputs.worker-name }}
+        BASE_URL: ${{ steps.facts.outputs.base_url }}
+        WORKER: ${{ steps.facts.outputs.worker_name }}
         UPLOADED_ID: ${{ steps.versions.outputs.uploaded_id }}
-        SMOKE: ${{ inputs.smoke }}
+        SMOKE: ${{ steps.facts.outputs.smoke }}
       run: bash scripts/preview-smoke.sh "$BASE_URL" "$WORKER" "$UPLOADED_ID" "$SMOKE"
 
     - name: Restore the previous version on smoke failure
@@ -90,7 +89,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
-        WORKER: ${{ inputs.worker-name }}
+        WORKER: ${{ steps.facts.outputs.worker_name }}
         CURRENT_ID: ${{ steps.versions.outputs.current_id }}
       run: |
         "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" versions deploy "${CURRENT_ID}@100%" \
@@ -103,7 +102,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
-        WORKER: ${{ inputs.worker-name }}
+        WORKER: ${{ steps.facts.outputs.worker_name }}
         UPLOADED_ID: ${{ steps.versions.outputs.uploaded_id }}
       run: |
         "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" versions deploy "${UPLOADED_ID}@100%" \

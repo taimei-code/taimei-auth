@@ -31,7 +31,7 @@ runs:
       shell: bash
       env:
         DATABASE_URL: ${{ inputs.database-url }}
-      run: bun run db:migrate && bun run db:migrate-manual
+      run: bun run db:migrate
 
     - name: Prepare the non-production tables and the development accounts
       shell: bash

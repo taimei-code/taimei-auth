@@ -24,7 +24,7 @@ export const deleteAccount = Effect.fnUntraced(function* (
   flow: AccountDeletionFlow,
 ) {
   const users = yield* UserRepo;
-  yield* users.deleteUser(userId, tx).pipe(orNotFound);
+  yield* users.deleteUser(tx, userId).pipe(orNotFound);
   yield* appendAuditInTx(tx, { eventType: "account_delete", userId, payload: {} });
   yield* afterCommit(deleteSessionsOf(userId, flow));
 });
@@ -37,7 +37,7 @@ export const deleteAccountUnlessLastOwner = Effect.fnUntraced(function* (userId:
     Effect.fnUntraced(function* (t: DbTx) {
       yield* memberships.lockMembershipChangesOfUser(t, userId);
       yield* companies.lockCompaniesOfUser(t, userId);
-      if ((yield* memberships.findCompaniesBlockingUserDeletion(userId, t)).length > 0)
+      if ((yield* memberships.findCompaniesBlockingUserDeletion(t, userId)).length > 0)
         return yield* new LastOwner();
       yield* deleteAccount(userId, t, "account-delete");
     }),

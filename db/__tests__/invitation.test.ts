@@ -1,15 +1,24 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { db } from "../client";
+import { lockCompanyById } from "../repositories/company";
 import {
-  findActivePendingInvitation,
   generateInvitationToken,
   listPendingInvitations,
+  listPendingInvitationsToInvitee,
 } from "../repositories/invitation";
 import { invitation } from "../schema";
 import { createSeed } from "../testing/seed";
+import { runInTransaction } from "../transaction";
 
 const seed = createSeed("inv-test-");
+
+const pendingTo = (companyId: string, email: string) =>
+  runInTransaction(async (tx) => {
+    const locked = await lockCompanyById(tx, companyId);
+    if (!locked) throw new Error("seed failed");
+    return listPendingInvitationsToInvitee(locked, { email, role: "MEMBER" }, new Date());
+  });
 
 const invited = async (email: string) => {
   const inviter = await seed.seedUser("inviter");
@@ -29,9 +38,7 @@ describe("invitation repository", () => {
   test("大文字を含む email で残る古い招待も、小文字の email の検索で見つかる", async () => {
     const companyId = await invited("inv-test-Upper@Example.com");
 
-    expect(
-      await findActivePendingInvitation(companyId, "inv-test-upper@example.com", new Date()),
-    ).toBeDefined();
+    expect(await pendingTo(companyId, "inv-test-upper@example.com")).toHaveLength(1);
   });
 
   test("未対応の招待の検索と一覧は、他の事業所の招待と他の email の招待を返さない", async () => {
@@ -39,12 +46,8 @@ describe("invitation repository", () => {
     const other = await seed.seedCompany("other");
     const now = new Date();
 
-    expect(
-      await findActivePendingInvitation(other, "inv-test-alice@example.com", now),
-    ).toBeUndefined();
-    expect(
-      await findActivePendingInvitation(companyId, "inv-test-bob@example.com", now),
-    ).toBeUndefined();
+    expect(await pendingTo(other, "inv-test-alice@example.com")).toEqual([]);
+    expect(await pendingTo(companyId, "inv-test-bob@example.com")).toEqual([]);
     expect(await listPendingInvitations(other, now)).toEqual([]);
   });
 

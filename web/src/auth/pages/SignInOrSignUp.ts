@@ -13,6 +13,8 @@ import {
   signInWithPasskey,
 } from "../../passkey/passkey-sign-in";
 import { isPasskeySupported } from "../../passkey/webauthn";
+import { AuthClient, type SignInStarted } from "../../shared/auth-client";
+import { transportOutcomeTexts } from "../../shared/failure-message";
 import { focusField } from "../../shared/focus-field";
 import {
   isEmailShaped,
@@ -22,6 +24,7 @@ import {
 } from "../../shared/required-field";
 import { restoredPages } from "../../shared/restored-page";
 import { RouteHref } from "../../shared/route-href";
+import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { Submission, submissionWhile } from "../../shared/submission";
 import { maybeAlertTextView } from "../../shared/ui/alert-text-view";
@@ -32,7 +35,6 @@ import { inputView } from "../../shared/ui/input-view";
 import { routeLinkView } from "../../shared/ui/route-link-view";
 import { authPageCardView } from "../auth-page-card-view";
 import { canaryHeadOf, canaryTokensView, maybeCanaryTokenIdOf } from "../canary-tokens";
-import { signInClient } from "../sign-in-client";
 
 const SignKind = Schema.Literals(["SignIn", "SignUp", "Reauthenticate"]);
 export type SignKind = typeof SignKind.Type;
@@ -63,6 +65,12 @@ const ATTEMPT_AFTER_SUCCESS: Readonly<Record<RequestRoute, Attempt>> = {
   GitHub: Attempt.LeavingForGitHub(),
 };
 
+const SignInRequest = UiSchema.TaggedEnum({
+  Accepted: {},
+  Refused: { message: Schema.String },
+  Failed: { failure: UndistinguishedFailure },
+});
+
 const PasskeyEntry = UiSchema.TaggedEnum({
   Hidden: {},
   Shown: {},
@@ -83,7 +91,7 @@ const SignInOrSignUpPageMessage = UiSchema.TaggedEnum({
   SubmittedMagicLinkForm: {},
   ClickedGitHubSignIn: {},
   ClickedPasskeySignIn: {},
-  SettledSignInRequest: { route: RequestRoute, maybeFailure: Schema.Option(Schema.String) },
+  SettledSignInRequest: { route: RequestRoute, result: SignInRequest },
   CompletedLoadPasskeyEntry: { isShown: Schema.Boolean },
   CompletedSignInWithPasskey: { result: PasskeySignIn },
   RestoredPage: {},
@@ -189,19 +197,22 @@ const requiredFieldsOf = (kind: SignKind, model: Model): ReadonlyArray<RequiredF
   { ...EMAIL_FIELD, value: model.email, isWellFormed: isEmailShaped },
 ];
 
-const settledSignInRequest = (
-  route: RequestRoute,
-  request: () => Promise<{ readonly error: Readonly<{ message?: string | undefined }> | null }>,
-  failedMessage: string,
-) =>
-  Effect.tryPromise(request).pipe(
-    Effect.map(({ error }) =>
-      Option.map(Option.fromNullOr(error), ({ message }) => message ?? failedMessage),
+const settledSignInRequest = (route: RequestRoute, started: SignInStarted) =>
+  started.pipe(
+    Effect.as(SignInRequest.Accepted()),
+    Effect.catchTag("SignInRefused", ({ message }) =>
+      Effect.succeed(SignInRequest.Refused({ message })),
     ),
-    Effect.catchTag("UnknownError", () => Effect.succeedSome(failedMessage)),
-    Effect.map((maybeFailure) =>
-      SignInOrSignUpPageMessage.SettledSignInRequest({ route, maybeFailure }),
-    ),
+    messageOnFailure({
+      failure: UndistinguishedFailure,
+      toMessage: (failure) => SignInRequest.Failed({ failure }),
+    }),
+    Effect.map((result) => SignInOrSignUpPageMessage.SettledSignInRequest({ route, result })),
+  );
+
+const requestFailedTexts = (kind: SignKind, route: RequestRoute) =>
+  transportOutcomeTexts(
+    route === "GitHub" ? TEXTS[kind].gitHubFailedMessage : MAGIC_LINK_FAILED_MESSAGE,
   );
 
 class SendMagicLink extends Command.Service<SendMagicLink>()("auth/SendMagicLink", {
@@ -212,29 +223,33 @@ class SendMagicLink extends Command.Service<SendMagicLink>()("auth/SendMagicLink
   },
   success: SignInOrSignUpPageMessage,
 }) {
-  static readonly layer = this.toLayer(({ email, maybeName, callbackUrl }) =>
-    settledSignInRequest(
-      "MagicLink",
-      () =>
-        signInClient.signIn.magicLink({
-          email,
-          callbackURL: callbackUrl,
-          ...Option.match(maybeName, { onNone: () => ({}), onSome: (name) => ({ name }) }),
-        }),
-      MAGIC_LINK_FAILED_MESSAGE,
+  static readonly layer = this.toLayer(
+    Effect.map(
+      AuthClient,
+      (auth) =>
+        ({ email, maybeName, callbackUrl }) =>
+          settledSignInRequest(
+            "MagicLink",
+            auth.sendMagicLink({
+              email,
+              callbackURL: callbackUrl,
+              ...Option.match(maybeName, { onNone: () => ({}), onSome: (name) => ({ name }) }),
+            }),
+          ),
     ),
   );
 }
 
 class StartGitHubSignIn extends Command.Service<StartGitHubSignIn>()("auth/StartGitHubSignIn", {
-  args: { callbackUrl: Schema.String, failedMessage: Schema.String },
+  args: { callbackUrl: Schema.String },
   success: SignInOrSignUpPageMessage,
 }) {
-  static readonly layer = this.toLayer(({ callbackUrl, failedMessage }) =>
-    settledSignInRequest(
-      "GitHub",
-      () => signInClient.signIn.social({ provider: "github", callbackURL: callbackUrl }),
-      failedMessage,
+  static readonly layer = this.toLayer(
+    Effect.map(
+      AuthClient,
+      (auth) =>
+        ({ callbackUrl }) =>
+          settledSignInRequest("GitHub", auth.startGitHubSignIn(callbackUrl)),
     ),
   );
 }
@@ -440,10 +455,7 @@ const SignInOrSignUpPageNoDeps = Html.component({
     ClickedGitHubSignIn: ($) =>
       whenStartable($.model, () =>
         $.evolve({ attempt: Attempt.Submitting({ route: "GitHub" }) }).run(
-          StartGitHubSignIn.make({
-            callbackUrl: callbackUrlOf($.props),
-            failedMessage: TEXTS[$.props.kind].gitHubFailedMessage,
-          }),
+          StartGitHubSignIn.make({ callbackUrl: callbackUrlOf($.props) }),
         ),
       ),
     ClickedPasskeySignIn: ($) =>
@@ -454,11 +466,15 @@ const SignInOrSignUpPageNoDeps = Html.component({
               SignInWithPasskey.make({ redirectUrl: $.props.purpose.target.redirect_url }),
             ),
           ),
-    SettledSignInRequest: ($, { route, maybeFailure }) =>
+    SettledSignInRequest: ($, { route, result }) =>
       whileSubmitting($.model, route, () =>
-        Option.match(maybeFailure, {
-          onSome: (message) => $.evolve({ attempt: Attempt.Rejected({ message }) }),
-          onNone: () => $.evolve({ attempt: ATTEMPT_AFTER_SUCCESS[route] }),
+        $.evolve({
+          attempt: SignInRequest.match(result, {
+            Accepted: () => ATTEMPT_AFTER_SUCCESS[route],
+            Refused: ({ message }) => Attempt.Rejected({ message }),
+            Failed: ({ failure }) =>
+              Attempt.Rejected({ message: requestFailedTexts($.props.kind, route)[failure] }),
+          }),
         }),
       ),
     CompletedLoadPasskeyEntry: ($, { isShown }) =>

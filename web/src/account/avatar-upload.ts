@@ -1,14 +1,13 @@
 import { Context, Deferred, Duration, Effect, Layer, Option, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 
-import { updateSignedInUser } from "../auth/sign-in-client";
-import { SessionExpiry } from "../shared/session-expiry";
+import { AuthClient } from "../shared/auth-client";
 import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
-import { SPA_RESPONSE_LIMIT, SpaHttpClient } from "../shared/spa-http-client";
+import { SpaHttpClient } from "../shared/spa-http-client";
 
 export const AvatarUploadOutcome = UiSchema.TaggedEnum({
   Saved: { imageUrl: Schema.String },
-  SentButNotSaved: { imageUrl: Schema.String },
+  SentButNotSaved: { imageUrl: Schema.String, failure: UndistinguishedFailure },
   NotSent: { failure: UndistinguishedFailure },
 });
 export type AvatarUploadOutcome = typeof AvatarUploadOutcome.Type;
@@ -59,13 +58,13 @@ const sendBlob = (file: File, token: string) =>
 
 const sendAndSave = Effect.fnUntraced(function* (file: File, token: string) {
   const { url: imageUrl } = yield* sendBlob(file, token);
-  const sessionExpiry = yield* SessionExpiry;
-  return yield* updateSignedInUser({ image: imageUrl })(sessionExpiry).pipe(
-    Effect.timeout(SPA_RESPONSE_LIMIT),
+  const auth = yield* AuthClient;
+  return yield* auth.updateUser({ image: imageUrl }).pipe(
     Effect.as(AvatarUploadOutcome.Saved({ imageUrl })),
-    Effect.catchTag(["AuthClientFailed", "TimeoutError"], () =>
-      Effect.succeed(AvatarUploadOutcome.SentButNotSaved({ imageUrl })),
-    ),
+    messageOnFailure({
+      failure: UndistinguishedFailure,
+      toMessage: (failure) => AvatarUploadOutcome.SentButNotSaved({ imageUrl, failure }),
+    }),
   );
 });
 
@@ -77,7 +76,7 @@ export class UploadAvatar extends Command.Service<UploadAvatar>()("account/Uploa
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
       const latest = yield* LatestAvatarUpload;
-      const sessionExpiry = yield* SessionExpiry;
+      const auth = yield* AuthClient;
       return ({ file }) =>
         client.account
           .avatarUploadToken({
@@ -92,7 +91,7 @@ export class UploadAvatar extends Command.Service<UploadAvatar>()("account/Uploa
               failure: UndistinguishedFailure,
               toMessage: (failure) => AvatarUploadOutcome.NotSent({ failure }),
             }),
-            Effect.provideService(SessionExpiry, sessionExpiry),
+            Effect.provideService(AuthClient, auth),
             latest.run,
           );
     }),

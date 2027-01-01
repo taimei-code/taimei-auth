@@ -16,9 +16,11 @@ import {
   networkDown,
   refused,
   type Reply,
+  responseLimitPasses,
   type Screen,
   screenOf,
   SPINNER,
+  TIMED_OUT,
   wire,
 } from "../../shared/__tests__/screen";
 import { RouteHref } from "../../shared/route-href";
@@ -425,6 +427,19 @@ describe("送信中と失敗", () => {
       yield* opened.ui.type(EMAIL_FIELD, EMAIL);
       yield* opened.ui.click(target);
       yield* showsFailure(opened, text);
+      yield* opened.ui.click(target);
+      expect(opened.api.countOf(request)).toBe(2);
+    },
+  );
+
+  it.each(ROUTES)(
+    "%s の応答が返らないと、上限の時間で待つのをやめ、済んだか確かめられなかった旨を出し、また送れる",
+    function* ([, target, request]) {
+      const opened = yield* openReady();
+      opened.api.hold(request);
+      yield* opened.ui.click(target);
+      yield* responseLimitPasses;
+      yield* showsFailure(opened, TIMED_OUT);
       yield* opened.ui.click(target);
       expect(opened.api.countOf(request)).toBe(2);
     },

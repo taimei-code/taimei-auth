@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { db } from "./client";
 import { sql } from "drizzle-orm";
 import type { DbTx } from "./transaction";
 
@@ -11,14 +10,8 @@ export async function applyManualSql(tx: DbTx): Promise<string[]> {
     .filter((f) => f.endsWith(".sql"))
     .sort();
   for (const f of files) {
-    console.log(`[migrate-manual] applying ${f}...`);
+    console.log(`[migrate] applying drizzle/manual/${f}...`);
     await tx.execute(sql.raw(readFileSync(join(manualDir, f), "utf-8")));
   }
   return files;
-}
-
-if (import.meta.main) {
-  const applied = await db.transaction(applyManualSql);
-  console.log(`[migrate-manual] applied ${applied.length} file(s).`);
-  process.exit(0);
 }

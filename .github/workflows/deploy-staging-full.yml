@@ -25,6 +25,11 @@ jobs:
         with:
           database-url: ${{ secrets.DATABASE_URL }}
 
+      - name: Read the Worker name, the URL, and the smoke mode of the stage
+        id: facts
+        shell: bash
+        run: bun infra/stage-facts.ts staging | tee -a "$GITHUB_OUTPUT"
+
       - name: Deploy staging at 100% with alchemy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -38,13 +43,17 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER: ${{ steps.facts.outputs.worker_name }}
         run: |
-          version_id=$(bash scripts/current-version-id.sh taimei-auth-staging)
+          version_id=$(bash scripts/current-version-id.sh "$WORKER")
           echo "version_id=$version_id" >> "$GITHUB_OUTPUT"
 
       - name: Smoke staging through the Access service token
         env:
           ACCESS_CLIENT_ID: ${{ secrets.ACCESS_CLIENT_ID }}
           ACCESS_CLIENT_SECRET: ${{ secrets.ACCESS_CLIENT_SECRET }}
+          BASE_URL: ${{ steps.facts.outputs.base_url }}
+          SMOKE: ${{ steps.facts.outputs.smoke }}
           VERSION_ID: ${{ steps.version.outputs.version_id }}
-        run: bash scripts/preview-smoke.sh https://taimei-auth-staging.taimei-staging.workers.dev taimei-auth-staging "$VERSION_ID" access
+          WORKER: ${{ steps.facts.outputs.worker_name }}
+        run: bash scripts/preview-smoke.sh "$BASE_URL" "$WORKER" "$VERSION_ID" "$SMOKE"

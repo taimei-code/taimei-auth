@@ -1,17 +1,13 @@
 import { eq, like, or } from "drizzle-orm";
+import { activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { db } from "../client";
-import { generateCompanyId, insertCompany, softDeleteCompany } from "../repositories/company";
+import { generateCompanyId } from "../repositories/company";
 import {
   generateInvitationId,
   generateInvitationToken,
   invitationStatusColumns,
 } from "../repositories/invitation";
-import {
-  deleteMembership,
-  generateMembershipId,
-  updateMembershipRole,
-} from "../repositories/membership";
-import { updateUserLastUsedCompany } from "../repositories/user";
+import { generateMembershipId } from "../repositories/membership";
 import {
   auditLog,
   company,
@@ -22,6 +18,7 @@ import {
   session,
   user,
 } from "../schema";
+import { membershipOf } from "./read";
 
 export const ids = (prefix: string) => ({
   userId: (suffix: string): string => `${prefix}u-${suffix}`,
@@ -48,6 +45,7 @@ type SeedInvitationOptions = {
   status?: "PENDING" | "ACCEPTED" | "REVOKED";
   expiresAt?: Date;
   token?: string;
+  createdAt?: Date;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -83,7 +81,9 @@ export function createSeed(prefix: string) {
 
   const seedCompany = async (suffix: string, orgCode: OrgCode = "PERSONAL"): Promise<string> => {
     const companyId = generateCompanyId();
-    await insertCompany({ id: companyId, name: id.companyName(suffix), orgCode });
+    await db
+      .insert(company)
+      .values({ id: companyId, name: id.companyName(suffix), orgCode, ...activeCompanyColumns() });
     return companyId;
   };
 
@@ -112,9 +112,37 @@ export function createSeed(prefix: string) {
       token,
       expiresAt: opts.expiresAt ?? new Date(now.getTime() + DAY_MS),
       invitedByUserId: opts.invitedByUserId,
+      ...(opts.createdAt ? { createdAt: opts.createdAt } : {}),
       ...invitationStatusColumns(opts.status ?? "PENDING", now),
     });
     return { id: invitationId, token };
+  };
+
+  const markCompanyDeleted = async (companyId: string): Promise<void> => {
+    await db
+      .update(company)
+      .set(deletedCompanyColumns(new Date()))
+      .where(eq(company.id, companyId));
+  };
+
+  const setMembershipRole = async (
+    userId: string,
+    companyId: string,
+    role: Role,
+  ): Promise<void> => {
+    await db.update(membership).set({ role }).where(membershipOf(userId, companyId));
+  };
+
+  const removeMembership = async (userId: string, companyId: string): Promise<void> => {
+    await db.delete(membership).where(membershipOf(userId, companyId));
+  };
+
+  const setLastUsedCompany = async (userId: string, companyId: string): Promise<void> => {
+    await db.update(user).set({ lastUsedCompanyId: companyId }).where(eq(user.id, userId));
+  };
+
+  const removeUser = async (userId: string): Promise<void> => {
+    await db.delete(user).where(eq(user.id, userId));
   };
 
   const setUserCreatedAt = async (userId: string, createdAt: Date): Promise<void> => {
@@ -140,11 +168,12 @@ export function createSeed(prefix: string) {
     seedCompany,
     seedMembership,
     seedInvitation,
-    markCompanyDeleted: softDeleteCompany,
-    setMembershipRole: updateMembershipRole,
-    setLastUsedCompany: updateUserLastUsedCompany,
+    markCompanyDeleted,
+    setMembershipRole,
+    setLastUsedCompany,
     setUserCreatedAt,
-    removeMembership: deleteMembership,
+    removeMembership,
+    removeUser,
     cleanup,
   };
 }

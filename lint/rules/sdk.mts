@@ -34,7 +34,8 @@ export const sdkRules = {
   "sdk-effect-only-in-consumer-api": {
     in: ["packages/auth-client/src/**"],
     by: ["packages/auth-client/src/consumer-api.ts", "packages/auth-client/src/__tests__/**"],
-    anyImport: /^effect(\/|$)|^\.{1,2}\/(.*\/)?consumer-api(\.[jt]s)?$/,
+    anyImport: /^effect(\/|$)/,
+    anyModule: ["packages/auth-client/src/consumer-api"],
     message:
       "SDK で effect に依存するのは consumer の API 契約 (./consumer-api) だけ。ほかの file が effect か ./consumer-api を import すると、effect を入れていない consumer の . などの subpath が読めなくなる (README の「consumer の API 契約だけが effect に依存する」)",
     bad: ['import { Option } from "effect";', 'import "./consumer-api";'],

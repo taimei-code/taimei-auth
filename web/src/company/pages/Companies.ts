@@ -22,7 +22,7 @@ import {
   unavailableView,
 } from "../../account/current-company";
 import { CompaniesPage, CompaniesPageEvents } from "../../account/page-contracts";
-import { PageOperations } from "../../account/page-operations";
+import { notAnOperation, reportingOperations } from "../../account/page-operations";
 import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { OwnershipTransfer } from "../../membership/ownership-transfer";
 import { transportOutcomeTexts } from "../../shared/failure-message";
@@ -200,10 +200,10 @@ const CompaniesNoDeps = Html.component({
   message: CompaniesMessage,
   events: CompaniesPage.events,
   reads: {
-    operations: {
-      provider: PageOperations,
-      report: ({ leaving }: CompaniesModel) => Leaving.guards.Leaving(leaving),
-    },
+    operations: reportingOperations<CompaniesModel>({
+      maybeSelfUserId: notAnOperation,
+      leaving: Leaving.guards.Leaving,
+    }),
   },
 }).make({
   init: ($) =>

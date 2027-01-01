@@ -80,6 +80,16 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
 
 消す列か表を使わなくする PR を先に merge し、その commit の `Deploy` が成功してから、消す migration の PR を merge する。1 つ目の CI が終わる前に 2 つ目を merge すると、1 つ目の Worker は本番に出ない。migration は Worker より先に当たるので、動いている古い Worker が、消えた列か表を読んで失敗する。
 
+## 未検証の制約が残った時
+
+`mfa_recovery_code` の `mfa_totp` への外部 key は、MFA の登録 (`mfa_totp` の行) が無い利用者のリカバリーコードが 1 行でも残る DB では、`NOT VALID` のまま残る (新しい行を足す時と、登録を消す時には効く)。`db:migrate` は毎回、残っている制約を `Deploy` の `Apply migrations` の log に `constraints not validated: <表>.<制約>` の形で出す。`none` なら、することは無い。
+
+`mfa_recovery_code.mfa_recovery_code_user_id_mfa_totp_user_id_fk` が出たら、次の手順で片付ける。
+
+1. owner で `SELECT user_id, count(*) FROM mfa_recovery_code AS code WHERE NOT EXISTS (SELECT 1 FROM mfa_totp AS registration WHERE registration.user_id = code.user_id) GROUP BY user_id` を流し、残っている行を見る。この行は利用者を消しても消えず、その利用者が MFA を登録し直すと使えるコードに戻る
+2. 行の扱いを人が決めて片付ける
+3. owner で `ALTER TABLE mfa_recovery_code VALIDATE CONSTRAINT mfa_recovery_code_user_id_mfa_totp_user_id_fk` を流す
+
 ## CHECK 制約を足す migration の前
 
 どの表の CHECK にも同じ手順を使う。違反する行が 1 件でもあると `ALTER TABLE … ADD CONSTRAINT` は失敗する。drizzle の migrator は未適用の全 file を 1 つの transaction で流すので、DB は変わらず、`Deploy` の `deploy` の job の `Apply migrations` が止まり、Worker は出ない (古い Worker が動き続ける)。main に入った後の次の deploy も、直すまで同じ所で止まる。CHECK を足す PR は merge の前に本番と staging の DB で違反行を数える (ADR-0018)。
@@ -138,7 +148,7 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
 ## 日々の変更
 
 - 資源と binding の変更は `infra/` の定義を変える PR で行い、main の push の Deploy が staging、本番の順に出す
-- Durable Object の追加・改名・削除は 0% では出せない。merge の後に `Deploy production at 100%` (`deploy-production-full.yml`) を main から起動する。DO の binding を表から消すと、データごと namespace が消える
+- Durable Object の追加・改名・削除は 0% では出せない。merge の後に `Deploy production at 100%` (`deploy-production-full.yml`) を main から起動する (この workflow も、deploy の前に `db:migrate` を流す)。DO の binding を表から消すと、データごと namespace が消える
 - `Deploy production at 100%` の後は、`Deploy` (`deploy.yml`) を main から手動で起動し、0% で出して確かめる deploy を一度流す。100% の deploy は state に 0% の指定の無い Worker を残し、`IaC drift` は 0% の deploy の定義と比べるので、次の main の push まで差として報告し続けるためである
 - secret の値は Secrets Store で変える。`wrangler secret put` と、定義を通さない `wrangler deploy`・`wrangler versions upload` は使わない (Secrets Store の binding を持たない version ができる)
 - `alchemy destroy --stage production` は使わない。DO のデータ (session) ごと消える

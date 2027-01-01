@@ -13,15 +13,16 @@ oxlint の `overrides` は 2 つが同じ file に当たって同じ rule を設
 ## Decision
 
 1. 移す単位は `test()` ごとで、基準は「lint の rule が、同じ違反を同じ path で止められるか」である。「X は F だけ」は「F の外で X を書かない」として移す。存在、件数、2 つの走査の集合の一致、file をまたぐ事実、実行時の値を見る検査は test に残す
-2. 禁止は `lint/rules/` の表に書く。1 行が 1 つの rule (`taimei/<name>`) で、当てる path (`in`)、許す file (`by`)、file ごとに許す値 (`allow`)、見る形 (`calls`・`reads`・`target` などの宣言か、関数の `check`)、守る規則の文 (`message`)、違反の例 (`bad`) と通る例 (`ok`) を持つ
-3. 違反の例は型で必須にし、`src/__tests__/oxlint-rules.test.ts` が、その行だけで止まり、許す file と通る例では止まらないことを確かめる。名指しで許す file は許さなければ止まることも確かめるので、役目の終わった例外は残らない。書き方を変えた違反 (別名、分割代入など) の例だけは、その test が持つ
+2. 禁止は `lint/rules/` の表に書く。1 行が 1 つの rule (`taimei/<name>`) で、当てる path (`in`)、許す file (`by`)、file ごとに許す値 (`allow`)、見る形 (`calls`・`reads`・`module` などの宣言か、関数の `check`)、守る規則の文 (`message`)、足した理由 (`guards`。ADR-0037)、違反の例 (`bad`) と通る例 (`ok`) を持つ
+3. 違反の例は型で必須にし、`src/__tests__/oxlint-rules.test.ts` が、その行だけで止まり、許す file と通る例では止まらないことを確かめる。名指しで許す file は許さなければ止まることも確かめるので、役目の終わった例外は残らない。行が名指す path (`by`、`allow` の key、`in`) と module (`module`、`anyModule`、`check` が条件に使う `checkedModules`) が repo に無ければ、同じ test が落ちる。書き方を変えた違反 (別名、分割代入など) の例だけは、その test が持つ
 4. `oxlint.config.mts` は、表の名前からすべての rule を有効にする。import の禁止を `no-restricted-imports` に書かず、taimei の rule を override に書かない
 5. 構造か型で書けなくした規則は行を消す
 
 ## 比べ方
 
 - path は lint する file から上へ辿って最初の `oxlint.config.mts` がある dir からの相対 path で比べる
-- import の行き先の `target` は specifier を repo root からの path に直してから比べる (`@/x` は `x`、`@core/x` は `src/x`、相対 path は lint する file から解決する)。綴りを変えても行は外れない
+- import の行き先は specifier を repo root からの path に直してから比べる (`@/x` は `x`、`@core/x` は `src/x`、相対 path は lint する file から解決する)。綴りを変えても行は外れない
+- repo の module を止める行は、`module` (値の import) か `anyModule` (型だけの import と型の位置の `import()` も) に module の path を書き、正規表現で指さない。path に拡張子は書かず、行き先の拡張子と末尾の `/index` は落として比べる。`db/testing/**` は dir の下の全部と dir への import に当たる。特定の名前の import だけを止める時は `{ from, names }` を書く。npm の package と `effect/*` は `packages`・`valueImport`・`anyImport`・`target`・`anyTarget` で見る
 - 型だけの import は `drizzle-orm`・`db/client`・`db/schema` を本番の file で止める。`db/repositories`・`db/transaction` の型は service の型に使うので通す
 - 名前と member の path は書かれた綴りと、oxlint の scope の情報で辿った参照先 (その名前が指す import か global の名前) の両方で比べ、どちらかが当たれば止める (#855)。参照先だけで比べると、変数の名前で対象を見分ける行 (`h.form`、`page.route` など) が外れる
 - 止めない条件の判定 (Command の body の中にいるか、事業所の切り替え中かを読んだか、など) は、書かれた綴りだけで比べる。参照の解決は止める範囲だけを広げる

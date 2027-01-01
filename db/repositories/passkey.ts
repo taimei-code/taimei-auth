@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../client";
 import { PASSKEY_LIMIT } from "../enums";
 import { passkey, user } from "../schema";
-import { type DbOrTx, firstRow } from "../transaction";
+import { firstRow } from "../transaction";
 
 export type PasskeyRow = typeof passkey.$inferSelect;
 
@@ -13,18 +13,18 @@ export type NewPasskey = Pick<
 
 export const generatePasskeyId = (): string => crypto.randomUUID();
 
-export const listPasskeys = async (userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const listPasskeys = async (userId: string) =>
+  db
     .select()
     .from(passkey)
     .where(eq(passkey.userId, userId))
     .orderBy(asc(passkey.createdAt), asc(passkey.id));
 
-export const findPasskeyByCredentialId = async (credentialId: string, txOrDb: DbOrTx = db) =>
-  txOrDb.select().from(passkey).where(eq(passkey.credentialId, credentialId)).then(firstRow);
+export const findPasskeyByCredentialId = async (credentialId: string) =>
+  db.select().from(passkey).where(eq(passkey.credentialId, credentialId)).then(firstRow);
 
-export const recordPasskeyUse = async (id: string, counter: number, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const recordPasskeyUse = async (id: string, counter: number) =>
+  db
     .update(passkey)
     .set({ counter: sql`greatest(${passkey.counter}, ${counter})`, lastUsedAt: new Date() })
     .where(eq(passkey.id, id))
@@ -35,10 +35,9 @@ export type PasskeySavingRefusal = "CredentialTaken" | "LimitReached" | "UserMis
 
 export async function insertPasskey(
   values: NewPasskey,
-  txOrDb: DbOrTx = db,
 ): Promise<PasskeyRow | PasskeySavingRefusal> {
-  const saved = txOrDb.$with("saved").as(
-    txOrDb
+  const saved = db.$with("saved").as(
+    db
       .insert(passkey)
       .select((qb) =>
         qb
@@ -66,7 +65,7 @@ export async function insertPasskey(
       .onConflictDoNothing({ target: passkey.credentialId })
       .returning(),
   );
-  const rows = await txOrDb
+  const rows = await db
     .with(saved)
     .select({
       refusal: sql<PasskeySavingRefusal | null>`case
@@ -115,8 +114,8 @@ export async function insertPasskey(
   };
 }
 
-export const deletePasskey = async (id: string, userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const deletePasskey = async (id: string, userId: string) =>
+  db
     .delete(passkey)
     .where(and(eq(passkey.id, id), eq(passkey.userId, userId)))
     .returning({ id: passkey.id, aaguid: passkey.aaguid })

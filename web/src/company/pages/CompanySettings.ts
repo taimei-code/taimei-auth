@@ -20,7 +20,7 @@ import {
   unselectedView,
 } from "../../account/current-company";
 import { CompanySettingsPage, CompanySettingsPageEvents } from "../../account/page-contracts";
-import { PageOperations } from "../../account/page-operations";
+import { notAnOperation, reportingOperations } from "../../account/page-operations";
 import { type FailureMessages, failureTexts } from "../../shared/failure-message";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
@@ -172,10 +172,12 @@ const CompanySettingsNoDeps = Html.component({
   message: CompanySettingsMessage,
   events: CompanySettingsPage.events,
   reads: {
-    operations: {
-      provider: PageOperations,
-      report: ({ save }: CompanySettingsModel) => isSubmitting(save),
-    },
+    operations: reportingOperations<CompanySettingsModel>({
+      maybeNameDraft: notAnOperation,
+      maybeOrgCodeDraft: notAnOperation,
+      save: isSubmitting,
+      showsRequiredErrors: notAnOperation,
+    }),
   },
 }).make({
   init: () => ({

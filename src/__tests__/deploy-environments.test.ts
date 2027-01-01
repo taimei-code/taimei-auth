@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { Predicate } from "effect";
-import { indexOfStepRunning, workflowFileNames } from "./config-invariant-helpers";
-import { compositeAction, stepsOf, workflowFile, type WorkflowFile } from "./workflow-file";
+import { stageFacts } from "../../infra/stage-facts";
+import { indexOfStepRunning } from "./config-invariant-helpers";
+import {
+  compositeAction,
+  jobsIn,
+  type NamedWorkflow,
+  stepsOf,
+  workflowFile,
+  workflows,
+} from "./workflow-file";
 
 const DEPLOY_WORKFLOWS = [
   "deploy.yml",
@@ -9,15 +17,6 @@ const DEPLOY_WORKFLOWS = [
   "deploy-staging-full.yml",
   "iac-drift.yml",
 ];
-
-type Named = readonly [string, WorkflowFile];
-
-const workflows = (): Named[] => workflowFileNames().map((name) => [name, workflowFile(name)]);
-
-const jobsIn = (entries: readonly Named[]) =>
-  entries.flatMap(([name, workflow]) =>
-    Object.entries(workflow.jobs).map(([jobName, job]) => ({ at: `${name}#${jobName}`, job })),
-  );
 
 const jobsWithEnvironment = (environment: string) =>
   jobsIn(workflows())
@@ -27,15 +26,15 @@ const jobsWithEnvironment = (environment: string) =>
 
 const hasSecrets = (value: unknown) => JSON.stringify(value ?? {}).includes("secrets.");
 
-const deployEntries = (entries: readonly Named[]) =>
+const deployEntries = (entries: readonly NamedWorkflow[]) =>
   entries.filter(([name]) => DEPLOY_WORKFLOWS.includes(name));
 
-const jobsUsingSecretsWithoutEnvironment = (entries: readonly Named[]) =>
+const jobsUsingSecretsWithoutEnvironment = (entries: readonly NamedWorkflow[]) =>
   jobsIn(deployEntries(entries))
     .filter(({ job }) => hasSecrets(job) && job.environment === undefined)
     .map(({ at }) => at);
 
-const placesWithSecretsInSharedEnv = (entries: readonly Named[]) => [
+const placesWithSecretsInSharedEnv = (entries: readonly NamedWorkflow[]) => [
   ...deployEntries(entries)
     .filter(([, workflow]) => hasSecrets(workflow.env))
     .map(([name]) => name),
@@ -78,7 +77,7 @@ describe("本番の secret を読める job は、本番の deploy の job に�
   });
 
   test("Environment を持たずに step や job の env で secret を参照する deploy の job は、報告される", () => {
-    const leaking: Named = [
+    const leaking: NamedWorkflow = [
       "deploy.yml",
       {
         jobs: {
@@ -100,7 +99,7 @@ describe("本番の token は、使う step にだけ渡す (依存の install �
   });
 
   test("workflow や job の env に secret を置いた deploy の workflow は、報告される", () => {
-    const leaking: Named = [
+    const leaking: NamedWorkflow = [
       "iac-drift.yml",
       {
         env: { TOKEN: TOKEN_FROM_SECRETS },
@@ -145,6 +144,20 @@ describe("staging を 100% で出す手動の workflow は、本番の DO の mi
   });
 });
 
+describe("本番を 100% で出す手動の workflow も、新しい code を出す前に migration を流す", () => {
+  test("本番の build、migrate、100% の deploy の順に走る", () => {
+    const steps = stepsOf(workflowFile("deploy-production-full.yml"), "deploy");
+
+    expectInOrder(
+      [
+        "scripts/build-production-tree.sh",
+        "db:migrate",
+        "alchemy deploy infra/alchemy.run.ts --stage production",
+      ].map((fragment) => indexOfStepRunning(steps, fragment)),
+    );
+  });
+});
+
 describe("staging の準備は、2 つの deploy の経路が同じ手順を使う", () => {
   test("staging の準備は、bundle の build、印の表の確認、migrate、本番以外の表の準備の順に走る (印の無い DB には migrate も流さない)", () => {
     const { steps } = compositeAction("prepare-staging").runs;
@@ -169,9 +182,12 @@ describe("staging の準備は、2 つの deploy の経路が同じ手順を使�
 });
 
 describe("0% で出して確かめる deploy は、staging と本番で同じ action を使い、差は入力の値だけ", () => {
-  test("action は alchemy を入力の dir (既定は checkout) で起動し、smoke の方式を入力で受け、Access の入力は必須にしない", () => {
-    const { inputs, runs } = compositeAction("gate-deploy");
-    const stepRunning = (fragment: string) => runs.steps[indexOfStepRunning(runs.steps, fragment)];
+  const runs = () => compositeAction("gate-deploy").runs;
+  const stepRunning = (fragment: string) =>
+    runs().steps[indexOfStepRunning(runs().steps, fragment)];
+
+  test("action は alchemy を入力の dir (既定は checkout) で起動し、Access の入力は必須にしない", () => {
+    const { inputs } = compositeAction("gate-deploy");
 
     expect(inputs.directory).toMatchObject({ required: false, default: "." });
     expect([inputs["access-client-id"], inputs["access-client-secret"]]).toEqual([
@@ -179,15 +195,68 @@ describe("0% で出して確かめる deploy は、staging と本番で同じ ac
       { required: false },
     ]);
     expect(stepRunning("alchemy deploy")?.["working-directory"]).toBe(`\${{ inputs.directory }}`);
-    expect(stepRunning("preview-smoke.sh")?.run?.trimEnd()).toEndWith('"$SMOKE"');
-    expect(stepRunning("preview-smoke.sh")?.env?.SMOKE).toBe(`\${{ inputs.smoke }}`);
   });
 
-  test("staging の 2 つの deploy の経路は Access の service token つきで smoke する", () => {
+  test("action は stage の名前だけを受け、最初の step で、alchemy と同じ dir の表から stage の事実を読む", () => {
+    expect(Object.keys(compositeAction("gate-deploy").inputs).toSorted()).toEqual([
+      "access-client-id",
+      "access-client-secret",
+      "cloudflare-account-id",
+      "cloudflare-api-token",
+      "directory",
+      "stage",
+    ]);
+    expect(runs().steps[0]).toMatchObject({
+      id: "facts",
+      env: { STAGE: `\${{ inputs.stage }}` },
+      "working-directory": `\${{ inputs.directory }}`,
+      run: 'bun infra/stage-facts.ts "$STAGE" | tee -a "$GITHUB_OUTPUT"',
+    });
+  });
+
+  test("smoke は、URL、Worker の名前、方式を stage の事実から受ける", () => {
+    expect(stepRunning("preview-smoke.sh")?.env).toMatchObject({
+      BASE_URL: `\${{ steps.facts.outputs.base_url }}`,
+      SMOKE: `\${{ steps.facts.outputs.smoke }}`,
+      WORKER: `\${{ steps.facts.outputs.worker_name }}`,
+    });
+    expect(stepRunning("preview-smoke.sh")?.run?.trimEnd()).toEndWith('"$SMOKE"');
+  });
+
+  test("staging の 2 つの deploy の経路は Access の service token を smoke に渡す (方式は表が access と答える)", () => {
     const gate = stepsOf(deploy(), "staging").find(({ uses }) => uses === GATE_DEPLOY);
     const full = stepsOf(stagingFull(), "deploy");
+    const secrets = (name: string) => `\${{ secrets.${name} }}`;
 
-    expect(gate?.with?.smoke).toBe("access");
-    expect(full[indexOfStepRunning(full, "preview-smoke.sh")]?.run).toEndWith(" access");
+    expect(stageFacts("staging").smoke).toBe("access");
+    expect(gate?.with).toMatchObject({
+      stage: "staging",
+      "access-client-id": secrets("ACCESS_CLIENT_ID"),
+      "access-client-secret": secrets("ACCESS_CLIENT_SECRET"),
+    });
+    expect(full[indexOfStepRunning(full, "preview-smoke.sh")]?.env).toMatchObject({
+      ACCESS_CLIENT_ID: secrets("ACCESS_CLIENT_ID"),
+      ACCESS_CLIENT_SECRET: secrets("ACCESS_CLIENT_SECRET"),
+    });
+  });
+
+  test("1 つの job が名指す stage は 1 つだけである (片方の stage へ出して、もう片方の Worker を確かめない)", () => {
+    const named = jobsIn(workflows()).flatMap(({ at, job: { steps = [] } }) => {
+      const stages = steps.flatMap((step) => [
+        ...(step.uses === GATE_DEPLOY ? [String(step.with?.["stage"])] : []),
+        ...[...(step.run ?? "").matchAll(/(?:--stage|\.ts) (staging|production)\b/g)].map(
+          ([, stage = ""]) => stage,
+        ),
+      ]);
+      return stages.length === 0 ? [] : [[at, [...new Set(stages)]] as const];
+    });
+
+    expect(Object.fromEntries(named)).toEqual({
+      "deploy-production-full.yml#deploy": ["production"],
+      "deploy-staging-full.yml#deploy": ["staging"],
+      "deploy.yml#deploy": ["production"],
+      "deploy.yml#staging": ["staging"],
+      "iac-drift.yml#drift": ["production"],
+    });
   });
 });

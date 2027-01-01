@@ -8,6 +8,7 @@ import {
   answer,
   it,
   networkDown,
+  responseLimitPasses,
   rowWith,
   screenOf,
   UNEXPECTED_FAILURE,
@@ -43,6 +44,19 @@ describe("連携アカウントの画面", () => {
     yield* ui.expect(rowWith(ITEM, "12345")).toHaveText("GitHub12345");
     yield* ui.expect(rowWith(ITEM, "67890")).toHaveText("ggoogle67890");
     yield* ui.sees(Locator.text("連携の追加 / 解除は実装予定です。"));
+  });
+
+  it("応答が返らないと、上限の時間で待つのをやめ、時間切れと再読み込みの案内を出す", function* () {
+    const api = wire({});
+    api.hold(LIST);
+    const { ui } = yield* openConnections(api);
+    yield* responseLimitPasses;
+    yield* ui
+      .expect(ALERT)
+      .toHaveText(
+        "連携アカウントの取得に失敗しました。応答が時間切れになりました。ページを再読み込みしてください。",
+      );
+    yield* ui.misses(EMPTY, LOADING);
   });
 
   it("空の一覧なら、連携アカウントが無いと出す", function* () {

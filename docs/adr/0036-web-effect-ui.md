@@ -24,7 +24,7 @@ Foldkit は Effect に合流し、0.x は重大な不具合の修正だけを受
 3. ADR-0015 の構成と ADR-0025 の project references を保つ。effect/ui の文書が勧める構成 (slice、code の隣に置く test) は採らない。文書からは、component と Command を 1 file に置く形と、Layer を `Component.provide` で渡す形だけを採る。渡す前の component (`XNoDeps`) と Message と Command は export しない (試験が見るものは Decision 8)
 4. agent が読む先は `node_modules/effect/AGENTS.md` と同梱の `ai-docs/` の 1 か所にする。上流の repo の写しは持たない。root の `CLAUDE.md` がこの文書を読ませているので、`web/` 向けの指示は足さない (ADR-0033 Decision 5)
 5. 取得した値は page の `init` が出す Command で読み、Model に持つ。effect/ui の `queries` (`Query`) と `UiAtom` は使わない。`Query` は古い値を返してから取り直し、使われなくなった値も既定で 5 分持つ。client 側に古い所属の一覧を残さないという ADR-0002 の理由に反する
-6. 期待される失敗は message にし、`update` が次を決める。session が切れた応答は画面に渡さず、client (`shared/spa-http-client.ts`) が `SessionExpiry` に上げる。application だけがそれを購読して **共通ログイン画面** へ移す。失敗を message にし忘れた Command は型エラーになる (2026-12-26 改訂 (#969): 前は page が event で application に知らせていて、同じ分岐と event の中継を画面ごとに書いていた)
+6. 期待される失敗は message にし、`update` が次を決める。session が切れた応答は画面に渡さず、client (`shared/requests.ts`) が `SessionExpiry` に上げる。application だけがそれを購読して **共通ログイン画面** へ移す。失敗を message にし忘れた Command は型エラーになる (2026-12-26 改訂 (#969): 前は page が event で application に知らせていて、同じ分岐と event の中継を画面ごとに書いていた)
 7. effect/ui が 2 通りの書き方を許す所は 1 通りに決め、lint の表 (ADR-0026) の行で止める
 
    | 2 通りに書ける所 | 採る形 |
@@ -42,13 +42,19 @@ Foldkit は Effect に合流し、0.x は重大な不具合の修正だけを受
 
 - 部品: 確認の dialog は `effect/ui/kit` の `Dialog` を使う (`AlertDialog` は role が変わり、外側の click で閉じない)。選択は native の `<select>` (kit の `Select` は button と listbox で、属性がそろわない)、`fieldset` は `h.fieldset` と `h.legend` で書く。1 つの path で検査に落ちた search を分ける時は、`Route.redirect` の中で decode する (`Route.union` は、必須の search の decode に失敗すると次の route へ進まない)
 - 子の component: 親は子の Model を読めず、message も送れない。親は props と key で子を操り、子は event で結果を返す。親が決める state (現在の事業所) は application が持つ
-- 事業所の切り替えとページの操作の排他: 事業所の画面が provider `PageOperations` (`web/src/account/page-operations.ts`) に送信中かどうかを報告し、application がそれを読んで切り替えを止める。切り替えている間と読み直している間は、事業所の画面の操作を始められない
+- 事業所の切り替えとページの操作の排他: 事業所の画面が provider `PageOperations` (`web/src/account/page-operations.ts`) に送信中かどうかを報告し、application がそれを読んで切り替えを止める。報告は `reportingOperations` で作り、送信中の欄を挙げ忘れると型エラーになる (#1083)。切り替えている間と読み直している間は、事業所の画面の操作を始められない
 - 現在の事業所: 読み込めなかった時と、所属の一覧が空なのに現在の事業所の id がある応答は、「無い」とは別の「取得できなかった」状態にする。所属は読めたが現在の事業所が決まっていない時 (id が null か一覧に無い) は「未選択」とし、事業所を選ぶ欄を出す
 - dialog: 結果は dialog が閉じ終わった時でなく、閉じ始めた時に親へ返す。閉じる途中で page を離れても結果を失わず、離れた page の dialog を片付ける code も要らない。確認の dialog (`web/src/shared/ui/confirmation-dialog.ts`) の遷移は、`update` の `$` を受けて step を返す。Model の `confirmation` の欄を書くのも、Command を出すのも、親へ知らせるのも module の中で行う。返った step の `.model` から `confirmation` だけを読む形は、lint の行 `confirmation-transition-result-model-not-read` が止める。閉じる要求と閉じ終わりは、画面が `ConfirmationDialog.closeMessages` を message に spread し、`update` の 2 つの tag に `ConfirmationDialog.closeHandlers` の同じ名前の handler を置く。view はこの 2 つの message を自分で配線する。欄の名前の違い、message と handler の置き忘れ、handler の取り違えは型エラーになる。handler を `update` に spread しないのは、spread した generic な関数は TypeScript が型引数を解けず、`update` の要件 (`R`) が `any` に広がるためである (#853)
-- 遅れた応答: page は要求の番号 (`visit`) を持たない。page が作り直されると effect/ui が前の page の Command を止めるので、応答は届かない。作り直されない application が持つ現在の事業所だけは、番号で照合する
+- 変更の後の取り直し: 同時に 1 つだけ走らせる。`shared/reload.ts` が前の取り直しを止めて新しい取り直しを始め、まだ知らせていない変更を、起きた順に Model の `awaitingReload` に持つ。取り直しが終わった時に、たまった変更をすべて知らせる。画面は要求の番号を持たない (2027-01-01 改訂 (#1083)。前は画面ごとに番号を比べていて、新しい一覧が出ているのに再読み込みを頼むことがあった)。作り直した page に前の page の応答が届かないのは、effect/ui が前の page の Command を止めるためである
 - `effect` の subpath: 画面は effect/ui のほかに、推測されない乱数の `effect/crypto` (`SecureRandom`) と、ブラウザの保存領域の `effect/persistence` (`KeyValueStore`) を使ってよい
-- 途中で止めてはいけない要求: page を離れると Command が止まるので、GET でない要求は client (`shared/spa-http-client.ts`) の transport が method を見て中断させない。範囲は送信、body の読み取り、時間切れの全体で、上限の 20 秒は変わらない。画面は `Effect.uninterruptible` を書かない。書けるのは、要求の後に続く処理 (application への知らせ、browser がパスキーを作った後の保存) まで守る file だけで、lint の行 `uninterruptible-only-in-request-modules` がその一覧を持つ。成功を application に知らせる要求 (`shared/spa-http-client.ts` の `ANNOUNCED_ENDPOINTS`) は `SpaHttpClient` の型に無い。`account/announced-changes.ts`・`mfa/mfa-changes.ts`・`passkey/passkey-changes.ts` だけが別の service (`UnannouncedSpaRequests`) から受け取り、`own-account-deleted-signal.ts` と `shared/left-page-signal.ts` で知らせを付けて画面に渡す。作り直したセキュリティ、メンバー、プロフィールの page と、オーナーの委譲の候補の読み込みは、`shared/changes-in-flight.ts` の `during` で包んだ変更が済むのを待つ (#473、#926、#1022)。包むのは、MFA とパスキーの変更、役割の変更、ほかの人の削除、招待の送信と取消、名前の保存である。委譲と自分の離脱は、済むと application が page を作り直すので包まない。browser がパスキーの確認を出している間は待たせず、登録が済んだ時に読み直す。退会の成功は、表示中の page に関係なく application が受ける。閉じた page の後片付けは要求の終わりを待つが、次の page の表示と送信は待たない (#852)。`during` で包んだ変更は application の scope で走るので、後片付けも待たない (#1023)
-- 名前の保存: better-auth の client で送るので、上の transport は守らない。`during` が application の scope で走らせ、page を離れても最後まで続ける。上限は同じ 20 秒にし、返らない保存を、戻った page が待ち続けないようにする (#1023)
+- 通信の決まり: 画面の要求は、SPA の API も better-auth も、`shared/requests.ts` が作る client を通る。client は次の 4 つをすべての要求に掛け、画面の側では外せない (2027-01-01 改訂 (#1083)。前は画面が変更と取得を 1 つずつ包んでいて、包み忘れても型も試験も落ちなかった)
+  - 応答の上限は body の読み取りまで含めて 20 秒にする
+  - session が切れた応答は、画面に渡さない (Decision 6)。better-auth のログインとログアウトだけは、401 も失敗として画面に返す
+  - 変更 (SPA の API では GET でない要求) は application の側で走らせ、page を離れても最後まで送る
+  - 取得は、送信中の変更がすべて済むのを待ってから送る。作り直した page が変更の前の状態を出さないためである (#473、#926、#1022、#1023)
+
+  写真の本体は保存先の Blob へ直に送るので、この client を通らない。上限と、page を離れた後の続きは `account/avatar-upload.ts` が持つ
+- 要求の後に続く処理: application への知らせと、browser がパスキーを作った後の保存は、page を離れても最後まで行う。画面は `Effect.uninterruptible` を書かない。書ける file の一覧は lint の行 `uninterruptible-only-in-request-modules` が持つ。成功を application に知らせる要求 (`shared/spa-http-client.ts` の `ANNOUNCED_ENDPOINTS`) は `SpaHttpClient` の型に無い。`account/announced-changes.ts`・`mfa/mfa-changes.ts`・`passkey/passkey-changes.ts` だけが別の service (`UnannouncedSpaRequests`) から受け取り、`own-account-deleted-signal.ts` と `shared/left-page-signal.ts` で知らせを付けて画面に渡す。退会の成功は、表示中の page に関係なく application が受ける。この処理がある要求では、閉じた page の後片付けは要求の終わりを待つが、次の page の表示と送信は待たない (#852)。browser がパスキーの確認を出している間は送信中の要求が無いので、取得は待たない。登録が済んだ時に読み直す
 
 ## Considered Options
 
@@ -65,7 +71,7 @@ Foldkit は Effect に合流し、0.x は重大な不具合の修正だけを受
 ## Consequences
 
 - 構造か型で守る割合は、web の書き方の規則 54 件を 1 件ずつ破って測ると、同じ数え方で Foldkit の 33% から 37% になり、厳しい数え方では 26% である (2026-12-24)。下回っても framework は戻さない。守れない規則は lint の行で止める
-- 型と lint と source を走査する test が止めず、文書だけで守る規則: 複数の domain が使うことだけを理由に `shared` へ移さない。better-auth の client が返す `error` は読み出しの失敗にする。読み取りの画面は読み込み中と失敗の表示に共通の部品を使う。取り直しに失敗しても、前に読んだ行を残す。一覧を変える更新の後に、一覧を取り直す。MFA の有効化は、リカバリーコードを閉じるまで取り直しを頼まない。取り直しの完了を待ってから、結果を知らせる。MFA の画面は 1 つの失敗の表を共有する。search の検査に失敗した時の既定の値は route の中で決める。画面を開いた時の取得は `init` に置く。判定の結果は 1 つの関数が遷移に写す
+- 型と lint と source を走査する test が止めず、文書だけで守る規則: 複数の domain が使うことだけを理由に `shared` へ移さない。読み取りの画面は読み込み中と失敗の表示に共通の部品を使う。取り直しに失敗しても、前に読んだ行を残す。一覧を変える更新の後に、一覧を取り直す。MFA の有効化は、リカバリーコードを閉じるまで取り直しを頼まない。取り直しの完了を待ってから、結果を知らせる。MFA の画面は 1 つの失敗の表を共有する。search の検査に失敗した時の既定の値は route の中で決める。画面を開いた時の取得は `init` に置く。判定の結果は 1 つの関数が遷移に写す
 - 本番の web の JS の合計 (`web/dist/assets` の `.js`) は、Foldkit の 824,901 B から 779,197 B になった (#799)
 - lint の行は framework の API の名前に頼る。framework を替えると、名前を見ている行は気づかないうちに何も止めなくなる。framework か effect の版を替える時は、行ごとに今の書き方で破って確かめる。行が import を止める effect/ui の名前と、`EffectUiMember` の型を付けた名前は、effect から無くなると型エラーになる (#804)。そのほかの名前を見る行は、破って確かめる
 - Foldkit の lint (`@foldkit/oxlint-plugin`) が止めていた形のうち、型でも止まらず、この repo の lint の行にもしていないものがある。今の web に違反は無い (#780)

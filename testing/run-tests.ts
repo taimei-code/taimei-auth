@@ -46,7 +46,6 @@ try {
   databases.push(await createTemporaryDatabase(template));
   const migrating = { DATABASE_URL: withDatabaseName(url, template) };
   await succeed(["bun", "run", "db:migrate"], migrating);
-  await succeed(["bun", "run", "db:migrate-manual"], migrating);
   for (let worker = 1; worker <= WORKERS; worker += 1) {
     databases.push(await createTemporaryDatabase(workerDatabaseName(prefix, worker), template));
   }

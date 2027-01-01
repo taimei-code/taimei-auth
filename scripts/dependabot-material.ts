@@ -2,18 +2,11 @@ import { ok as ensure } from "node:assert";
 import { normalize, resolve, sep } from "node:path";
 import { argv } from "node:process";
 import { DEFAULT_REGISTRY, LOCKFILE, type Lockfile, lockfileOf } from "./bun-lock";
-import { fieldOf, runReport } from "./ci-script";
+import { ciStep, fieldOf } from "./ci-script";
 import { COMPARED_FILES_LIMIT, isCommitBy } from "./dependabot-gate";
 import { REPAIR_APP } from "./dependabot-repair";
 import { plannedOf, type Selected } from "./dependabot-review";
-import {
-  fileAt,
-  type GitHubRepository,
-  githubRepository,
-  listOf,
-  requiredEnv,
-  textOf,
-} from "./github";
+import { fileAt, type GitHubRepository, githubRepository, listOf, textOf } from "./github";
 
 const READABLE_FILE_MAX_BYTES = 5_000_000;
 const ARCHIVE_MAX_BYTES = 5_000_000;
@@ -199,6 +192,14 @@ export const writeMaterial = async (
   );
 };
 
+export const COLLECT_MATERIAL = ciStep({
+  receives: { GITHUB_TOKEN: "required", PULL: "required" },
+  returns: [],
+});
+
 if (import.meta.main) {
-  await runReport(async () => writeMaterial(argv[2], plannedOf(requiredEnv("PULL"))));
+  await COLLECT_MATERIAL.run(async ({ PULL }) => {
+    await writeMaterial(argv[2], plannedOf(PULL));
+    return {};
+  });
 }

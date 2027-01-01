@@ -5,12 +5,9 @@ import { Html } from "effect/ui/html";
 import { orgCodeLabelJa } from "@core/company/org-code";
 import { roleLabelJa } from "@core/membership/role-label";
 
-import { readSession, updateSignedInUser } from "../../auth/sign-in-client";
-import { SessionExpiry } from "../../shared/session-expiry";
-import { ChangesInFlight } from "../../shared/changes-in-flight";
-import { transportOutcomeTexts } from "../../shared/failure-message";
-import { UndistinguishedFailure } from "../../shared/spa-contract-failure";
-import { SPA_RESPONSE_LIMIT } from "../../shared/spa-http-client";
+import { AuthClient } from "../../shared/auth-client";
+import { transportOutcomeTexts, unavailableText } from "../../shared/failure-message";
+import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
 import {
@@ -45,7 +42,7 @@ const SignedInUser = Schema.Struct({
 
 const ProfileState = UiSchema.TaggedEnum({
   Loading: {},
-  Unavailable: {},
+  Unavailable: { failure: UndistinguishedFailure },
   Present: {
     loadedName: Schema.String,
     nameDraft: Schema.String,
@@ -66,7 +63,7 @@ const ProfileMessage = UiSchema.TaggedEnum({
     user: SignedInUser,
     isUploadingAvatar: Schema.Boolean,
   },
-  FailedLoadSession: {},
+  FailedLoadSession: { failure: UndistinguishedFailure },
   UpdatedName: { value: Schema.String },
   SubmittedProfileForm: {},
   SucceededSaveProfile: {},
@@ -86,7 +83,7 @@ const SAVE_FAILURE_TEXTS = transportOutcomeTexts("保存に失敗しました。
 
 const UPLOAD_FAILED = "アップロードに失敗しました";
 
-const IMAGE_NOT_SAVED = "画像の保存に失敗しました";
+const IMAGE_NOT_SAVED_TEXTS = transportOutcomeTexts("画像の保存に失敗しました");
 
 const AVATAR_ACCEPT = "image/png,image/jpeg,image/webp";
 
@@ -96,13 +93,10 @@ class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const latestUpload = yield* LatestAvatarUpload;
-      const sessionExpiry = yield* SessionExpiry;
-      const inFlight = yield* ChangesInFlight;
+      const auth = yield* AuthClient;
       const readSessionAfterUploadState = Effect.gen(function* () {
-        yield* inFlight.settled;
         const isUploadingAvatar = yield* latestUpload.isRunning;
-        const { user } = yield* readSession(sessionExpiry);
-        const { name, email, image } = user;
+        const { name, email, image } = yield* auth.signedInUser;
         const maybeImageUrl = Option.fromNullishOr(image).pipe(Option.filter(String.isNonEmpty));
         return ProfileMessage.SucceededLoadSession({
           user: { name, email, maybeImageUrl },
@@ -111,9 +105,10 @@ class LoadSession extends Command.Service<LoadSession>()("account/LoadSession", 
       });
       return () =>
         readSessionAfterUploadState.pipe(
-          Effect.catchTag("AuthClientFailed", () =>
-            Effect.succeed(ProfileMessage.FailedLoadSession()),
-          ),
+          messageOnFailure({
+            failure: UndistinguishedFailure,
+            toMessage: (failure) => ProfileMessage.FailedLoadSession({ failure }),
+          }),
         );
     }),
   );
@@ -124,22 +119,18 @@ class SaveProfile extends Command.Service<SaveProfile>()("account/SaveProfile", 
   success: ProfileMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sessionExpiry = yield* SessionExpiry;
-      const inFlight = yield* ChangesInFlight;
-      return ({ name }) =>
-        updateSignedInUser({ name })(sessionExpiry).pipe(
-          Effect.timeout(SPA_RESPONSE_LIMIT),
-          inFlight.during,
-          Effect.as(ProfileMessage.SucceededSaveProfile()),
-          Effect.catchTags({
-            AuthClientFailed: () =>
-              Effect.succeed(ProfileMessage.FailedSaveProfile({ failure: "Unexpected" })),
-            TimeoutError: () =>
-              Effect.succeed(ProfileMessage.FailedSaveProfile({ failure: "TimedOut" })),
-          }),
-        );
-    }),
+    Effect.map(
+      AuthClient,
+      (auth) =>
+        ({ name }) =>
+          auth.updateUser({ name }).pipe(
+            Effect.as(ProfileMessage.SucceededSaveProfile()),
+            messageOnFailure({
+              failure: UndistinguishedFailure,
+              toMessage: (failure) => ProfileMessage.FailedSaveProfile({ failure }),
+            }),
+          ),
+    ),
   );
 }
 
@@ -299,8 +290,8 @@ const ProfileNoDeps = Html.component({
           ...(isUploadingAvatar ? [awaitAvatarUpload] : []),
         ),
       ),
-    FailedLoadSession: ($) =>
-      whileLoading($.model, () => $.evolve({ profile: ProfileState.Unavailable() })),
+    FailedLoadSession: ($, { failure }) =>
+      whileLoading($.model, () => $.evolve({ profile: ProfileState.Unavailable({ failure }) })),
     UpdatedName: ($, { value }) =>
       unlessSubmitting($.model, "save", (present) =>
         $.evolve(revised(present, { nameDraft: value })),
@@ -342,11 +333,11 @@ const ProfileNoDeps = Html.component({
             $.evolve(
               revised(present, { maybeImageUrl: Option.some(imageUrl), avatar: Submission.Idle() }),
             ),
-          SentButNotSaved: ({ imageUrl }) =>
+          SentButNotSaved: ({ imageUrl, failure }) =>
             $.evolve(
               revised(present, {
                 maybeImageUrl: Option.some(imageUrl),
-                avatar: Submission.Rejected({ message: IMAGE_NOT_SAVED }),
+                avatar: Submission.Rejected({ message: IMAGE_NOT_SAVED_TEXTS[failure] }),
               }),
             ),
           NotSent: () =>
@@ -361,10 +352,10 @@ const ProfileNoDeps = Html.component({
           accountPageHeaderView(h, ...PAGE_TITLE),
           listLoadingStatusView(h, "読み込み中…"),
         ]),
-      Unavailable: () =>
+      Unavailable: ({ failure }) =>
         View.build(h.div, [
           accountPageHeaderView(h, ...PAGE_TITLE),
-          alertTextView(h, PROFILE_UNAVAILABLE),
+          alertTextView(h, unavailableText(PROFILE_UNAVAILABLE, failure)),
         ]),
       Present: (present) =>
         View.build(h.div, [

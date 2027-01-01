@@ -200,16 +200,16 @@ const records = (entries: AuditLogEntry[], eventType: EventType) =>
 
 export const auditFailingOn = (eventType: EventType) =>
   auditLogWith((live) => ({
-    appendAuditLogs: (entries, tx) =>
+    appendAuditLogs: (tx, entries) =>
       records(entries, eventType)
         ? Effect.fail(new DbError({ cause: "audit store down" }))
-        : live.appendAuditLogs(entries, tx),
+        : live.appendAuditLogs(tx, entries),
   }));
 
 export const auditHeldOn = (eventType: EventType, hold: Step) =>
   auditLogWith((live) => ({
-    appendAuditLogs: (entries, tx) =>
+    appendAuditLogs: (tx, entries) =>
       records(entries, eventType)
-        ? live.appendAuditLogs(entries, tx).pipe(hold)
-        : live.appendAuditLogs(entries, tx),
+        ? live.appendAuditLogs(tx, entries).pipe(hold)
+        : live.appendAuditLogs(tx, entries),
   }));

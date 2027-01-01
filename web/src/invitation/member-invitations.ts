@@ -8,12 +8,14 @@ import { RoleSchema } from "@core/membership/membership-contract";
 import { roleLabelJa } from "@core/membership/role-label";
 
 import { separatorView } from "../account/account-page-header-view";
-import { PageOperations } from "../account/page-operations";
+import { notAnOperation, reportingOperations } from "../account/page-operations";
 import {
   type FailureMessages,
   failureTexts,
+  noticeAfterFailedReload,
+  noticeAfterReload,
+  type NoticeOfReload,
   type ReloadTexts,
-  staleNoticeOf,
   textsWhenAlreadyGone,
   textsWhenDone,
   unavailableText,
@@ -25,7 +27,6 @@ import {
   messageOnFailure,
   UndistinguishedFailure,
 } from "../shared/spa-contract-failure";
-import { ChangesInFlight } from "../shared/changes-in-flight";
 import { type DeclaredFailure, SpaHttpClient } from "../shared/spa-http-client";
 import { isSubmitting, Submission } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
@@ -35,6 +36,7 @@ import { spinnerView } from "../shared/ui/icon-view";
 import { inputView } from "../shared/ui/input-view";
 import { fieldSelectView, SelectLabel } from "../shared/ui/select-view";
 import { NoticeTone } from "../shared/notice-tone";
+import { Reload } from "../shared/reload";
 import { parseRedirectTarget } from "./redirect-target";
 
 const PendingInvitation = Schema.Struct({
@@ -48,7 +50,7 @@ type PendingInvitation = typeof PendingInvitation.Type;
 const Pending = UiSchema.TaggedEnum({
   Loading: {},
   Failed: { failure: UndistinguishedFailure },
-  Loaded: { listNumber: Schema.Int, invitations: Schema.Array(PendingInvitation) },
+  Loaded: { invitations: Schema.Array(PendingInvitation) },
 });
 
 const RevokeProgress = UiSchema.TaggedEnum({
@@ -58,13 +60,12 @@ const RevokeProgress = UiSchema.TaggedEnum({
 
 const isRevoking = RevokeProgress.is("Revoking");
 
-const Reload = UiSchema.TaggedEnum({
-  Opened: {},
+const InvitationsReload = UiSchema.TaggedEnum({
   Sent: { reused: Schema.Boolean },
   Revoked: {},
   RevokeTargetGone: {},
 });
-type Reload = typeof Reload.Type;
+type InvitationsReload = typeof InvitationsReload.Type;
 
 const MemberInvitationsProps = Schema.Struct({
   companyId: Schema.String,
@@ -79,7 +80,7 @@ const MemberInvitationsModel = Schema.Struct({
   sending: Submission,
   revoking: RevokeProgress,
   pending: Pending,
-  listNumber: Schema.Int,
+  awaitingReload: Schema.Array(InvitationsReload),
 });
 type MemberInvitationsModel = typeof MemberInvitationsModel.Type;
 
@@ -95,16 +96,8 @@ const MemberInvitationsMessage = UiSchema.TaggedEnum({
   ClickedRevoke: { invitationId: Schema.String },
   SucceededRevokeInvitation: {},
   FailedRevokeInvitation: { failure: RevokeInvitationFailure },
-  SucceededLoadInvitations: {
-    listNumber: Schema.Int,
-    reload: Reload,
-    invitations: Schema.Array(PendingInvitation),
-  },
-  FailedLoadInvitations: {
-    listNumber: Schema.Int,
-    reload: Reload,
-    failure: UndistinguishedFailure,
-  },
+  SucceededLoadInvitations: { invitations: Schema.Array(PendingInvitation) },
+  FailedLoadInvitations: { failure: UndistinguishedFailure },
 });
 type MemberInvitationsMessage = typeof MemberInvitationsMessage.Type;
 
@@ -146,21 +139,17 @@ const expiresAtFormatter = new Intl.DateTimeFormat("ja-JP", {
 });
 
 class LoadInvitations extends Command.Service<LoadInvitations>()("invitation/LoadInvitations", {
-  args: { companyId: Schema.String, listNumber: Schema.Int, reload: Reload },
+  args: { companyId: Schema.String },
   success: MemberInvitationsMessage,
+  mode: "switch",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* ChangesInFlight;
-      return ({ companyId, listNumber, reload }) =>
-        Effect.andThen(inFlight.settled, () =>
-          client.invitation.pending({ params: { companyId } }),
-        ).pipe(
+      return ({ companyId }) =>
+        client.invitation.pending({ params: { companyId } }).pipe(
           Effect.map(({ invitations }) =>
             MemberInvitationsMessage.SucceededLoadInvitations({
-              listNumber,
-              reload,
               invitations: invitations.map(({ id, email, role, expiresAt }) => ({
                 id,
                 email,
@@ -172,8 +161,7 @@ class LoadInvitations extends Command.Service<LoadInvitations>()("invitation/Loa
           messageOnFailure({
             failure: UndistinguishedFailure,
             asUnexpected: ["Forbidden"],
-            toMessage: (failure) =>
-              MemberInvitationsMessage.FailedLoadInvitations({ listNumber, reload, failure }),
+            toMessage: (failure) => MemberInvitationsMessage.FailedLoadInvitations({ failure }),
           }),
         );
     }),
@@ -192,7 +180,6 @@ class CreateInvitation extends Command.Service<CreateInvitation>()("invitation/C
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* ChangesInFlight;
       return ({ companyId, email, role, redirectSearch }) => {
         const redirectTarget = parseRedirectTarget(redirectSearch);
         return client.invitation
@@ -205,7 +192,6 @@ class CreateInvitation extends Command.Service<CreateInvitation>()("invitation/C
             },
           })
           .pipe(
-            inFlight.during,
             Effect.map(({ reused }) =>
               MemberInvitationsMessage.SucceededCreateInvitation({ reused }),
             ),
@@ -226,10 +212,8 @@ class RevokeInvitation extends Command.Service<RevokeInvitation>()("invitation/R
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* ChangesInFlight;
       return ({ companyId, invitationId }) =>
         client.invitation.revoke({ params: { companyId, invitationId } }).pipe(
-          inFlight.during,
           Effect.as(MemberInvitationsMessage.SucceededRevokeInvitation()),
           messageOnFailure({
             failure: RevokeInvitationFailure,
@@ -261,32 +245,22 @@ type InvitationsStep = Component.Step<
   MemberInvitationsEvents
 >;
 
-const reloading = (step: InvitationsStep, companyId: string, reload: Reload) => {
-  const listNumber = step.model.listNumber + 1;
-  return step.evolve({ listNumber }).run(LoadInvitations.make({ companyId, listNumber, reload }));
-};
+const reloading = (step: InvitationsStep, companyId: string, reload: InvitationsReload) =>
+  Reload.after(step, reload, LoadInvitations.make({ companyId }));
 
-const settledReload = (
-  step: InvitationsStep,
-  reload: Reload,
-  noticeOf: (texts: ReloadTexts) => MemberInvitationsEvents,
-): InvitationsStep => {
-  const settledRevoke = (texts: ReloadTexts) =>
-    step.evolve({ revoking: () => RevokeProgress.Idle() }).emit(noticeOf(texts));
-  return Reload.match(reload, {
-    Opened: () => step,
-    Sent: ({ reused }) =>
-      step.evolve({ sending: Submission.Idle() }).emit(noticeOf(textsAfterSending(reused))),
-    Revoked: () => settledRevoke(AFTER_REVOKE),
-    RevokeTargetGone: () => settledRevoke(AFTER_INVITATION_GONE),
-  });
-};
-
-const doneNotice = ({ tone, doneText }: ReloadTexts) =>
-  MemberInvitationsEvents.Notified({ tone, text: doneText });
-
-const showsNewerList = ({ pending }: MemberInvitationsModel, listNumber: number) =>
-  Pending.guards.Loaded(pending) && pending.listNumber > listNumber;
+const settledReload =
+  (noticeOf: NoticeOfReload) =>
+  (step: InvitationsStep, reload: InvitationsReload): InvitationsStep => {
+    const notified = (texts: ReloadTexts) => MemberInvitationsEvents.Notified(noticeOf(texts));
+    const settledRevoke = (texts: ReloadTexts) =>
+      step.evolve({ revoking: () => RevokeProgress.Idle() }).emit(notified(texts));
+    return InvitationsReload.match(reload, {
+      Sent: ({ reused }) =>
+        step.evolve({ sending: Submission.Idle() }).emit(notified(textsAfterSending(reused))),
+      Revoked: () => settledRevoke(AFTER_REVOKE),
+      RevokeTargetGone: () => settledRevoke(AFTER_INVITATION_GONE),
+    });
+  };
 
 const inviteFormView = (
   h: Html.H<MemberInvitationsMessage>,
@@ -405,11 +379,15 @@ const MemberInvitationsNoDeps = Html.component({
   message: MemberInvitationsMessage,
   events: MemberInvitationsEvents,
   reads: {
-    operations: {
-      provider: PageOperations,
-      report: ({ sending, revoking }: MemberInvitationsModel) =>
-        isSubmitting(sending) || isRevoking(revoking),
-    },
+    operations: reportingOperations<MemberInvitationsModel>({
+      emailDraft: notAnOperation,
+      roleDraft: notAnOperation,
+      showsRequiredErrors: notAnOperation,
+      sending: isSubmitting,
+      revoking: isRevoking,
+      pending: notAnOperation,
+      awaitingReload: notAnOperation,
+    }),
   },
 }).make({
   init: ($) =>
@@ -420,14 +398,8 @@ const MemberInvitationsNoDeps = Html.component({
       sending: Submission.Idle(),
       revoking: RevokeProgress.Idle(),
       pending: Pending.Loading(),
-      listNumber: 0,
-    }).run(
-      LoadInvitations.make({
-        companyId: $.props.companyId,
-        listNumber: 0,
-        reload: Reload.Opened(),
-      }),
-    ),
+      awaitingReload: [],
+    }).run(LoadInvitations.make({ companyId: $.props.companyId })),
   update: {
     UpdatedEmail: ($, { value }) =>
       isSubmitting($.model.sending) ? $.model : $.evolve({ emailDraft: value }),
@@ -460,7 +432,7 @@ const MemberInvitationsNoDeps = Html.component({
         ? reloading(
             $.evolve({ emailDraft: "", showsRequiredErrors: false }),
             $.props.companyId,
-            Reload.Sent({ reused }),
+            InvitationsReload.Sent({ reused }),
           )
         : $.model,
     FailedCreateInvitation: ($, { failure }) => {
@@ -478,42 +450,33 @@ const MemberInvitationsNoDeps = Html.component({
             RevokeInvitation.make({ companyId: $.props.companyId, invitationId }),
           ),
     SucceededRevokeInvitation: ($) =>
-      isRevoking($.model.revoking) ? reloading($, $.props.companyId, Reload.Revoked()) : $.model,
+      isRevoking($.model.revoking)
+        ? reloading($, $.props.companyId, InvitationsReload.Revoked())
+        : $.model,
     FailedRevokeInvitation: ($, { failure }) => {
       if (!isRevoking($.model.revoking)) {
         return $.model;
       }
       if (failure === "NotFoundOrNotPending") {
-        return reloading($, $.props.companyId, Reload.RevokeTargetGone());
+        return reloading($, $.props.companyId, InvitationsReload.RevokeTargetGone());
       }
       return $.evolve({ revoking: () => RevokeProgress.Idle() }).emit(
         MemberInvitationsEvents.Notified({ tone: "Error", text: REVOKE_FAILURE_MESSAGES[failure] }),
       );
     },
-    SucceededLoadInvitations: ($, { listNumber, reload, invitations }) =>
-      settledReload(
-        showsNewerList($.model, listNumber)
-          ? $
-          : $.evolve({ pending: () => Pending.Loaded({ listNumber, invitations }) }),
-        reload,
-        doneNotice,
+    SucceededLoadInvitations: ($, { invitations }) =>
+      Reload.settled(
+        $.evolve({ pending: () => Pending.Loaded({ invitations }) }),
+        settledReload(noticeAfterReload),
       ),
-    FailedLoadInvitations: ($, { listNumber, reload, failure }) => {
-      if (showsNewerList($.model, listNumber)) {
-        return settledReload($, reload, doneNotice);
-      }
-      return settledReload(
-        listNumber === $.model.listNumber && !Pending.guards.Loaded($.model.pending)
-          ? $.evolve({ pending: () => Pending.Failed({ failure }) })
-          : $,
-        reload,
-        ({ actionText }) =>
-          MemberInvitationsEvents.Notified({
-            tone: "Error",
-            text: staleNoticeOf(actionText, failure),
-          }),
-      );
-    },
+    FailedLoadInvitations: ($, { failure }) =>
+      Reload.settled(
+        $.evolve({
+          pending: (pending) =>
+            Pending.guards.Loaded(pending) ? pending : Pending.Failed({ failure }),
+        }),
+        settledReload(noticeAfterFailedReload(failure)),
+      ),
   },
   view: (h, model) => {
     const { isCompanyChanging } = h.reads.operations;

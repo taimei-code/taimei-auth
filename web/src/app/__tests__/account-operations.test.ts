@@ -26,19 +26,23 @@ import {
   leaveOf,
   mateRole,
   MEMBERS,
+  MEMBERS_A,
   MEMBERSHIPS,
   memberships,
+  MFA_STATUS,
   openAccountApp,
   REMOVE_MATE,
   REVOKE,
   SECURITY,
   SESSION,
+  SESSIONS,
   SETTINGS,
   SWITCH_COMPANY,
   switcher,
   switchOf,
   TRANSFER_A,
   UPDATE_A,
+  UPDATE_USER,
   UPDATED_A,
 } from "./account-app";
 
@@ -272,6 +276,16 @@ describe("事業所を変える操作の応答の後", () => {
   );
 
   it.each(OPERATIONS)(
+    "%sの送信中に別の画面へ移ると、その画面は、済むのを待ってから状態を取得する",
+    function* ([, operation]) {
+      const { app, sent } = yield* sendThenLeave(operation);
+      expect(app.api.countOf(MFA_STATUS)).toBe(0);
+      yield* sent.answer(Response.json(operation.body));
+      expect(app.api.countOf(MFA_STATUS)).toBe(1);
+    },
+  );
+
+  it.each(OPERATIONS)(
     "%sの成功が page を離れた後に届くと知らせず、事業所が変わる操作は 1 回だけ読み直す",
     function* ([, operation]) {
       const { app, sent } = yield* sendThenLeave(operation);
@@ -343,6 +357,28 @@ describe("事業所を変える操作の応答の後", () => {
       Response.json({ session: { id: "session-1", token: "session-token" }, user: SELF }),
     );
     expect(reloadsOf(app)).toBe(0);
+  });
+});
+
+describe("2 つの client をまたいで、取得が変更を待つ", () => {
+  it("名前の保存の送信中に開いたメンバーの画面は、保存が済むのを待ってから一覧を取得する", function* () {
+    const app = yield* openAccountApp("/account");
+    const saving = app.hold(UPDATE_USER);
+    yield* app.ui.click(button("保存"));
+    yield* app.visit(MEMBERS);
+    expect(app.api.countOf(MEMBERS_A)).toBe(0);
+    yield* saving.answer(Response.json({ status: true }));
+    expect(app.api.countOf(MEMBERS_A)).toBe(1);
+  });
+
+  it("役割の変更の送信中に開いたセッションの画面は、変更が済むのを待ってから一覧を取得する", function* () {
+    const app = yield* openAccountApp(MEMBERS);
+    const changing = app.hold(CHANGE_ROLE);
+    yield* app.ui.change(mateRole, "ADMIN");
+    yield* app.visit("/account/sessions");
+    expect(app.api.countOf(SESSIONS)).toBe(0);
+    yield* changing.answer(Response.json({ ok: true }));
+    expect(app.api.countOf(SESSIONS)).toBe(1);
   });
 });
 

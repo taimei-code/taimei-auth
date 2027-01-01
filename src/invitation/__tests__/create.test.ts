@@ -16,7 +16,7 @@ import {
   inviteGrantForTest,
   memberForTest,
 } from "../../membership/__tests__/verified-for-test";
-import { InvitationRepo, UserRepo } from "../../repositories";
+import { InvitationRepo } from "../../repositories";
 import { acceptInvitation } from "../accept";
 import { createInvitation } from "../create";
 import { revokeInvitation } from "../revoke";
@@ -114,12 +114,62 @@ describe("createInvitation (use-case)", () => {
       role: "OWNER",
       invitedByUserId: inviter.id,
     });
-    if (inviterRole === undefined) yield* UserRepo.use((users) => users.deleteUser(inviter.id));
+    if (inviterRole === undefined) yield* s.db.removeUser(inviter.id);
 
     const result = yield* s.create(undefined, "OWNER");
 
     expect([result.reused, result.invitation.id === existing.id]).toEqual([reused, reused]);
     expect(yield* s.rows).toHaveLength(reused ? 1 : 2);
+  });
+
+  it("招待した人が OWNER でなくなった古い招待の後ろに有効な OWNER の招待があれば、その有効な招待を使い回す", function* () {
+    const s = yield* scene("resend-behind-stale");
+    const demoted = yield* s.join("demoted-inviter", "ADMIN");
+    const stale = yield* s.invite({
+      email: s.email,
+      role: "OWNER",
+      invitedByUserId: demoted.id,
+      createdAt: new Date(Date.now() - 60_000),
+    });
+    const usable = yield* s.invite({ email: s.email, role: "OWNER" });
+
+    const result = yield* s.create(undefined, "OWNER");
+
+    expect([result.reused, result.invitation.id]).toEqual([true, usable.id]);
+    expect((yield* s.rows).map((row) => row.id).sort()).toEqual([stale.id, usable.id].sort());
+  });
+
+  it("有効な招待が 2 件ある時は、先に作った方を使い回す", function* () {
+    const s = yield* scene("resend-oldest");
+    const newer = yield* s.invite({ email: s.email, role: "ADMIN" });
+    const older = yield* s.invite({
+      email: s.email,
+      role: "ADMIN",
+      createdAt: new Date(Date.now() - 60_000),
+    });
+
+    const result = yield* s.create();
+
+    expect([result.reused, result.invitation.id]).toEqual([true, older.id]);
+    expect((yield* s.rows).map((row) => row.id).sort()).toEqual([older.id, newer.id].sort());
+  });
+
+  it.each<[string, boolean]>([
+    ["所属を外れた後", false],
+    ["アカウントが消えた後", true],
+  ])("OWNER でない招待は、招待した人が%sの再送でも使い回す", function* ([, deleted]) {
+    const s = yield* scene("resend-admin-left");
+    const inviter = yield* s.join("left-inviter", "NONE");
+    const existing = yield* s.invite({
+      email: s.email,
+      role: "ADMIN",
+      invitedByUserId: inviter.id,
+    });
+    if (deleted) yield* s.db.removeUser(inviter.id);
+
+    const result = yield* s.create();
+
+    expect([result.reused, result.invitation.id]).toEqual([true, existing.id]);
   });
 
   it("未対応の招待がある email への再送は、同じ招待を返し、試行枠を 1 消費し、送り直した人と延びた期限を audit に残し、その token の Magic Link を 1 回送る", function* () {

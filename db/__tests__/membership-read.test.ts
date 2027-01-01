@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { db } from "../client";
-import { softDeleteCompany } from "../repositories/company";
 import {
   findActiveMembershipsByUserId,
   findCurrentCompanyMembers,
@@ -27,7 +26,7 @@ describe("所属の読み出しは ACTIVE な事業所だけを、参加の古�
     await seed.seedMembership(user.id, newer, "MEMBER", at(3));
     await seed.seedMembership(user.id, deleted, "MEMBER", at(2));
     await seed.seedMembership(user.id, older, "MEMBER", at(1));
-    await softDeleteCompany(deleted);
+    await seed.markCompanyDeleted(deleted);
 
     const rows = await findActiveMembershipsByUserId(user.id);
 
@@ -60,7 +59,7 @@ describe("所属の読み出しは ACTIVE な事業所だけを、参加の古�
     await seed.seedMembership(other.id, joined, "OWNER", at(1));
     await seed.seedMembership(other.id, outside);
     await seed.seedMembership(caller.id, deleted);
-    await softDeleteCompany(deleted);
+    await seed.markCompanyDeleted(deleted);
 
     const read = async (companyId: string) =>
       (await findCurrentCompanyMembers(caller.id, companyId)).map((m) => [m.userId, m.role]);
@@ -80,10 +79,10 @@ describe("所属の読み出しは ACTIVE な事業所だけを、参加の古�
     const stranded = await seed.seedUser("stranded", { lastUsedCompanyId: left });
     await seed.seedMembership(moving.id, deleted, "MEMBER", at(1));
     await seed.seedMembership(moving.id, active, "MEMBER", at(2));
-    await softDeleteCompany(deleted);
+    await seed.markCompanyDeleted(deleted);
 
     await db.transaction((tx) =>
-      reassignLastUsedCompanyAfterLeaving(left, [moving.id, stranded.id], tx),
+      reassignLastUsedCompanyAfterLeaving(tx, left, [moving.id, stranded.id]),
     );
 
     expect((await readUser(moving.id))?.lastUsedCompanyId).toBe(active);

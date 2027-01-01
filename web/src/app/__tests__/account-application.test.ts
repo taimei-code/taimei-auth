@@ -293,6 +293,21 @@ describe("URL と画面", () => {
   });
 });
 
+describe("枠のメニュー", () => {
+  it("事業所とアカウントの 2 つの群に、画面への link を決まった順に並べ、今の画面だけを強調する", function* () {
+    const { ui } = yield* openAccountApp(MEMBERS);
+    const menu = HtmlLocator.role("navigation", { name: "アカウントのメニュー" });
+    yield* ui
+      .expect(menu)
+      .toHaveText(
+        "事業所所属事業所メンバー事業所設定アカウントプロフィールセキュリティセッション連携アカウント",
+      );
+    const active = Locator.inside(menu, Locator.attr("data-active"));
+    yield* ui.expect(active).toHaveCount(1);
+    yield* ui.expect(active).toHaveText("メンバー");
+  });
+});
+
 describe("枠のログアウト", () => {
   it("ログアウトに成功すると、知らせを出さずに / へ document を置き換え、続けて 2 回押しても 1 回だけ送る", function* () {
     const app = yield* openAccountApp("/account");
@@ -311,6 +326,16 @@ describe("枠のログアウト", () => {
     yield* app.ui.sees(exactly("ログアウトに失敗しました。しばらくしてから再度お試しください。"));
     yield* app.ui.click(logout);
     expect(app.api.countOf(SIGN_OUT)).toBe(2);
+    expect(app.left).toEqual([]);
+  });
+
+  it("ログアウトの応答が返らないと、上限の時間で待つのをやめ、済んだか確かめられなかった旨を知らせ、押し直せる", function* () {
+    const app = yield* openAccountApp("/account");
+    app.hold(SIGN_OUT);
+    yield* app.ui.click(logout);
+    yield* responseLimitPasses;
+    yield* app.ui.sees(exactly(TIMED_OUT));
+    yield* app.ui.enabled(logout);
     expect(app.left).toEqual([]);
   });
 });
@@ -468,7 +493,10 @@ describe("事業所の状態の読み直し", () => {
     expect(app.left).toEqual([]);
   });
 
-  const runningTwoReloads = Effect.fnUntraced(function* () {
+  const ADDED = "「新事業所」を作成し、現在の事業所に切り替えました。";
+  const LEFT_B = "「事業所B」から抜けました。";
+
+  const leavingWhileAdding = Effect.fnUntraced(function* () {
     const app = yield* openAccountApp(COMPANIES);
     const leave = app.hold(LEAVE_B);
     const add = app.hold(ADD_COMPANY);
@@ -476,70 +504,47 @@ describe("事業所の状態の読み直し", () => {
     yield* app.ui.click(button("事業所を追加"));
     yield* app.ui.type(companyName, "新事業所");
     yield* app.ui.click(button("作成する"));
-    const older = app.hold(MEMBERSHIPS);
     yield* leave.answer(Response.json({ ok: true, account_deleted: false }));
-    const newer = app.hold(MEMBERSHIPS);
-    yield* add.answer(Response.json(ADDED_COMPANY));
-    return { app, older, newer };
+    return { app, add };
   });
 
-  it.each([
-    ["成功する", memberships(COMPANY_A.company_id)],
-    ["失敗する", serverError],
-  ])(
-    "読み直しが 2 つ走り、先の読み直しが後から届いて%s時も、後の読み直しの状態を保ち、両方が届くまで操作を止め、両方の操作の完了を知らせる",
-    function* ([, reply]) {
-      const { app, older, newer } = yield* runningTwoReloads();
-      yield* newer.answer(memberships(COMPANY_B.company_id)());
-      yield* app.ui.expect(switcher).toHaveValue(COMPANY_B.company_id);
-      yield* app.ui.blocked(leaveOf("事業所A"));
-      yield* older.answer(reply());
-      yield* app.ui.expect(switcher).toHaveValue(COMPANY_B.company_id);
-      yield* app.ui.enabled(leaveOf("事業所A"));
-      const added = "「新事業所」を作成し、現在の事業所に切り替えました。";
-      const left = "「事業所B」から抜けました。";
-      yield* app.ui.sees(exactly(added), exactly(left));
-      yield* app.ui.misses(exactly(`事業所から抜けましたが、${RELOAD_FAILED}`));
-    },
-  );
-
-  const LEFT_B = "「事業所B」から抜けました。";
-  const LEFT_B_BUT_STALE = `事業所から抜けましたが、${RELOAD_FAILED}`;
-
-  it("後の読み直しを待つ間に先の読み直しが失敗すると、先の操作の完了だけを知らせ、再読み込みを頼まない", function* () {
-    const { app, older } = yield* runningTwoReloads();
-    yield* older.answer(serverError());
-    yield* app.ui.sees(exactly(LEFT_B));
-    yield* app.ui.misses(exactly(LEFT_B_BUT_STALE));
-  });
-
-  it("後の読み直しに続いて先の読み直しも失敗すると、表示が古いままなので、どちらの操作でも再読み込みを頼む", function* () {
-    const { app, older, newer } = yield* runningTwoReloads();
-    yield* newer.answer(serverError());
-    yield* older.answer(serverError());
-    yield* app.ui.sees(
-      exactly(`事業所を作成しましたが、${RELOAD_FAILED}`),
-      exactly(LEFT_B_BUT_STALE),
-    );
+  it("2 つの操作が重なると、両方が済むまで読み直しを送らず、操作を止め、何も知らせない", function* () {
+    const { app } = yield* leavingWhileAdding();
+    expect(app.api.countOf(MEMBERSHIPS)).toBe(1);
+    yield* app.ui.blocked(leaveOf("事業所A"));
     yield* app.ui.misses(exactly(LEFT_B));
   });
 
-  it("先の読み直しが後から session 切れで終わると、ログイン画面へ移る", function* () {
-    const { app, older, newer } = yield* runningTwoReloads();
-    yield* newer.answer(memberships(COMPANY_B.company_id)());
-    yield* older.answer(refused("Unauthorized"));
-    expect(app.left).toEqual([SIGN_IN]);
-  });
-
-  it("先の読み直しの後に後の読み直しが失敗すると、先の状態を出して再読み込みを頼む", function* () {
-    const { app, older, newer } = yield* runningTwoReloads();
-    yield* older.answer(memberships(COMPANY_B.company_id)());
-    yield* newer.answer(serverError());
+  it("2 つの操作が重なって済むと、最後に読んだ状態を出し、両方の完了を知らせ、操作を戻す", function* () {
+    const { app, add } = yield* leavingWhileAdding();
+    app.api.on(MEMBERSHIPS, memberships(COMPANY_B.company_id));
+    yield* add.answer(Response.json(ADDED_COMPANY));
     yield* app.ui.expect(switcher).toHaveValue(COMPANY_B.company_id);
-    yield* app.ui.sees(exactly(`事業所を作成しましたが、${RELOAD_FAILED}`));
+    yield* app.ui.enabled(leaveOf("事業所A"));
+    yield* app.ui.sees(exactly(LEFT_B), exactly(ADDED));
   });
 
-  it("切り替えの途中に別の操作の読み直しが届いても、切り替え中のままにする", function* () {
+  it("2 つの操作が重なって済んだ後の読み直しが失敗すると、前の状態を残し、どちらの操作でも再読み込みを頼む", function* () {
+    const { app, add } = yield* leavingWhileAdding();
+    app.api.on(MEMBERSHIPS, serverError);
+    yield* add.answer(Response.json(ADDED_COMPANY));
+    yield* app.ui.expect(switcher).toHaveValue(COMPANY_A.company_id);
+    yield* app.ui.enabled(leaveOf("事業所A"));
+    yield* app.ui.sees(
+      exactly(`事業所から抜けましたが、${RELOAD_FAILED}`),
+      exactly(`事業所を作成しましたが、${RELOAD_FAILED}`),
+    );
+    yield* app.ui.misses(exactly(LEFT_B), exactly(ADDED));
+  });
+
+  it("重なった操作の片方が失敗しても、済んだ方の完了を、読み直した後に知らせる", function* () {
+    const { app, add } = yield* leavingWhileAdding();
+    yield* add.answer(new Response(null, { status: 500 }));
+    yield* app.ui.sees(exactly(LEFT_B));
+    expect(app.api.countOf(MEMBERSHIPS)).toBe(2);
+  });
+
+  it("切り替えの途中に別の操作が済んでも、切り替えが済むまで読み直しを送らず、切り替え中のままにする", function* () {
     const app = yield* openAccountApp(COMPANIES);
     const leave = app.hold(LEAVE_B);
     yield* app.ui.click(leaveOf("事業所B"));
@@ -547,7 +552,7 @@ describe("事業所の状態の読み直し", () => {
     app.hold(SWITCH_COMPANY);
     yield* app.ui.change(switcher, COMPANY_B.company_id);
     yield* leave.answer(Response.json({ ok: true, account_deleted: false }));
-    expect(app.api.countOf(MEMBERSHIPS)).toBe(2);
+    expect(app.api.countOf(MEMBERSHIPS)).toBe(1);
     yield* app.ui.blocked(switcher);
     yield* app.ui.sees(SPINNER);
   });
