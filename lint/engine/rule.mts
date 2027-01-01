@@ -10,9 +10,17 @@ import {
   TRANSPARENT_NODES,
   type Visitors,
 } from "./ast.mts";
-import { importVisitors } from "./imports.mts";
-import { importTargetOf, matchesAny, pathFromConfigRoot } from "./paths.mts";
+import { importSourceCheck, importVisitors, namedImportVisitors } from "./imports.mts";
+import {
+  importTargetOf,
+  matchesAny,
+  matchesModule,
+  moduleIdOf,
+  pathFromConfigRoot,
+} from "./paths.mts";
 import { destructuredMembersOf, endsWithPath, pathsOf, referentOf } from "./referent.mts";
+
+type ModuleImport = string | { readonly from: string; readonly names: readonly string[] };
 
 type Bans = {
   readonly calls: readonly string[];
@@ -24,6 +32,8 @@ type Bans = {
   readonly anyImport: RegExp;
   readonly target: RegExp;
   readonly anyTarget: RegExp;
+  readonly module: readonly ModuleImport[];
+  readonly anyModule: readonly ModuleImport[];
   readonly packages: readonly string[];
   readonly select: string;
   readonly check: Check | readonly Check[];
@@ -33,12 +43,16 @@ type AtLeastOneBan = { [Key in keyof Bans]: Pick<Bans, Key> & Partial<Bans> }[ke
 
 type Example = string | { readonly at: string; readonly code: string };
 
+type Guard = { readonly boundary: string } | { readonly defect: number };
+
 export type Rule = {
   readonly in: readonly string[];
   readonly by?: readonly string[];
   readonly allow?: Readonly<Record<string, readonly string[]>>;
   readonly tests?: true;
   readonly message: string;
+  readonly guards?: Guard;
+  readonly checkedModules?: readonly string[];
   readonly at?: string | readonly [string, ...string[]];
   readonly bad: Example | readonly [Example, ...Example[]];
   readonly ok?: Example | readonly Example[];
@@ -129,6 +143,34 @@ const targets = (
     report,
   );
 
+const modules = (
+  imported: readonly ModuleImport[],
+  includesTypeImports: boolean,
+  report: Report,
+  { filename }: RuleContext,
+) => {
+  const isWithin = (resolved: string, glob: string) => matchesModule(moduleIdOf(resolved), glob);
+  const whole = imported.filter((each) => typeof each === "string");
+  const resolvedInWhole = (written: string) => {
+    const resolved = importTargetOf(filename, written);
+    return whole.some((glob) => isWithin(resolved, glob)) ? resolved : undefined;
+  };
+  return mergeVisitors([
+    importVisitors(resolvedInWhole, includesTypeImports, report),
+    includesTypeImports ? { TSImportType: importSourceCheck(resolvedInWhole, report) } : {},
+    ...imported
+      .filter((each) => typeof each !== "string")
+      .map(({ from, names }) =>
+        namedImportVisitors(
+          (written) => isWithin(importTargetOf(filename, written), from),
+          names,
+          includesTypeImports,
+          report,
+        ),
+      ),
+  ]);
+};
+
 const packageImports = (packages: readonly string[], report: Report) =>
   importVisitors(
     (written) =>
@@ -151,6 +193,8 @@ const BANS: readonly Ban[] = [
   ({ anyImport }, report) => anyImport && specifiers(anyImport, true, report),
   ({ target }, report, context) => target && targets(target, false, report, context),
   ({ anyTarget }, report, context) => anyTarget && targets(anyTarget, true, report, context),
+  ({ module }, report, context) => module && modules(module, false, report, context),
+  ({ anyModule }, report, context) => anyModule && modules(anyModule, true, report, context),
   ({ packages }, report) => packages && packageImports(packages, report),
   ({ select }, report) => (select === undefined ? undefined : { [select]: report }),
 ];

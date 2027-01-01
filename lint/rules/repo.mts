@@ -263,6 +263,7 @@ export const repoRules = {
     ok: 'import { argv } from "node:process";',
   },
   "dependabot-scripts-receive-env-through-ci-step": {
+    guards: { defect: 1083 },
     in: ["scripts/dependabot-*.ts"],
     reads: ["process.env", "Bun.env", "import.meta.env"],
     check: namedImport("node:process", ["env"]),
@@ -288,16 +289,14 @@ export const repoRules = {
   "listed-import-only-in-management": {
     in: ["management/**"],
     allow: {
-      "management/disable-user-mfa.ts": ["../src/boot", "../src/mfa/totp/disable-mfa"],
-      "management/sweep-abandoned-signups.ts": [
-        "../src/account/sweep-abandoned-signups",
-        "../src/boot",
-      ],
+      "management/disable-user-mfa.ts": ["src/boot", "src/mfa/totp/disable-mfa"],
+      "management/sweep-abandoned-signups.ts": ["src/account/sweep-abandoned-signups", "src/boot"],
     },
-    valueImport: /^((\.\.\/)+(src|db)\/|@\/|@core\/)/,
+    module: ["src/**", "db/**"],
+    valueImport: /^(@\/|@core\/)/,
     message:
       "management/ が import してよい src と db の module は、決まった file の決まったものだけ",
-    bad: 'import { client } from "../src/email/client";',
+    bad: ['import { client } from "../src/email/client";', 'import "@/testing/serve";'],
   },
   "no-services-or-utils-dir": {
     in: ["src/**/services/**", "src/**/utils/**"],

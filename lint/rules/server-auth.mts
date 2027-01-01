@@ -1,38 +1,25 @@
-import { type AstNode, stringOf } from "../engine/ast.mts";
-import { namedImport, isTypeOnlyImport } from "../engine/imports.mts";
+import { namedImport } from "../engine/imports.mts";
 import type { Rules } from "../engine/rule.mts";
 import { REPO, SCREENS, SRC, WEB } from "./scopes.mts";
-
-const valueSpecifiersNamed = (node: AstNode, name: string): readonly AstNode[] =>
-  isTypeOnlyImport(node)
-    ? []
-    : (node.specifiers ?? []).filter(
-        (each) => each.imported?.name === name && each.importKind !== "type",
-      );
 
 export const serverAuthRules = {
   "auth-module-import-only-in-entry-files": {
     in: SRC,
     by: ["src/app.ts", "src/auth-wiring.ts", "src/boot.ts"],
-    valueImport: /^(@\/src\/|(\.\.?\/)+)auth$/,
+    module: ["src/auth"],
     message:
       "auth module を値で import するのは app.ts・auth-wiring.ts と、initAuth を呼ぶ boot.ts だけ。Effect からの入口は AuthApi",
+    at: "src/handlers/probe.ts",
     bad: 'import { initAuth } from "../auth";',
   },
   "auth-instance-import-only-in-app-and-auth-wiring": {
     in: SRC,
     by: ["src/app.ts", "src/auth-wiring.ts"],
-    check: (report) => ({
-      ImportDeclaration: (node) => {
-        if (/^(\.\.?\/)+auth$/.test(stringOf(node.source) ?? "")) {
-          valueSpecifiersNamed(node, "auth").forEach((each) => report(each));
-        }
-      },
-    }),
+    module: [{ from: "src/auth", names: ["auth"] }],
     message:
       "better-auth の auth instance を値で import するのは app.ts と auth-wiring.ts だけ (Effect からの入口は AuthApi)",
     at: "src/boot.ts",
-    bad: 'import { auth } from "../auth";',
+    bad: 'import { auth } from "./auth";',
   },
   "init-runtime-only-in-boot": {
     in: ["src/**", "management/**"],
@@ -55,7 +42,7 @@ export const serverAuthRules = {
   "establish-sign-in-only-after-credential-check": {
     in: ["src/**", "db/**", "web/src/**", "e2e/**", "management/**", "packages/**", "testing/**"],
     by: ["src/mfa/totp/complete-login-challenge.ts", "src/passkey/sign-in-with-passkey.ts"],
-    target: /^src\/establish-sign-in(\.ts)?$/,
+    module: ["src/establish-sign-in"],
     message:
       "ログインの成立の手順 (establish-sign-in.ts) は資格情報を確かめずに session を発行するので、import するのは資格情報の検証を終えた complete-login-challenge.ts と sign-in-with-passkey.ts だけ",
     at: "src/handlers/Probe058.ts",
@@ -146,7 +133,7 @@ export const serverAuthRules = {
   },
   "test-app-import-only-in-tests": {
     in: ["src/**", "db/**", "web/src/**", "e2e/**", "management/**", "packages/**", "testing/**"],
-    target: /^src\/__tests__\/test-app(\.ts)?$/,
+    module: ["src/__tests__/test-app"],
     message:
       "src/__tests__/test-app.ts の buildTestApp は、試験が付けた client の IP の header をそのまま信じる。試験の外から import しない",
     bad: [
@@ -247,7 +234,7 @@ export const serverAuthRules = {
   "passkey-provider-only-for-display": {
     in: ["src/**", "web/src/**", "management/**"],
     by: ["src/passkey/list-passkeys.ts", "src/passkey/notify-passkey-change.ts"],
-    anyTarget: /^src\/passkey\/passkey-providers(\.ts)?$/,
+    anyModule: ["src/passkey/passkey-providers"],
     message:
       "パスキーの提供元の表 (src/passkey/passkey-providers) を import するのは一覧の use case (src/passkey/list-passkeys.ts) と通知 (src/passkey/notify-passkey-change.ts) だけ。提供元は一覧と通知メールの表示に使い、登録やログインの許可と拒否の判定に使わない (aaguid は attestation の無い登録では偽れる)",
     at: "src/passkey/Probe495.ts",
@@ -284,13 +271,13 @@ export const serverAuthRules = {
     in: ["src/auth-plugins/**"],
     allow: {
       "src/auth-plugins/mfa-challenge.ts": [
-        "../mfa/kill-switch",
-        "../mfa/totp/registration",
-        "../mfa/totp/login-challenge",
+        "src/mfa/kill-switch",
+        "src/mfa/totp/registration",
+        "src/mfa/totp/login-challenge",
       ],
-      "src/auth-plugins/primary-auth.ts": ["../mfa/kill-switch"],
+      "src/auth-plugins/primary-auth.ts": ["src/mfa/kill-switch"],
     },
-    valueImport: /(^|\/)mfa\//,
+    module: ["src/mfa/**"],
     message:
       "ログインの経路 (auth-plugins) が import してよい mfa の module は、決まった file の決まった 3 つだけ",
     bad: 'import { enroll } from "../mfa/totp";',
@@ -331,7 +318,7 @@ export const serverAuthRules = {
   "mfa-totp-repo-only-in-listed-files": {
     in: ["src/**", "management/**"],
     by: ["src/id-generator.ts", "src/mfa/totp/enroll-mfa.ts", "src/repositories.ts"],
-    text: /db\/repositories\/mfa-totp/,
+    anyModule: ["db/repositories/mfa-totp"],
     message: "db/repositories/mfa-totp を import する本番の code は決まった file だけ",
     at: ["management/probe.ts", "src/probe.ts"],
     bad: 'import type { MfaTotpRow } from "@/db/repositories/mfa-totp";',
@@ -377,9 +364,10 @@ export const serverAuthRules = {
   "mfa-disable-attempt-budget-only-in-disable": {
     in: SRC,
     by: ["src/mfa/totp/disable-mfa.ts"],
-    valueImport: /(^|\/)disable-attempt-budget$/,
+    module: ["src/mfa/disable-attempt-budget"],
     message:
       "MFA の無効化の試行枠 (mfa/disable-attempt-budget.ts) を使うのは MFA の無効化 (mfa/totp/disable-mfa.ts) だけ。ほかの確認と枠を共有すると、ほかの確認の誤りで無効化がロックされる",
+    at: "src/account/probe.ts",
     bad: 'import { spendDisableAttempt } from "../mfa/disable-attempt-budget";',
   },
   "mfa-disable-budget-only-via-disable-attempt-budget": {
@@ -444,7 +432,7 @@ export const serverAuthRules = {
       "src/boot.ts",
       "src/worker.ts",
     ],
-    anyTarget: /^src\/(feature-flags|feature-flag-registry)(\.ts)?$/,
+    anyModule: ["src/feature-flags", "src/feature-flag-registry"],
     message:
       "機能の code、handler、画面はフィーチャーフラグを評価しない。endpoint は contract の宣言で gate(flag) を付けて守り、画面は公開中の機能の応答に従う。評価して応答にするのは src/handlers/feature-flag-http-api.ts だけ (ADR-0030)",
     at: "src/passkey/FlagEvaluationProbe.ts",
@@ -457,7 +445,7 @@ export const serverAuthRules = {
       "packages/auth-client/src/**",
       "packages/auth-client-non-production/src/**",
     ],
-    anyTarget: /^src\/feature-flag-contract(\.ts)?$/,
+    anyModule: ["src/feature-flag-contract"],
     message:
       "consumer の API の handler と auth-client は consumer に届くので、フィーチャーフラグの宣言も公開中の機能も扱わない (ADR-0030 の Decision 2)",
     at: ["src/handlers/consumer-http-api.ts"],

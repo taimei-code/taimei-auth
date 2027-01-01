@@ -6,14 +6,14 @@ import { basename, dirname, join } from "node:path";
 import { Schema } from "effect";
 import oxlintConfig from "../../oxlint.config.mjs";
 import {
-  allowedGlobsMatchingNoFile,
   isUnsafeRule,
   messagePathsMatchingNoFile,
   parseDisableNextLine,
+  rulePathsMatchingNoFile,
   RULES,
-  SHARED_BUTTON_VIEW_MODULE,
   UNSAFE_TYPE_EXCEPTIONS,
 } from "../../lint/oxlint-plugin.mjs";
+import { isCodeFile, moduleIdOf } from "../../lint/engine/paths.mjs";
 import { CHECKS } from "../../scripts/checks";
 import { decodeJson, readOxlintConfig, type RuleSetting } from "./config-invariant-helpers";
 import { REPO_ROOT, repoFiles } from "./source-scan";
@@ -825,14 +825,37 @@ describe("lint の設定と行の表は、repo の実物と食い違わない", 
     expect(enabled.filter((rule) => !expected.has(`typescript(${rule})`))).toEqual([]);
   });
 
-  test("lint の行の例外 (by と allow) は、どれも repo にある file に当たる (消した file への例外を残さない)", () => {
+  test("lint の行が名指す path (by、allow、in) と module (module、anyModule) は、どれも repo にある file に当たる (file か dir を移すと、止める行と例外が黙って外れる)", () => {
     const files = existingRepoFiles();
     expect(files.length).toBeGreaterThan(0);
-    expect(allowedGlobsMatchingNoFile(files)).toEqual([]);
+    expect(rulePathsMatchingNoFile(files)).toEqual([]);
+    expect(
+      rulePathsMatchingNoFile(files.filter((file) => !file.startsWith("db/repositories/"))),
+    ).toContain("repository-connection-has-no-default: db/repositories/**");
   });
 
-  test("buttonLinkView の import を止める行が名指す button-view の module は、repo にある (file を移すと止める行が黙って外れる)", () => {
-    expect(existsSync(join(REPO_ROOT, `${SHARED_BUTTON_VIEW_MODULE}.ts`))).toBe(true);
+  test("import の指定子を正規表現で見る欄は、repo の module を指さない (repo の module は module か anyModule に書く。正規表現は、指す file を移すと何も止めなくなる)", () => {
+    const spellings = existingRepoFiles()
+      .filter(isCodeFile)
+      .flatMap((file) => {
+        const moduleId = moduleIdOf(file);
+        return moduleId.includes("/")
+          ? [moduleId, `../${moduleId.slice(moduleId.indexOf("/") + 1)}`]
+          : [moduleId];
+      });
+    const pointing = RULES.flatMap(([name, rule]) =>
+      [rule.target, rule.anyTarget, rule.valueImport, rule.anyImport]
+        .flatMap((pattern) => pattern ?? [])
+        .filter((pattern) => !pattern.source.startsWith("^(?!"))
+        .filter((pattern) => spellings.some((spelling) => pattern.test(spelling)))
+        .map((pattern) => `${name}: ${pattern}`),
+    );
+    expect(spellings.length).toBeGreaterThan(0);
+    expect(pointing).toEqual([]);
+  });
+
+  test("guards (守る境界か、止める不具合の issue の番号) の無い行は、増やせない。行を消すか guards を足したら、この数も減らす (ADR-0037)", () => {
+    expect(RULES.filter(([, rule]) => rule.guards === undefined).length).toBe(228);
   });
 
   test("lint の行の message が名指す file の path は、どれも repo にある file に当たる (file を移した変更は、message の path も替える)", () => {

@@ -9,7 +9,7 @@ import {
   isMethodCall,
 } from "../engine/ast.mts";
 import { destructuredMembersOf, hasPathEndingWith, referentOf } from "../engine/referent.mts";
-import { importTargetOf } from "../engine/paths.mts";
+import { importTargetOf, matchesModule, moduleIdOf } from "../engine/paths.mts";
 
 export const RAW_HTML_PROPERTY = /^(innerHTML|outerHTML|srcdoc)$/i;
 
@@ -57,7 +57,11 @@ export const routeHrefMintedOutsideRouteHref: Check = (report, context) => ({
 export const writesOnEmit = (call: AstNode) =>
   propertiesOf(call.arguments?.[1]).some((property) => propertyKeyNameOf(property) === "onEmit");
 
-const PAGE_MODULE = /^web\/src\/[^/]+\/pages\/[^/]+$/;
+export const PAGE_MODULE = "web/src/*/pages/*";
+
+export const KEYED_BY_PROPS_MODULE = "web/src/app/keyed-by-props";
+
+const isPageModule = (target: string) => matchesModule(moduleIdOf(target), PAGE_MODULE);
 
 const importTargetedBy = (context: RuleContext, node: AstNode | undefined) => {
   const imported = referentOf(context, node)?.importedFrom;
@@ -73,7 +77,7 @@ const isKeyedByPropsSpread = (context: RuleContext, node: AstNode | undefined) =
   const spread = node?.type === "SpreadElement" ? nodeOrUndefined(node.argument) : undefined;
   const imported =
     spread?.type === "CallExpression" ? importTargetedBy(context, spread.callee) : undefined;
-  return imported?.name === "keyedByProps" && imported.target === "web/src/app/keyed-by-props";
+  return imported?.name === "keyedByProps" && imported.target === KEYED_BY_PROPS_MODULE;
 };
 
 const isKeyedPageChildOptions = (context: RuleContext, options: AstNode | undefined) => {
@@ -91,7 +95,7 @@ const isKeyedPageChildOptions = (context: RuleContext, options: AstNode | undefi
 
 export const pageChildNotKeyedByProps: Check = (report, context) => ({
   ImportDeclaration: (node) => {
-    if (PAGE_MODULE.test(importTargetOf(context.filename, stringOf(node.source) ?? ""))) {
+    if (isPageModule(importTargetOf(context.filename, stringOf(node.source) ?? ""))) {
       (node.specifiers ?? [])
         .filter((specifier) => specifier.type === "ImportNamespaceSpecifier")
         .forEach((specifier) => report(specifier));
@@ -102,7 +106,7 @@ export const pageChildNotKeyedByProps: Check = (report, context) => ({
     const page = importTargetedBy(context, node.callee);
     if (
       page?.name.endsWith("Page") === true &&
-      PAGE_MODULE.test(page?.target ?? "") &&
+      isPageModule(page.target) &&
       !isKeyedPageChildOptions(context, options)
     ) {
       report(node);

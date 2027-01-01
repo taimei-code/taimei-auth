@@ -1,5 +1,4 @@
 import { type AstNode, stringOf } from "../engine/ast.mts";
-import { namedImport } from "../engine/imports.mts";
 import type { Rules } from "../engine/rule.mts";
 import {
   WEB,
@@ -136,9 +135,10 @@ export const webDataRules = {
   "mfa-failure-messages-import-only-in-mfa": {
     in: WEB_SRC,
     by: ["web/src/mfa/**"],
-    valueImport: /(^|\/)mfa-failure-messages$/,
+    module: ["web/src/mfa/mfa-failure-messages"],
     message:
       "MFA の失敗の文言の表 (mfa/mfa-failure-messages.ts) を使うのは MFA の画面 (web/src/mfa/**) だけ。同じ失敗に同じ文言を出すために共有している",
+    at: "web/src/account/probe.ts",
     bad: 'import { mfaFailureText } from "../mfa/mfa-failure-messages";',
   },
   "mfa-failure-text-only-in-mfa-failure-messages": {
@@ -202,7 +202,7 @@ export const webDataRules = {
   "unannounced-requests-only-in-announced-changes": {
     in: WEB_SRC,
     by: [ANNOUNCED_CHANGES, MFA_CHANGES, PASSKEY_CHANGES],
-    check: namedImport(SPA_HTTP_CLIENT_MODULE, ["UnannouncedSpaRequests"]),
+    anyModule: [{ from: SPA_HTTP_CLIENT_MODULE, names: ["UnannouncedSpaRequests"] }],
     message:
       "知らせを伴わない素の変更の要求 (UnannouncedSpaRequests) を読むのは account/announced-changes.ts・mfa/mfa-changes.ts・passkey/passkey-changes.ts だけ。画面は announcedChanges・mfaChanges・passkeyChanges の関数で送る。素のまま送ると、page を離れた後の成功を application が知らず、事業所の状態を読み直さないか、作り直した page が MFA かパスキーの古い状態を出すか、退会が済んでもログイン画面へ移らない (docs/adr/0036-web-effect-ui.md の「移行で決めた形」)",
     at: "web/src/company/pages/UnannouncedProbe.ts",
@@ -317,7 +317,7 @@ export const webDataRules = {
   "redirect-allowlist-not-in-web": {
     in: WEB_SRC,
     names: ["validateRedirectUrl"],
-    valueImport: /url-allowlist/,
+    module: ["src/url-allowlist"],
     message:
       "web は redirect の許可の検査を書かない。許可は server が検査する (ADR-0003)。画面は route の parser が読んだ値を使う",
     bad: [

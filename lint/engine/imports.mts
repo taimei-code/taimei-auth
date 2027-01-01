@@ -1,14 +1,12 @@
 import { type AstNode, type Check, type Report, stringOf, type Visitors } from "./ast.mts";
-import { importTargetOf } from "./paths.mts";
+import { importTargetOf, type RepoPath } from "./paths.mts";
 import { importedNameOf } from "./referent.mts";
 
-export const isTypeOnlyImport = (node: AstNode) =>
-  node.importKind === "type" ||
-  node.exportKind === "type" ||
-  ((node.specifiers ?? []).length > 0 &&
-    (node.specifiers ?? []).every(
-      (specifier) => specifier.importKind === "type" || specifier.exportKind === "type",
-    ));
+const isTypeMarked = (node: AstNode) => node.importKind === "type" || node.exportKind === "type";
+
+const isTypeOnlyImport = (node: AstNode) =>
+  isTypeMarked(node) ||
+  ((node.specifiers ?? []).length > 0 && (node.specifiers ?? []).every(isTypeMarked));
 
 export const importSourceCheck =
   (matchedTextOf: (source: string) => string | undefined, report: Report) => (node: AstNode) => {
@@ -85,27 +83,45 @@ export type EffectUiMember<
   Module extends keyof EffectUiModules[Source] & string,
 > = `${Module}.${keyof EffectUiModules[Source][Module] & string}`;
 
-export const namedImport =
-  <const Source extends string>(source: Source, names: readonly ExportName<Source>[]): Check =>
-  (report, context) => {
-    const check = (node: AstNode) => {
-      const written = stringOf(node.source);
-      if (
-        written !== undefined &&
-        importTargetOf(context.filename, written) === source &&
-        (node.type === "ExportAllDeclaration" ||
-          (node.specifiers ?? []).some(
-            (specifier) =>
-              specifier.type === "ImportNamespaceSpecifier" ||
-              names.some((name) => name === importedNameOf(specifier)),
-          ))
-      ) {
-        report(node);
-      }
-    };
-    return {
-      ImportDeclaration: check,
-      ExportNamedDeclaration: check,
-      ExportAllDeclaration: check,
-    };
+export const namedImportVisitors = (
+  isSource: (written: string) => boolean,
+  names: readonly string[],
+  includesTypeImports: boolean,
+  report: Report,
+): Visitors => {
+  const isNamed = (specifier: AstNode) =>
+    specifier.type === "ImportNamespaceSpecifier" ||
+    names.some((name) => name === importedNameOf(specifier));
+  const check = (node: AstNode) => {
+    const written = stringOf(node.source);
+    if (
+      written !== undefined &&
+      isSource(written) &&
+      (includesTypeImports || !isTypeOnlyImport(node)) &&
+      (node.type === "ExportAllDeclaration" ||
+        (node.specifiers ?? []).some(
+          (specifier) => (includesTypeImports || !isTypeMarked(specifier)) && isNamed(specifier),
+        ))
+    ) {
+      report(node);
+    }
   };
+  return {
+    ImportDeclaration: check,
+    ExportNamedDeclaration: check,
+    ExportAllDeclaration: check,
+  };
+};
+
+export const namedImport =
+  <const Source extends string>(
+    source: Source & (Source extends RepoPath ? never : unknown),
+    names: readonly ExportName<Source>[],
+  ): Check =>
+  (report, context) =>
+    namedImportVisitors(
+      (written) => importTargetOf(context.filename, written) === source,
+      names,
+      true,
+      report,
+    );
