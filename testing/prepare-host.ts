@@ -10,7 +10,7 @@ for (const name of Object.keys(process.env)) {
 Object.assign(process.env, environment);
 process.chdir(join(import.meta.dir, ".."));
 
-for (const step of ["./testing/check-host", "./db/migrate", "./db/migrate-manual"]) {
+for (const step of ["./testing/check-host", "./db/migrate"]) {
   const { exitCode } = Bun.spawnSync([process.execPath, "--no-env-file", step], {
     env: process.env,
     stdio: ["ignore", "inherit", "inherit"],

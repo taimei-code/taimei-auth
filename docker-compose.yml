@@ -23,7 +23,7 @@ services:
 
   auth-migrate:
     build: *dev-build
-    command: ["sh", "-c", "bun run db:migrate && bun run db:migrate-manual"]
+    command: ["bun", "run", "db:migrate"]
     environment:
       DATABASE_URL: postgres://postgres:password@auth-postgres:5432/auth
     depends_on:

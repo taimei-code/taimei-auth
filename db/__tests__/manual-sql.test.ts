@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { count, eq } from "drizzle-orm";
-import { applyManualSql } from "../migrate-manual";
+import { applyManualSql } from "../manual-sql";
 import { company, membership, user } from "../schema";
 import type { DbTx } from "../transaction";
 import { inRolledBackTx } from "./rolled-back-tx";

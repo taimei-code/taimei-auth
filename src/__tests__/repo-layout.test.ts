@@ -28,7 +28,7 @@ const journalTags = (): string[] =>
     .toSorted();
 
 describe("drizzle の migration は、drizzle-kit が作った file と drizzle/manual/ の file だけである", () => {
-  test("drizzle/ 直下の SQL は、どれも journal に載っている (手書きの SQL は db:migrate に流れないので、drizzle/manual/ に置き db:migrate-manual で流す)", () => {
+  test("drizzle/ 直下の SQL は、どれも journal に載っている (手書きの SQL は drizzle の migrator が流さないので、drizzle/manual/ に置く。db:migrate が migrator の後に流す)", () => {
     expect(
       repoFiles(":(glob)drizzle/*.sql")
         .map((path) => basename(path, ".sql"))

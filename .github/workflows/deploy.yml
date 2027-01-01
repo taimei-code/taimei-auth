@@ -68,17 +68,10 @@ jobs:
         run: bash scripts/build-production-tree.sh "${{ runner.temp }}/production-tree"
 
       # DATABASE_URL は Neon の直接接続文字列 (Hyperdrive 経由でなく DDL 用)
-      - name: Apply migrations (drizzle/*.sql があれば)
+      - name: Apply migrations
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          if ls drizzle/*.sql >/dev/null 2>&1; then
-            echo "migration files found -> applying (db:migrate + db:migrate-manual)"
-            bun run db:migrate
-            bun run db:migrate-manual
-          else
-            echo "no migration files under drizzle/ -> skip"
-          fi
+        run: bun run db:migrate
 
       - name: Gate deploy to production
         uses: ./.github/actions/gate-deploy

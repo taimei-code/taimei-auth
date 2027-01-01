@@ -7,12 +7,9 @@ const output = path.join(root, "packages/auth-client-non-production/server");
 
 rmSync(output, { recursive: true, force: true });
 const built = await Bun.build({
-  entrypoints: [
-    "testing/start-on-host.ts",
-    "testing/check-host.ts",
-    "db/migrate.ts",
-    "db/migrate-manual.ts",
-  ].map((file) => path.join(root, file)),
+  entrypoints: ["testing/start-on-host.ts", "testing/check-host.ts", "db/migrate.ts"].map((file) =>
+    path.join(root, file),
+  ),
   root,
   outdir: output,
   target: "bun",

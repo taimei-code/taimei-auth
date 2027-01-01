@@ -40,11 +40,8 @@ export const run = async (
   if (exitCode !== 0) throw new Error(`${command.join(" ")} が ${exitCode} で終わった\n${stderr}`);
 };
 
-const migrate = async (databaseUrl: string): Promise<void> => {
-  const env = { ...process.env, DATABASE_URL: databaseUrl };
-  await run(["bun", "run", "db:migrate"], env);
-  await run(["bun", "run", "db:migrate-manual"], env);
-};
+const migrate = (databaseUrl: string): Promise<void> =>
+  run(["bun", "run", "db:migrate"], { ...process.env, DATABASE_URL: databaseUrl });
 
 const workerEnv = (databaseUrl: string, state: string, baseUrl: string) => ({
   ...process.env,

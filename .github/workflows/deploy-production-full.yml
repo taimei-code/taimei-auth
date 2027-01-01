@@ -28,6 +28,12 @@ jobs:
       - name: Build production in a tree without non-production code
         run: bash scripts/build-production-tree.sh "${{ runner.temp }}/production-tree"
 
+      - name: Apply migrations
+        working-directory: ${{ runner.temp }}/production-tree
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: bun run db:migrate
+
       - name: Deploy production at 100% with alchemy from the production tree
         working-directory: ${{ runner.temp }}/production-tree
         env:

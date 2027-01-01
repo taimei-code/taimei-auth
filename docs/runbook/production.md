@@ -138,7 +138,7 @@ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
 ## 日々の変更
 
 - 資源と binding の変更は `infra/` の定義を変える PR で行い、main の push の Deploy が staging、本番の順に出す
-- Durable Object の追加・改名・削除は 0% では出せない。merge の後に `Deploy production at 100%` (`deploy-production-full.yml`) を main から起動する。DO の binding を表から消すと、データごと namespace が消える
+- Durable Object の追加・改名・削除は 0% では出せない。merge の後に `Deploy production at 100%` (`deploy-production-full.yml`) を main から起動する (この workflow も、deploy の前に `db:migrate` を流す)。DO の binding を表から消すと、データごと namespace が消える
 - `Deploy production at 100%` の後は、`Deploy` (`deploy.yml`) を main から手動で起動し、0% で出して確かめる deploy を一度流す。100% の deploy は state に 0% の指定の無い Worker を残し、`IaC drift` は 0% の deploy の定義と比べるので、次の main の push まで差として報告し続けるためである
 - secret の値は Secrets Store で変える。`wrangler secret put` と、定義を通さない `wrangler deploy`・`wrangler versions upload` は使わない (Secrets Store の binding を持たない version ができる)
 - `alchemy destroy --stage production` は使わない。DO のデータ (session) ごと消える

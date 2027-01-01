@@ -145,6 +145,20 @@ describe("staging を 100% で出す手動の workflow は、本番の DO の mi
   });
 });
 
+describe("本番を 100% で出す手動の workflow も、新しい code を出す前に migration を流す", () => {
+  test("本番の build、migrate、100% の deploy の順に走る", () => {
+    const steps = stepsOf(workflowFile("deploy-production-full.yml"), "deploy");
+
+    expectInOrder(
+      [
+        "scripts/build-production-tree.sh",
+        "db:migrate",
+        "alchemy deploy infra/alchemy.run.ts --stage production",
+      ].map((fragment) => indexOfStepRunning(steps, fragment)),
+    );
+  });
+});
+
 describe("staging の準備は、2 つの deploy の経路が同じ手順を使う", () => {
   test("staging の準備は、bundle の build、印の表の確認、migrate、本番以外の表の準備の順に走る (印の無い DB には migrate も流さない)", () => {
     const { steps } = compositeAction("prepare-staging").runs;

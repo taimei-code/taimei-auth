@@ -20,7 +20,6 @@
     "web/index.html",
     "web/non-production/main.ts",
     "db/migrate.ts",
-    "db/migrate-manual.ts",
     "management/*.ts",
     "scripts/*.ts",
     "packages/auth-client/checks/compare-api-copies.ts",
