@@ -41,18 +41,20 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
       return yield* new Unacceptable({ reason: unacceptableReasonOf(seen) });
     }
 
-    if (invitation.role === "OWNER") {
-      const inviter =
-        invitation.invitedByUserId === null
-          ? undefined
-          : yield* memberships.lockMembershipForShare(
-              t,
-              invitation.invitedByUserId,
-              invitation.companyId,
-            );
-      const verdict = verifyInviter(inviter);
-      if (verdict._tag === "Reject") return yield* new InviterNotOwner({ inviter: verdict.seen });
-    }
+    const check = verifyInviter(invitation.role);
+    const verdict =
+      check._tag === "Accept"
+        ? check
+        : check.judge(
+            invitation.invitedByUserId === null
+              ? undefined
+              : yield* memberships.lockMembershipForShare(
+                  t,
+                  invitation.invitedByUserId,
+                  invitation.companyId,
+                ),
+          );
+    if (verdict._tag === "Reject") return yield* new InviterNotOwner({ inviter: verdict.seen });
 
     yield* applyJoin(t, {
       id: generateMembershipId(),

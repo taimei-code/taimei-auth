@@ -1,4 +1,4 @@
-import { and, eq, like, or } from "drizzle-orm";
+import { eq, like, or } from "drizzle-orm";
 import { activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { db } from "../client";
 import { generateCompanyId } from "../repositories/company";
@@ -18,6 +18,7 @@ import {
   session,
   user,
 } from "../schema";
+import { membershipOf } from "./read";
 
 export const ids = (prefix: string) => ({
   userId: (suffix: string): string => `${prefix}u-${suffix}`,
@@ -44,12 +45,10 @@ type SeedInvitationOptions = {
   status?: "PENDING" | "ACCEPTED" | "REVOKED";
   expiresAt?: Date;
   token?: string;
+  createdAt?: Date;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const membershipOf = (userId: string, companyId: string) =>
-  and(eq(membership.userId, userId), eq(membership.companyId, companyId));
 
 export function createSeed(prefix: string) {
   if (/[%_\\]/.test(prefix)) throw new Error(`seed prefix に LIKE wildcard を含めない: ${prefix}`);
@@ -113,6 +112,7 @@ export function createSeed(prefix: string) {
       token,
       expiresAt: opts.expiresAt ?? new Date(now.getTime() + DAY_MS),
       invitedByUserId: opts.invitedByUserId,
+      ...(opts.createdAt ? { createdAt: opts.createdAt } : {}),
       ...invitationStatusColumns(opts.status ?? "PENDING", now),
     });
     return { id: invitationId, token };

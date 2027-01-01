@@ -1,8 +1,9 @@
 import { describe, expect } from "bun:test";
 import { Effect } from "effect";
+import { inTx } from "../../__tests__/live-runner";
 import { dbSuite, world } from "../../__tests__/scenario";
 import { isAcceptableAt } from "../policy";
-import { InvitationRepo } from "../../repositories";
+import { CompanyRepo, InvitationRepo } from "../../repositories";
 
 const { it } = dbSuite("policy-test-");
 
@@ -34,16 +35,27 @@ describe("受諾できる招待の判定", () => {
     );
     const listed = new Set((yield* repo.listPendingInvitations(w.co, now)).map((row) => row.id));
 
+    const companies = yield* CompanyRepo;
+    const searched = yield* inTx(
+      Effect.fnUntraced(function* (t) {
+        const locked = yield* companies.lockCompanyById(t, w.co);
+        if (!locked) throw new Error("seed failed");
+        return yield* Effect.forEach(seeded, (inv) =>
+          repo.listPendingInvitationsToInvitee(locked, { email: inv.email, role: "MEMBER" }, now),
+        );
+      }),
+    );
+    const found = new Set(searched.flat().map((row) => row.invitation.id));
+
     const verdicts = yield* Effect.forEach(seeded, (inv) =>
       Effect.gen(function* () {
         const row = yield* w.db.readInvitationByToken(inv.token);
         if (!row) throw new Error("seed failed");
-        const found = yield* repo.findActivePendingInvitation(w.co, inv.email, now);
         return {
           case: inv.case,
           byPolicy: isAcceptableAt(row, now.getTime()),
           byList: listed.has(row.id),
-          bySearch: found !== undefined,
+          bySearch: found.has(row.id),
         };
       }),
     );

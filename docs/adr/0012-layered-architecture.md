@@ -19,7 +19,7 @@ Accepted (2026-07-19)。`/api/account/*` の認可の入口を `src/membership/g
 | Transport | `src/handlers/` | protocol の変換のみ (パラメータの decode、guard、use-case、JSON 化の順) |
 | Guard | `src/membership/guard.ts` + `src/membership/policy.ts` | 操作単位の認可を一度に判定する。Hono 非依存 |
 | Use-case | `src/company/`, `src/membership/`, `src/invitation/`, `src/account/` | 業務手続を関数 1 つで表す。tx / audit / 不変条件 (OWNER が 1 人以上、orphan の連動削除) / TOCTOU 再検証を所有する |
-| Repository | `db/repositories/` | 薄いままにする (DB への接触を db/ に閉じる lint の行を維持)。判定を持たない。事業所の行の lock の下で書く関数は lock の値 (`LockedCompany`)、ほかの transaction の要る関数は `tx` を最初の引数に受け、接続の引数に既定値を持たせない |
+| Repository | `db/repositories/` | 薄いままにする (DB への接触を db/ に閉じる lint の行を維持)。判定を持たない。transaction の中で書く関数は、事業所の行の lock の値 (「所属と招待を変える時の lock の順番」を見る) か `tx` を必須の引数で受ける |
 
 **`src/membership/policy.ts` は Guard 層と Use-case 層が共有する、純粋な述語と parser をまとめた module** である。Use-case から policy を呼ぶのは正しい (accept use-case の tx 内の再検証 `verifyInviter` が代表例)。**禁止するのは Transport (handler) からの policy 述語の直接呼び出しだけ** である。層をまたぐ import を掃除するという誤ったリファクタで、use-case から policy の import を外さない。
 
@@ -57,7 +57,7 @@ OWNER 招待受諾の再検証は entry (tx 外) ではなく、accept use-case 
 
 受諾できなくなった OWNER の招待は、自動では取り消さない。管理者が一覧から取り消せて、長くても 24 時間で一覧から消える。同じ宛先を招待し直した時は使い回さず、新しい招待を作る。違う role で招待し直した時は、前の招待を取り消して記帳する (2026-12-26 追記 (#899))。自動で取り消すには、降格・委譲・除名・退会のすべてに招待の取消と記帳を足すことになる。
 
-`verifyInviter(found)` は `src/membership/policy.ts` に置き、lookup 結果を `Accept | Reject(seen)` の直和型に判定する。`seen` は拒否時に見た招待者の状態 (`Demoted(role)` / `Missing`) で、拒否の規則が広がる時は `verifyInviter` の分岐と `seen` の枝を足し、招待し直しで使い回す招待の条件 (`findActivePendingInvitation`) も同じ規則にそろえる。use-case は `Reject` を拒否に変換するだけで規則を持たない。未知の invitedRole は DB の CHECK 制約により存在しない (ADR-0018)。
+`verifyInviter(invitedRole)` は `src/membership/policy.ts` に置く。OWNER の招待が有効なのは招待した人が今も OWNER の時だけ、という規則をここに集める。返すのは、そのまま通す `Accept` か、招待者の所属を読んで `judge` に渡すよう求める `NeedsInviter` で、`judge` が `Accept | Reject(seen)` を返す。`NeedsInviter` が返るのは OWNER の招待だけなので、受諾が招待者の行を lock するのも OWNER の招待の時だけになる。`seen` は拒否時に見た招待者の状態 (`Demoted(role)` / `Missing`) で、拒否の規則が広がる時は `verifyInviter` の分岐と `seen` の枝を足す。受諾と再送はどちらもこの関数を呼び、use-case は規則を持たない。再送は、宛先と role が同じで期限内の未対応の招待を、招待者の今の role と一緒に招待した順ですべて読み、`verifyInviter` が通した最初の 1 件を使い回す。1 件だけ読むと、古い無効な招待が先に見つかった時に、後ろの有効な招待を見落とす。repository の関数は 1 文ずつにし、手順は `src/invitation/create.ts` に置く。未知の invitedRole は DB の CHECK 制約により存在しない (ADR-0018)。
 
 ### tx isolation の前提 (READ COMMITTED)
 
@@ -73,7 +73,7 @@ lock の対象は (`invitedByUserId`, `invitation.companyId`) の 1 行だけで
 2. 事業所の行。OWNER が減りうる操作、退会、事業所の削除、招待の作成と取消は `FOR NO KEY UPDATE` で取る。招待の作成は、その中で使える事業所であることと、同じ宛先の未対応の招待が無いことを確かめる (2026-12-26 改訂 (#865))。退会は 1 の後に、所属する事業所をすべて id の順に取る
 3. 招待、所属、user の行
 
-事業所の行の lock の値 (`LockedCompany`) を返すのは `db/repositories/company.ts` の `lockCompanyById` だけで、事業所の下の行を書く repository の関数はこの値を受け、事業所の id もこの値から取る。lock を取らずに呼ぶと型エラーになる。型が示すのは lock までで、確かめ直しの呼び忘れは試験が落とす。
+事業所の行の lock の値 (`LockedCompany`) を作るのは `db/repositories/company.ts` の `lockCompanyById` と、使える事業所だけを返す `lockActiveCompanyById` だけで、事業所の下の行を書く repository の関数はこの値を受け、事業所の id もこの値から取る。lock を取らずに呼ぶと型エラーになる。招待を足す関数は、`lockActiveCompanyById` の値 (`LockedActiveCompany`) を受けるので、削除済みの事業所には足せない。型が示すのは lock を取ったことまでで、確かめ直しを呼び忘れると試験が落ちる。1 文で済む書き込みの関数は接続を引数に取らないので、transaction の中で呼んでも型は通る。その書き込みは別の接続で commit され、後の処理が失敗しても戻らない。
 
 OWNER の行だけを lock すると、待つ間に OWNER の顔ぶれが入れ替わった時に、2 つの離脱が別々の行を lock し、互いを残る OWNER と数える。事業所の行を lock すれば、OWNER の人数を変える操作が 1 つずつになる。
 

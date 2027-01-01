@@ -4,11 +4,11 @@ import { appendAuditLog } from "../repositories/audit-log";
 import {
   generateInvitationId,
   generateInvitationToken,
-  findOrInsertPendingInvitation,
+  insertInvitation,
   markInvitationAccepted,
   markInvitationRevoked,
 } from "../repositories/invitation";
-import { lockCompanyById } from "../repositories/company";
+import { lockActiveCompanyById } from "../repositories/company";
 import { createSeed, ids } from "../testing/seed";
 import {
   readAuditRows,
@@ -63,9 +63,9 @@ describe("db/testing seed", () => {
 
     const viaProduction = (transition: "ACCEPTED" | "REVOKED") =>
       db.transaction(async (tx) => {
-        const locked = await lockCompanyById(tx, co);
+        const locked = await lockActiveCompanyById(tx, co);
         if (!locked) throw new Error("seed failed");
-        const found = await findOrInsertPendingInvitation(locked, new Date(), {
+        const row = await insertInvitation(locked, {
           id: generateInvitationId(),
           email: base.email,
           invitedByUserId: owner.id,
@@ -73,8 +73,6 @@ describe("db/testing seed", () => {
           token: generateInvitationToken(),
           expiresAt: new Date(Date.now() + 60_000),
         });
-        if (found.reused) throw new Error("insert failed");
-        const row = found.invitation;
         const moved =
           transition === "ACCEPTED"
             ? await markInvitationAccepted(tx, row.id, new Date())

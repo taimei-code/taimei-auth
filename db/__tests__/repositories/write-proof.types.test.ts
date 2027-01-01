@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { appendAuditLogs } from "@/db/repositories/audit-log";
-import { type CompanyRow, softDeleteCompany } from "@/db/repositories/company";
-import { markInvitationRevoked } from "@/db/repositories/invitation";
+import { type CompanyRow, type LockedCompany, softDeleteCompany } from "@/db/repositories/company";
+import { insertInvitation, markInvitationRevoked } from "@/db/repositories/invitation";
 import { insertRecoveryCodes } from "@/db/repositories/mfa-totp";
 import type { DbTx } from "@/db/transaction";
 
@@ -16,6 +16,13 @@ const _writesNeedProof = (tx: DbTx, row: CompanyRow) => {
   const _call4 = appendAuditLogs([]);
 };
 
-test("事業所の下の書き込みは lock の証拠を、transaction の要る書き込みは tx を省けない (typecheck で検査する)", () => {
+const _invitingNeedsActiveCompany = (
+  locked: LockedCompany,
+  invited: Parameters<typeof insertInvitation>[1],
+) =>
+  // @ts-expect-error 招待を足せるのは、lockActiveCompanyById が返した、使える事業所だけ
+  insertInvitation(locked, invited);
+
+test("事業所の下の書き込みは lock の証拠を、transaction の要る書き込みは tx を省けず、削除済みかを見ていない事業所には招待を足せない (typecheck で検査する)", () => {
   expect(true).toBe(true);
 });

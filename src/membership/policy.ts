@@ -34,9 +34,18 @@ export function canRemoveTarget(actorRole: Role, isSelf: boolean, targetRole: Ro
 type InviterVerdict =
   { readonly _tag: "Accept" } | { readonly _tag: "Reject"; readonly seen: InviterSeen };
 
-export function verifyInviter(found: { readonly role: Role } | undefined): InviterVerdict {
-  if (found === undefined) return { _tag: "Reject", seen: { _tag: "Missing" } };
-  return found.role === "OWNER"
-    ? { _tag: "Accept" }
-    : { _tag: "Reject", seen: { _tag: "Demoted", role: found.role } };
-}
+const ACCEPT = { _tag: "Accept" } as const;
+
+const verdictOnOwnerInviter = (inviter: { readonly role: Role } | undefined): InviterVerdict => {
+  if (inviter === undefined) return { _tag: "Reject", seen: { _tag: "Missing" } };
+  return inviter.role === "OWNER"
+    ? ACCEPT
+    : { _tag: "Reject", seen: { _tag: "Demoted", role: inviter.role } };
+};
+
+type InviterCheck =
+  | { readonly _tag: "Accept" }
+  | { readonly _tag: "NeedsInviter"; readonly judge: typeof verdictOnOwnerInviter };
+
+export const verifyInviter = (invitedRole: Role): InviterCheck =>
+  invitedRole === "OWNER" ? { _tag: "NeedsInviter", judge: verdictOnOwnerInviter } : ACCEPT;
