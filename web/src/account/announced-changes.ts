@@ -1,7 +1,7 @@
 import { Effect, Option } from "effect";
 import { Component } from "effect/ui";
 
-import { signOut } from "../auth/sign-out";
+import { AuthClient } from "../shared/auth-client";
 import { LeftPageSignal } from "../shared/left-page-signal";
 import { UnannouncedSpaRequests } from "../shared/spa-http-client";
 import { OwnAccountDeletedSignal } from "./own-account-deleted-signal";
@@ -10,6 +10,7 @@ type Removed = Readonly<{ accountDeleted: boolean }>;
 
 export const announcedChanges = Effect.gen(function* () {
   const requests = yield* UnannouncedSpaRequests;
+  const auth = yield* AuthClient;
   const accountDeleted = yield* OwnAccountDeletedSignal;
   const leftPage = yield* LeftPageSignal;
   const changingCompany = <A, E, R>(request: Effect.Effect<A, E, R>) =>
@@ -55,7 +56,7 @@ export const announcedChanges = Effect.gen(function* () {
     account: {
       deleteAccount: () =>
         accountDeleted.raisedAfter(
-          requests.account.deleteAccount().pipe(Effect.andThen(Effect.promise(() => signOut()))),
+          Effect.andThen(requests.account.deleteAccount(), Effect.ignore(auth.signOut)),
           () => true,
         ),
     },

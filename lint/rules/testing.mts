@@ -180,15 +180,15 @@ export const testingRules = {
       "web の試験が globalThis.fetch を差し替えるのは、web/src/shared/__tests__/screen.ts の wire だけ。Scope が閉じる時に元へ戻すので、戻し忘れて次の試験に漏れない",
     bad: "globalThis.fetch = fetch;",
   },
-  "spa-http-client-layer-only-in-screen-in-tests": {
+  "request-layer-only-in-screen-in-tests": {
     in: ["web/**/__tests__/**"],
     by: ["web/src/shared/__tests__/screen.ts"],
     tests: true,
-    reads: ["SpaHttpClient.layer"],
+    module: ["web/src/shared/requests"],
     message:
-      "web の試験の偽の HTTP は web/src/shared/__tests__/screen.ts の wire 1 つにする。要求を返す・止める・数える・body を読む操作が要る時は wire に足し、試験ごとに SpaHttpClient の Layer を組まない (偽物が増えると、契約の decode と送る header を通らない試験ができる)",
+      "web の試験の偽の HTTP は web/src/shared/__tests__/screen.ts の wire 1 つにする。要求を返す・止める・数える・body を読む操作が要る時は wire に足し、試験ごとに requests の Layer を組まない (偽物が増えると、契約の decode と送る header を通らない試験ができる)",
     at: "web/src/probe/__tests__/probe.ts",
-    bad: 'export const layer = SpaHttpClient.layer("http://localhost");',
+    bad: 'import { requests } from "../../shared/requests";',
   },
   "page-tests-only-through-screen": {
     in: ["web/**/__tests__/**"],

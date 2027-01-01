@@ -11,8 +11,9 @@ import {
   listEmptyView,
   listFootnoteView,
 } from "../account-page-header-view";
-import { SessionExpiry } from "../../shared/session-expiry";
-import { listLinkedAccounts } from "../auth-client-read";
+import { AuthClient } from "../../shared/auth-client";
+import { unavailableText } from "../../shared/failure-message";
+import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { ConnectionsPage } from "../page-contracts";
 
 const LinkedAccountRow = Schema.Struct({
@@ -24,7 +25,7 @@ type LinkedAccountRow = typeof LinkedAccountRow.Type;
 
 const LinkedAccountList = UiSchema.TaggedEnum({
   Loading: {},
-  Failed: {},
+  Failed: { failure: UndistinguishedFailure },
   Loaded: { accounts: Schema.Array(LinkedAccountRow) },
 });
 type LinkedAccountList = typeof LinkedAccountList.Type;
@@ -39,9 +40,9 @@ class LoadLinkedAccounts extends Command.Service<LoadLinkedAccounts>()(
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
-      SessionExpiry,
-      (sessionExpiry) => () =>
-        listLinkedAccounts(sessionExpiry).pipe(
+      AuthClient,
+      (auth) => () =>
+        auth.linkedAccounts.pipe(
           Effect.map((accounts) =>
             LinkedAccountList.Loaded({
               accounts: accounts.map(({ id, providerId, accountId }) => ({
@@ -51,7 +52,10 @@ class LoadLinkedAccounts extends Command.Service<LoadLinkedAccounts>()(
               })),
             }),
           ),
-          Effect.catchTag("AuthClientFailed", () => Effect.succeed(LinkedAccountList.Failed())),
+          messageOnFailure({
+            failure: UndistinguishedFailure,
+            toMessage: (failure) => LinkedAccountList.Failed({ failure }),
+          }),
           Effect.map((list) => ConnectionsMessage.CompletedLoadLinkedAccounts({ list })),
         ),
     ),
@@ -87,7 +91,8 @@ const accountRowView = <M>(h: Html.H<M>, account: LinkedAccountRow): View.Elemen
 const listView = <M>(h: Html.H<M>, list: LinkedAccountList): View.Element<M> =>
   LinkedAccountList.match(list, {
     Loading: () => listLoadingStatusView(h, "読み込み中…"),
-    Failed: () => alertTextView(h, "連携アカウントの取得に失敗しました"),
+    Failed: ({ failure }) =>
+      alertTextView(h, unavailableText("連携アカウントの取得に失敗しました", failure)),
     Loaded: ({ accounts }) =>
       Array.match(accounts, {
         onEmpty: () => listEmptyView(h, "連携アカウントはありません。"),

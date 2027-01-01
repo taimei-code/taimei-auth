@@ -3,8 +3,8 @@ import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
 import { crashView } from "../../shared/crash-view";
+import { requests } from "../../shared/requests";
 import { SessionExpiryLive } from "../../shared/session-expiry";
-import { SpaHttpClient } from "../../shared/spa-http-client";
 import { AuthApp } from "./main";
 import { AUTH_ROUTER, AuthRoute } from "./route";
 
@@ -26,7 +26,7 @@ Layer.launch(
   ).pipe(
     Layer.provide([
       BrowserRouter.layer(AUTH_ROUTER),
-      SpaHttpClient.layer(window.location.origin).pipe(Layer.provideMerge(SessionExpiryLive)),
+      requests(window.location.origin).pipe(Layer.provideMerge(SessionExpiryLive)),
     ]),
   ),
 ).pipe(Effect.runFork);

@@ -48,9 +48,6 @@ export const Switching = UiSchema.TaggedEnum({
 export const CurrentCompanyModel = Schema.Struct({
   state: CompanyMemberships,
   switching: Switching,
-  refreshNumber: Schema.Int,
-  appliedRefreshNumber: Schema.Int,
-  pendingRefreshCount: Schema.Int,
 });
 export type CurrentCompanyModel = typeof CurrentCompanyModel.Type;
 
@@ -67,16 +64,8 @@ export const currentCompanyMessages = {
   FailedLoadCompanyState: { failure: UndistinguishedFailure },
   SucceededSwitchCompany: {},
   FailedSwitchCompany: { failure: SwitchCompanyFailure },
-  SucceededRefreshCompanyState: {
-    refreshNumber: Schema.Int,
-    state: CompanyMemberships,
-    maybeDoneText: Schema.Option(Schema.String),
-  },
-  FailedRefreshCompanyState: {
-    refreshNumber: Schema.Int,
-    failure: UndistinguishedFailure,
-    texts: RefreshTexts,
-  },
+  SucceededRefreshCompanyState: { state: CompanyMemberships },
+  FailedRefreshCompanyState: { failure: UndistinguishedFailure },
 } as const;
 
 const CurrentCompanyMessage = UiSchema.TaggedEnum(currentCompanyMessages);
@@ -180,32 +169,18 @@ export class SwitchCompany extends Command.Service<SwitchCompany>()("account/Swi
 
 export class RefreshCompanyState extends Command.Service<RefreshCompanyState>()(
   "account/RefreshCompanyState",
-  {
-    args: { refreshNumber: Schema.Int, texts: RefreshTexts },
-    success: CurrentCompanyMessage,
-  },
+  { success: CurrentCompanyMessage, mode: "switch" },
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      return ({ refreshNumber, texts }) =>
+      return () =>
         readCompanyState.pipe(
           Effect.provideService(SpaHttpClient, client),
-          Effect.map((state) =>
-            CurrentCompanyMessage.SucceededRefreshCompanyState({
-              refreshNumber,
-              state,
-              maybeDoneText: texts.maybeDoneText,
-            }),
-          ),
+          Effect.map((state) => CurrentCompanyMessage.SucceededRefreshCompanyState({ state })),
           messageOnFailure({
             failure: UndistinguishedFailure,
-            toMessage: (failure) =>
-              CurrentCompanyMessage.FailedRefreshCompanyState({
-                refreshNumber,
-                failure,
-                texts,
-              }),
+            toMessage: (failure) => CurrentCompanyMessage.FailedRefreshCompanyState({ failure }),
           }),
         );
     }),
@@ -215,9 +190,6 @@ export class RefreshCompanyState extends Command.Service<RefreshCompanyState>()(
 export const init = (state: CompanyMemberships): CurrentCompanyModel => ({
   state,
   switching: Switching.Idle(),
-  refreshNumber: 0,
-  appliedRefreshNumber: 0,
-  pendingRefreshCount: 0,
 });
 
 export const maybeCurrentMembership = (state: CompanyMemberships): Option.Option<Membership> =>
@@ -243,11 +215,8 @@ export const pageMembershipKeyOf = (state: CompanyMemberships): string =>
     onSome: ({ companyId, role }) => `${companyId}:${role}`,
   });
 
-const isSwitching = (company: CurrentCompanyModel): boolean =>
+export const isSwitching = (company: CurrentCompanyModel): boolean =>
   Switching.guards.Switching(company.switching);
-
-export const isBusy = (company: CurrentCompanyModel): boolean =>
-  isSwitching(company) || company.pendingRefreshCount > 0;
 
 export const canSwitchTo = (company: CurrentCompanyModel, companyId: string): boolean =>
   !isSwitching(company) &&
@@ -266,35 +235,6 @@ export const switchSettled = (company: CurrentCompanyModel): CurrentCompanyModel
   ...company,
   switching: Switching.Idle(),
 });
-
-export const refreshRequested = (company: CurrentCompanyModel): CurrentCompanyModel => ({
-  ...company,
-  refreshNumber: company.refreshNumber + 1,
-  pendingRefreshCount: company.pendingRefreshCount + 1,
-});
-
-export const refreshSettled = (company: CurrentCompanyModel): CurrentCompanyModel => ({
-  ...company,
-  pendingRefreshCount: company.pendingRefreshCount - 1,
-});
-
-export const isShownStateUpToNewerRefresh = (
-  company: CurrentCompanyModel,
-  refreshNumber: number,
-): boolean =>
-  company.appliedRefreshNumber > refreshNumber ||
-  (company.refreshNumber > refreshNumber && company.pendingRefreshCount > 0);
-
-export const refreshed = (
-  company: CurrentCompanyModel,
-  refreshNumber: number,
-  state: CompanyMemberships,
-): CurrentCompanyModel => {
-  const settled = refreshSettled(company);
-  return refreshNumber > company.appliedRefreshNumber
-    ? { ...settled, appliedRefreshNumber: refreshNumber, state }
-    : settled;
-};
 
 const SWITCHER_ID = "current-company-switcher";
 

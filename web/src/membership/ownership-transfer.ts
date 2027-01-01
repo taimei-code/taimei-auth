@@ -4,7 +4,6 @@ import { Html } from "effect/ui/html";
 
 import { announcedChanges } from "../account/announced-changes";
 import { reportingOperations } from "../account/page-operations";
-import { ChangesInFlight } from "../shared/changes-in-flight";
 import { transportOutcomeTexts, unavailableText } from "../shared/failure-message";
 import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
 import { SpaHttpClient } from "../shared/spa-http-client";
@@ -64,11 +63,8 @@ class LoadCandidates extends Command.Service<LoadCandidates>()("membership/LoadC
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* ChangesInFlight;
       return ({ companyId, selfUserId }) =>
-        Effect.andThen(inFlight.settled, () =>
-          client.membership.list({ params: { companyId } }),
-        ).pipe(
+        client.membership.list({ params: { companyId } }).pipe(
           Effect.map(({ members }) =>
             OwnershipTransferMessage.SucceededLoadCandidates({
               candidates: members

@@ -4,7 +4,6 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { SIGN_OUT_FAILED } from "../../auth/sign-out";
 import { describeOperation } from "../../shared/__tests__/operation-rules";
 import {
   ALERT,
@@ -13,6 +12,7 @@ import {
   it,
   networkDown,
   refused,
+  responseLimitPasses,
   type Reply,
   screenOf,
   SELF,
@@ -198,11 +198,23 @@ describe("別のアカウントでログインする", () => {
     api.on(SIGN_OUT, () => new Response(null, { status: 500 }));
     yield* ui.click(SUBMIT);
     yield* ui.click(SWITCH_ACCOUNT);
-    yield* ui.expect(ALERT).toHaveText(SIGN_OUT_FAILED);
+    yield* ui
+      .expect(ALERT)
+      .toHaveText("ログアウトに失敗しました。しばらくしてから再度お試しください。");
     expect(emitted).toEqual([]);
     api.hold(CREATE);
     yield* ui.click(SUBMIT);
     yield* ui.misses(ALERT);
+  });
+
+  it("ログアウトの応答が返らないと、上限の時間で待つのをやめ、済んだか確かめられなかった旨を出し、押し直せる", function* () {
+    const { ui, api, emitted } = yield* openSignUp();
+    api.hold(SIGN_OUT);
+    yield* ui.click(SWITCH_ACCOUNT);
+    yield* responseLimitPasses;
+    yield* ui.expect(ALERT).toHaveText(TIMED_OUT);
+    yield* ui.enabled(SWITCH_ACCOUNT);
+    expect(emitted).toEqual([]);
   });
 
   it("ログアウト中に作成を送っても、ログアウトは押せないまま、重ねて送らない", function* () {

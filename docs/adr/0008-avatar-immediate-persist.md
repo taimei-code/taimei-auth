@@ -8,7 +8,7 @@ Vercel Blob の client upload は次の流れになる。クライアントが s
 
 ## Decision
 
-`web/src/account/avatar-upload.ts` の `UploadAvatar` で、blob upload が完了した直後に `updateSignedInUser({ image: blobUrl })` を続けて呼ぶ。「画像を変更」と「保存」を form の中で分離せず、ファイル選択という 1 アクションで blob upload から DB 反映までを完結させる。
+`web/src/account/avatar-upload.ts` の `UploadAvatar` で、blob upload が完了した直後に `AuthClient` の `updateUser({ image: blobUrl })` を続けて呼ぶ。「画像を変更」と「保存」を form の中で分離せず、ファイル選択という 1 アクションで blob upload から DB 反映までを完結させる。
 
 ## Why
 

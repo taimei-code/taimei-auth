@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 import { type Duration, Effect, Fiber, Layer } from "effect";
 
 import { it, networkDown, passes, undeclared, type Wire } from "../../shared/__tests__/screen";
-import { SPA_RESPONSE_LIMIT } from "../../shared/spa-http-client";
+import { RESPONSE_LIMIT } from "../../shared/request-rules";
 import {
   AvatarUploadOutcome,
   BLOB_SEND_LIMIT,
@@ -17,7 +17,8 @@ import {
   uploadingWire,
 } from "./avatar-upload-answers";
 
-const SENT_BUT_NOT_SAVED = AvatarUploadOutcome.SentButNotSaved({ imageUrl: UPLOADED_IMAGE_URL });
+const sentButNotSaved = (failure: "TimedOut" | "Unexpected") =>
+  AvatarUploadOutcome.SentButNotSaved({ imageUrl: UPLOADED_IMAGE_URL, failure });
 const NOT_SENT = AvatarUploadOutcome.NotSent({ failure: "Unexpected" });
 
 const uploading = (api: Wire) =>
@@ -51,7 +52,7 @@ describe("プロフィール写真の送信", () => {
 
   it("送った後の保存が通信の失敗なら、送れた写真の URL を返す", function* () {
     const api = uploadingWire({ [UPDATE_USER]: networkDown });
-    expect(yield* uploading(api)).toEqual(SENT_BUT_NOT_SAVED);
+    expect(yield* uploading(api)).toEqual(sentButNotSaved("Unexpected"));
   });
 
   it("送った後の保存で session が切れていたら、結果を返さずにログインを頼む", function* () {
@@ -68,11 +69,11 @@ describe("プロフィール写真の送信", () => {
     expect(yield* afterStalling(api, stalled, BLOB_SEND_LIMIT)).toEqual(NOT_SENT);
   });
 
-  it("送った後の保存が応答しないままなら、上限の時間で打ち切り、送れた写真の URL を返す", function* () {
+  it("送った後の保存が応答しないままなら、上限の時間で打ち切り、送れた写真の URL と時間切れを返す", function* () {
     const api = uploadingWire();
     api.hold(UPDATE_USER);
     const stalled = api.requested(UPDATE_USER);
-    expect(yield* afterStalling(api, stalled, SPA_RESPONSE_LIMIT)).toEqual(SENT_BUT_NOT_SAVED);
+    expect(yield* afterStalling(api, stalled, RESPONSE_LIMIT)).toEqual(sentButNotSaved("TimedOut"));
   });
 });
 

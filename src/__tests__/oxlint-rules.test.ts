@@ -855,7 +855,7 @@ describe("lint の設定と行の表は、repo の実物と食い違わない", 
   });
 
   test("guards (守る境界か、止める不具合の issue の番号) の無い行は、増やせない。行を消すか guards を足したら、この数も減らす (ADR-0037)", () => {
-    expect(RULES.filter(([, rule]) => rule.guards === undefined).length).toBe(228);
+    expect(RULES.filter(([, rule]) => rule.guards === undefined).length).toBe(225);
   });
 
   test("lint の行の message が名指す file の path は、どれも repo にある file に当たる (file を移した変更は、message の path も替える)", () => {

@@ -28,7 +28,7 @@ describe("招待の受諾の画面", () => {
     ["token と redirect_url", "token-2"],
     ["redirect_url だけ", "token-1"],
   ])(
-    "%s が違う URL へ移ると受諾を送り直し、後の受諾の成功だけで新しい戻り先へ移る",
+    "%s が違う URL へ移ると、前の受諾が済むのを待ってから受諾を送り直し、後の受諾の成功だけで新しい戻り先へ移る",
     function* ([, nextToken]) {
       const api = wire({});
       const accept = api.hold(ACCEPT);
@@ -36,10 +36,11 @@ describe("招待の受諾の画面", () => {
       yield* ui.sees(WAITING);
       expect(api.bodyOf(ACCEPT)).toEqual({ invitation_token: "token-1" });
       yield* go(acceptUrl(nextToken, REDIRECT_B));
-      expect(api.countOf(ACCEPT)).toBe(2);
-      expect(api.bodyOf(ACCEPT)).toEqual({ invitation_token: nextToken });
+      expect(api.countOf(ACCEPT)).toBe(1);
       yield* accept.answer(acceptedResponse());
       expect(left).toEqual([]);
+      expect(api.countOf(ACCEPT)).toBe(2);
+      expect(api.bodyOf(ACCEPT)).toEqual({ invitation_token: nextToken });
       yield* accept.answer(acceptedResponse());
       expect(left).toEqual([{ _tag: "ReplaceDocument", href: REDIRECT_B }]);
     },

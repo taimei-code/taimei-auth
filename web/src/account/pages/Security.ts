@@ -1,13 +1,18 @@
-import { Array, Effect, Match, Result, Schema, Stream } from "effect";
+import { Effect, Match, Result, Schema, Stream } from "effect";
 import { Command, Component, Subscription, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { MfaDisabling } from "../../mfa/mfa-disabling";
 import { MfaEnrollment } from "../../mfa/mfa-enrollment";
 import { loadPasskeyList, PasskeyList, PasskeySettings } from "../../passkey/passkey-settings";
-import { staleNoticeOf, textsWhenDone, unavailableText } from "../../shared/failure-message";
+import {
+  noticeAfterFailedReload,
+  noticeAfterReload,
+  type NoticeOfReload,
+  textsWhenDone,
+  unavailableText,
+} from "../../shared/failure-message";
 import { LeftPageSignal } from "../../shared/left-page-signal";
-import { ChangesInFlight } from "../../shared/changes-in-flight";
 import { messageOnFailure, UndistinguishedFailure } from "../../shared/spa-contract-failure";
 import { SpaHttpClient } from "../../shared/spa-http-client";
 import { alertTextView } from "../../shared/ui/alert-text-view";
@@ -16,6 +21,7 @@ import { focusTarget } from "../../shared/ui/focus-target";
 import { listLoadingStatusView } from "../../shared/ui/icon-view";
 import { settingRowView } from "../../shared/ui/setting-row-view";
 import { NoticeTone } from "../../shared/notice-tone";
+import { Reload } from "../../shared/reload";
 import { accountPageHeaderView } from "../account-page-header-view";
 import { PageEvents, SecurityPage } from "../page-contracts";
 
@@ -72,13 +78,10 @@ class LoadSecuritySettings extends Command.Service<LoadSecuritySettings>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* SpaHttpClient;
-      const inFlight = yield* ChangesInFlight;
       return () =>
-        Effect.andThen(inFlight.settled, () =>
-          Effect.all(
-            { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
-            { concurrency: "unbounded" },
-          ),
+        Effect.all(
+          { status: client.mfa.status(), passkeyList: loadPasskeyList(client.passkey) },
+          { concurrency: "unbounded" },
         ).pipe(
           Effect.map(({ status, passkeyList }) =>
             SecurityMessage.SucceededLoadSecuritySettings({
@@ -115,21 +118,18 @@ const registrationEndedAfterLeavingPage = Stream.unwrap(
 
 const SecurityModel = Schema.Struct({
   settings: SecuritySettings,
-  unannouncedActions: Schema.Array(Schema.String),
+  awaitingReload: Schema.Array(Schema.String),
 });
 
 type SecurityStep = Component.Step<typeof SecurityModel.Type, SecurityMessage, PageEvents>;
 
 const reloadAfter = ($: SecurityStep, actionText: string) =>
-  $.evolve({ unannouncedActions: Array.append(actionText) }).run(LoadSecuritySettings.make());
+  Reload.after($, actionText, LoadSecuritySettings.make());
 
-const announcing = ($: SecurityStep, noticeOf: (actionText: string) => PageEvents) =>
-  $.evolve({ unannouncedActions: () => [] }).emit(...$.model.unannouncedActions.map(noticeOf));
-
-const doneNotice = (actionText: string) => {
-  const { tone, doneText } = textsWhenDone(actionText);
-  return PageEvents.Notified({ tone, text: doneText });
-};
+const announcing = ($: SecurityStep, noticeOf: NoticeOfReload) =>
+  Reload.settled($, (step, actionText) =>
+    step.emit(PageEvents.Notified(noticeOf(textsWhenDone(actionText)))),
+  );
 
 const MFA_TITLE_ID = "mfa-title";
 
@@ -210,14 +210,14 @@ const SecurityNoDeps = Html.component({
   events: SecurityPage.events,
 }).make({
   init: ($) =>
-    $.set({ settings: SecuritySettings.Loading(), unannouncedActions: [] }).run(
+    $.set({ settings: SecuritySettings.Loading(), awaitingReload: [] }).run(
       LoadSecuritySettings.make(),
     ),
   update: {
     SucceededLoadSecuritySettings: ($, { mfa, passkeyList }) =>
       announcing(
         $.evolve({ settings: () => SecuritySettings.Loaded({ mfa, passkeyList }) }),
-        doneNotice,
+        noticeAfterReload,
       ),
     FailedLoadSecuritySettings: ($, { failure }) =>
       announcing(
@@ -227,8 +227,7 @@ const SecurityNoDeps = Html.component({
               ? settings
               : SecuritySettings.Failed({ failure }),
         }),
-        (actionText) =>
-          PageEvents.Notified({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+        noticeAfterFailedReload(failure),
       ),
     ClosedAfterEnablingMfa: ($) => reloadAfter($, AFTER_ENABLING).run(focusMfaTitle),
     DisabledMfa: ($) => reloadAfter($, AFTER_DISABLING).run(focusMfaTitle),

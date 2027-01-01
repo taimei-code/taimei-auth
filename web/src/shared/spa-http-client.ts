@@ -1,43 +1,35 @@
 import { REPORTED_TEXT_MAX_LENGTH } from "@core/client-report/client-report-contract";
 import { Unauthorized } from "@core/failures";
 import { SpaApi } from "@core/spa-contract";
-import { Context, Duration, Effect, flow, Layer, Option, Schema, Struct } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  type HttpClientError,
-  type HttpClientResponse,
-} from "effect/http";
+import { Context, Effect, flow, Option, Schema, Struct } from "effect";
+import { HttpClient, type HttpClientError, type HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
-import { SessionExpiry } from "./session-expiry";
+import type { AuthClientFailed } from "./auth-client";
+import { type RequestRules, RESPONSE_LIMIT } from "./request-rules";
+import type { SessionExpiry } from "./session-expiry";
 import { unreadablePositionsOf } from "./unreadable-response";
 
 type SpaClient = HttpApiClient.ForApi<typeof SpaApi>;
 
-export const SPA_RESPONSE_LIMIT = Duration.seconds(20);
-
 const readBodyWithinLimit = flow(
   HttpClient.tap((response) => response.arrayBuffer),
-  HttpClient.timeout(SPA_RESPONSE_LIMIT),
+  HttpClient.timeout(RESPONSE_LIMIT),
 );
 
-const sendEveryChangeToTheEnd = (client: HttpClient.HttpClient) =>
-  HttpClient.transform(client, (response, request) =>
-    request.method === "GET" ? response : Effect.uninterruptible(response),
-  );
-
-const fetchWithoutTraceHeaders = Layer.provide(
-  FetchHttpClient.layer,
-  Layer.succeed(HttpClient.TracerPropagationEnabled, false),
-);
+const following =
+  ({ read, change }: RequestRules) =>
+  (client: HttpClient.HttpClient) =>
+    HttpClient.transform(client, (response, request) =>
+      request.method === "GET" ? read(response) : change(response),
+    );
 
 const ANNOUNCED_ENDPOINTS = {
   company: ["add", "update", "delete"],
   membership: ["transferOwnership", "remove"],
   account: ["deleteAccount"],
-  mfa: ["activate", "disable"],
-  passkey: ["register", "delete"],
+  mfa: ["activate"],
+  passkey: ["register"],
 } as const;
 
 type Announced = typeof ANNOUNCED_ENDPOINTS;
@@ -46,8 +38,8 @@ const SCREEN_ENDPOINTS = {
   company: ["create"],
   membership: ["list", "changeRole"],
   account: ["memberships", "switchCompany", "avatarUploadToken"],
-  mfa: ["status", "enroll"],
-  passkey: ["list", "registrationOptions"],
+  mfa: ["status", "enroll", "disable"],
+  passkey: ["list", "registrationOptions", "delete"],
 } as const satisfies {
   readonly [Group in keyof Announced]: ReadonlyArray<
     Exclude<keyof SpaClient[Group], Announced[Group][number]>
@@ -141,29 +133,30 @@ export class UnannouncedSpaRequests extends Context.Service<
 
 export class SpaHttpClient extends Context.Service<SpaHttpClient, ScreenRequests>()(
   "SpaHttpClient",
-) {
-  static readonly layer = (baseUrl: string) =>
-    Layer.effectContext(
-      Effect.gen(function* () {
-        const { clientReport } = yield* HttpApiClient.make(SpaApi, {
-          baseUrl,
-          transformClient: readBodyWithinLimit,
-        });
-        const unreadable = reportingUnreadableTo(clientReport);
-        const leaving = leavingOnSessionExpiry(yield* SessionExpiry);
-        const client = yield* HttpApiClient.make(SpaApi, {
-          baseUrl,
-          transformClient: flow(readBodyWithinLimit, sendEveryChangeToTheEnd, unreadable.remember),
-          transformResponse: flow(unreadable.report, leaving),
-        });
-        return Context.make(SpaHttpClient, screenRequestsOf(client)).pipe(
-          Context.add(UnannouncedSpaRequests, announcedRequestsOf(client)),
-        );
-      }),
-    ).pipe(Layer.provide(fetchWithoutTraceHeaders));
-}
+) {}
 
-export type TransportFailure = HttpClientError.HttpClientError | Schema.SchemaError;
+export const spaRequests = Effect.fnUntraced(function* ({
+  baseUrl,
+  rules,
+  sessionExpiry,
+}: Readonly<{ baseUrl: string; rules: RequestRules; sessionExpiry: SessionExpiry["Service"] }>) {
+  const { clientReport } = yield* HttpApiClient.make(SpaApi, {
+    baseUrl,
+    transformClient: readBodyWithinLimit,
+  });
+  const unreadable = reportingUnreadableTo(clientReport);
+  const client = yield* HttpApiClient.make(SpaApi, {
+    baseUrl,
+    transformClient: flow(readBodyWithinLimit, following(rules), unreadable.remember),
+    transformResponse: flow(unreadable.report, leavingOnSessionExpiry(sessionExpiry)),
+  });
+  return Context.make(SpaHttpClient, screenRequestsOf(client)).pipe(
+    Context.add(UnannouncedSpaRequests, announcedRequestsOf(client)),
+  );
+});
+
+export type TransportFailure =
+  HttpClientError.HttpClientError | Schema.SchemaError | AuthClientFailed;
 
 type SettledByClient = TransportFailure | Unauthorized;
 

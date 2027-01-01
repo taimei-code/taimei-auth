@@ -117,18 +117,19 @@ describe("メンバーの画面で送った変更の応答の前に、page を�
   });
 });
 
-it("メンバーを削除した応答の前に、オーナーの委譲を開いても、削除した人を候補に出さない", function* () {
+it("メンバーを削除した応答の前に所属事業所へ移っても、オーナーの委譲の候補に、削除した人を出さない", function* () {
   const app = yield* openAccountApp(MEMBERS);
   app.api.on(LEAVE_A, refused("LastOwner"));
   const removal = app.hold(REMOVE_MATE);
   yield* app.ui.click(button(/を削除$/));
   yield* app.ui.click(Locator.inside(dialog("メンバーの削除"), button("削除する")));
   yield* app.visit(COMPANIES);
-  yield* app.ui.click(leaveOf("事業所A"));
-  yield* app.ui.click(button(/のオーナーを委譲$/));
+  yield* app.ui.blocked(leaveOf("事業所A"));
 
   app.api.on(MEMBERS_A, answer({ members: [memberOnWire(SELF.id, "自分", "OWNER")] }));
   yield* removal.answer(Response.json({ ok: true, account_deleted: false }));
+  yield* app.ui.click(leaveOf("事業所A"));
+  yield* app.ui.click(button(/のオーナーを委譲$/));
 
   yield* app.ui.sees(Locator.text("委譲できるメンバーがいません"));
   yield* app.ui.misses(button(/ に委譲$/));

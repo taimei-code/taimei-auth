@@ -33,8 +33,10 @@ export const failureTexts = <Declared extends object = never>(
   declared: NoInfer<Declared>,
 ) => ({ ...declared, ...transportOutcomeTexts(unexpectedText) });
 
-export const unavailableText = (text: string, failure: TransportOutcome): string =>
-  `${text}${TRANSPORT_OUTCOME_WORDING[failure].unavailableNote}`;
+export const unavailableText = (text: string, failure: TransportOutcome): string => {
+  const { unavailableNote } = TRANSPORT_OUTCOME_WORDING[failure];
+  return unavailableNote === "" ? text : `${text.replace(/。?$/, "。")}${unavailableNote}`;
+};
 
 export const staleNoticeOf = (actionText: string, failure: TransportOutcome): string =>
   `${actionText}が、表示の更新${TRANSPORT_OUTCOME_WORDING[failure].staleReason}。ページを再読み込みしてください。`;
@@ -52,3 +54,16 @@ const textsOf =
 export const textsWhenDone = textsOf("Success");
 
 export const textsWhenAlreadyGone = textsOf("Error");
+
+export type NoticeOfReload = (
+  texts: ReloadTexts,
+) => Readonly<{ tone: ReloadTexts["tone"]; text: string }>;
+
+export const noticeAfterReload: NoticeOfReload = ({ tone, doneText }) => ({
+  tone,
+  text: doneText,
+});
+
+export const noticeAfterFailedReload =
+  (failure: TransportOutcome): NoticeOfReload =>
+  ({ actionText }) => ({ tone: "Error", text: staleNoticeOf(actionText, failure) });

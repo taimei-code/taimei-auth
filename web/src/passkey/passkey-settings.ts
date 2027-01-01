@@ -10,6 +10,7 @@ import {
   messageOnFailure,
   UndistinguishedFailure,
 } from "../shared/spa-contract-failure";
+import { SpaHttpClient } from "../shared/spa-http-client";
 import { Submission, submissionWhile } from "../shared/submission";
 import { alertTextView } from "../shared/ui/alert-text-view";
 import { buttonView } from "../shared/ui/button-view";
@@ -120,9 +121,9 @@ class DeletePasskey extends Command.Service<DeletePasskey>()("passkey/DeletePass
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const changes = yield* passkeyChanges;
+      const { passkey } = yield* SpaHttpClient;
       return ({ passkeyId }) =>
-        changes.delete({ params: { passkeyId } }).pipe(
+        passkey.delete({ params: { passkeyId } }).pipe(
           Effect.as(PasskeySettingsMessage.SucceededDeletePasskey()),
           messageOnFailure({
             failure: DeletionFailure,

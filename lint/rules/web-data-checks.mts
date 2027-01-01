@@ -3,13 +3,14 @@ import {
   calleeNameOf,
   type Check,
   enclosing,
-  nodeOrUndefined,
   propertyKeyNameOf,
-  propertyNamed,
   spelledPathOf,
   stringOf,
 } from "../engine/ast.mts";
 import { hasPathEndingWith } from "../engine/referent.mts";
+import type { Effect } from "effect";
+import type { announcedChanges } from "../../web/src/account/announced-changes.ts";
+import type { SpaHttpClient, TransportFailure } from "../../web/src/shared/spa-http-client.ts";
 
 export const ANNOUNCED_CHANGES = "web/src/account/announced-changes.ts";
 
@@ -18,6 +19,12 @@ export const MFA_CHANGES = "web/src/mfa/mfa-changes.ts";
 export const PASSKEY_CHANGES = "web/src/passkey/passkey-changes.ts";
 
 export const SPA_HTTP_CLIENT_MODULE = "web/src/shared/spa-http-client";
+
+type Requests = Effect.Success<typeof announcedChanges> & SpaHttpClient["Service"];
+
+type RequestName = {
+  [Group in keyof Requests]: `${Group}.${keyof Requests[Group] & string}`;
+}[keyof Requests];
 
 export const COMPANY_OPERATIONS = [
   "company.add",
@@ -29,7 +36,7 @@ export const COMPANY_OPERATIONS = [
   "membership.changeRole",
   "invitation.create",
   "invitation.revoke",
-];
+] as const satisfies readonly RequestName[];
 
 export const caughtTagsOf = (call: AstNode): readonly (string | undefined)[] | undefined => {
   const name = calleeNameOf(call.callee);
@@ -45,12 +52,14 @@ export const caughtTagsOf = (call: AstNode): readonly (string | undefined)[] | u
   return name === "catchReason" || name === "catchReasons" ? [stringOf(first)] : undefined;
 };
 
-export const isSettledElsewhere = (tag: string | undefined) =>
-  tag === undefined || tag === "HttpClientError" || tag === "SchemaError";
+const TRANSPORT_FAILURE_TAGS = {
+  AuthClientFailed: true,
+  HttpClientError: true,
+  SchemaError: true,
+} as const satisfies Record<TransportFailure["_tag"], true>;
 
-const isReportingPageOperations = (read: AstNode) =>
-  spelledPathOf(nodeOrUndefined(propertyNamed(read, "provider")?.value)) === "PageOperations" &&
-  propertyNamed(read, "report") !== undefined;
+export const isSettledElsewhere = (tag: string | undefined) =>
+  tag === undefined || Object.hasOwn(TRANSPORT_FAILURE_TAGS, tag);
 
 const enclosingUpdateHandler = (node: AstNode) =>
   enclosing(node, ({ params }) => params?.[0]?.name === "$");
@@ -69,6 +78,7 @@ export const companyOperationOutsideExclusion: Check = (report, context) => {
   };
   return {
     CallExpression: (node) => {
+      reportsOperating ||= calleeNameOf(node.callee) === "reportingOperations";
       if (
         COMPANY_OPERATIONS.some((endpoint) => hasPathEndingWith(context, node.callee, endpoint))
       ) {
@@ -77,9 +87,6 @@ export const companyOperationOutsideExclusion: Check = (report, context) => {
       if (spelledPathOf(node.callee).endsWith(".make")) {
         issues.push(node);
       }
-    },
-    ObjectExpression: (node) => {
-      reportsOperating ||= isReportingPageOperations(node);
     },
     MemberExpression: (node) => {
       if (

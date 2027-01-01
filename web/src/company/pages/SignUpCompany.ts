@@ -5,12 +5,11 @@ import { Html } from "effect/ui/html";
 import { OrgCodeSchema } from "@core/company/company-contract";
 
 import { authPageCardView } from "../../auth/auth-page-card-view";
-import { readSession } from "../../auth/sign-in-client";
-import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
+import { SIGN_OUT_FAILURE_TEXTS, SignOut, SignOutOutcome } from "../../auth/sign-out";
+import { AuthClient } from "../../shared/auth-client";
 import { transportOutcomeTexts } from "../../shared/failure-message";
 import { focusField } from "../../shared/focus-field";
 import { isBlank, maybeFieldError } from "../../shared/required-field";
-import { SessionExpiry } from "../../shared/session-expiry";
 import {
   contractFailure,
   messageOnFailure,
@@ -48,7 +47,7 @@ type Editing = Extract<Phase, { readonly _tag: "Editing" }>;
 
 const SignUpCompanyPageMessage = UiSchema.TaggedEnum({
   CompletedCheckSession: {},
-  FailedCheckSession: {},
+  FailedCheckSession: { failure: UndistinguishedFailure },
   SucceededLoadMemberships: { isCompanyMember: Schema.Boolean },
   FailedLoadMemberships: { failure: UndistinguishedFailure },
   UpdatedName: { value: Schema.String },
@@ -57,8 +56,7 @@ const SignUpCompanyPageMessage = UiSchema.TaggedEnum({
   SucceededCreateCompany: {},
   FailedCreateCompany: { failure: CreateCompanyFailure },
   ClickedSignOut: {},
-  SucceededSignOut: {},
-  FailedSignOut: {},
+  SettledSignOut: { outcome: SignOutOutcome },
 });
 type Message = typeof SignUpCompanyPageMessage.Type;
 
@@ -79,16 +77,17 @@ class CheckSession extends Command.Service<CheckSession>()("company/CheckSession
   success: SignUpCompanyPageMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const sessionExpiry = yield* SessionExpiry;
-      return () =>
-        readSession(sessionExpiry).pipe(
+    Effect.map(
+      AuthClient,
+      (auth) => () =>
+        auth.signedInUser.pipe(
           Effect.as(SignUpCompanyPageMessage.CompletedCheckSession()),
-          Effect.catchTag("AuthClientFailed", () =>
-            Effect.succeed(SignUpCompanyPageMessage.FailedCheckSession()),
-          ),
-        );
-    }),
+          messageOnFailure({
+            failure: UndistinguishedFailure,
+            toMessage: (failure) => SignUpCompanyPageMessage.FailedCheckSession({ failure }),
+          }),
+        ),
+    ),
   );
 }
 
@@ -135,19 +134,9 @@ class CreateCompany extends Command.Service<CreateCompany>()("company/CreateComp
   );
 }
 
-class SignOutOfSignup extends Command.Service<SignOutOfSignup>()("company/SignOutOfSignup", {
-  success: SignUpCompanyPageMessage,
-}) {
-  static readonly layer = this.toLayer(() =>
-    Effect.promise(() => signOut()).pipe(
-      Effect.map((result) =>
-        result === "signedOut"
-          ? SignUpCompanyPageMessage.SucceededSignOut()
-          : SignUpCompanyPageMessage.FailedSignOut(),
-      ),
-    ),
-  );
-}
+const signOut = SignOut.make().pipe(
+  Command.map((outcome) => SignUpCompanyPageMessage.SettledSignOut({ outcome })),
+);
 
 type Model = { readonly phase: Phase };
 
@@ -308,16 +297,18 @@ const SignUpCompanyPageNoDeps = Html.component({
                 signOut: Submission.Submitting(),
                 creation: withoutRejection,
               }),
-            }).run(SignOutOfSignup.make()),
+            }).run(signOut),
       ),
-    SucceededSignOut: ($) =>
-      whileEditing($.model, () => $.emit(SignUpCompanyPageEvents.SignedOut())),
-    FailedSignOut: ($) =>
+    SettledSignOut: ($, { outcome }) =>
       whileEditing($.model, (editing) =>
-        $.evolve({
-          phase: UiStruct.evolve(editing, {
-            signOut: Submission.Rejected({ message: SIGN_OUT_FAILED }),
-          }),
+        SignOutOutcome.match(outcome, {
+          SignedOut: () => $.emit(SignUpCompanyPageEvents.SignedOut()),
+          Failed: ({ failure }) =>
+            $.evolve({
+              phase: UiStruct.evolve(editing, {
+                signOut: Submission.Rejected({ message: SIGN_OUT_FAILURE_TEXTS[failure] }),
+              }),
+            }),
         }),
       ),
   },
@@ -330,11 +321,6 @@ const SignUpCompanyPageNoDeps = Html.component({
 
 export const SignUpCompanyPage = SignUpCompanyPageNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(
-      CheckSession.layer,
-      LoadMemberships.layer,
-      CreateCompany.layer,
-      SignOutOfSignup.layer,
-    ),
+    Layer.mergeAll(CheckSession.layer, LoadMemberships.layer, CreateCompany.layer, SignOut.layer),
   ),
 );

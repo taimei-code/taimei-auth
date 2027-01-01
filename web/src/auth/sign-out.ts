@@ -1,13 +1,33 @@
-import { signInClient } from "./sign-in-client";
+import { Effect } from "effect";
+import { Command, UiSchema } from "effect/ui";
 
-type SignOutResult = "signedOut" | "failed";
+import { AuthClient } from "../shared/auth-client";
+import { transportOutcomeTexts } from "../shared/failure-message";
+import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
 
-export const SIGN_OUT_FAILED = "ログアウトに失敗しました。しばらくしてから再度お試しください。";
+export const SignOutOutcome = UiSchema.TaggedEnum({
+  SignedOut: {},
+  Failed: { failure: UndistinguishedFailure },
+});
 
-export const signOut = (
-  request: () => Promise<{ readonly error: unknown }> = () => signInClient.signOut(),
-): Promise<SignOutResult> =>
-  request().then(
-    ({ error }) => (error ? "failed" : "signedOut"),
-    () => "failed",
+export const SIGN_OUT_FAILURE_TEXTS = transportOutcomeTexts(
+  "ログアウトに失敗しました。しばらくしてから再度お試しください。",
+);
+
+export class SignOut extends Command.Service<SignOut>()("auth/SignOut", {
+  success: SignOutOutcome,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      AuthClient,
+      (auth) => () =>
+        auth.signOut.pipe(
+          Effect.as(SignOutOutcome.SignedOut()),
+          messageOnFailure({
+            failure: UndistinguishedFailure,
+            toMessage: (failure) => SignOutOutcome.Failed({ failure }),
+          }),
+        ),
+    ),
   );
+}

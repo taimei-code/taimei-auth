@@ -18,7 +18,6 @@ import {
 import { LatestAvatarUpload } from "../../account/avatar-upload";
 import { type LeftPageOutcome, LeftPageSignal } from "../../shared/left-page-signal";
 import { SessionExpiry } from "../../shared/session-expiry";
-import { ChangesInFlight } from "../../shared/changes-in-flight";
 import { OwnAccountDeletedSignal } from "../../account/own-account-deleted-signal";
 import {
   AFTER_SWITCH,
@@ -28,14 +27,10 @@ import {
   CurrentCompanyModel,
   currentCompanyView,
   init as initCurrentCompany,
-  isBusy,
+  isSwitching,
   LoadCompanyState,
   pageMembershipKeyOf,
   RefreshCompanyState,
-  refreshed,
-  refreshRequested,
-  isShownStateUpToNewerRefresh,
-  refreshSettled,
   RefreshTexts,
   SWITCH_FAILURE_TEXTS,
   SwitchCompany,
@@ -44,7 +39,7 @@ import {
 } from "../../account/current-company";
 import { PageOperations } from "../../account/page-operations";
 import { authErrorView } from "../../auth/pages/AuthError";
-import { SIGN_OUT_FAILED, signOut } from "../../auth/sign-out";
+import { SIGN_OUT_FAILURE_TEXTS, SignOut, SignOutOutcome } from "../../auth/sign-out";
 import { staleNoticeOf } from "../../shared/failure-message";
 import { FocusPageTitle, RestorePageTitleFocus, settledNavigations } from "../focus-page-title";
 import { LoadReleasedFeatures } from "../released-features";
@@ -52,6 +47,7 @@ import { isSubmitting, Submission } from "../../shared/submission";
 import { buttonView, skipLinkView } from "../../shared/ui/button-view";
 import { fullScreenStatusView, iconView, loadingStatusView } from "../../shared/ui/icon-view";
 import { NoticeTone } from "../../shared/notice-tone";
+import { Reload } from "../../shared/reload";
 import { noticeToastView, ShowNotice } from "../toast-view";
 import {
   DocumentNavigation,
@@ -77,14 +73,6 @@ import {
 import { ACCOUNT_PAGES } from "./pages";
 import { AccountRoute } from "./route";
 
-const SignOutResult = Schema.Literals(["signedOut", "failed"]);
-
-export class SignOut extends Command.Service<SignOut>()("account/SignOut", {
-  success: SignOutResult,
-}) {
-  static readonly layer = this.toLayer(() => Effect.promise(() => signOut()));
-}
-
 const Entry = UiSchema.TaggedEnum({
   Checking: {},
   Ready: { company: CurrentCompanyModel },
@@ -94,6 +82,7 @@ type Entry = typeof Entry.Type;
 const AccountModel = Schema.Struct({
   route: AccountRoute,
   entry: Entry,
+  awaitingReload: Schema.Array(RefreshTexts),
   signOut: Submission,
   releasedFeatures: ReleasedFeatures,
 });
@@ -105,7 +94,7 @@ const AccountMessage = UiSchema.TaggedEnum({
   LoadedReleasedFeatures: { releasedFeatures: ReleasedFeatures },
   SelectedCompany: { companyId: Schema.String },
   ClickedSignOut: {},
-  SettledSignOut: { result: SignOutResult },
+  SettledSignOut: { outcome: SignOutOutcome },
   NotifiedPage: { tone: NoticeTone, text: Schema.String },
   ClickedSkipToContent: {},
   SettledNavigation: { isRestoringScroll: Schema.Boolean },
@@ -208,7 +197,7 @@ const companiesPageEventHandlers = {
 };
 
 const signOutCommand = SignOut.make().pipe(
-  Command.map((result) => AccountMessage.SettledSignOut({ result })),
+  Command.map((outcome) => AccountMessage.SettledSignOut({ outcome })),
 );
 
 const onCompany = (
@@ -220,15 +209,15 @@ const withCompany = ($: AccountStep, company: CurrentCompanyModel): AccountStep 
   $.evolve({ entry: Entry.Ready({ company }) });
 
 const refreshing = ($: AccountStep, texts: RefreshTexts): AccountStep =>
-  onCompany($, (company) => {
-    const requested = refreshRequested(company);
-    return withCompany($, requested).run(
-      RefreshCompanyState.make({ refreshNumber: requested.refreshNumber, texts }),
-    );
-  });
+  onCompany($, () => Reload.after($, texts, RefreshCompanyState.make()));
 
-const doneNotices = (maybeDoneText: RefreshTexts["maybeDoneText"]) =>
+const doneNotices = ({ maybeDoneText }: RefreshTexts) =>
   Option.toArray(maybeDoneText).map((text) => ShowNotice.make({ tone: "Success", text }));
+
+const announcing = (
+  $: AccountStep,
+  noticesOf: (texts: RefreshTexts) => ReturnType<typeof doneNotices>,
+): AccountStep => Reload.settled($, (step, texts) => step.run(...noticesOf(texts)));
 
 const becomingReady = ($: AccountStep, state: CompanyMemberships): AccountStep =>
   Entry.guards.Checking($.model.entry) ? withCompany($, initCurrentCompany(state)) : $;
@@ -353,6 +342,7 @@ const AccountAppNoDeps = Html.component({
     $.set({
       route: $.props.route,
       entry: Entry.Checking(),
+      awaitingReload: [],
       signOut: Submission.Idle(),
       releasedFeatures: NOTHING_RELEASED,
     }).run(loadReleasedFeatures, LoadCompanyState.make()),
@@ -379,37 +369,31 @@ const AccountAppNoDeps = Html.component({
           ShowNotice.make({ tone: "Error", text: SWITCH_FAILURE_TEXTS[failure] }),
         ),
       ),
-    SucceededRefreshCompanyState: ($, { refreshNumber, state, maybeDoneText }) =>
+    SucceededRefreshCompanyState: ($, { state }) =>
       onCompany($, (company) => {
-        const next = refreshed(company, refreshNumber, state);
         const isMembershipChanged =
-          pageMembershipKeyOf(next.state) !== pageMembershipKeyOf(company.state);
-        return withCompany($, next).run(
-          ...doneNotices(maybeDoneText),
+          pageMembershipKeyOf(state) !== pageMembershipKeyOf(company.state);
+        return announcing(withCompany($, { ...company, state }), doneNotices).run(
           ...(isMembershipChanged ? [loadReleasedFeatures] : []),
           RestorePageTitleFocus.make(),
         );
       }),
-    FailedRefreshCompanyState: ($, { refreshNumber, failure, texts }) =>
-      onCompany($, (company) => {
-        const next = refreshSettled(company);
-        const settled = withCompany($, next);
-        return isShownStateUpToNewerRefresh(next, refreshNumber)
-          ? settled.run(...doneNotices(texts.maybeDoneText))
-          : settled.run(
-              ShowNotice.make({ tone: "Error", text: staleNoticeOf(texts.actionText, failure) }),
-            );
-      }),
+    FailedRefreshCompanyState: ($, { failure }) =>
+      announcing($, ({ actionText }) => [
+        ShowNotice.make({ tone: "Error", text: staleNoticeOf(actionText, failure) }),
+      ]),
     ClickedSignOut: ($) =>
       isSubmitting($.model.signOut)
         ? $.model
         : $.evolve({ signOut: Submission.Submitting() }).run(signOutCommand),
-    SettledSignOut: ($, { result }) =>
-      result === "signedOut"
-        ? $.run(ReplaceDocument.make({ href: AFTER_SIGN_OUT_HREF }))
-        : $.evolve({ signOut: Submission.Idle() }).run(
-            ShowNotice.make({ tone: "Error", text: SIGN_OUT_FAILED }),
+    SettledSignOut: ($, { outcome }) =>
+      SignOutOutcome.match(outcome, {
+        SignedOut: () => $.run(ReplaceDocument.make({ href: AFTER_SIGN_OUT_HREF })),
+        Failed: ({ failure }) =>
+          $.evolve({ signOut: Submission.Idle() }).run(
+            ShowNotice.make({ tone: "Error", text: SIGN_OUT_FAILURE_TEXTS[failure] }),
           ),
+      }),
     NotifiedPage: ($, { tone, text }) =>
       $.run(ShowNotice.make({ tone, text }), RestorePageTitleFocus.make()),
     ExpiredSession: ($) => $.run(LeaveToSignIn.make()),
@@ -573,7 +557,9 @@ export const accountAppProviding = <R>(
       {
         provider: PageOperations,
         props: (_props: { readonly route: AccountRoute }, model: AccountModel) => ({
-          isCompanyChanging: Entry.guards.Ready(model.entry) && isBusy(model.entry.company),
+          isCompanyChanging:
+            model.awaitingReload.length > 0 ||
+            (Entry.guards.Ready(model.entry) && isSwitching(model.entry.company)),
         }),
       },
     ]),
@@ -582,7 +568,6 @@ export const accountAppProviding = <R>(
         Toaster.layer,
         OwnAccountDeletedSignal.layer,
         LeftPageSignal.layer,
-        ChangesInFlight.layer,
         LatestAvatarUpload.layer,
       ),
     ),

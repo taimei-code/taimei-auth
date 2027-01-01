@@ -8,6 +8,7 @@ import {
   RefreshCompanyState,
   SwitchCompany,
 } from "../../account/current-company";
+import { SignOut } from "../../auth/sign-out";
 import {
   answer,
   button,
@@ -27,7 +28,7 @@ import {
 import { FocusPageTitle, RestorePageTitleFocus } from "../focus-page-title";
 import { LoadReleasedFeatures } from "../released-features";
 import { ShowNotice } from "../toast-view";
-import { accountAppProviding, SignOut } from "../account/main";
+import { accountAppProviding } from "../account/main";
 import { ACCOUNT_PAGES } from "../account/pages";
 import { ACCOUNT_ROUTER, AccountRoute } from "../account/route";
 import { type DocumentLeft, recordingDocumentNavigation } from "./document-navigation-fakes";
@@ -53,6 +54,7 @@ export const UPDATE_USER = "POST /api/auth/update-user";
 export const DELETE_ACCOUNT = "POST /api/account/delete";
 export const ADD_COMPANY = "POST /api/account/companies/add";
 export const SESSION = "GET /api/auth/get-session";
+export const SESSIONS = "GET /api/auth/list-sessions";
 export const MFA_STATUS = "GET /api/account/mfa";
 const A = "/api/account/companies/company-a";
 const B = "/api/account/companies/company-b";
@@ -106,7 +108,7 @@ const ROUTES = {
   [REVOKE]: answer({ ok: true }),
   [MFA_STATUS]: answer({ enabled: true, recovery_codes_remaining: 7 }),
   "GET /api/account/passkeys": answer({ passkeys: [] }),
-  "GET /api/auth/list-sessions": answer([
+  [SESSIONS]: answer([
     {
       id: "s1",
       userAgent: "Firefox on Linux",
