@@ -60,11 +60,16 @@ const onDatabaseBeforeTheMigration = async (use: () => Promise<void>) => {
   try {
     await withTemporaryDatabase(name, () =>
       runWithRequestPool(withDatabaseName(process.env.DATABASE_URL!, name), async (pool) => {
+        const disconnected: Promise<void>[] = [];
+        pool.on("connect", (client) => {
+          disconnected.push(new Promise((resolve) => client.once("end", resolve)));
+        });
         try {
           await migrate(db, { migrationsFolder: earlier });
           await use();
         } finally {
           await pool.end();
+          await Promise.all(disconnected);
         }
       }),
     );
