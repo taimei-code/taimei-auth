@@ -19,7 +19,7 @@ Accepted (2026-07-19)。`/api/account/*` の認可の入口を `src/membership/g
 | Transport | `src/handlers/` | protocol の変換のみ (パラメータの decode、guard、use-case、JSON 化の順) |
 | Guard | `src/membership/guard.ts` + `src/membership/policy.ts` | 操作単位の認可を一度に判定する。Hono 非依存 |
 | Use-case | `src/company/`, `src/membership/`, `src/invitation/`, `src/account/` | 業務手続を関数 1 つで表す。tx / audit / 不変条件 (OWNER が 1 人以上、orphan の連動削除) / TOCTOU 再検証を所有する |
-| Repository | `db/repositories/` | 薄いままにする (DB への接触を db/ に閉じる lint の行を維持)。判定を持たない |
+| Repository | `db/repositories/` | 薄いままにする (DB への接触を db/ に閉じる lint の行を維持)。判定を持たない。事業所の行の lock の下で書く関数は lock の値 (`LockedCompany`)、ほかの transaction の要る関数は `tx` を最初の引数に受け、接続の引数に既定値を持たせない |
 
 **`src/membership/policy.ts` は Guard 層と Use-case 層が共有する、純粋な述語と parser をまとめた module** である。Use-case から policy を呼ぶのは正しい (accept use-case の tx 内の再検証 `verifyInviter` が代表例)。**禁止するのは Transport (handler) からの policy 述語の直接呼び出しだけ** である。層をまたぐ import を掃除するという誤ったリファクタで、use-case から policy の import を外さない。
 
@@ -30,7 +30,7 @@ Rails との対応: Controller が Transport、before_action と Pundit が Guar
 
 `src/membership/guard.ts` が generic entry (`requireActor` / `requireMembershipOf`) と操作単位の entry (次の表) を持つ。
 
-entry は印を付けた値 (`Verified<T>`) を返し、use-case と、事業所を指す読み出しはその値だけを引数に受ける。`requireMembershipOf(actor, companyId, minRole)` は `VerifiedMember<minRole>` を返し、必要な role は use-case の引数の型 (`VerifiedMember<"OWNER">` など) が宣言する。handler が guard を呼び忘れるか、弱い role の値を渡すと型エラーになる。印を付ける関数は export しないので、ほかの file は印を作れない。`as` で印を付ける書き方は lint の `typescript/no-unsafe-type-assertion` が止める。use-case 側の TOCTOU の再検証は、事業所の削除、OWNER 招待の受諾、事業所の変更、役割の変更、委譲、除名で行う (2026-12-26 改訂 (#879)。後の 3 つは事業所の行の lock が増えることを避けて外していたが、#870 で 3 つとも lock を取るようになった)。事業所の変更、役割の変更、委譲、除名は、事業所の行を lock した後に、同じ guard の entry を transaction の中で通し直す。確かめ直した役割は **audit event** の「変更前」にも使う (#881)。招待の作成には広げない。作った招待は取り消せて、OWNER の招待は受諾の時に招待者を確かめる。
+entry は印を付けた値 (`Verified<T>`) を返し、use-case と、事業所を指す読み出しはその値だけを引数に受ける。`requireMembershipOf(actor, companyId, minRole)` は `VerifiedMember<minRole>` を返し、必要な role は use-case の引数の型 (`VerifiedMember<"OWNER">` など) が宣言する。handler が guard を呼び忘れるか、弱い role の値を渡すと型エラーになる。印を付ける関数は export しないので、ほかの file は印を作れない。`as` で印を付ける書き方は lint の `typescript/no-unsafe-type-assertion` が止める。use-case 側の TOCTOU の再検証は、事業所の削除、OWNER 招待の受諾、事業所の変更、役割の変更、委譲、除名で行う (2026-12-26 改訂 (#879)。後の 3 つは事業所の行の lock が増えることを避けて外していたが、#870 で 3 つとも lock を取るようになった)。事業所の削除、事業所の変更、役割の変更、委譲、除名は、事業所の行を lock した後に、lock の値を渡して guard の entry を通し直す (削除は `requireMembershipOf`)。確かめ直した役割は **audit event** の「変更前」にも使う (#881)。招待の作成には広げない。作った招待は取り消せて、OWNER の招待は受諾の時に招待者を確かめる。
 
 操作の認可が generic entry で足りる route は、操作単位の entry を作らない。事業所切替は認可を use-case の tx 内で行っているので、そのままにする。事業所削除は `requireMembershipOf(..., "OWNER")` を通す (認可が use-case の存在判定より後にあると、非メンバーが company の存在と状態を観測できる)。
 
@@ -72,6 +72,8 @@ lock の対象は (`invitedByUserId`, `invitation.companyId`) の 1 行だけで
 1. 利用者ごとの advisory lock (`lockMembershipChangesOfUser`)。所属を足す操作と退会が取る
 2. 事業所の行。OWNER が減りうる操作、退会、事業所の削除、招待の作成と取消は `FOR NO KEY UPDATE` で取る。招待の作成は、その中で使える事業所であることと、同じ宛先の未対応の招待が無いことを確かめる (2026-12-26 改訂 (#865))。退会は 1 の後に、所属する事業所をすべて id の順に取る
 3. 招待、所属、user の行
+
+事業所の行の lock の値 (`LockedCompany`) を返すのは `db/repositories/company.ts` の `lockCompanyById` だけで、事業所の下の行を書く repository の関数はこの値を受け、事業所の id もこの値から取る。lock を取らずに呼ぶと型エラーになる。型が示すのは lock までで、確かめ直しの呼び忘れは試験が落とす。
 
 OWNER の行だけを lock すると、待つ間に OWNER の顔ぶれが入れ替わった時に、2 つの離脱が別々の行を lock し、互いを残る OWNER と数える。事業所の行を lock すれば、OWNER の人数を変える操作が 1 つずつになる。
 

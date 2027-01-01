@@ -1,7 +1,12 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
-import { generateCompanyId, insertCompany, softDeleteCompany } from "../repositories/company";
+import {
+  generateCompanyId,
+  insertCompany,
+  lockCompanyById,
+  softDeleteCompany,
+} from "../repositories/company";
 import { generateMembershipId } from "../repositories/membership";
 import { reassignLastUsedCompanyAfterLeaving } from "../repositories/user";
 import { membership, user } from "../schema";
@@ -29,7 +34,7 @@ const seedUser = async (tx: DbTx, suffix: string, lastUsedCompanyId: string | nu
 
 const seedCompany = async (tx: DbTx, suffix: string) => {
   const id = generateCompanyId();
-  await insertCompany({ id, name: `${P}co-${suffix}`, orgCode: "PERSONAL" }, tx);
+  await insertCompany(tx, { id, name: `${P}co-${suffix}`, orgCode: "PERSONAL" });
   return id;
 };
 
@@ -54,7 +59,9 @@ describe("drizzle/manual/0005_repair_last_used_company.sql", () => {
       const second = await seedCompany(tx, "second");
       const left = await seedCompany(tx, "left");
       const deleted = await seedCompany(tx, "deleted");
-      await softDeleteCompany(deleted, tx);
+      const locked = await lockCompanyById(tx, deleted);
+      if (!locked) throw new Error("seed failed");
+      await softDeleteCompany(locked);
       const removed = await seedUser(tx, "removed", left);
       const unset = await seedUser(tx, "unset", null);
       const ghost = await seedUser(tx, "ghost", deleted);
@@ -98,7 +105,7 @@ describe("drizzle/manual/0005_repair_last_used_company.sql", () => {
         }
 
         for (const { left, reassigned } of scenarios) {
-          await reassignLastUsedCompanyAfterLeaving(left, [reassigned], tx);
+          await reassignLastUsedCompanyAfterLeaving(tx, left, [reassigned]);
         }
         await tx.execute(REPAIR);
 

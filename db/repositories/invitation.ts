@@ -4,7 +4,7 @@ import { db } from "../client";
 import { INVITATION_STATUS_TIMESTAMPS } from "../enums";
 import { type InvitationStatus, invitation, membership, type Role } from "../schema";
 import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
-import { lockActiveCompanyById } from "./company";
+import type { LockedCompany } from "./company";
 
 export const generateInvitationId = (): string => `inv_${nanoid(24)}`;
 
@@ -28,11 +28,14 @@ export const acceptableAt = (now: Date): SQL | undefined =>
 export type InvitationRow = typeof invitation.$inferSelect;
 export type { Role };
 
-export const findInvitationByToken = async (token: string, txOrDb: DbOrTx = db) =>
-  txOrDb.select().from(invitation).where(eq(invitation.token, token)).limit(1).then(firstRow);
+export const findInvitationByToken = async (token: string) =>
+  db.select().from(invitation).where(eq(invitation.token, token)).limit(1).then(firstRow);
 
-const ownerMembershipOfInviter = (txOrDb: DbOrTx) =>
-  txOrDb
+export const findInvitationIn = async (tx: DbTx, id: string) =>
+  tx.select().from(invitation).where(eq(invitation.id, id)).limit(1).then(firstRow);
+
+const ownerMembershipOfInviter = (connection: DbOrTx) =>
+  connection
     .select({ one: sql`1` })
     .from(membership)
     .where(
@@ -43,13 +46,13 @@ const ownerMembershipOfInviter = (txOrDb: DbOrTx) =>
       ),
     );
 
-export const findActivePendingInvitation = async (
+const activePendingInvitation = async (
+  connection: DbOrTx,
   companyId: string,
   email: string,
   now: Date,
-  txOrDb: DbOrTx = db,
 ) =>
-  txOrDb
+  connection
     .select()
     .from(invitation)
     .where(
@@ -57,14 +60,17 @@ export const findActivePendingInvitation = async (
         eq(invitation.companyId, companyId),
         sql`lower(${invitation.email}) = lower(${email})`,
         acceptableAt(now),
-        or(ne(invitation.role, "OWNER"), exists(ownerMembershipOfInviter(txOrDb))),
+        or(ne(invitation.role, "OWNER"), exists(ownerMembershipOfInviter(connection))),
       ),
     )
     .limit(1)
     .then(firstRow);
 
-export const listPendingInvitations = async (companyId: string, now: Date, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const findActivePendingInvitation = async (companyId: string, email: string, now: Date) =>
+  activePendingInvitation(db, companyId, email, now);
+
+export const listPendingInvitations = async (companyId: string, now: Date) =>
+  db
     .select()
     .from(invitation)
     .where(and(eq(invitation.companyId, companyId), acceptableAt(now)))
@@ -89,11 +95,10 @@ const revokePendingInvitationsOfOtherRoles = async (
     .returning({ id: invitation.id });
 
 export const findOrInsertPendingInvitation = async (
-  tx: DbTx,
+  locked: LockedCompany,
   now: Date,
   params: {
     id: string;
-    companyId: string;
     email: string;
     role: Role;
     token: string;
@@ -101,9 +106,10 @@ export const findOrInsertPendingInvitation = async (
     invitedByUserId: string;
   },
 ) => {
-  if (!(await lockActiveCompanyById(tx, params.companyId))) return undefined;
-  const superseded = await revokePendingInvitationsOfOtherRoles(tx, now, params);
-  const existing = await findActivePendingInvitation(params.companyId, params.email, now, tx);
+  const { tx } = locked;
+  const companyId = locked.row.id;
+  const superseded = await revokePendingInvitationsOfOtherRoles(tx, now, { ...params, companyId });
+  const existing = await activePendingInvitation(tx, companyId, params.email, now);
   if (existing) {
     const extended = await tx
       .update(invitation)
@@ -115,31 +121,31 @@ export const findOrInsertPendingInvitation = async (
   }
   const inserted = await tx
     .insert(invitation)
-    .values({ ...params, status: "PENDING" })
+    .values({ ...params, companyId, status: "PENDING" })
     .returning()
     .then((rows) => insertedRow(rows, "invitation"));
   return { invitation: inserted, reused: false, superseded };
 };
 
-export const markInvitationAccepted = async (id: string, now: Date, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const markInvitationAccepted = async (tx: DbTx, id: string, now: Date) =>
+  tx
     .update(invitation)
     .set(invitationStatusColumns("ACCEPTED", now))
     .where(and(eq(invitation.id, id), acceptableAt(now)))
     .returning()
     .then(firstRow);
 
-export const markInvitationRevoked = async (id: string, companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const markInvitationRevoked = async (locked: LockedCompany, id: string) =>
+  locked.tx
     .update(invitation)
     .set(invitationStatusColumns("REVOKED", new Date()))
-    .where(and(eq(invitation.id, id), eq(invitation.companyId, companyId), pendingStatus))
+    .where(and(eq(invitation.id, id), eq(invitation.companyId, locked.row.id), pendingStatus))
     .returning()
     .then(firstRow);
 
-export const revokePendingInvitationsOfCompany = async (companyId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const revokePendingInvitationsOfCompany = async (locked: LockedCompany) =>
+  locked.tx
     .update(invitation)
     .set(invitationStatusColumns("REVOKED", new Date()))
-    .where(and(eq(invitation.companyId, companyId), pendingStatus))
+    .where(and(eq(invitation.companyId, locked.row.id), pendingStatus))
     .returning();

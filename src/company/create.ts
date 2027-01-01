@@ -21,10 +21,11 @@ const createCompanyWithOwner = Effect.fnUntraced(function* (
   const companies = yield* CompanyRepo;
 
   const companyId = generateCompanyId();
-  const created = yield* companies.insertCompany(
-    { id: companyId, name: input.name, orgCode: input.orgCode },
-    tx,
-  );
+  const created = yield* companies.insertCompany(tx, {
+    id: companyId,
+    name: input.name,
+    orgCode: input.orgCode,
+  });
   const membership = yield* applyJoin(tx, {
     id: generateMembershipId(),
     userId,
@@ -54,7 +55,7 @@ export const createSignupCompany = Effect.fnUntraced(function* (
   return yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
       yield* memberships.lockMembershipChangesOfUser(t, userId);
-      if ((yield* memberships.countActiveMembershipsByUserId(userId, t)) > 0) {
+      if ((yield* memberships.countActiveMembershipsIn(t, userId)) > 0) {
         return yield* new AlreadyExists();
       }
       return yield* createCompanyWithOwner(t, userId, input);

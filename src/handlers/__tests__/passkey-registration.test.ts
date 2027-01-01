@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, setSystemTime } from "bun:test";
 import { Deferred, Effect, Schema } from "effect";
 import { fakeFlagship } from "../../../testing/feature-flags";
-import { UserRepo } from "../../repositories";
 import { answerOf, dbSuite, failed, ok, UNREADABLE_BODY } from "../../__tests__/scenario";
 import {
   PAST_REAUTHENTICATION_WINDOW_MS,
@@ -27,7 +26,7 @@ import {
   signedRegistrationFor,
   UNISSUED_CHALLENGE,
 } from "./passkey-actor";
-import { seedUser } from "../../__tests__/test-db";
+import { seedUser, TestDb } from "../../__tests__/test-db";
 
 const { it } = dbSuite("passkey-registration-test-");
 restoreKvStoreAfterEach();
@@ -233,7 +232,7 @@ describe("options の challenge で署名した応答の登録", () => {
       "options を取った後に user が消えた応答",
       Effect.fnUntraced(function* (me: PasskeyActor) {
         const { response } = yield* me.sign();
-        yield* UserRepo.use((repo) => repo.deleteUser(me.user.id));
+        yield* TestDb.use((db) => db.removeUser(me.user.id));
         return response;
       }),
       REJECTED,

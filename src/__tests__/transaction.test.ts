@@ -24,10 +24,12 @@ const seeded = Effect.fnUntraced(function* (name: string) {
   const companyId = yield* db.seedCompany(name);
   const insert = (tx: DbTx) =>
     MembershipRepo.use((repo) =>
-      repo.insertMembership(
-        { id: `${P}m-${name}`, userId: user.id, companyId, role: "MEMBER" },
-        tx,
-      ),
+      repo.insertMembership(tx, {
+        id: `${P}m-${name}`,
+        userId: user.id,
+        companyId,
+        role: "MEMBER",
+      }),
     );
   const roleNow = Effect.map(db.readMembership(user.id, companyId), (row) => row?.role);
   return { insert, roleNow };

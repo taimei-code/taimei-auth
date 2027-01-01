@@ -10,7 +10,7 @@ export const deleteAccountIfOrphaned = Effect.fnUntraced(function* (
 ) {
   const memberships = yield* MembershipRepo;
   yield* UserRepo.use((users) => users.lockUsers(tx, [userId]));
-  if ((yield* memberships.countActiveMembershipsByUserId(userId, tx)) > 0) return "kept" as const;
+  if ((yield* memberships.countActiveMembershipsIn(tx, userId)) > 0) return "kept" as const;
   return yield* deleteAccount(userId, tx, flow).pipe(
     Effect.as("deleted" as const),
     Effect.catchTag("NotFound", () => Effect.succeed("kept" as const)),

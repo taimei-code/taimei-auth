@@ -184,9 +184,10 @@ it("TTL store の session 削除に失敗しても削除は成功し、user の�
   );
 });
 
-it("account を消した後で company_deleted の記帳に失敗すると、全体が戻り、user と session が残る", function* () {
+it("account を消した後で company_deleted の記帳に失敗すると、全体が戻り、user と session と所属と未対応の招待が残る", function* () {
   const s = yield* scene("rollback");
   const member = yield* s.join("member", "MEMBER");
+  const pending = yield* s.invite();
   const sessions = [yield* s.sessionFor(s.owner.id), yield* s.sessionFor(member.id)];
 
   yield* Effect.flip(
@@ -199,6 +200,8 @@ it("account を消した後で company_deleted の記帳に失敗すると、全
     true,
   ]);
   expect(yield* areSessionsStored(sessions)).toEqual([true, true]);
+  expect(yield* s.db.countMemberships(s.co)).toBe(2);
+  expect((yield* s.db.readInvitation(pending.id))?.status).toBe("PENDING");
 });
 
 it.each([[1], [2], [3], [4], [5]])(

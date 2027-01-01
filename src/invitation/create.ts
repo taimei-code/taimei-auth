@@ -10,7 +10,8 @@ import { captureCause } from "../sentry";
 import { Transaction } from "../transaction";
 import { acceptInvitationPath } from "./accept-path";
 import { Forbidden } from "../failures";
-import { InvitationRepo } from "../repositories";
+import { isActiveCompany } from "../company/policy";
+import { CompanyRepo, InvitationRepo } from "../repositories";
 import { spendInvitationAttempt } from "./attempt-budget";
 
 const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -35,16 +36,16 @@ export const createInvitation = Effect.fnUntraced(function* (grant: InviteGrant)
   const nowMillis = yield* Clock.currentTimeMillis;
   const result = yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      const found = yield* invitations.findOrInsertPendingInvitation(t, new Date(nowMillis), {
+      const locked = yield* CompanyRepo.use((companies) => companies.lockCompanyById(t, companyId));
+      if (!locked || !isActiveCompany(locked.row)) return yield* new Forbidden();
+      const found = yield* invitations.findOrInsertPendingInvitation(locked, new Date(nowMillis), {
         id: generateInvitationId(),
-        companyId,
         email,
         role,
         token: generateInvitationToken(),
         expiresAt: new Date(nowMillis + INVITE_TTL_MS),
         invitedByUserId: actorUserId,
       });
-      if (!found) return yield* new Forbidden();
       for (const { id } of found.superseded) {
         yield* appendAuditInTx(
           t,

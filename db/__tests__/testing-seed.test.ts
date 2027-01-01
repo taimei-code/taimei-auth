@@ -8,6 +8,7 @@ import {
   markInvitationAccepted,
   markInvitationRevoked,
 } from "../repositories/invitation";
+import { lockCompanyById } from "../repositories/company";
 import { createSeed, ids } from "../testing/seed";
 import {
   readAuditRows,
@@ -60,25 +61,27 @@ describe("db/testing seed", () => {
     const co = await seed.seedCompany("inv");
     const base = { companyId: co, email: ids(P).email("invitee"), invitedByUserId: owner.id };
 
-    const viaProduction = async (transition: "ACCEPTED" | "REVOKED") => {
-      const found = await db.transaction((tx) =>
-        findOrInsertPendingInvitation(tx, new Date(), {
+    const viaProduction = (transition: "ACCEPTED" | "REVOKED") =>
+      db.transaction(async (tx) => {
+        const locked = await lockCompanyById(tx, co);
+        if (!locked) throw new Error("seed failed");
+        const found = await findOrInsertPendingInvitation(locked, new Date(), {
           id: generateInvitationId(),
+          email: base.email,
+          invitedByUserId: owner.id,
           role: "MEMBER",
           token: generateInvitationToken(),
           expiresAt: new Date(Date.now() + 60_000),
-          ...base,
-        }),
-      );
-      if (!found || found.reused) throw new Error("insert failed");
-      const row = found.invitation;
-      const moved =
-        transition === "ACCEPTED"
-          ? await markInvitationAccepted(row.id, new Date())
-          : await markInvitationRevoked(row.id, co);
-      if (!moved) throw new Error("transition failed");
-      return moved;
-    };
+        });
+        if (found.reused) throw new Error("insert failed");
+        const row = found.invitation;
+        const moved =
+          transition === "ACCEPTED"
+            ? await markInvitationAccepted(tx, row.id, new Date())
+            : await markInvitationRevoked(locked, row.id);
+        if (!moved) throw new Error("transition failed");
+        return moved;
+      });
 
     for (const status of ["ACCEPTED", "REVOKED"] as const) {
       const seeded = await seed.seedInvitation({ ...base, role: "MEMBER", status });

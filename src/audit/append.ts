@@ -7,7 +7,7 @@ import { captureCause } from "../sentry";
 import { AuditLog } from "../repositories";
 
 export const appendAuditInTx = (tx: DbTx, ...entries: AuditLogEntry[]) =>
-  AuditLog.use((audit) => audit.appendAuditLogs(entries, tx));
+  AuditLog.use((audit) => audit.appendAuditLogs(tx, entries));
 
 export const appendAuditBestEffort = (entry: AuditLogEntry) =>
   AuditLog.use((audit) => audit.appendAuditLog(entry)).pipe(

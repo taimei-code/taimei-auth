@@ -16,7 +16,7 @@ import {
   inviteGrantForTest,
   memberForTest,
 } from "../../membership/__tests__/verified-for-test";
-import { InvitationRepo, UserRepo } from "../../repositories";
+import { InvitationRepo } from "../../repositories";
 import { acceptInvitation } from "../accept";
 import { createInvitation } from "../create";
 import { revokeInvitation } from "../revoke";
@@ -114,7 +114,7 @@ describe("createInvitation (use-case)", () => {
       role: "OWNER",
       invitedByUserId: inviter.id,
     });
-    if (inviterRole === undefined) yield* UserRepo.use((users) => users.deleteUser(inviter.id));
+    if (inviterRole === undefined) yield* s.db.removeUser(inviter.id);
 
     const result = yield* s.create(undefined, "OWNER");
 

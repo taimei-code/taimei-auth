@@ -13,8 +13,8 @@ it("最初の事業所の登録を同時に 2 回送っても、できる事業�
   const user = yield* seedUser("twice");
   const meet = yield* twoMeetOrBlock();
   const insertingTogether = membershipRepoWith((live) => ({
-    countActiveMembershipsByUserId: (...args) =>
-      live.countActiveMembershipsByUserId(...args).pipe(Effect.tap(() => meet(Effect.void))),
+    countActiveMembershipsIn: (...args) =>
+      live.countActiveMembershipsIn(...args).pipe(Effect.tap(() => meet(Effect.void))),
   }));
 
   const results = yield* Effect.forEach(

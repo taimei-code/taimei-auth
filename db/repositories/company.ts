@@ -1,28 +1,39 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, type SQL } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { activeCompany, activeCompanyColumns, deletedCompanyColumns } from "../active-company";
 import { db } from "../client";
 import { company, membership, type OrgCode } from "../schema";
-import { type DbOrTx, type DbTx, firstRow, insertedRow } from "../transaction";
+import { type DbTx, firstRow, insertedRow } from "../transaction";
 
 export const generateCompanyId = (): string => `cmp_${nanoid(24)}`;
 
 export type CompanyRow = typeof company.$inferSelect;
 export type { OrgCode };
 
-export const findCompanyById = async (id: string, txOrDb: DbOrTx = db) =>
-  txOrDb.select().from(company).where(eq(company.id, id)).limit(1).then(firstRow);
+declare const lockedByRepository: unique symbol;
+type Locked<T> = T & { readonly [lockedByRepository]: T };
+export type LockedCompany = Locked<{ readonly tx: DbTx; readonly row: CompanyRow }>;
+export type LockedActiveCompany = LockedCompany & {
+  readonly row: Pick<ReturnType<typeof activeCompanyColumns>, "activationStatus">;
+};
+
+export const findCompanyById = async (id: string) =>
+  db.select().from(company).where(eq(company.id, id)).limit(1).then(firstRow);
+
+const lockCompanyWhere = async <L extends LockedCompany>(
+  tx: DbTx,
+  condition: SQL | undefined,
+): Promise<L | undefined> => {
+  const row = await tx.select().from(company).where(condition).for("no key update").then(firstRow);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- LockedCompany の印は、事業所の行の lock を取った後にだけ付ける
+  return row && ({ tx, row } as L);
+};
 
 export const lockCompanyById = async (tx: DbTx, id: string) =>
-  tx.select().from(company).where(eq(company.id, id)).for("no key update").then(firstRow);
+  lockCompanyWhere<LockedCompany>(tx, eq(company.id, id));
 
 export const lockActiveCompanyById = async (tx: DbTx, id: string) =>
-  tx
-    .select()
-    .from(company)
-    .where(and(eq(company.id, id), activeCompany))
-    .for("no key update")
-    .then(firstRow);
+  lockCompanyWhere<LockedActiveCompany>(tx, and(eq(company.id, id), activeCompany));
 
 export async function lockCompaniesOfUser(tx: DbTx, userId: string): Promise<void> {
   const joined = tx
@@ -38,31 +49,30 @@ export async function lockCompaniesOfUser(tx: DbTx, userId: string): Promise<voi
 }
 
 export const insertCompany = async (
+  tx: DbTx,
   params: { id: string; name: string; orgCode: OrgCode },
-  txOrDb: DbOrTx = db,
 ) =>
-  txOrDb
+  tx
     .insert(company)
     .values({ ...params, ...activeCompanyColumns() })
     .returning()
     .then((rows) => insertedRow(rows, "company"));
 
 export const updateCompany = async (
-  id: string,
+  locked: LockedCompany,
   updates: { name: string; orgCode: OrgCode },
-  txOrDb: DbOrTx = db,
 ) =>
-  txOrDb
+  locked.tx
     .update(company)
     .set({ name: updates.name, orgCode: updates.orgCode })
-    .where(and(eq(company.id, id), activeCompany))
+    .where(and(eq(company.id, locked.row.id), activeCompany))
     .returning()
     .then(firstRow);
 
-export const softDeleteCompany = async (id: string, txOrDb: DbOrTx = db) =>
-  txOrDb
+export const softDeleteCompany = async (locked: LockedCompany) =>
+  locked.tx
     .update(company)
     .set(deletedCompanyColumns(new Date()))
-    .where(and(eq(company.id, id), activeCompany))
+    .where(and(eq(company.id, locked.row.id), activeCompany))
     .returning()
     .then(firstRow);

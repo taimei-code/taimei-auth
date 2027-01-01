@@ -8,7 +8,6 @@ import {
   listPasskeys,
   recordPasskeyUse,
 } from "../repositories/passkey";
-import { deleteUser } from "../repositories/user";
 import { createSeed } from "../testing/seed";
 
 const seed = createSeed("passkey-table-test-");
@@ -61,7 +60,7 @@ describe("パスキーの保存", () => {
     const passkey = passkeyToSave();
     await insert(owner, passkey);
 
-    await deleteUser(owner);
+    await seed.removeUser(owner);
 
     expect(await listPasskeys(owner)).toEqual([]);
     expect(await insert(next, passkey)).toMatchObject({ userId: next });

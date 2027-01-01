@@ -35,6 +35,7 @@
     "../../db/active-company.ts",
     "../../db/client.ts",
     "../../db/enums.ts",
+    "../../db/repositories/company.ts",
     "../../db/repositories/membership.ts",
     "../../db/schema.ts",
     "../../db/transaction.ts"

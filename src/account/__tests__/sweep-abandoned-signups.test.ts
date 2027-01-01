@@ -58,10 +58,10 @@ it("後の候補の tx が失敗しても、先に commit した user の削除�
     findAbandonedSignupUserIds: () => Effect.succeed([first.userId, second.userId]),
   }));
   const failingForSecond = membershipRepoWith((live) => ({
-    countActiveMembershipsByUserId: (userId, tx) =>
+    countActiveMembershipsIn: (tx, userId) =>
       userId === second.userId
         ? new DbError({ cause: "db down" })
-        : live.countActiveMembershipsByUserId(userId, tx),
+        : live.countActiveMembershipsIn(tx, userId),
   }));
 
   const exit = yield* Effect.exit(

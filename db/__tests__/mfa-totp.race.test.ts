@@ -9,17 +9,20 @@ import {
   listUnusedRecoveryCodes,
 } from "../repositories/mfa-totp";
 import { createSeed } from "../testing/seed";
+import { runInTransaction } from "../transaction";
 
 const { seedUser, cleanup } = createSeed("mfa-race-");
 
 const insert = (userId: string, enrollmentId = "e-1") =>
-  insertMfaTotpEnrollment({
-    userId,
-    enrollmentId,
-    secretCiphertext: "ct",
-    secretIv: "iv",
-    keyVersion: 1,
-  });
+  runInTransaction((tx) =>
+    insertMfaTotpEnrollment(tx, {
+      userId,
+      enrollmentId,
+      secretCiphertext: "ct",
+      secretIv: "iv",
+      keyVersion: 1,
+    }),
+  );
 
 const codeRow = (userId: string, index: number) => ({
   id: `${String(index).padStart(2, "0")}-${crypto.randomUUID()}`,
@@ -94,7 +97,7 @@ describe("mfa_totp repository の並行の決着", () => {
 
   test("同じリカバリーコードの同時の消費は 1 つだけが通り、未使用の一覧から消える", async () => {
     const id = await activated("recovery");
-    await insertRecoveryCodes([codeRow(id, 0), codeRow(id, 1)]);
+    await runInTransaction((tx) => insertRecoveryCodes(tx, [codeRow(id, 0), codeRow(id, 1)]));
     const [first] = await listUnusedRecoveryCodes(id);
     const consume = () => consumeRecoveryCode(id, first.id);
 

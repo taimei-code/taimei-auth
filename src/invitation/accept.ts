@@ -35,9 +35,9 @@ export const acceptInvitation = Effect.fnUntraced(function* (grant: AcceptGrant)
   const now = new Date(yield* Clock.currentTimeMillis);
 
   const apply = Effect.fnUntraced(function* (t: DbTx) {
-    const accepted = yield* invitations.markInvitationAccepted(invitation.id, now, t);
+    const accepted = yield* invitations.markInvitationAccepted(t, invitation.id, now);
     if (!accepted) {
-      const seen = yield* invitations.findInvitationByToken(invitation.token, t);
+      const seen = yield* invitations.findInvitationIn(t, invitation.id);
       return yield* new Unacceptable({ reason: unacceptableReasonOf(seen) });
     }
 

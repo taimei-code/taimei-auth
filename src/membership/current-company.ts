@@ -42,7 +42,7 @@ export const switchCurrentCompany = Effect.fnUntraced(function* (target: {
       const current = yield* users.lockCurrentCompanyOf(t, userId);
       const fromCompanyId = current?.lastUsedCompanyId ?? null;
       if (fromCompanyId === companyId) return;
-      yield* users.updateUserLastUsedCompany(userId, companyId, t);
+      yield* users.updateUserLastUsedCompany(t, userId, companyId);
       yield* appendAuditInTx(t, {
         eventType: "company_switched",
         userId,
@@ -55,10 +55,10 @@ export const switchCurrentCompany = Effect.fnUntraced(function* (target: {
 });
 
 export const becomeCurrentOnJoin = (tx: DbTx, userId: string, companyId: string) =>
-  UserRepo.use((users) => users.updateUserLastUsedCompany(userId, companyId, tx));
+  UserRepo.use((users) => users.updateUserLastUsedCompany(tx, userId, companyId));
 
 export const reassignCurrentAfterLeaving = (
   tx: DbTx,
   companyId: string,
   userIds: readonly string[],
-) => UserRepo.use((users) => users.reassignLastUsedCompanyAfterLeaving(companyId, userIds, tx));
+) => UserRepo.use((users) => users.reassignLastUsedCompanyAfterLeaving(tx, companyId, userIds));

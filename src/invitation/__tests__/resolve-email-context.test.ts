@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 import { Effect } from "effect";
 import { dbSuite, world } from "../../__tests__/scenario";
-import { UserRepo } from "../../repositories";
 import { resolveInvitationEmailContext } from "../../email/dispatch-magic-link";
 
 const { it } = dbSuite("rec-test-");
@@ -74,7 +73,7 @@ describe("resolveInvitationEmailContext", () => {
     const w = yield* world("gone");
     const inviter = yield* w.db.seedUser("gone-inviter");
     const { token } = yield* w.invite({ role: "MEMBER", invitedByUserId: inviter.id });
-    yield* UserRepo.use((users) => users.deleteUser(inviter.id));
+    yield* w.db.removeUser(inviter.id);
 
     const context = yield* resolveInvitationEmailContext(magicLinkUrl(acceptPage(token)));
 

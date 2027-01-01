@@ -17,8 +17,9 @@ export const revokeInvitation = Effect.fnUntraced(function* (
 
   yield* tx.run(
     Effect.fnUntraced(function* (t: DbTx) {
-      yield* CompanyRepo.use((companies) => companies.lockCompanyById(t, companyId));
-      const row = yield* invitations.markInvitationRevoked(invitationId, companyId, t);
+      const locked = yield* CompanyRepo.use((companies) => companies.lockCompanyById(t, companyId));
+      if (!locked) return yield* new NotFoundOrNotPending();
+      const row = yield* invitations.markInvitationRevoked(locked, invitationId);
       if (!row) return yield* new NotFoundOrNotPending();
       yield* appendAuditInTx(
         t,

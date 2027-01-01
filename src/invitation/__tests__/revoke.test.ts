@@ -2,7 +2,9 @@ import { describe, expect } from "bun:test";
 import { Effect } from "effect";
 import { auditPayloadsOf, expectFailure } from "../../__tests__/live-runner";
 import { dbSuite, world, type World } from "../../__tests__/scenario";
+import { auditFailingOn } from "../../membership/__tests__/test-layers";
 import { memberForTest } from "../../membership/__tests__/verified-for-test";
+import { DbError } from "../../errors";
 import { NotFoundOrNotPending } from "../errors";
 import { revokeInvitation } from "../revoke";
 
@@ -30,6 +32,17 @@ describe("revokeInvitation", () => {
       ]);
     },
   );
+
+  it("取消の記帳に失敗すると、招待は未対応のまま戻る", function* () {
+    const w = yield* world("rollback");
+    const inv = yield* w.invite();
+
+    const failed = revoke(w, inv.id).pipe(Effect.provide(auditFailingOn("invitation_revoked")));
+
+    expect(yield* Effect.flip(failed)).toBeInstanceOf(DbError);
+    expect((yield* w.db.readInvitation(inv.id))?.status).toBe("PENDING");
+    expect(yield* audits(w)).toEqual([]);
+  });
 
   it.each([
     ["取消済みの招待", { status: "REVOKED" as const, foreign: false, id: undefined }],

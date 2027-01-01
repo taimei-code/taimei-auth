@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AuditedUserAgent } from "../audited-user-agent";
 import { db } from "../client";
 import { auditLog, type OrgCode, type Role } from "../schema";
-import type { DbOrTx } from "../transaction";
+import type { DbTx } from "../transaction";
 import type { ReauthenticationOperation } from "../enums";
 import type { InviterSeen } from "./membership";
 
@@ -58,14 +58,13 @@ export type AuditLogEntry = {
   [E in keyof AuditPayloads]: { eventType: E; userId: string; payload: AuditPayloads[E] };
 }[keyof AuditPayloads];
 
-export async function appendAuditLog(entry: AuditLogEntry, txOrDb: DbOrTx = db): Promise<void> {
-  await appendAuditLogs([entry], txOrDb);
+const auditRow = (entry: AuditLogEntry) => ({ id: randomUUID(), ...entry });
+
+export async function appendAuditLog(entry: AuditLogEntry): Promise<void> {
+  await db.insert(auditLog).values(auditRow(entry));
 }
 
-export async function appendAuditLogs(
-  entries: AuditLogEntry[],
-  txOrDb: DbOrTx = db,
-): Promise<void> {
+export async function appendAuditLogs(tx: DbTx, entries: AuditLogEntry[]): Promise<void> {
   if (entries.length === 0) return;
-  await txOrDb.insert(auditLog).values(entries.map((entry) => ({ id: randomUUID(), ...entry })));
+  await tx.insert(auditLog).values(entries.map(auditRow));
 }

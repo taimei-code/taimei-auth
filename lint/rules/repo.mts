@@ -65,6 +65,7 @@ export const UNSAFE_TYPE_EXCEPTIONS: Readonly<Record<string, readonly string[]>>
     "Pool.query の 7 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
     "Pool.connect の 2 つの overload は、最後の overload の引数を受ける関数 1 つでは型検査が満たされたと認めない",
   ],
+  "db/repositories/company.ts": ["LockedCompany の印は、事業所の行の lock を取った後にだけ付ける"],
   "src/__tests__/live-runner.ts": [
     "試験の service の偽物は、渡していない method を呼ぶと die する Proxy で、method だけの型に限る",
   ],
