@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Predicate, Schema } from "effect";
 import { OpenApi } from "effect/http-api";
-import { API, SymbolFlags } from "typescript/unstable/async";
+import { API, type Project, SymbolFlags } from "typescript/async";
 import { ConsumerApi } from "../src/consumer-api";
 import { EXPORT_LIST, OPENAPI_COPY, REPO_ROOT } from "./compare-api-copies";
 
@@ -13,8 +13,6 @@ const PackageJson = Schema.fromJsonString(
 
 export const consumerApiOpenApi = () =>
   `${JSON.stringify(OpenApi.fromApi(ConsumerApi), null, 2)}\n`;
-
-type Project = NonNullable<ReturnType<Awaited<ReturnType<API["updateSnapshot"]>>["getProject"]>>;
 
 const valueNamesOf = async (file: string) => {
   const loaded: unknown = await import(file);
@@ -47,7 +45,8 @@ export const exportListOf = async (root: string) => {
   const tsconfig = join(root, "tsconfig.json");
   const api = new API({ cwd: root });
   try {
-    const project = (await api.updateSnapshot({ openProjects: [tsconfig] })).getProject(tsconfig);
+    const snapshot = await api.createSnapshot({ openProjects: [tsconfig] });
+    const project = snapshot.getConfiguredProject(tsconfig);
     if (project === undefined) throw new Error(`${tsconfig} を project として開けない`);
     const lines: string[] = [];
     for (const [subpath, { types }] of Object.entries(exports)) {
