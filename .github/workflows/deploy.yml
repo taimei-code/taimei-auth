@@ -34,9 +34,6 @@ jobs:
         uses: ./.github/actions/gate-deploy
         with:
           stage: staging
-          worker-name: taimei-auth-staging
-          base-url: https://taimei-auth-staging.taimei-staging.workers.dev
-          smoke: access
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           access-client-id: ${{ secrets.ACCESS_CLIENT_ID }}
@@ -77,9 +74,6 @@ jobs:
         uses: ./.github/actions/gate-deploy
         with:
           stage: production
-          worker-name: taimei-auth
-          base-url: https://auth.taimei-code.com
           directory: ${{ runner.temp }}/production-tree
-          smoke: public
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

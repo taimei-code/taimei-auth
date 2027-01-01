@@ -10,9 +10,10 @@ import {
   STATE_STORE_WORKER_NAME,
   WORKER_RUNTIME,
 } from "../../infra/stages";
+import { stageFacts } from "../../infra/stage-facts";
 import { ALLOWED_REDIRECT_HOST_PATTERNS } from "../../testing/redirect-hosts";
 import { decodeJsonc, UnknownRecord } from "./config-invariant-helpers";
-import { readRepoFile } from "./source-scan";
+import { readRepoFile, repoFiles } from "./source-scan";
 
 const production = decodeJsonc(UnknownRecord, readRepoFile("wrangler.jsonc"));
 
@@ -29,6 +30,35 @@ describe("IaC の stage の表は、本番の wrangler.jsonc とずれない", (
     });
     expect(STAGES.staging.servedAt).toEqual({ kind: "workersDevBehindAccess" });
     expect<unknown>(STAGES.staging.workerName).not.toBe(production.name);
+  });
+
+  test("deploy の確かめが使う Worker の名前、URL、smoke の方式は表から決まる (custom domain は公開、workers.dev は Access を通して確かめる)", () => {
+    expect({ staging: stageFacts("staging"), production: stageFacts("production") }).toEqual({
+      staging: {
+        worker_name: "taimei-auth-staging",
+        base_url: "https://taimei-auth-staging.taimei-staging.workers.dev",
+        smoke: "access",
+      },
+      production: {
+        worker_name: "taimei-auth",
+        base_url: "https://auth.taimei-code.com",
+        smoke: "public",
+      },
+    });
+  });
+
+  test("workflow と action は、stage の Worker の名前と URL を書き写さない (写しが残ると、表だけを直した deploy が、別の Worker か古い URL を確かめる)", () => {
+    const copies = Object.keys(STAGES).flatMap((stage) => {
+      const { worker_name, base_url } = stageFacts(parseStage(stage));
+      const workerName = new RegExp(`(?<![\\w/@.-])${worker_name}(?![\\w-])`);
+      return repoFiles(".github/**")
+        .filter((path) => {
+          const text = readRepoFile(path);
+          return workerName.test(text) || text.includes(base_url);
+        })
+        .map((path) => `${path}: ${stage}`);
+    });
+    expect(copies).toEqual([]);
   });
 
   test("production の vars は wrangler.jsonc の vars と key も値も同じ (local の開発と本番の定義がずれない)", () => {
