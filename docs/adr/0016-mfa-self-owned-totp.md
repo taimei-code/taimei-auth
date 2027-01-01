@@ -32,6 +32,8 @@ TOTP 検証、暗号保管、チャレンジ、session 発行の全書き込み�
   verified 化と timestep (TOTP の 30 秒刻みの counter) 消費を条件に付けた単文 UPDATE、コード消費は識別子照合と単調比較、または `used_at IS NULL` の単文で行う。
   無効化の削除も、コードを照合した登録の識別子を条件に付ける (2026-12-26 追記 (#883)。前の登録のコードで、登録し直した後の登録を消さない)。
   勝者はちょうど 1 つになる
+- リカバリーコードの行は登録の行に属する (`mfa_recovery_code.user_id` は `mfa_totp.user_id` を `ON DELETE CASCADE` で指す)。
+  登録を消すとコードも消え、利用者を消すと登録と一緒にコードも消える。登録の無い利用者のコードは書けない
 - チャレンジ状態は **TTL store** の 1 key (`mfa:login-challenge:*`、TTL 600 秒) と自前で署名した cookie
   `__Host-mfa_login_challenge` (HMAC 鍵は AUTH_SECRET を共有) で持つ。単回消費は getAndDelete で行う。試行枠は
   per-challenge 5 回で fail-closed とする。

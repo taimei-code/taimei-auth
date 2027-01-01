@@ -1,7 +1,7 @@
 import { and, asc, count, eq, isNotNull, isNull, lt, type SQL } from "drizzle-orm";
 import { db } from "../client";
 import { mfaRecoveryCode, mfaTotp } from "../schema";
-import { type DbOrTx, type DbTx, firstRow } from "../transaction";
+import { type DbOrTx, firstRow } from "../transaction";
 
 export type MfaTotpRow = typeof mfaTotp.$inferSelect;
 
@@ -82,21 +82,23 @@ export const consumeTotpTimestep = async ({
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length === 1);
 
-const deleteMfaTotpWhere = async (condition: SQL | undefined, txOrDb: DbOrTx) =>
-  txOrDb
+const deleteMfaTotpWhere = async (condition: SQL | undefined) =>
+  db
     .delete(mfaTotp)
     .where(condition)
     .returning({ userId: mfaTotp.userId })
     .then((rows) => rows.length);
 
-export const deleteMfaTotp = async (userId: string, txOrDb: DbOrTx = db) =>
-  deleteMfaTotpWhere(eq(mfaTotp.userId, userId), txOrDb);
+export const deleteMfaTotp = async (userId: string) =>
+  deleteMfaTotpWhere(eq(mfaTotp.userId, userId));
 
-export const deleteMfaTotpEnrollment = async (
-  { userId, enrollmentId }: { userId: string; enrollmentId: string },
-  tx: DbTx,
-) =>
-  deleteMfaTotpWhere(and(eq(mfaTotp.userId, userId), eq(mfaTotp.enrollmentId, enrollmentId)), tx);
+export const deleteMfaTotpEnrollment = async ({
+  userId,
+  enrollmentId,
+}: {
+  userId: string;
+  enrollmentId: string;
+}) => deleteMfaTotpWhere(and(eq(mfaTotp.userId, userId), eq(mfaTotp.enrollmentId, enrollmentId)));
 
 type NewMfaRecoveryCode = Omit<typeof mfaRecoveryCode.$inferInsert, "usedAt">;
 
@@ -133,10 +135,3 @@ export const consumeRecoveryCode = async (userId: string, id: string) =>
     )
     .returning({ id: mfaRecoveryCode.id })
     .then((rows) => rows.length === 1);
-
-export const deleteRecoveryCodesByUserId = async (userId: string, txOrDb: DbOrTx = db) =>
-  txOrDb
-    .delete(mfaRecoveryCode)
-    .where(eq(mfaRecoveryCode.userId, userId))
-    .returning({ id: mfaRecoveryCode.id })
-    .then((rows) => rows.length);

@@ -169,7 +169,9 @@ export const mfaRecoveryCode = pgTable(
   "mfa_recovery_code",
   {
     id: text("id").primaryKey().notNull(),
-    userId: userReference("user_id"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => mfaTotp.userId, { onDelete: "cascade" }),
     codeCiphertext: text("code_ciphertext").notNull(),
     codeIv: text("code_iv").notNull(),
     keyVersion: integer("key_version").notNull(),

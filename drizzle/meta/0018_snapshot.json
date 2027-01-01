@@ -1,6 +1,6 @@
 {
-  "id": "ecf0f9db-5a24-46a9-8233-a8d638753907",
-  "prevId": "cdd966e3-0d05-4d33-b446-172c8b15aad6",
+  "id": "a7f0ebbf-8dd3-4acf-be10-810267c1e683",
+  "prevId": "ecf0f9db-5a24-46a9-8233-a8d638753907",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -632,15 +632,15 @@
         }
       },
       "foreignKeys": {
-        "mfa_recovery_code_user_id_user_id_fk": {
-          "name": "mfa_recovery_code_user_id_user_id_fk",
+        "mfa_recovery_code_user_id_mfa_totp_user_id_fk": {
+          "name": "mfa_recovery_code_user_id_mfa_totp_user_id_fk",
           "tableFrom": "mfa_recovery_code",
-          "tableTo": "user",
+          "tableTo": "mfa_totp",
           "columnsFrom": [
             "user_id"
           ],
           "columnsTo": [
-            "id"
+            "user_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
