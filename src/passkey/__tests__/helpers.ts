@@ -66,7 +66,6 @@ export type SignatureAlgorithm = Exclude<keyof typeof COSE_ALGORITHM, "EdDSA">;
 const keyPairOf = (algorithm: SignatureAlgorithm) => {
   if (algorithm === "ES256") return generateKeyPairSync("ec", { namedCurve: "P-256" });
   if (algorithm === "RS256") return generateKeyPairSync("rsa", { modulusLength: 2048 });
-  // @ts-expect-error @types/node の generateKeyPairSync は ml-dsa-44 の overload を持たない
   return generateKeyPairSync("ml-dsa-44");
 };
 
