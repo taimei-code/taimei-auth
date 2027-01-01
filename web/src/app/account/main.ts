@@ -1,5 +1,5 @@
 import { NOTHING_RELEASED, ReleasedFeatures } from "@core/feature-flag-contract";
-import { Effect, Layer, Option, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Schema, Stream, Struct } from "effect";
 import { Command, Component, Head, Router, Subscription, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { NavigationLinks, Toaster, ToasterRelay } from "effect/ui/kit";
@@ -235,40 +235,75 @@ const becomingReady = ($: AccountStep, state: CompanyMemberships): AccountStep =
 
 const pushCompanies = Command.asNoop(Router.push(AccountRoute, AccountRoute.Companies()));
 
-const pageKeyOf = (route: AccountRoute, companyMemberships: CompanyMemberships): string =>
-  AccountRoute.guards.CompanySettings(route) || AccountRoute.guards.Members(route)
-    ? `${AccountRoute.print(route)}#${pageMembershipKeyOf(companyMemberships)}`
-    : AccountRoute.print(route);
-
 type NavTag = Exclude<AccountRoute["_tag"], "NotFound">;
 
-const NAV_ITEMS: Readonly<
-  Record<NavTag, Readonly<{ href: () => string; icon: IconNode; label: string }>>
-> = {
-  Companies: { href: () => AccountRoute.Companies.href(), icon: Building2, label: "所属事業所" },
+type NavItem = Readonly<{
+  group: "事業所" | "アカウント";
+  label: string;
+  icon: IconNode;
+  href: () => string;
+  rebuiltWhen: "urlChanges" | "urlOrMembershipChanges";
+}>;
+
+const NAV_ITEMS: Readonly<Record<NavTag, NavItem>> = {
+  Companies: {
+    group: "事業所",
+    label: "所属事業所",
+    icon: Building2,
+    href: () => AccountRoute.Companies.href(),
+    rebuiltWhen: "urlChanges",
+  },
   Members: {
-    href: () => AccountRoute.Members.href({ search: {} }),
-    icon: Users,
+    group: "事業所",
     label: "メンバー",
+    icon: Users,
+    href: () => AccountRoute.Members.href({ search: {} }),
+    rebuiltWhen: "urlOrMembershipChanges",
   },
   CompanySettings: {
-    href: () => AccountRoute.CompanySettings.href(),
-    icon: Settings2,
+    group: "事業所",
     label: "事業所設定",
+    icon: Settings2,
+    href: () => AccountRoute.CompanySettings.href(),
+    rebuiltWhen: "urlOrMembershipChanges",
   },
-  Profile: { href: () => AccountRoute.Profile.href(), icon: User, label: "プロフィール" },
-  Security: { href: () => AccountRoute.Security.href(), icon: ShieldCheck, label: "セキュリティ" },
-  Sessions: { href: () => AccountRoute.Sessions.href(), icon: Monitor, label: "セッション" },
+  Profile: {
+    group: "アカウント",
+    label: "プロフィール",
+    icon: User,
+    href: () => AccountRoute.Profile.href(),
+    rebuiltWhen: "urlChanges",
+  },
+  Security: {
+    group: "アカウント",
+    label: "セキュリティ",
+    icon: ShieldCheck,
+    href: () => AccountRoute.Security.href(),
+    rebuiltWhen: "urlChanges",
+  },
+  Sessions: {
+    group: "アカウント",
+    label: "セッション",
+    icon: Monitor,
+    href: () => AccountRoute.Sessions.href(),
+    rebuiltWhen: "urlChanges",
+  },
   Connections: {
-    href: () => AccountRoute.Connections.href(),
-    icon: Plug,
+    group: "アカウント",
     label: "連携アカウント",
+    icon: Plug,
+    href: () => AccountRoute.Connections.href(),
+    rebuiltWhen: "urlChanges",
   },
 };
 
-const COMPANY_NAV_TAGS: ReadonlyArray<NavTag> = ["Companies", "Members", "CompanySettings"];
+const navTagsIn = (group: NavItem["group"]) =>
+  Struct.keys(NAV_ITEMS).filter((tag) => NAV_ITEMS[tag].group === group);
 
-const ACCOUNT_NAV_TAGS: ReadonlyArray<NavTag> = ["Profile", "Security", "Sessions", "Connections"];
+const pageKeyOf = (route: AccountRoute, companyMemberships: CompanyMemberships): string =>
+  AccountRoute.guards.NotFound(route) || NAV_ITEMS[route._tag].rebuiltWhen === "urlChanges"
+    ? AccountRoute.print(route)
+    : `${AccountRoute.print(route)}#${pageMembershipKeyOf(companyMemberships)}`;
 
 const NAV_LINK_CLASS =
   "flex min-h-target items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-[active]:bg-accent data-[active]:font-semibold data-[active]:text-accent-foreground [&_svg]:size-4";
@@ -283,10 +318,10 @@ const sidebarNavView = (h: Html.H<AccountMessage>, route: AccountRoute) =>
   NavigationLinks(h, {
     props: { orientation: "vertical" },
     view: (navigationLinks) => {
-      const groupView = (label: string, labelClass: string, tags: ReadonlyArray<NavTag>) => [
-        h.div.class(labelClass).children(label),
+      const groupView = (group: NavItem["group"], labelClass: string) => [
+        h.div.class(labelClass).children(group),
         navigationLinks.list(h.ul.class("flex flex-row flex-wrap gap-1 md:flex-col")).children(
-          tags.map((tag) =>
+          navTagsIn(group).map((tag) =>
             navigationLinks.item(h.li.key(tag)).children(
               navigationLinks
                 .link({
@@ -301,8 +336,8 @@ const sidebarNavView = (h: Html.H<AccountMessage>, route: AccountRoute) =>
       return navigationLinks
         .root(h.nav.class("flex flex-col gap-1").attr("aria-label", "アカウントのメニュー"))
         .children(
-          ...groupView("事業所", NAV_GROUP_LABEL_CLASS, COMPANY_NAV_TAGS),
-          ...groupView("アカウント", `${NAV_GROUP_LABEL_CLASS} mt-3`, ACCOUNT_NAV_TAGS),
+          ...groupView("事業所", NAV_GROUP_LABEL_CLASS),
+          ...groupView("アカウント", `${NAV_GROUP_LABEL_CLASS} mt-3`),
         );
     },
   });

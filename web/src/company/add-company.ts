@@ -6,7 +6,7 @@ import { Plus } from "lucide";
 import { OrgCodeSchema } from "@core/company/company-contract";
 
 import { announcedChanges } from "../account/announced-changes";
-import { PageOperations } from "../account/page-operations";
+import { reportingOperations } from "../account/page-operations";
 import { transportOutcomeTexts } from "../shared/failure-message";
 import { focusField } from "../shared/focus-field";
 import { isBlank, maybeFieldError } from "../shared/required-field";
@@ -142,11 +142,9 @@ const CompanyAdditionNoDeps = Html.component({
   message: CompanyAdditionMessage,
   events: CompanyAdditionEvents,
   reads: {
-    operations: {
-      provider: PageOperations,
-      report: ({ confirmation }: CompanyAdditionModel) =>
-        ConfirmationDialog.isSubmitting(confirmation),
-    },
+    operations: reportingOperations<CompanyAdditionModel>({
+      confirmation: ConfirmationDialog.isSubmitting,
+    }),
   },
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),

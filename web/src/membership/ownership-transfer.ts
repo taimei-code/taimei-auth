@@ -3,7 +3,7 @@ import { Command, Component, UiSchema, View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { announcedChanges } from "../account/announced-changes";
-import { PageOperations } from "../account/page-operations";
+import { reportingOperations } from "../account/page-operations";
 import { ChangesInFlight } from "../shared/changes-in-flight";
 import { transportOutcomeTexts, unavailableText } from "../shared/failure-message";
 import { messageOnFailure, UndistinguishedFailure } from "../shared/spa-contract-failure";
@@ -202,11 +202,9 @@ const OwnershipTransferNoDeps = Html.component({
   message: OwnershipTransferMessage,
   events: OwnershipTransferEvents,
   reads: {
-    operations: {
-      provider: PageOperations,
-      report: ({ confirmation }: OwnershipTransferModel) =>
-        ConfirmationDialog.isSubmitting(confirmation),
-    },
+    operations: reportingOperations<OwnershipTransferModel>({
+      confirmation: ConfirmationDialog.isSubmitting,
+    }),
   },
 }).make({
   init: () => ({ confirmation: ConfirmationDialog.init }),

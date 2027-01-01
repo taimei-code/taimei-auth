@@ -8,7 +8,7 @@ import { RoleSchema } from "@core/membership/membership-contract";
 import { roleLabelJa } from "@core/membership/role-label";
 
 import { separatorView } from "../account/account-page-header-view";
-import { PageOperations } from "../account/page-operations";
+import { notAnOperation, reportingOperations } from "../account/page-operations";
 import {
   type FailureMessages,
   failureTexts,
@@ -405,11 +405,15 @@ const MemberInvitationsNoDeps = Html.component({
   message: MemberInvitationsMessage,
   events: MemberInvitationsEvents,
   reads: {
-    operations: {
-      provider: PageOperations,
-      report: ({ sending, revoking }: MemberInvitationsModel) =>
-        isSubmitting(sending) || isRevoking(revoking),
-    },
+    operations: reportingOperations<MemberInvitationsModel>({
+      emailDraft: notAnOperation,
+      roleDraft: notAnOperation,
+      showsRequiredErrors: notAnOperation,
+      sending: isSubmitting,
+      revoking: isRevoking,
+      pending: notAnOperation,
+      listNumber: notAnOperation,
+    }),
   },
 }).make({
   init: ($) =>

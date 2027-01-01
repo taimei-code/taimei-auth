@@ -1,4 +1,4 @@
-import { Array, Schema } from "effect";
+import { Array, Schema, Struct } from "effect";
 import { Component, UiSchema } from "effect/ui";
 
 export const PageOperations = Component.define({
@@ -16,4 +16,16 @@ export const PageOperations = Component.define({
 }).make({
   init: () => null,
   update: {},
+});
+
+type OperatingBy<Model> = { readonly [Field in keyof Model]-?: (value: Model[Field]) => boolean };
+
+export const notAnOperation = () => false;
+
+export const reportingOperations = <Model extends object = never>(
+  operatingBy: OperatingBy<NoInfer<Model>>,
+) => ({
+  provider: PageOperations,
+  report: (model: Model): boolean =>
+    Struct.keys(operatingBy).some((field) => operatingBy[field](model[field])),
 });

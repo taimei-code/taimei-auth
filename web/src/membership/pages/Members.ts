@@ -20,7 +20,7 @@ import {
   unselectedView,
 } from "../../account/current-company";
 import { MembersPage, PageEvents } from "../../account/page-contracts";
-import { PageOperations } from "../../account/page-operations";
+import { notAnOperation, reportingOperations } from "../../account/page-operations";
 import { ReadSignedInUserId } from "../../auth/read-signed-in-user-id";
 import { MemberInvitations } from "../../invitation/member-invitations";
 import {
@@ -241,8 +241,14 @@ const canManage = (role: Role) => isAtLeast(role, "ADMIN");
 const assignableRolesOf = (actorRole: Role): ReadonlyArray<Role> =>
   ROLES_IN_SELECT_ORDER.filter((role) => canInviteRole(actorRole, role));
 
-const isOperating = ({ roleChange, confirmation }: MembersModel) =>
-  isChangingRole(roleChange) || ConfirmationDialog.isSubmitting(confirmation);
+const operations = reportingOperations<MembersModel>({
+  maybeSelfUserId: notAnOperation,
+  list: notAnOperation,
+  roleChange: isChangingRole,
+  confirmation: ConfirmationDialog.isSubmitting,
+});
+
+const isOperating = operations.report;
 
 type Notice = Extract<PageEvents, { _tag: "Notified" }>;
 
@@ -417,7 +423,7 @@ const MembersNoDeps = Html.component({
   model: MembersModel,
   message: MembersMessage,
   events: MembersPage.events,
-  reads: { operations: { provider: PageOperations, report: isOperating } },
+  reads: { operations },
 }).make({
   init: ($) => {
     const opened = $.set({

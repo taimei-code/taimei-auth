@@ -293,6 +293,21 @@ describe("URL と画面", () => {
   });
 });
 
+describe("枠のメニュー", () => {
+  it("事業所とアカウントの 2 つの群に、画面への link を決まった順に並べ、今の画面だけを強調する", function* () {
+    const { ui } = yield* openAccountApp(MEMBERS);
+    const menu = HtmlLocator.role("navigation", { name: "アカウントのメニュー" });
+    yield* ui
+      .expect(menu)
+      .toHaveText(
+        "事業所所属事業所メンバー事業所設定アカウントプロフィールセキュリティセッション連携アカウント",
+      );
+    const active = Locator.inside(menu, Locator.attr("data-active"));
+    yield* ui.expect(active).toHaveCount(1);
+    yield* ui.expect(active).toHaveText("メンバー");
+  });
+});
+
 describe("枠のログアウト", () => {
   it("ログアウトに成功すると、知らせを出さずに / へ document を置き換え、続けて 2 回押しても 1 回だけ送る", function* () {
     const app = yield* openAccountApp("/account");
