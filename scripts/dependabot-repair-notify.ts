@@ -1,5 +1,5 @@
-import { argv, env } from "node:process";
-import { runReport } from "./ci-script";
+import { argv } from "node:process";
+import { ciStep } from "./ci-script";
 import { assign, isOutdated, listed, writeNotice } from "./dependabot-notify";
 import {
   isTestFile,
@@ -10,7 +10,7 @@ import {
   repairOf,
 } from "./dependabot-repair";
 import { LABELS, noticeMarkOf } from "./dependabot-review";
-import { type GitHubRepository, githubRepository, requiredEnv } from "./github";
+import { type GitHubRepository, githubRepository } from "./github";
 
 const RETRY_GUIDE = "もう一度直させるには、この comment を消して workflow を手で起動する。";
 
@@ -78,17 +78,30 @@ export const notifyRepair = async (
   );
 };
 
+export const NOTIFY_REPAIR = ciStep({
+  receives: {
+    ANSWER: "mayBeEmpty",
+    ASSIGNEE: "required",
+    COMMIT: "mayBeEmpty",
+    GITHUB_TOKEN: "required",
+    REFUSAL: "mayBeEmpty",
+    REPAIR: "required",
+    RUN_URL: "required",
+  },
+  returns: [],
+});
+
 if (import.meta.main) {
-  await runReport(async () => {
-    const commit = env.COMMIT ?? "";
+  await NOTIFY_REPAIR.run(async (received) => {
     await notifyRepair(
       githubRepository(),
-      repairOf(requiredEnv("REPAIR")),
-      repairAnswerOf(env.ANSWER ?? ""),
-      commit === ""
-        ? { commit: undefined, refusal: env.REFUSAL ?? "" }
-        : { commit, paths: (await readChanges(argv[2])).map(({ path }) => path) },
-      { assignee: requiredEnv("ASSIGNEE"), runUrl: requiredEnv("RUN_URL") },
+      repairOf(received.REPAIR),
+      repairAnswerOf(received.ANSWER),
+      received.COMMIT === ""
+        ? { commit: undefined, refusal: received.REFUSAL }
+        : { commit: received.COMMIT, paths: (await readChanges(argv[2])).map(({ path }) => path) },
+      { assignee: received.ASSIGNEE, runUrl: received.RUN_URL },
     );
+    return {};
   });
 }

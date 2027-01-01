@@ -1,6 +1,6 @@
 import { isUtf8 } from "node:buffer";
-import { argv, env } from "node:process";
-import { runReport } from "./ci-script";
+import { argv } from "node:process";
+import { ciStep } from "./ci-script";
 import {
   type Change,
   holdsClaudeToken,
@@ -10,7 +10,7 @@ import {
   repairAnswerOf,
   repairOf,
 } from "./dependabot-repair";
-import { fileAt, type GitHubRepository, githubRepository, requiredEnv } from "./github";
+import { fileAt, type GitHubRepository, githubRepository } from "./github";
 
 const CHANGED_FILES_LIMIT = 30;
 const CHANGED_BYTES_LIMIT = 500_000;
@@ -95,15 +95,23 @@ export const repairRefusalOf = async (
   return loosened.flat().length > 0 ? `検査を緩めている: ${loosened.flat().join("、")}` : "";
 };
 
+export const CHECK_REPAIR = ciStep({
+  receives: { ANSWER: "mayBeEmpty", GITHUB_TOKEN: "required", REPAIR: "required" },
+  returns: ["accepted", "refusal"],
+});
+
 if (import.meta.main) {
-  await runReport(async () => {
-    if (repairAnswerOf(env.ANSWER ?? "").outcome !== "repaired") return;
-    const { head } = repairOf(requiredEnv("REPAIR"));
+  await CHECK_REPAIR.run(async ({ ANSWER, REPAIR }) => {
+    if (repairAnswerOf(ANSWER).outcome !== "repaired") {
+      return { accepted: undefined, refusal: undefined };
+    }
+    const { head } = repairOf(REPAIR);
     const refusal = await repairRefusalOf(githubRepository(), head, await readChanges(argv[2]));
-    console.log(
-      refusal === ""
-        ? "accepted=true"
-        : `refusal=${refusal.replaceAll(/\s+/g, " ").slice(0, REFUSAL_MAX_LENGTH)}`,
-    );
+    return refusal === ""
+      ? { accepted: "true", refusal: undefined }
+      : {
+          accepted: undefined,
+          refusal: refusal.replaceAll(/\s+/g, " ").slice(0, REFUSAL_MAX_LENGTH),
+        };
   });
 }

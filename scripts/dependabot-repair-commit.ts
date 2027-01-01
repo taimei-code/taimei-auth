@@ -1,13 +1,13 @@
 import { ok as ensure } from "node:assert";
 import { argv } from "node:process";
-import { fieldOf, runReport } from "./ci-script";
+import { ciStep, fieldOf } from "./ci-script";
 import { type Change, readChanges, type Repair, repairOf } from "./dependabot-repair";
 import { repairRefusalOf } from "./dependabot-repair-check";
 import {
   githubGraphql,
   type GitHubRepository,
   githubRepository,
-  requiredEnv,
+  runnerRepository,
   textOf,
 } from "./github";
 
@@ -47,15 +47,19 @@ export const commitRepair = async (
   return textOf(fieldOf(fieldOf(data, "createCommitOnBranch"), "commit"), "oid");
 };
 
+export const COMMIT_REPAIR = ciStep({
+  receives: { GITHUB_TOKEN: "required", REPAIR: "required" },
+  returns: ["commit"],
+});
+
 if (import.meta.main) {
-  await runReport(async () => {
-    const commit = await commitRepair(
+  await COMMIT_REPAIR.run(async ({ REPAIR }) => ({
+    commit: await commitRepair(
       githubRepository(),
       githubGraphql,
-      requiredEnv("GITHUB_REPOSITORY"),
-      repairOf(requiredEnv("REPAIR")),
+      runnerRepository(),
+      repairOf(REPAIR),
       await readChanges(argv[2]),
-    );
-    console.log(`commit=${commit}`);
-  });
+    ),
+  }));
 }

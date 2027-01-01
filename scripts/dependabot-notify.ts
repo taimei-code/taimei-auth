@@ -1,6 +1,5 @@
 import { ok as ensure } from "node:assert";
-import { env } from "node:process";
-import { asInlineCode, fieldOf, runReport } from "./ci-script";
+import { asInlineCode, ciStep, fieldOf } from "./ci-script";
 import {
   type Judgement,
   judgementOf,
@@ -13,7 +12,7 @@ import {
   type Selected,
   undecided,
 } from "./dependabot-review";
-import { type GitHubRepository, githubRepository, listOf, requiredEnv, textOf } from "./github";
+import { type GitHubRepository, githubRepository, listOf, textOf } from "./github";
 
 const REASON_MAX_LENGTH = 600;
 
@@ -124,17 +123,32 @@ export const notify = async (
   );
 };
 
+export const NOTIFY_JUDGEMENT = ciStep({
+  receives: {
+    ASSIGNEE: "required",
+    COVERAGE: "mayBeEmpty",
+    GITHUB_TOKEN: "required",
+    JUDGEMENT: "mayBeEmpty",
+    MERGE_REFUSAL: "mayBeEmpty",
+    MERGE_RESULT: "required",
+    PULL: "required",
+    RUN_URL: "required",
+  },
+  returns: [],
+});
+
 if (import.meta.main) {
-  await runReport(async () => {
-    const planned = plannedOf(requiredEnv("PULL"));
+  await NOTIFY_JUDGEMENT.run(async (received) => {
+    const planned = plannedOf(received.PULL);
     const judgement =
       planned.gate === "unjudged"
         ? undecided("必須 check が落ちた")
-        : judgementOf(env.JUDGEMENT ?? "");
-    await notify(githubRepository(), planned, judgement, requiredEnv("ASSIGNEE"), {
-      merge: { result: requiredEnv("MERGE_RESULT"), refusal: env.MERGE_REFUSAL ?? "" },
-      coverage: env.COVERAGE ?? "",
-      runUrl: requiredEnv("RUN_URL"),
+        : judgementOf(received.JUDGEMENT);
+    await notify(githubRepository(), planned, judgement, received.ASSIGNEE, {
+      merge: { result: received.MERGE_RESULT, refusal: received.MERGE_REFUSAL },
+      coverage: received.COVERAGE,
+      runUrl: received.RUN_URL,
     });
+    return {};
   });
 }

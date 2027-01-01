@@ -4,7 +4,7 @@ import { fieldOf } from "./ci-script";
 
 const GITHUB_TIMEOUT_MS = 30_000;
 
-export const requiredEnv = (name: string) => {
+const providedValue = (name: string) => {
   const value = env[name];
   ensure(value !== undefined && value !== "", `環境変数 ${name} が無い`);
   return value;
@@ -27,7 +27,7 @@ const send = async (method: string, url: string, body?: unknown) => {
     method,
     headers: {
       Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${requiredEnv("GITHUB_TOKEN")}`,
+      Authorization: `Bearer ${providedValue("GITHUB_TOKEN")}`,
       "X-GitHub-Api-Version": "2022-11-28",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -37,8 +37,10 @@ const send = async (method: string, url: string, body?: unknown) => {
   return response;
 };
 
-const repositoryRoot = (repository = requiredEnv("GITHUB_REPOSITORY")) =>
-  `${requiredEnv("GITHUB_API_URL")}/repos/${repository}`;
+export const runnerRepository = () => providedValue("GITHUB_REPOSITORY");
+
+const repositoryRoot = (repository = runnerRepository()) =>
+  `${providedValue("GITHUB_API_URL")}/repos/${repository}`;
 
 export const githubRepository = (repository?: string) => {
   const root = repositoryRoot(repository);
@@ -50,7 +52,7 @@ export const githubJobLog = async (job: number) =>
   (await send("GET", `${repositoryRoot()}/actions/jobs/${job}/logs`)).text();
 
 export const githubGraphql = async (query: string, variables: object): Promise<unknown> => {
-  const url = requiredEnv("GITHUB_GRAPHQL_URL");
+  const url = providedValue("GITHUB_GRAPHQL_URL");
   const answer: unknown = await (await send("POST", url, { query, variables })).json();
   const errors = fieldOf(answer, "errors");
   ensure(errors === undefined, `GitHub の GraphQL が失敗した: ${JSON.stringify(errors)}`);

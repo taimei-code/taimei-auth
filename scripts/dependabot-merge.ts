@@ -1,8 +1,7 @@
-import { env } from "node:process";
-import { runReport } from "./ci-script";
+import { ciStep } from "./ci-script";
 import { gateOf } from "./dependabot-gate";
 import { type Judgement, judgementOf, type Planned, plannedOf } from "./dependabot-review";
-import { type GitHubRepository, githubRepository, requiredEnv } from "./github";
+import { type GitHubRepository, githubRepository } from "./github";
 
 export const refusalOf = async (
   github: GitHubRepository,
@@ -20,14 +19,26 @@ export const refusalOf = async (
   return latest.head === head ? "" : "判定の後に commit が変わった";
 };
 
+export const DECIDE_MERGE = ciStep({
+  receives: {
+    GITHUB_TOKEN: "required",
+    JUDGEMENT: "mayBeEmpty",
+    PULL: "required",
+    UNREAD: "required",
+  },
+  returns: ["allowed", "refusal"],
+});
+
 if (import.meta.main) {
-  await runReport(async () => {
+  await DECIDE_MERGE.run(async ({ JUDGEMENT, PULL, UNREAD }) => {
     const refusal = await refusalOf(
       githubRepository(),
-      plannedOf(requiredEnv("PULL")),
-      judgementOf(env.JUDGEMENT ?? ""),
-      env.UNREAD ?? "",
+      plannedOf(PULL),
+      judgementOf(JUDGEMENT),
+      UNREAD,
     );
-    console.log(refusal === "" ? "allowed=true" : `refusal=${refusal}`);
+    return refusal === ""
+      ? { allowed: "true", refusal: undefined }
+      : { allowed: undefined, refusal };
   });
 }

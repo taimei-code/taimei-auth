@@ -262,6 +262,20 @@ export const repoRules = {
     ],
     ok: 'import { argv } from "node:process";',
   },
+  "dependabot-scripts-receive-env-through-ci-step": {
+    in: ["scripts/dependabot-*.ts"],
+    reads: ["process.env", "Bun.env", "import.meta.env"],
+    check: namedImport("node:process", ["env"]),
+    message:
+      "Dependabot の script は環境変数を直接読まない。scripts/ci-script.ts の ciStep の receives に名前を書き、run の body の引数で受ける。直接読むと、workflow が値を渡し忘れても試験が見つけず、空の値で判定が進む",
+    bad: [
+      'import { env } from "node:process";',
+      'import * as runtime from "node:process";',
+      "export const pull = process.env.PULL;",
+      "export const pull = Bun.env.PULL;",
+    ],
+    ok: 'import { argv } from "node:process";',
+  },
   "commit-signer-judged-only-in-dependabot-gate": {
     in: ["scripts/**"],
     by: ["scripts/dependabot-gate.ts"],
