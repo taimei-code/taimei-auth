@@ -39,7 +39,7 @@
         "clsx": "^2.1.1",
         "drizzle-kit": "^0.31.4",
         "fallow": "^3.59.1",
-        "lucide": "0.482.0",
+        "lucide": "1.96.0",
         "oxlint": "^1.99.0",
         "oxlint-tsgolint": "7.1.2000",
         "postcss": "^8.5.23",
@@ -78,7 +78,6 @@
       },
     },
   },
-  "trustedDependencies": [],
   "patchedDependencies": {
     "drizzle-orm@0.45.2": "patches/drizzle-orm@0.45.2.patch",
     "effect@4.2.1": "patches/effect@4.2.1.patch",
@@ -851,7 +850,7 @@
 
     "locate-path": ["locate-path@5.0.0", "", { "dependencies": { "p-locate": "^4.1.0" } }, "sha512-t7hw9pI+WvuwNJXwk5zVHpyhIqzg2qTlklJOf0mVxGSbe3Fp2VieZcduNYjaLDoy6p9uGpQEGWG87WpMKlNq8g=="],
 
-    "lucide": ["lucide@0.482.0", "", {}, "sha512-drJOzPud1QGiCgnkhUBuSKvShaD6LJovgKtHDJfvqKrzA0osfU284rymlXxjVWlp5A+S8JiCcIfgENvXlKsO7Q=="],
+    "lucide": ["lucide@1.96.0", "", {}, "sha512-ghqF7plsmPz9v5I7i6bk26/y+wuv79yc6k0/0ZVj8rk+GcKYEvRbmXFHKzg9323yULu1BUudS5wBtZVJJ5yfQQ=="],
 
     "magic-string": ["magic-string@0.30.21", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.5" } }, "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="],
 
